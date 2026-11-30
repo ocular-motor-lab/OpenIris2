@@ -122,10 +122,10 @@ TEST_CASE("shm: a reader racing the writer never gets a torn record") {
   const std::string name = unique_name("oi2race");
   ShmWriter writer(t, name, 8);  // tiny ring: the writer laps readers often
   ShmReader reader(name);
-  t.start();
+  t.start(Pacing::AsFastAsPossible);  // no frame lost: the set number is the frame's number
   while (reader.count() == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   const auto frame = static_cast<std::size_t>(reader.field("frame_number"));
-  const auto time = static_cast<std::size_t>(reader.field("hw_timestamp"));
+  const auto time = static_cast<std::size_t>(reader.field("time"));
   std::atomic<bool> stop{false};
   std::uint64_t copies = 0;
   std::uint64_t torn = 0;
@@ -134,7 +134,7 @@ TEST_CASE("shm: a reader racing the writer never gets a torn record") {
     while (!stop) {
       if (!reader.latest(r)) continue;
       ++copies;
-      // For synthetic eyes the camera clock is exactly frame_number / rate: a record mixing two
+      // For synthetic eyes the set's time is exactly frame_number / rate (nothing lost): a record mixing two
       // samples would break it.
       if (std::abs(r[time] - r[frame] / rate) > 1e-9) ++torn;
     }

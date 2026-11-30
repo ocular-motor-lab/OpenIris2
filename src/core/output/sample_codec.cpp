@@ -135,8 +135,7 @@ Json sample_info_json(const SampleInfo& info, int views) {
   return {{"sequence", info.sequence},
           {"frame_number", info.frame_number},
           {"source_position", info.source_position},
-          {"hw_timestamp", number(info.hw_timestamp)},
-          {"settings_version", info.settings_version},
+          {"time", number(info.time)},
           {"discontinuity", info.discontinuity},
           {"times",
            {{"arrival", number(info.times.arrival)},
@@ -150,8 +149,7 @@ void sample_info_from_json(const Json& j, SampleInfo& info) {
   info.sequence = j.value("sequence", std::uint64_t{0});
   info.frame_number = j.value("frame_number", std::uint64_t{0});
   info.source_position = j.value("source_position", std::int64_t{-1});
-  info.hw_timestamp = number_of(j, "hw_timestamp");
-  info.settings_version = j.value("settings_version", std::uint64_t{0});
+  info.time = number_of(j, "time");
   info.discontinuity = j.value("discontinuity", false);
   if (const auto t = j.find("times"); t != j.end() && t->is_object()) {
     info.times.arrival = number_of(*t, "arrival");

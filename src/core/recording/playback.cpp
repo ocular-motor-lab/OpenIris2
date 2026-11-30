@@ -62,8 +62,7 @@ bool parse_event_line(const std::string& line, Event& e) {
   e.source = j.value("category", std::string());
   e.message = j.value("message", std::string());
   e.frame_number = j.value("frame", std::uint64_t{0});
-  if (j.contains("host_time") && j["host_time"].is_number()) e.time = j["host_time"].get<double>();
-  e.happened = e.time;
+  if (j.contains("host_time") && j["host_time"].is_number()) e.host_time = j["host_time"].get<double>();
   if (j.contains("data")) e.data = j["data"];
   return true;
 }
@@ -90,8 +89,7 @@ RecordedSession read_recorded_session(const fs::path& folder) {
   s.name = session_name(folder);  // throws when it isn't a session
   s.sidecar = read_sidecar(folder);  // its version first: nothing else of the folder is read of a version this build doesn't know
 
-  // Positions in the file are camera 0's frames; events say their frame number.
-  std::vector<std::uint64_t> numbers;
+  // Positions in the file are the recorded frame sets; events say their frame set's number: the position.
   {
     fs::path cam0 = folder / (s.name + "_cam0.oivid");
     if (!fs::exists(cam0)) cam0 = folder / (s.name + "_cam0.avi");
@@ -99,17 +97,24 @@ RecordedSession read_recorded_session(const fs::path& folder) {
       throw std::runtime_error("no raw video (.avi or .oivid) in " + folder.string() +
                                ": recorded without it, or as .mkv or .mp4 (those play after openiris2-convert --to avi)");
     }
-    OividReader reader(cam0);
-    numbers.reserve(reader.size());
-    for (std::size_t i = 0; i < reader.size(); ++i) numbers.push_back(reader.record(i).info.frame_number);
+    s.frame_count = static_cast<std::int64_t>(OividReader(cam0).size());
   }
-  s.frame_count = static_cast<std::int64_t>(numbers.size());
-  // The first frame with that number or after (an event logged between frames goes with the next).
+  // The frame sets' numbers, by position: camera 0's rows of `_frames.tsv` (a row's place is not its set's number: the recorder can
+  // drop a set), increasing.
+  std::vector<std::uint64_t> sets;
+  {
+    const auto rows = read_frames_tsv(folder / (s.name + "_frames.tsv"));
+    const auto mine = rows.find(0);
+    if (mine != rows.end()) {
+      for (const auto& r : mine->second) sets.push_back(r.set);
+    }
+  }
+  // The frame set with that number or the next recorded (an event logged after the last goes with the last).
   auto position_of = [&](std::uint64_t frame) -> std::int64_t {
-    if (numbers.empty()) return 0;
-    const auto it = std::lower_bound(numbers.begin(), numbers.end(), frame);
-    if (it == numbers.end()) return static_cast<std::int64_t>(numbers.size()) - 1;
-    return static_cast<std::int64_t>(it - numbers.begin());
+    if (sets.empty()) return 0;
+    const auto it = std::lower_bound(sets.begin(), sets.end(), frame);
+    if (it == sets.end()) return static_cast<std::int64_t>(sets.size()) - 1;
+    return static_cast<std::int64_t>(it - sets.begin());
   };
 
   // The calibration record the sidecar names, as it was recorded (its hash).

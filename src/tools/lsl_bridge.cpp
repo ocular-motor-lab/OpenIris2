@@ -1,6 +1,8 @@
 #include "lsl_bridge.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <memory>
 #include <vector>
 #include <chrono>
@@ -35,6 +37,24 @@ namespace {
 
 double steady_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+// The engine's clock against the set time (SPEC 9.5): a line, host = time + offset + rate * time, the one conversion between the data's
+// time and this clock, asked for with `status` and given with each event. NaN offset: not known yet.
+std::atomic<double> g_clock_offset{std::numeric_limits<double>::quiet_NaN()};
+std::atomic<double> g_clock_rate{0.0};
+
+void take_clock(const nlohmann::json& clock) {
+  if (clock.is_object() && clock.value("offset", nlohmann::json()).is_number() && clock.value("rate", nlohmann::json()).is_number()) {
+    g_clock_rate = clock["rate"].get<double>();
+    g_clock_offset = clock["offset"].get<double>();
+  }
+}
+
+// The engine's clock at a set time, or NaN while the line isn't known.
+double host_of(double time) {
+  const double offset = g_clock_offset.load();
+  return std::isfinite(offset) ? time + offset + g_clock_rate.load() * time : std::numeric_limits<double>::quiet_NaN();
+}
+
 // Events: a minimal JSON-RPC client (plain sockets), subscribing to events.
 void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_outlet& outlet,
                  const std::atomic<bool>& stop, std::uint64_t& count) {
@@ -57,7 +77,13 @@ void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_out
     send(s, sub.data(), static_cast<int>(sub.size()), 0);
     std::string buffer;
     char chunk[4096];
+    double asked = 0;  // when `status` was last asked for (steady clock)
     while (!stop) {
+      if (const double t = steady_now(); t - asked >= 1.0) {
+        asked = t;
+        const std::string status = R"({"jsonrpc":"2.0","id":2,"method":"status"})" "\n";
+        send(s, status.data(), static_cast<int>(status.size()), 0);
+      }
       fd_set fds;
       FD_ZERO(&fds);
       FD_SET(s, &fds);
@@ -70,12 +96,19 @@ void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_out
       while ((pos = buffer.find('\n')) != std::string::npos) {
         const auto j = nlohmann::json::parse(buffer.substr(0, pos), nullptr, false);
         buffer.erase(0, pos + 1);
+        if (j.is_object() && j.value("id", 0) == 2 && j.contains("result")) {  // the answer to `status`
+          take_clock(j["result"].value("clock", nlohmann::json()));
+          continue;
+        }
         if (!j.is_object() || j.value("method", "") != "event") continue;
         const auto& p = j["params"];
-        // A component's event: its type and fields; stamped with when it happened (a saccade's onset).
+        take_clock(p.value("clock", nlohmann::json()));
+        // A component's event: its type and fields; stamped with when it happened (a saccade's onset): its `time` in the set time,
+        // converted to the engine's clock by the fit of it against the set time. Before that is known: when it was received.
         std::string m = p.value("source", "") + ": " + p.value("message", "");
         if (p.contains("data") && !p["data"].is_null()) m += " " + p["data"].dump();
-        const double when = p.contains("happened") && p["happened"].is_number() ? p["happened"].get<double>() : p.value("time", 0.0);
+        const double converted = p.contains("time") && p["time"].is_number() ? host_of(p["time"].get<double>()) : std::numeric_limits<double>::quiet_NaN();
+        const double when = std::isfinite(converted) ? converted : steady_now() - clock_origin;
         outlet.push_sample(&m, when + clock_origin);
         ++count;
       }
@@ -110,7 +143,7 @@ LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>
   // stream is then made again with the new channels.
   std::unique_ptr<lsl::stream_outlet> gaze;
   std::uint64_t generation = 1;  // odd: no stream yet
-  std::size_t host_time = 0;
+  std::size_t time_field = 0;  // the field `time`: the sample's set time
   std::vector<double> values(OI2_MAX_FIELDS);
   std::vector<double> sample;
   std::uint64_t next = oi2_shm_count(&shm);  // start with what comes next
@@ -127,10 +160,10 @@ LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>
                           o.nominal_rate > 0 ? o.nominal_rate : lsl::IRREGULAR_RATE, lsl::cf_double64,
                           "openiris2-" + o.stream_name);
     auto channels = info.desc().append_child("channels");
-    host_time = n;
+    time_field = n;
     for (std::uint32_t f = 0; f < n; ++f) {
       channels.append_child("channel").append_child_value("label", names[f]);
-      if (names[f] == "host_time") host_time = f;
+      if (names[f] == "time") time_field = f;
     }
     info.desc().append_child("acquisition").append_child_value("manufacturer", "OpenIris 2");
     gaze.reset();
@@ -163,7 +196,9 @@ LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>
         continue;
       }
       std::copy_n(values.begin(), sample.size(), sample.begin());
-      const double t = host_time < sample.size() ? sample[host_time] : steady_now() - clock_origin;
+      // The sample's `time` (set time) on the engine's clock by the clock at set time 0; before that is known: when it was read.
+      const double converted = time_field < sample.size() ? host_of(sample[time_field]) : std::numeric_limits<double>::quiet_NaN();
+      const double t = std::isfinite(converted) ? converted : steady_now() - clock_origin;
       gaze->push_sample(sample, t + clock_origin + lsl_offset);
       ++stats.samples;
     }

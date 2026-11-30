@@ -506,16 +506,13 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     cells_.push_back(cell);
   };
   timing(Kind::FrameNumber, "frame_number", "",
-         "The camera's own count of its frames (its hardware counter where it has one, from the first frame the session saw; "
-         "else the source's); a gap is frames lost.");
-  timing(Kind::SourcePosition, "source_position", "", "Where the frame is in the file that plays, from 0; -1 when live.");
-  timing(Kind::HwTimestamp, "hw_timestamp", "s",
-         "The camera's own clock, in seconds; what it measures differs by source (the sidecar's source.cameras[].clock says).", 6);
-  timing(Kind::HostTime, "host_time", "s",
-         "The engine's own clock when the frames arrived, in seconds since the program started: not since the recording "
-         "began, not the time of day (the sidecar's host_time_zero is the time of day at 0).", 6);
-  timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.", 6);
-  timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
+         "The frame set's number, from 0 at the recording's first set: the camera frames whose `set` in `_frames.tsv` is `frame_number` "
+         "are its frames. A set the live path skipped, or the recorder dropped, leaves a gap.");
+  timing(Kind::Time, "time", "s",
+         "The set's time, in seconds from the source's first set: the mean over the set's cameras of each one's own time (`hw_timestamp` "
+         "in `_frames.tsv`, less its time at the first set, the sidecar's source.cameras[].hw_timestamp_zero), so the cameras' epochs "
+         "cancel. The real time of the measurement; the sidecar's time_zero is the time of day at 0.", 6);
+  timing(Kind::Latency, "latency", "s", "From the frames' arrival to the sample being published.", 6);
 
   // How many items a list, radial, vector or polygon has: as its size setting says (under its
   // producer's prefix), else all.
@@ -686,12 +683,9 @@ SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const
     v.decimals = decimals;
   };
   switch (c.kind) {
-    case Kind::FrameNumber: integer(static_cast<double>(in.frame_number)); break;
-    case Kind::SourcePosition: integer(static_cast<double>(in.source_position)); break;
-    case Kind::HwTimestamp: number(in.hw_timestamp, 6); break;
-    case Kind::HostTime: number(in.times.arrival, 6); break;
+    case Kind::FrameNumber: integer(static_cast<double>(in.sequence - sequence_origin_.load(std::memory_order_relaxed))); break;
+    case Kind::Time: number(in.time, 6); break;
     case Kind::Latency: number(in.times.latency(), 6); break;
-    case Kind::SettingsVersion: integer(static_cast<double>(in.settings_version)); break;
     case Kind::Status: {
       v.type = Value::Type::Text;
       if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
@@ -926,7 +920,10 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
                         {"frame_rate", cams[i].frame_rate},
                         {"rotation", rotation != settings.end() && rotation->is_string() ? std::atoi(rotation->get<std::string>().c_str()) : 0},
                         {"mirror", mirror != settings.end() && mirror->is_boolean() && mirror->get<bool>()},
-                        {"clock", to_string(cams[i].clock)}});
+                        {"clock", to_string(cams[i].clock)},
+                        // The camera's raw hw_timestamp that is set time 0 (SPEC 9.5): known from the source's first set; filled in as
+                        // the sidecar is written. A replay reads it, so it has the same times.
+                        {"hw_timestamp_zero", nullptr}});
     if (config_.raw_video && config_.video_format == VideoFormat::Oivid) {
       OividHeader h;
       h.camera = static_cast<int>(i);
@@ -997,6 +994,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       // The time of day with its UTC offset: when recording started, and at host_time 0, so any sample's host_time is a time of day (SPEC 9.5).
       {"started", wall_clock_text(now())},
       {"host_time_zero", wall_clock_text(0.0)},
+      // The time of day at set time 0 (the source's first set), which `time` in the samples file counts from; null until there is a set.
+      {"time_zero", nullptr},
       {"conventions", conventions()},
       {"source",
        {{"name", source.name()},
@@ -1175,13 +1174,13 @@ void Recorder::pipeline_write() {
     }
     for (int c = 0; c < s->n; ++c) {
       const auto k = static_cast<std::size_t>(c);
-      if (s->present[k]) write_frame_lines(c, s->info[k], s->width[k], s->height[k]);
+      if (s->present[k]) write_frame_lines(c, s->info[k], s->width[k], s->height[k], set_number(s->frames));
     }
     written_.fetch_add(1, std::memory_order_relaxed);
   }
 }
 
-void Recorder::write_frame_lines(int camera, const FrameInfo& i, int width, int height) {
+void Recorder::write_frame_lines(int camera, const FrameInfo& i, int width, int height, std::uint64_t set) {
   // What the camera used for the frame, `NaN` where it can't say (as the samples file writes a missing value).
   auto number = [](char* out, std::size_t size, double v) {
     if (std::isnan(v)) std::snprintf(out, size, "NaN");
@@ -1190,21 +1189,30 @@ void Recorder::write_frame_lines(int camera, const FrameInfo& i, int width, int 
   char exposure[32], gain[32];
   number(exposure, sizeof exposure, i.exposure_ms);
   number(gain, sizeof gain, i.gain_db);
-  char buf[320];
-  std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", camera,
+  char buf[352];
+  std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%llu\n", camera,
                 static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
-                i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, width, height, static_cast<int>(i.lines), exposure, gain);
+                i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, width, height, static_cast<int>(i.lines), exposure, gain,
+                static_cast<unsigned long long>(set));
   frames_tsv_ << buf;
 }
 
 
 Recorder::~Recorder() { close(); }
 
+std::uint64_t Recorder::set_number(const FrameSet& set) const {
+  // The set's place in what this recording was given: its sequence less the first set's (the samples' and events' frame_number).
+  return set.sequence - first_sequence_.load(std::memory_order_acquire);
+}
+
 void Recorder::push(const FrameSet& set) {
   // Only the sync thread gives frame sets. It gives one before handing it to the live path, so
   // the live path sees this before it gives that set's sample.
   if (first_sequence_.load(std::memory_order_relaxed) == ~std::uint64_t{0}) {
     first_sequence_.store(set.sequence, std::memory_order_release);
+    table_->set_sequence_origin(set.sequence);
+    if (log_) log_->set_frame_origin(set.sequence);
+    write_sidecar(false);  // the run's zero is known now: the sidecar says it, in case the recording is not stopped cleanly
   }
   if (writers_.empty()) return;
   if (frames_.try_push(set)) {
@@ -1289,7 +1297,7 @@ void Recorder::video_loop() {
     }
     for (int c = 0; c < n; ++c) {
       const FrameRef& f = set->frame(c);
-      if (f) write_frame_lines(c, f->info(), f->width(), f->height());
+      if (f) write_frame_lines(c, f->info(), f->width(), f->height(), set_number(*set));
     }
     written_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -1302,8 +1310,13 @@ void Recorder::data_loop() {
     if (item->is_event) {
       const Event& e = item->event;
       char buf[96];
-      std::snprintf(buf, sizeof buf, "%.6f\t%.6f\t%llu\t", e.time, std::isnan(e.happened) ? e.time : e.happened,
-                    static_cast<unsigned long long>(e.frame_number));
+      // `time` is the set time, `frame_number` the frame set's number counted from the recording's first (as the samples'; 0 before it).
+      const std::uint64_t origin = first_sequence_.load(std::memory_order_acquire);
+      const std::uint64_t set = e.frame_number >= origin ? e.frame_number - origin : 0;
+      char when[32];
+      if (std::isnan(e.time)) std::snprintf(when, sizeof when, "NaN");
+      else std::snprintf(when, sizeof when, "%.6f", e.time);
+      std::snprintf(buf, sizeof buf, "%.6f\t%s\t%llu\t", e.host_time, when, static_cast<unsigned long long>(set));
       events_ << buf << clean_text(e.source) << '\t' << clean_text(e.type) << '\t' << clean_text(e.message) << '\t'
               << (e.data.is_null() ? std::string() : clean_text(e.data.dump())) << '\n';
       events_written_.fetch_add(1, std::memory_order_relaxed);
@@ -1368,7 +1381,20 @@ RecorderStats Recorder::stats() const {
   return s;
 }
 
+void Recorder::refresh_time_zero() {
+  if (!config_.time_zero) return;
+  const TimeZero z = config_.time_zero();
+  auto& cameras = sidecar_["source"]["cameras"];
+  for (std::size_t i = 0; i < cameras.size() && i < z.camera.size(); ++i) {
+    cameras[i]["hw_timestamp_zero"] = std::isfinite(z.camera[i]) ? nlohmann::json(z.camera[i]) : nlohmann::json(nullptr);
+  }
+  // The time of day at set time 0, once: written at the first set, when the engine's clock against the set time is closest to it.
+  if (sidecar_["time_zero"].is_null() && !z.wall.empty()) sidecar_["time_zero"] = z.wall;
+}
+
 void Recorder::write_sidecar(bool final) {
+  std::lock_guard lock(sidecar_mutex_);
+  refresh_time_zero();
   if (final) {
     const auto st = stats();
     sidecar_["finished"] = wall_clock_text(now());
@@ -1464,10 +1490,22 @@ class RecordingSource : public FrameSource {
       throw std::runtime_error("no raw video (.avi or .oivid) in " + folder.string() +
                                ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to avi");
     }
-    // Positions follow camera 0's frames; other cameras are matched by frame number.
-    for (std::size_t c = 1; c < cams_.size(); ++c) {
-      for (std::size_t i = 0; i < cams_[c]->reader.size(); ++i) {
-        cams_[c]->by_number[cams_[c]->reader.record(i).info.frame_number] = i;
+    // Positions follow camera 0's frames; each frame's set is in `_frames.tsv` (the samples' and events' frame_number), and the other
+    // cameras' frames of a set are the rows with its number: a row's place is not its set's number (the recorder can drop a set).
+    {
+      const auto rows = read_frames_tsv(folder / (name + "_frames.tsv"));
+      for (std::size_t c = 0; c < cams_.size(); ++c) {
+        const auto mine = rows.find(static_cast<int>(c));
+        if (mine == rows.end() || mine->second.size() != cams_[c]->reader.size()) {
+          throw std::runtime_error((folder / (name + "_frames.tsv")).string() + ": camera " + std::to_string(c) + " has " +
+                                   std::to_string(mine == rows.end() ? 0 : mine->second.size()) + " rows, its video " +
+                                   std::to_string(cams_[c]->reader.size()) + " frames");
+        }
+        for (std::size_t i = 0; i < mine->second.size(); ++i) {
+          const std::uint64_t set = mine->second[i].set;
+          if (c == 0) sets_.push_back(set);
+          else cams_[c]->by_set[set] = i;
+        }
       }
     }
     count_ = static_cast<std::int64_t>(cams_[0]->reader.size());
@@ -1487,6 +1525,12 @@ class RecordingSource : public FrameSource {
         throw std::runtime_error((folder / (name + "_samples.json")).string() + ": camera " + std::to_string(i) + " has no clock in source.cameras");
       }
       clocks_.push_back(camera_clock_named(side["source"]["cameras"][i]["clock"].get<std::string>()));
+      const auto& zero = side["source"]["cameras"][i];
+      if (!zero.contains("hw_timestamp_zero")) {
+        throw std::runtime_error((folder / (name + "_samples.json")).string() + ": camera " + std::to_string(i) +
+                                 " has no hw_timestamp_zero in source.cameras");
+      }
+      clock_zeros_.push_back(zero["hw_timestamp_zero"].is_number() ? zero["hw_timestamp_zero"].get<double>() : kNaN);
     }
     read_given(side);
     for (Eye e : kEyes) {
@@ -1535,7 +1579,8 @@ class RecordingSource : public FrameSource {
     if (given_.rows.empty() || set.camera_count <= 0 || !set.frames[0]) return;
     const std::int64_t pos = set.frames[0]->info().source_position;
     if (pos < 0 || pos >= count_) return;
-    const std::uint64_t frame = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
+    // A recorded sample's frame_number is its frame set's number (SPEC 9.5): found through `_frames.tsv`'s `set`.
+    const std::uint64_t frame = sets_[static_cast<std::size_t>(pos)];
     // The columns of this run's layout, matched by name: once per layout (the run's first frame).
     if (sample.layout_ptr() != given_.layout) map_given(sample.layout_ptr());
     const auto it = std::lower_bound(given_.rows.begin(), given_.rows.end(), std::make_pair(frame, std::size_t{0}));
@@ -1549,7 +1594,7 @@ class RecordingSource : public FrameSource {
     for (std::size_t i = 0; i < cams_.size(); ++i) {
       const auto& c = cams_[i];
       out.push_back({"recorded camera " + std::to_string(c->reader.header().camera), c->reader.header().role,
-                     c->reader.header().max_width, c->reader.header().max_height, rate_, false, clocks_[i]});
+                     c->reader.header().max_width, c->reader.header().max_height, rate_, false, clocks_[i], clock_zeros_[i]});
     }
     return out;
   }
@@ -1585,12 +1630,11 @@ class RecordingSource : public FrameSource {
       if (!loop_) return false;
       pos = 0;
     }
-    // Camera 0 defines positions; others use the frame with the same frame number.
+    // Camera 0 defines positions; the others give their frame of the same set (the next one, if that camera has none of it).
     std::size_t idx = static_cast<std::size_t>(pos);
     if (camera > 0) {
-      const auto fn = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
-      auto it = c.by_number.lower_bound(fn);
-      if (it == c.by_number.end()) it = std::prev(c.by_number.end());
+      auto it = c.by_set.lower_bound(sets_[static_cast<std::size_t>(pos)]);
+      if (it == c.by_set.end()) it = std::prev(c.by_set.end());
       idx = it->second;
     }
     c.reader.read(idx, frame);
@@ -1768,15 +1812,17 @@ class RecordingSource : public FrameSource {
   struct Cam {
     explicit Cam(const fs::path& f) : reader(f) {}
     OividReader reader;
-    std::map<std::uint64_t, std::size_t> by_number;
+    std::map<std::uint64_t, std::size_t> by_set;  // its frames by the set they belong to (the row of `_frames.tsv`)
     std::int64_t position = 0;
   };
   std::vector<std::unique_ptr<Cam>> cams_;
   std::vector<CameraClock> clocks_;  // each camera's, from the sidecar
+  std::vector<double> clock_zeros_;  // and each camera's hw_timestamp_zero: the recorded session's set time 0
   std::unique_ptr<PlayTogether> play_;
   std::array<EyeRegion, kEyeCount> mapping_{};
   std::vector<EyeRegion> views_;  // from the sidecar, when it lists them
   std::int64_t count_ = 0;
+  std::vector<std::uint64_t> sets_;  // the frame set of each position (camera 0's rows of `_frames.tsv`), increasing
   double rate_ = 30.0;
   bool loop_ = true;
   bool recorded_timing_ = false;

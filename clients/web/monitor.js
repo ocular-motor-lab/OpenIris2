@@ -3,7 +3,7 @@
 // and other programs' events as ticks. The layout (the panels, their axes, the hidden lines) is this
 // browser's own, kept in localStorage by profile: it starts as the profile's panels and is never
 // written to the engine, so it never ends up in a profile.
-import { S, rpc, bus, isIdle, engineNow } from "./state.js";
+import { S, rpc, bus, isIdle } from "./state.js";
 import { h, fmt, css } from "./ui.js";
 import { setImages } from "./images.js";
 import { EyeImage } from "./eyeimage.js";
@@ -129,30 +129,30 @@ document.addEventListener("click", () => { const m = document.querySelector(".ad
 async function poll() {
   if (S.tab === "monitor" && charts.length && !isIdle() && !document.hidden) {
     const cols = [...new Set(charts.flatMap((c) => c.lines.map((l) => l.column)))];
-    try { traces = await rpc.call("traces.recent", { since: engineNow() - windowS - 1, max_points: 2000, columns: cols }); redraw(); }
+    try { traces = await rpc.call("traces.recent", { seconds: windowS + 1, max_points: 2000, columns: cols }); redraw(); }
     catch { /* the next poll tries again */ }
   }
   setTimeout(poll, 250);
 }
 const redraw = () => charts.forEach((c, i) => drawChart(c, i === charts.length - 1));
 
-// Saccades and blinks from their start and end events; what is still going lasts to now, but a start
-// whose end never came (the pupil was lost, the video looped) is dropped after a while.
+// The plot is in the set's time (time: the real time of each measurement, the mean of the cameras'), 0 being the newest row's. Each event carries
+// its `time` in it: a saccade or blink from its start to its end (or, without a start in view, its duration back), one still going to the
+// newest row, but a start whose end never came (the pupil was lost, the video looped) is dropped after a while; a mark from another program is a tick.
 function collect(now) {
   const spans = [], ticks = [], open = [NaN, NaN, NaN, NaN];   // saccade L, R, blink L, R
   for (const ev of evs) {
-    const when = ev.happened ?? ev.time;
-    if (when < now - windowS - 2) continue;
+    if (!(ev.time >= now - windowS - 2)) continue;   // not recent, or no time: not placed
     const saccade = ev.type?.startsWith("saccade_"), blink = ev.type?.startsWith("blink_");
     if (saccade || blink) {
       if (!ev.data || typeof ev.data !== "object") continue;
       const eye = ev.data.eye === "right" ? 1 : 0, slot = (blink ? 2 : 0) + eye;
-      if (ev.type.endsWith("_start")) open[slot] = when;
-      else { spans.push({ t0: Number.isNaN(open[slot]) ? when - (ev.data.duration_s || 0) : open[slot], t1: when, blink, eye }); open[slot] = NaN; }
+      if (ev.type.endsWith("_start")) open[slot] = ev.time;
+      else { spans.push({ t0: Number.isNaN(open[slot]) ? ev.time - (ev.data.duration_s || 0) : open[slot], t1: ev.time, blink, eye }); open[slot] = NaN; }
       continue;
     }
     if (["state", "settings", "command", "core"].includes(ev.source) || ev.source.includes(".")) continue;   // the engine's own bookkeeping, analysis steps
-    ticks.push({ t: when, text: ev.message });
+    ticks.push({ t: ev.time, text: ev.message });
   }
   open.forEach((t, i) => { if (!Number.isNaN(t) && now - t < (i >= 2 ? 2 : 0.5)) spans.push({ t0: t, t1: now, blink: i >= 2, eye: i % 2 }); });
   return { spans, ticks };
@@ -160,7 +160,7 @@ function collect(now) {
 
 // Velocity is each eye's speed, from its position lines (the app does the same, by the panel's id).
 function values(c, line) {
-  const T = traces.t, col = (n) => traces.columns[n];
+  const T = traces.time, col = (n) => traces.columns[n];
   if (c.id !== "velocity") return col(line.column) || [];
   const xy = c.lines.filter((l) => l.eye === line.eye).map((l) => col(l.column));
   if (xy.length < 2 || !xy[0] || !xy[1]) return [];
@@ -171,12 +171,14 @@ function drawChart(c, bottom) {
   const cv = c.canvas, dpr = devicePixelRatio || 1, w = cv.clientWidth, hh = bottom ? 132 : 110;   // the bottom one is taller by the time axis
   if (cv.width !== Math.round(w * dpr) || cv.height !== hh * dpr) { cv.width = Math.round(w * dpr); cv.height = hh * dpr; cv.style.height = hh + "px"; cv.style.aspectRatio = "auto"; }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
-  if (!traces?.t?.length) return;
-  const now = engineNow(), t0 = now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
+  if (!traces?.time?.length) return;
+  const now = traces.time[traces.time.length - 1];   // the newest row's time: 0 on the axis
+  if (!Number.isFinite(now)) return;
+  const t0 = now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
   const X = (t) => L + ((t - t0) / windowS) * (w - L - 4);
   const shown = [...new Map(c.lines.filter((l) => !hidden.has(l.label)).map((l) => [`${c.id === "velocity" ? l.label : l.column}`, l])).values()];
   const ser = shown.map((l) => ({ l, y: values(c, l) }));
-  const inView = (i) => traces.t[i] >= t0;
+  const inView = (i) => traces.time[i] >= t0;
   const data = ser.flatMap(({ y }) => y.filter((v, i) => v != null && inView(i)));
   const ax = axes[c.id] || {};
   let lo, hi;
@@ -212,7 +214,7 @@ function drawChart(c, bottom) {
     g.strokeStyle = l.color; g.lineWidth = 1.4; g.beginPath(); let pen = false;
     y.forEach((v, i) => {
       if (v == null || !inView(i)) { pen = false; return; }
-      pen ? g.lineTo(X(traces.t[i]), Y(v)) : g.moveTo(X(traces.t[i]), Y(v)); pen = true;
+      pen ? g.lineTo(X(traces.time[i]), Y(v)) : g.moveTo(X(traces.time[i]), Y(v)); pen = true;
     });
     g.stroke();
   }

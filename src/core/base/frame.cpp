@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <stdexcept>
 
 namespace oi {
@@ -27,6 +28,19 @@ const char* to_string(CameraClock clock) {
     case CameraClock::Varjo: return "varjo";
   }
   return "hardware";
+}
+
+double camera_time_zero(CameraClock clock, double given, double first_raw) {
+  if (std::isfinite(given)) return given;
+  switch (clock) {
+    case CameraClock::Simulated:
+    case CameraClock::File:
+    case CameraClock::Arrival: return 0.0;
+    case CameraClock::Hardware:
+    case CameraClock::ARKit:
+    case CameraClock::Varjo: return first_raw;
+  }
+  return first_raw;
 }
 
 CameraClock camera_clock_named(const std::string& name) {

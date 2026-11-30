@@ -304,7 +304,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   const Table again = read_tsv(fs::path(out) / "reprocessed_samples.tsv");
   REQUIRE(again.rows.size() == recorded);  // every recorded frame set, once
   for (const auto& file : fs::directory_iterator(out)) CHECK(file.path().filename().string().find("_cam") == std::string::npos);
-  // The recorded frame numbers and host times: camera 0's frames, in order.
+  // The recorded frames: camera 0's, in order. The new session's frame set numbers are the recorded sets' places, from 0.
   const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
   std::vector<std::vector<std::string>> cam0;
   for (const auto& r : frames.rows) {
@@ -312,22 +312,20 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   }
   REQUIRE(cam0.size() == recorded);
   const int fn = again.column("frame_number");
-  const int ht = again.column("host_time");
+  const int tm = again.column("time");
   REQUIRE(fn >= 0);
-  REQUIRE(ht >= 0);
+  REQUIRE(tm >= 0);
   const std::size_t n = recorded;
-  for (std::size_t i : {std::size_t{0}, n / 2, n - 1}) {
-    CHECK(again.rows[i][static_cast<std::size_t>(fn)] == cam0[i][static_cast<std::size_t>(frames.column("frame_number"))]);
-  }
-  // A sample's host time (its frame set complete) is the original's, frame by frame.
-  std::map<std::string, std::string> host_then;
-  for (const auto& r : orig.rows) host_then[r[static_cast<std::size_t>(orig.column("frame_number"))]] = r[static_cast<std::size_t>(orig.column("host_time"))];
+  for (std::size_t i = 0; i < n; ++i) CHECK(again.rows[i][static_cast<std::size_t>(fn)] == std::to_string(i));
+  // A sample's time (its frame set's) is the original's, set by set: the recording's own zero and times.
+  std::map<std::string, std::string> time_then;
+  for (const auto& r : orig.rows) time_then[r[static_cast<std::size_t>(orig.column("frame_number"))]] = r[static_cast<std::size_t>(orig.column("time"))];
   std::size_t compared = 0;
   for (const auto& r : again.rows) {
-    const auto it = host_then.find(r[static_cast<std::size_t>(fn)]);
-    if (it == host_then.end()) continue;  // a frame set the live path skipped
+    const auto it = time_then.find(r[static_cast<std::size_t>(fn)]);
+    if (it == time_then.end()) continue;  // a frame set the live path skipped
     ++compared;
-    CHECK(std::abs(std::stod(r[static_cast<std::size_t>(ht)]) - std::stod(it->second)) < 1e-5);
+    CHECK(std::abs(std::stod(r[static_cast<std::size_t>(tm)]) - std::stod(it->second)) < 1e-5);
   }
   CHECK(compared > n / 2);
   // Columns: the glints are gone, the eyelids are new, the pupil is still there.
@@ -615,19 +613,181 @@ TEST_CASE("playback replays the recording's events at their frames, again after 
   remove_folder(data);
 }
 
+TEST_CASE("a recording's set times are made from its cameras' times and the zero in its sidecar, and playing it, after a seek too, gives them again (D544)",
+          "[realtime]") {
+  const fs::path data = temp_folder("pb-settime");
+  const std::string folder = record_session(data);
+  const std::string name = session_name(folder);
+  const Json side = read_json(fs::path(folder) / (name + "_samples.json"));
+  // The sidecar keeps each camera's raw time at set time 0, and the time of day there.
+  const auto& cameras = side["source"]["cameras"];
+  REQUIRE(cameras.size() == 2);
+  for (const auto& c : cameras) CHECK(c["hw_timestamp_zero"].is_number());
+  CHECK(side["time_zero"].is_string());
+  CHECK(side.contains("host_time_zero"));
+
+  const Table orig = read_tsv(fs::path(folder) / (name + "_samples.tsv"));
+  const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
+  const int fn = orig.column("frame_number"), tm = orig.column("time");
+  REQUIRE(fn >= 0);
+  REQUIRE(tm >= 0);
+  CHECK(orig.column("hw_timestamp") < 0);  // the cameras' own times are per frame, in the frames file
+  CHECK(orig.column("host_time") < 0);
+  // The cameras' recorded times, by frame set: a set's frames are the rows whose `set` is its number (a row's place is not its set).
+  std::array<std::map<std::uint64_t, double>, 2> raw;
+  std::vector<std::uint64_t> set_of;  // camera 0's rows: the set of each position
+  for (const auto& r : frames.rows) {
+    const auto camera = static_cast<std::size_t>(std::stoi(r[0]));
+    const auto set = std::stoull(r[static_cast<std::size_t>(frames.column("set"))]);
+    raw[camera][set] = std::stod(r[static_cast<std::size_t>(frames.column("hw_timestamp"))]);
+    if (camera == 0) set_of.push_back(set);
+  }
+  REQUIRE(raw[0].size() == raw[1].size());
+  // A row's time is the mean of its set's cameras' times less their zeros.
+  std::map<std::size_t, double> time_of;  // by position
+  std::map<std::uint64_t, std::size_t> position_of;
+  for (std::size_t p = 0; p < set_of.size(); ++p) position_of[set_of[p]] = p;
+  for (const auto& r : orig.rows) {
+    const auto set = static_cast<std::uint64_t>(std::stoull(r[static_cast<std::size_t>(fn)]));
+    REQUIRE(raw[0].count(set) == 1);
+    REQUIRE(raw[1].count(set) == 1);
+    const double expected = ((raw[0].at(set) - cameras[0]["hw_timestamp_zero"].get<double>()) + (raw[1].at(set) - cameras[1]["hw_timestamp_zero"].get<double>())) / 2;
+    CHECK(std::stod(r[static_cast<std::size_t>(tm)]) == Catch::Approx(expected).margin(2e-6));
+    time_of[position_of.at(set)] = std::stod(r[static_cast<std::size_t>(tm)]);
+  }
+  REQUIRE(time_of.size() > 60);
+
+  // Played again, and after a seek: the same set times (the zero is the recording's, not the first set played).
+  Tracker t;
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  int checked = 0;
+  for (const std::size_t want : {std::size_t{30}, set_of.size() - 5, std::size_t{3}}) {
+    auto at = time_of.lower_bound(want);  // this position or the next one that has a row
+    REQUIRE(at != time_of.end());
+    t.commands().invoke("playback.seek", {{"position", static_cast<std::int64_t>(at->first)}});
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->info.source_position == static_cast<std::int64_t>(at->first);
+    }, 5.0));
+    CHECK(t.latest_sample()->info.time == Catch::Approx(at->second).margin(2e-6));
+    ++checked;
+  }
+  CHECK(checked == 3);
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("a recording in which the recorder dropped a set still joins frames, samples and events by their set, and replays right (D544)",
+          "[realtime]") {
+  const fs::path data = temp_folder("pb-dropped");
+  const std::string folder = record_session(data);
+  const std::string name = session_name(folder);
+  const fs::path dir = folder;
+  const auto original = read_recorded_session(folder);
+  std::int64_t on_at = -1;
+  for (const auto& e : original.events) {
+    if (e.event.message == "stimulus on") on_at = e.position;
+  }
+  const Table orig_samples = read_tsv(dir / (name + "_samples.tsv"));
+  const Table orig_frames = read_tsv(dir / (name + "_frames.tsv"));
+  REQUIRE(on_at > 5);
+  const std::size_t sets = [&] {
+    std::size_t n = 0;
+    for (const auto& r : orig_frames.rows) n += r[0] == "0" ? 1 : 0;
+    return n;
+  }();
+  // What a set the recorder dropped leaves: the numbers went on counting, and no rows of it. Set number k is gone, so every set after it
+  // is one number higher in the frames' `set`, the samples' and events' `frame_number` and the log's `frame` (its position is the same).
+  const std::uint64_t gone = 40;
+  REQUIRE(sets > gone + 20);
+  auto bump = [&](std::uint64_t number) { return number >= gone ? number + 1 : number; };
+  auto rewrite = [&](const fs::path& file, const std::function<std::string(const std::string&)>& line) {
+    std::ifstream in(file);
+    std::vector<std::string> lines;
+    for (std::string l; std::getline(in, l);) lines.push_back(line(l));
+    in.close();
+    std::ofstream out(file, std::ios::trunc);
+    for (const auto& l : lines) out << l << '\n';
+  };
+  rewrite(dir / (name + "_frames.tsv"), [&](const std::string& l) {
+    auto cells = split(l);
+    if (cells.size() < 13 || cells[12] == "set") return l;
+    cells[12] = std::to_string(bump(std::stoull(cells[12])));
+    std::string out;
+    for (std::size_t i = 0; i < cells.size(); ++i) out += (i ? "\t" : "") + cells[i];
+    return out;
+  });
+  rewrite(dir / (name + "_samples.tsv"), [&](const std::string& l) {
+    if (l.rfind("frame_number", 0) == 0) return l;
+    const auto tab = l.find('\t');
+    return std::to_string(bump(std::stoull(l.substr(0, tab)))) + l.substr(tab);
+  });
+  rewrite(dir / (name + "_log.jsonl"), [&](const std::string& l) {
+    Json j = Json::parse(l);
+    if (j.contains("frame")) j["frame"] = bump(j["frame"].get<std::uint64_t>());
+    return j.dump();
+  });
+
+  // A recorded event is placed at its set's position, through the frames' `set`: the same place as before, not one on.
+  const auto session = read_recorded_session(folder);
+  std::int64_t now_at = -1;
+  for (const auto& e : session.events) {
+    if (e.event.message == "stimulus on") now_at = e.position;
+  }
+  CHECK(now_at == on_at);
+
+  // Played, and after a seek past the gap: each position's sample is its set's row, found by the number.
+  const Table samples = read_tsv(dir / (name + "_samples.tsv"));
+  const Table frames = read_tsv(dir / (name + "_frames.tsv"));
+  std::vector<std::uint64_t> set_of;  // camera 0's rows: the set of each position
+  for (const auto& r : frames.rows) {
+    if (r[0] == "0") set_of.push_back(std::stoull(r[static_cast<std::size_t>(frames.column("set"))]));
+  }
+  REQUIRE(set_of.size() == sets);
+  CHECK(set_of[gone - 1] == gone - 1);
+  CHECK(set_of[gone] == gone + 1);  // no row of set 40
+  std::map<std::uint64_t, double> time_of;
+  for (const auto& r : samples.rows) time_of[std::stoull(r[static_cast<std::size_t>(samples.column("frame_number"))])] = std::stod(r[static_cast<std::size_t>(samples.column("time"))]);
+  Tracker t;
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  int checked = 0;
+  for (const std::size_t want : {static_cast<std::size_t>(gone - 3), static_cast<std::size_t>(gone + 5), sets - 4}) {
+    std::size_t p = want;
+    while (p < sets && !time_of.count(set_of[p])) ++p;  // a position whose set has a row (the live path skipped some)
+    REQUIRE(p < sets);
+    t.commands().invoke("playback.seek", {{"position", static_cast<std::int64_t>(p)}});
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->info.source_position == static_cast<std::int64_t>(p);
+    }, 5.0));
+    CHECK(t.latest_sample()->info.time == Catch::Approx(time_of.at(set_of[p])).margin(2e-6));
+    ++checked;
+  }
+  CHECK(checked == 3);
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
 TEST_CASE("the traces follow the file: each row its time in it, a pause adds none, a seek moves it", "[realtime]") {
   const fs::path data = temp_folder("pb-traces");
   const std::string folder = record_session(data);
   Tracker t;
   t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 100000).t.size() > 30; }, 5.0 * time_scale()));
+  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 100000).time.size() > 30; }, 5.0 * time_scale()));
   t.commands().invoke("playback.pause");
   std::this_thread::sleep_for(std::chrono::milliseconds(100));  // the frame in flight lands
   const Traces before = t.trace_since(-1e300, 100000);
-  REQUIRE(before.file_t.size() == before.t.size());
+  REQUIRE(before.file_t.size() == before.time.size());
   for (double f : before.file_t) REQUIRE(std::isfinite(f));  // live cameras' rows have none
-  REQUIRE(before.position.size() == before.t.size());
+  // A file's time is its camera's: a row's frame time is its time in the file.
+  REQUIRE(before.time.size() == before.file_t.size());
+  for (std::size_t i = 0; i < before.time.size(); ++i) CHECK(before.time[i] == before.file_t[i]);
+  REQUIRE(before.position.size() == before.time.size());
   for (std::size_t i = 1; i < before.file_t.size(); ++i) {
     CHECK(before.file_t[i] > before.file_t[i - 1]);
     CHECK(before.position[i] > before.position[i - 1]);  // each row's frame: where the Monitor breaks its lines
@@ -636,7 +796,7 @@ TEST_CASE("the traces follow the file: each row its time in it, a pause adds non
   // added, and nothing before it is lost (UI-SPEC 6.1: the Monitor holds still).
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const Traces paused = t.trace_since(-1e300, 100000);
-  CHECK(paused.t.size() == before.t.size());
+  CHECK(paused.time.size() == before.time.size());
   CHECK(paused.file_t.back() == before.file_t.back());
   // A seek back: the newest row is that frame's, earlier in the file.
   t.commands().invoke("playback.seek", {{"position", 2}});
@@ -990,15 +1150,18 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   // the recorded frame number (in playback the frames are numbered afresh). Positions whose frame
   // has a row: one the live path skipped while recording has none, and gives not measured (SPEC 16.2).
   const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
-  std::vector<std::string> numbers;  // camera 0's recorded frame numbers: the positions
+  std::vector<std::string> numbers;  // camera 0's own recorded frame numbers, by position
+  std::vector<std::string> set_numbers;  // and each position's frame set (the samples' frame_number): found through `set`, not the place
   for (const auto& r : frames.rows) {
-    if (r[0] == "0") numbers.push_back(r[static_cast<std::size_t>(frames.column("frame_number"))]);
+    if (r[0] != "0") continue;
+    numbers.push_back(r[static_cast<std::size_t>(frames.column("frame_number"))]);
+    set_numbers.push_back(r[static_cast<std::size_t>(frames.column("set"))]);
   }
   REQUIRE(numbers.size() > 60);
   std::set<std::string> with_row;
   for (const auto& row : orig.rows) with_row.insert(row[static_cast<std::size_t>(fn)]);
   auto with_a_row = [&](std::int64_t p) {  // this position or the next one whose frame has a row
-    while (static_cast<std::size_t>(p) < numbers.size() && !with_row.count(numbers[static_cast<std::size_t>(p)])) ++p;
+    while (static_cast<std::size_t>(p) < numbers.size() && !with_row.count(set_numbers[static_cast<std::size_t>(p)])) ++p;  // a row's frame_number is its set
     REQUIRE(static_cast<std::size_t>(p) < numbers.size());
     return p;
   };
@@ -1061,17 +1224,21 @@ TEST_CASE("a recording's rows are its own frame sets: one still being processed 
   // Every row is a frame the recording has, so reprocessing makes it again (SPEC 16.5).
   const Table samples = read_tsv(fs::path(folder) / "in_flight_samples.tsv");
   const Table frames = read_tsv(fs::path(folder) / "in_flight_frames.tsv");
-  std::set<std::string> recorded;
+  std::set<std::string> recorded;  // camera 0's own frame numbers in it
+  std::size_t sets = 0;
   for (const auto& r : frames.rows) {
-    if (r[0] == "0") recorded.insert(r[static_cast<std::size_t>(frames.column("frame_number"))]);
+    if (r[0] == "0") {
+      recorded.insert(r[static_cast<std::size_t>(frames.column("frame_number"))]);
+      ++sets;
+    }
   }
   REQUIRE_FALSE(recorded.count(std::to_string(source.held_frame_.load())));  // its images aren't in it
   const int fn = samples.column("frame_number");
   REQUIRE(fn >= 0);
   REQUIRE(samples.rows.size() > 50);
   for (const auto& r : samples.rows) {
-    INFO("the row of frame " << r[static_cast<std::size_t>(fn)]);
-    REQUIRE(recorded.count(r[static_cast<std::size_t>(fn)]));
+    INFO("the row of frame set " << r[static_cast<std::size_t>(fn)]);
+    REQUIRE(std::stoull(r[static_cast<std::size_t>(fn)]) < sets);  // a frame set the recording has
   }
   remove_folder(data);
 }

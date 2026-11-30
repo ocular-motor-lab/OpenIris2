@@ -55,7 +55,7 @@ struct Run {
     SampleRef r = pool->acquire();
     REQUIRE(r);
     SampleBlock& b = *r.writable();
-    b.info.hw_timestamp = t;
+    b.info.time = t;
     b.info.frame_number = static_cast<std::uint64_t>(std::llround(t * 1000));
     b.info.discontinuity = jump;
     b.info.views[0].tracked = true;

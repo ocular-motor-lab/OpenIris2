@@ -108,7 +108,7 @@ class TargetsRun : public CalibrationRun {
   void frame(const RunFrame& f) override {
     // The targets' timing in the samples' own time (a camera's clock; the host's without one): the
     // subject's, whatever the pace the frames are processed at.
-    const double t = sample_time(f.sample->info);
+    const double t = f.sample->info.time;
     const bool shown = core_.target_shown();  // a headset's display may still be opening
     int show = -1;
     bool began = false, ended_collecting = false;
@@ -335,8 +335,8 @@ class StretchRun : public CalibrationRun {
       last_frame_ = f.sample->info.frame_number;
     }
     if (pos > position_) position_ = pos;
-    const bool timed_out = samples_.size() > 1 && sample_time(samples_.back().sample->info) -
-                                                          sample_time(samples_.front().sample->info) >= kStretchSeconds;
+    const bool timed_out = samples_.size() > 1 && samples_.back().sample->info.time -
+                                                          samples_.front().sample->info.time >= kStretchSeconds;
     if (pos >= last_ || timed_out || samples_.size() >= samples_.capacity()) done_ = true;
   }
   void ended() override {
@@ -475,8 +475,8 @@ class FixationsRun : public CalibrationRun {
         samples_.push_back({0, Target{}, std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample)), Json()});
       }
       if (pos > position_) position_ = pos;
-      const bool timed_out = samples_.size() > 1 && sample_time(samples_.back().sample->info) -
-                                                            sample_time(samples_.front().sample->info) >= kFixationSeconds;
+      const bool timed_out = samples_.size() > 1 && samples_.back().sample->info.time -
+                                                            samples_.front().sample->info.time >= kFixationSeconds;
       if (pos < last_ && !timed_out && samples_.size() < samples_.capacity()) return;
       found_what = find_locked();
     }

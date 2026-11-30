@@ -885,7 +885,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
     std::vector<double> th(n, kNaN), tv(n, kNaN), t(n, kNaN);
     for (std::size_t i = 0; i < n; ++i) {
       const SampleBlock& b = *samples[i].sample;
-      t[i] = b.info.hw_timestamp;
+      t[i] = b.info.time;
       if (g < 2) {
         const auto r = b.get(reference_, g);
         if (!r.good()) continue;

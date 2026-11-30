@@ -2,8 +2,8 @@
 
 OpenIris 2 offers four channels (spec 14.2). The user interface and `openiris2-serve` start all of
 them; settings `remote.*` turn them on and off and choose the address. `openiris2-serve` reads them
-after the profile it's given (`--profile`); its `--port` and `--bind` take precedence, and it always
-opens JSON-RPC.
+after the profile it's given (`--profile`); its `--port`, `--bind` and `--shm` take precedence, and it
+always opens JSON-RPC.
 
 | Channel | Use | Default |
 |---|---|---|
@@ -82,13 +82,17 @@ main ones:
 | `plugins.set` | `name`, `on`: turn a plugin on or off on the engine's computer, while idle (not one the profile uses) |
 | `rig.reset` | `camera`: forget what's kept on the engine's computer for a camera's rig (its lens and place, the settings `rig.camera<N>.*`); without it, for what the cameras share (`rig.eye_distance`, `rig.lights`, `rig.lights_fixed_to`): the source's again, or the defaults |
 | `rig.preview` | `camera`, `width` (320): what that camera would see of a typical subject's eyes with the rig as it is: `width`, `height`, `pixels` (base64, 8-bit gray), `by`; drawn by a plugin that simulates eyes |
-| `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "file_t": [...], "position": [...], "columns": {name: [...]}}`, null where nothing was measured; `file_t` and `position`, while a file plays, each row's time and frame in it (null and -1 for live cameras). Kept: live, about 10 s; a file, 40 s of it either side of the frame shown, whenever processed (rows in the order they arrived) |
-| `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them: a log entry has no `type` and its `source` is the log's category (`mark`, `state`, `model`…); what a component found has a `type` and its name as `source` |
+| `traces.recent` | `seconds` (the last seconds of the set time, from the newest row back: what a plot draws) or `since` (a frame set's number: the rows of the sets after it, to ask for what is new; default all; one beyond the newest is a run that started again: all), `max_points`, `columns`: the traces the Monitor plots, `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {name: [...]}}`, null where nothing was measured; `time`, each row's set time in seconds from the source's first set (the real time of the measurement: a plot draws by it, 0 being the newest row's) and `frame_number`, its frame set's number (the key for `since`); `file_t` and `position`, while a file plays, each row's time and frame in it (null and -1 for live cameras). Kept: live, about 10 s; a file, 40 s of it either side of the frame shown, whenever processed (rows in the order they arrived) |
+| `events.recent` | `since` (engine `host_time`): the recent events (the last 500), as `event` notifications give them: a log entry has no `type` and its `source` is the log's category (`mark`, `state`, `model`…); what a component found has a `type` and its name as `source` |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
 `recording_started`, the recorder's counters), playback of files and recordings (`playback`,
 `seekable`, `paused`, `position`, `frame_count`), the programs connected (`clients`) and the
-engine's clock (`now`, seconds): every time in samples, events and the status is on that clock.
+engine's clock (`now`, seconds: `host_time`, for debugging: the status's and events' `host_time` are on it) and `clock`, the engine's clock
+against the set time (null before the first set): `{"offset", "rate"}`, so that `host = time + offset + rate * time`. The data's time is the set
+time (SPEC 9.5): the samples', events' and traces' `time`, which a program with a clock of its own converts by `clock`. It is a line fitted through
+the least delayed of the recent sets' arrival against their time (arrival only ever lags, so the bursts leave it alone), and it follows a camera
+clock that drifts against the engine's.
 
 **Playback and reprocessing are local only** (SPEC 16.6): `playback.videos`, `playback.open`,
 `playback.close`, `playback.play`, `.pause`, `.seek`, `.step` and `processing.run` aren't listed
@@ -124,15 +128,17 @@ allowed while idle"*). A request without `id` is a notification: it runs, with n
 After `remote.subscribe`:
 
 ```
-← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.3, "happened": 12.3, "frame": 4567, "source": "state", "type": "", "message": "tracking", "data": null}}
-← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "events.saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "both", "onset_t": 4.5682, "speed_deg_s": 135.1}}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"host_time": 12.3, "time": 4.561, "frame": 4567, "clock": {"offset": 7.738, "rate": -0.00005}, "source": "state", "type": "", "message": "tracking", "data": null}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"host_time": 12.31, "time": 4.5682, "frame": 4570, "clock": {"offset": 7.738, "rate": -0.00005}, "source": "events.saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "both", "speed_deg_s": 135.1}}}
 ← {"jsonrpc": "2.0", "method": "sample", "params": { …sample… }}
 ```
 
 Events include commands, settings edits, and state changes (`source: "state"`), and the analysis
-components' events with their `type` and fields (`data`). `time` is when an event was decided,
-`happened` when it happened (both on the engine's own clock, `host_time`): a saccade's start is dated back to its onset,
-which `data.onset_t` has on the camera's clock (`hw_timestamp`). Every
+components' events with their `type` and fields (`data`). `time` is when an event happened, in the set time (the samples' `time`:
+a saccade's start is dated back to its onset; a message or a mark made by a program, the newest sample's time), `frame` the frame set
+it was at (the samples' `frame_number`), and `host_time` when the engine logged or decided it, on its own clock (debugging).
+`clock` is the engine's clock against the set time (null before the first set, the same as `status`'s): a program that lines
+events up with its own clock converts `time` by it: `host = time + clock.offset + clock.rate * time`. Every
 start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
 
 With `settings: true`, every change of a setting's value, whoever made it:
@@ -172,12 +178,12 @@ With `status: 4`, the `status` command's reply as a `status` notification four t
 
 One flat JSON object per sample, keyed like the recording's samples file
 ([file-formats.md](file-formats.md#samples-_samplestsv)): timing, then each output's status and
-fields, named from the output's ID. `null` for values not measured. `hw_timestamp` is the camera's own clock (s) and
-`host_time` the engine's own (s since the program started: [SPEC 9.5](spec/SPEC.md#95-clocks)).
+fields, named from the output's ID. `null` for values not measured. `time` is the set's time (s from the source's first set: the
+mean of the cameras' own times, [SPEC 9.5](spec/SPEC.md#95-clocks)) and `frame_number` the set's number.
 
 ```json
-{"frame_number": 4567, "source_position": -1, "hw_timestamp": 4.567000, "host_time": 1234.567800,
- "latency": 0.000180, "settings_version": 71,
+{"frame_number": 4567, "time": 4.567000,
+ "latency": 0.000180,
  "left_pupil_center_status": "good", "left_pupil_center_quality": 0.969,
  "left_pupil_center_x": 160.2500, "left_pupil_center_y": 120.7500,
  "right_pupil_center_status": "good", …,
@@ -325,6 +331,12 @@ attaches again, as after any restart. While another tracker is running with the 
 second one runs without shared memory and says so (`openiris2-serve` when it starts, the app in
 its list of remote channels).
 
+Two engines on one computer (a test engine beside the app, one engine for each rig) each need a name
+of their own: `openiris2-serve --port 9011 --shm rig2_samples`, and a program reading that engine
+passes the same name (`SharedMemorySamples("rig2_samples")` in Python, `oi2_shm_open(&shm, "rig2_samples")`
+in C, `openiris2-lsl --shm rig2_samples`). The app's name is `openiris2_samples`, as set by the engine's
+default; it has no flag, so the app takes the default and the engines beside it take the others.
+
 ## Lab Streaming Layer
 
 `openiris2-lsl` publishes a running OpenIris 2's data as two LSL streams:
@@ -334,8 +346,9 @@ its list of remote channels).
 | `OpenIris2` | `Gaze` | one per shared-memory field, labeled like the samples file's columns (`frame_number`, `left_pupil_center_x`…; NaN when not measured); made again when the fields change |
 | `OpenIris2-Events` | `Markers` | 1 string: events (`source: message`) |
 
-Timestamps are on LSL's clock, from each sample's arrival time, so LSL can align them with other
-streams. It's a separate program that reads the shared-memory channel and subscribes to events
+Timestamps are on LSL's clock: each sample's `time` (set time) and each event's `time`, converted to the engine's clock by the fit of
+it against the set time (`clock`, asked of `status` once a second and given with each event), so LSL can align them with other
+streams. Before the first set is known, a sample or an event is stamped when it was read. It's a separate program that reads the shared-memory channel and subscribes to events
 over JSON-RPC: liblsl carries its own copy of the networking library OpenIris 2 uses, and the two
 can't share one program. LSL is for logging and synchronization; for gaze-contingent control, use
 shared memory or UDP.

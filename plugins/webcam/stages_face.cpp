@@ -590,7 +590,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     s.min_score = settings.get(min_score_);
     s.fov = settings.get(fov_);
     s.smooth = false;  // the eye squares are webcam.eyes.mediapipe's, with their own smoothing
-    const FaceFinding found = engine_->track(image, f.info().hw_timestamp, f.info().frame_number, s);
+    const FaceFinding found = engine_->track(image, set.time, f.info().frame_number, s);
 
     // Results in full-sensor coordinates: the frame's ROI offset.
     const double ox = f.info().roi.x, oy = f.info().roi.y;
@@ -677,7 +677,7 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
       const Point& p = lm->points.points[static_cast<std::size_t>(i)];
       return Point2{p.x, p.y};
     };
-    const double t = set.frame(cam)->info().hw_timestamp;
+    const double t = set.time;  // the set's time: what the eye squares are smoothed over
     const bool smooth = settings.get(smooth_);
     // Without mirroring, the subject's right eye is on the left of the image.
     const std::array<RotatedSquare, 2> squares = {eyes_[0].update(at(kLeftEyeInner), at(kLeftEyeOuter), t, fresh_, smooth),

@@ -758,6 +758,14 @@ For running the experiment. The traces are large; the cameras are small.
 - One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
   labeled once under the bottom panel; that panel is taller by it, so every plot is the same
   height.
+- **The lines are drawn in the set's time, never by when rows arrived** (`time` of the traces,
+  [ENGINE-SPEC 5.10](ENGINE-SPEC.md#510-history-and-the-rest)): the set time, the mean of the cameras' own times from the source's
+  first set ([SPEC 9.5](SPEC.md#95-clocks)), is the real time of a measurement, the same for both eyes; frames arrive in bursts
+  when the computer is busy, and a line drawn by arrival is a staircase for a smooth movement on a fast source. 0 is the newest row's
+  and the window the seconds before it (a camera that stops freezes the plot, as a pause does a file's); a row with no time is not
+  drawn. Velocity is the speed between frames over the time between them. Saccades and blinks are drawn from their
+  events' `time` (start to end), and events from other programs at theirs (the newest sample's time when they came). The web
+  client's Monitor draws the same way. [D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)
 - **Playing a file, the panels follow the file, not the clock:** 0 is the
   frame shown and the window is the seconds of the file before it. Paused, the plot holds still
   (a setting changed shows on that frame); a seek or the playback bar moves it with the position,

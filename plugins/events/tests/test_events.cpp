@@ -71,15 +71,15 @@ struct Run {
     for (int i = 0; i < static_cast<int>(seconds * 1000); ++i) {
       auto s = SampleBlock::make(layout);
       s->info.frame_number = static_cast<std::uint64_t>(i);
-      s->info.hw_timestamp = i / 1000.0;
-      s->info.times.arrival = s->info.hw_timestamp;
+      s->info.sequence = static_cast<std::uint64_t>(i);  // the frame set's number: what an event says it was found on
+      s->info.time = i / 1000.0;
       double h = 0, v = 0;
       for (Eye e : kEyes) {
         const int view_index = layout->view_of(e);
         auto& view = s->info.views[static_cast<std::size_t>(view_index)];
         view.tracked = true;
-        view.hw_timestamp = s->info.hw_timestamp;
-        const auto t = synthetic_truth(e, s->info.hw_timestamp, p);
+        view.hw_timestamp = s->info.time;
+        const auto t = synthetic_truth(e, s->info.time, p);
         const double x = t.centroid_x + noise_px * rnd(), y = t.centroid_y + noise_px * rnd();
         s->set(center, view_index, {.center = {x, y}}, Status::Good);
         const auto [eh, ev] = gaze_of(e, x, y, p);
@@ -123,7 +123,7 @@ TEST_CASE("saccade detection finds the synthetic saccades, on time, without fals
   for (const auto& e : events) {
     if (e.type == "saccade_start") {
       REQUIRE(e.data["eye"] == "both");
-      onsets.push_back(e.data["onset_t"].get<double>());
+      onsets.push_back(e.time);
     }
   }
   for (int k = 1; k < 20; ++k) {
@@ -156,7 +156,7 @@ TEST_CASE("blink detection reports blinks longer than the minimum, with their du
   run.synthetic(2.0, p);
   // A 100 ms blink at 0.5 s, and a 5 ms dropout (noise) at 1.2 s.
   for (auto& s : run.samples) {
-    const double t = s->info.hw_timestamp;
+    const double t = s->info.time;
     if ((t >= 0.5 && t < 0.6) || (t >= 1.2 && t < 1.205)) {
       for (Eye e : kEyes) s->write(run.center, run.layout->view_of(e), Status::NoPupil);
     }
@@ -177,14 +177,14 @@ TEST_CASE("blink detection reports blinks longer than the minimum, with their du
 TEST_CASE("analysis events are dated when they happened, not when they were decided") {
   SyntheticParams p;
   Run run({"events.saccades.velocity"});
-  run.synthetic(3.0, p);  // here the host clock is the camera's: arrival = hw_timestamp
+  run.synthetic(3.0, p);
   int starts = 0;
   for (const auto& e : run.analyze()) {
     if (e.type != "saccade_start") continue;
     ++starts;
-    // Decided a few ms in, dated back to the onset.
-    REQUIRE(std::abs(e.time - e.data["onset_t"].get<double>()) < 1e-9);
+    // Decided a few ms in (the frame set's number is its millisecond), dated back to the onset, in the set time.
     REQUIRE(e.time < static_cast<double>(e.frame_number) / 1000.0);
+    REQUIRE_FALSE(e.data.contains("onset_t"));  // `time` is the onset
   }
   REQUIRE(starts >= 4);
 }
@@ -196,7 +196,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
     run.synthetic(1.0, p);
     // The gaze lost partway through the saccade at 0.6 s, after its start was announced.
     for (auto& s : run.samples) {
-      const double t = s->info.hw_timestamp;
+      const double t = s->info.time;
       if (t >= 0.612 && t < 0.640) run.lose_gaze(*s);
     }
     int open = 0;
@@ -219,7 +219,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
     Run run({"events.blinks.status"});
     run.synthetic(3.0, p);
     for (auto& s : run.samples) {
-      const double t = s->info.hw_timestamp;
+      const double t = s->info.time;
       if (t >= 0.5 && t < 2.0) {
         for (Eye e : kEyes) s->write(run.center, run.layout->view_of(e), Status::NoPupil);
       }
@@ -243,7 +243,7 @@ TEST_CASE("every saccade or blink that started ends, and says why when it was cu
     Run run({"events.saccades.velocity", "events.blinks.status"});
     run.synthetic(0.62, p);  // stops in the middle of the saccade at 0.6 s
     for (auto& s : run.samples) {
-      if (s->info.hw_timestamp >= 0.3) {  // and the right pupil lost since 0.3 s: a blink going on
+      if (s->info.time >= 0.3) {  // and the right pupil lost since 0.3 s: a blink going on
         s->write(run.center, run.layout->view_of(Eye::Right), Status::NoPupil);
       }
     }

@@ -314,7 +314,7 @@ TEST_CASE("lookahead: the windows before and after a sample, and where they're c
   ring.reserve(32);
   for (int i = 0; i < 10; ++i) {  // 100 Hz
     SampleRef r = pool.acquire();
-    r.writable()->info.hw_timestamp = i * 0.010;
+    r.writable()->info.time = i * 0.010;
     r.writable()->write(out, 0, Status::Good).diameter = i;
     ring.push(r);
   }
@@ -373,7 +373,7 @@ TEST_CASE("lookahead: each step runs at its delay, and each consumer gets the sa
     SampleRef r = pool.acquire();
     SampleBlock& b = *r.writable();
     b.info.frame_number = static_cast<std::uint64_t>(i);
-    b.info.hw_timestamp = i / 1000.0;
+    b.info.time = i / 1000.0;
     b.info.views[0].tracked = true;
     ViewInfo info = b.info.views[0];
     const EyeImage image{nullptr, Eye::Left, {}, {}};

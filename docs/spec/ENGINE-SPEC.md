@@ -371,9 +371,21 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
   offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
-  - **`traces.recent {since, max_points}`** returns that history:
-    `{"t": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
-    like `trace_since`. A remote interface calls it when it connects.
+  - **`traces.recent {seconds | since, max_points}`** returns that history:
+    `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
+    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `since` the
+    rows of the frame sets after a number, for a client that mirrors the history and asks for what is new (the remote client does,
+    every 100 ms). A remote interface calls it when it connects.
+  - **A plot draws by the set time, never by arrival** ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)). The set time (`time`, [SPEC 9.5](SPEC.md#95-clocks): the mean
+    of the cameras' own times from the source's first set) is the real time of a measurement, for both eyes: each row has its
+    sample's (`SampleInfo::time`), and the Monitor's axis is in it, 0 being the newest row's and the window the seconds of it
+    before it (`trace_last`: from the newest back while the times go back by at most that and do not turn). There is no offset to the
+    engine's clock for the lines. When a row arrived is not kept in the traces (it is in `_frames.tsv`, for debugging): a row is
+    keyed by its frame set's number (`frame_number`), increasing within a run, which is what a mirroring client asks for new rows by
+    (`since`; one beyond the newest is a run that started again: all the rows). A row with no time (NaN, null) is not drawn.
+  - **The events the Monitor draws go on the same axis:** every event carries its `time` in the set time (a saccade's onset, a mark
+    from another program the newest sample's time when it came), so a saccade or blink is drawn from its start's `time` to its end's,
+    and a tick at its `time`; the Monitor places nothing by arrival.
   - **A file playing** (SPEC 16): each row also has its frame's time in the file (`file_t`, the
     frame's timestamp; null for live cameras) and its frame (`position`, -1 live), and a frame processed again (paused: the frame shown
     is processed over and over) takes its row's place with its new numbers instead of adding rows,
@@ -490,7 +502,7 @@ class Client {
   // client has none.
   [[nodiscard]] virtual std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step,
                                                                       const std::string& id) = 0;
-  [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) const = 0;  // the panels' columns
+  [[nodiscard]] virtual Traces trace_last(double seconds, std::size_t max_points) const = 0;  // the panels' columns, the last seconds of the set time
   [[nodiscard]] virtual std::vector<Event> recent_events() const = 0;
   [[nodiscard]] virtual double now() const = 0;  // the engine's clock (7.2)
 
@@ -587,8 +599,8 @@ The local client holds the engine and reads the tracker directly underneath:
   line. [D446](../decisions/446-the-client-is-a-library-of-its-own.md)
 - **The engine object** lives with the channels (`src/remote`, [7.1](#71-the-engine-object)).
 - The app stays one program that can do both: it contains the whole tracker, OpenCV and FFmpeg
-  included, also when it only connects to an engine elsewhere. A lighter app for that case alone is
-  **[open]** ([13](#13-open-questions)).
+  included, also when it only connects to an engine elsewhere. A computer that only connects uses the
+  web client (`clients/web`), which installs nothing of the tracker. [D551](../decisions/551-the-remote-only-interface-is-the-web-client.md)
 
 ## 7. Who owns what
 
@@ -602,20 +614,22 @@ however many engines it runs. [D447](../decisions/447-an-engine-object-owns-the-
 
 - The app creates one when it runs its own engine, and none when it connects to another.
 - `openiris2-serve` is `main()`, an `Engine` and a wait. It declares the remote settings, so its
-  channels follow the settings and the profile it loads, as the app's do; `--port` and `--bind`
-  take precedence, and JSON-RPC is always on (it's the only way in). A channel that can't open is
+  channels follow the settings and the profile it loads, as the app's do; `--port`, `--bind` and
+  `--shm` (the shared-memory name) take precedence, and JSON-RPC is always on (it's the only way in). A channel that can't open is
   reported and the others open: only JSON-RPC failing stops it.
 - The channels read their settings when the engine opens them (`start_channels`), after a profile
   given on the command line ("after restart" in the Settings window). The app opens them before
   the last profile loads, so for it they are the defaults.
 - Several engines in one process stay possible ([SPEC 7.5](SPEC.md#75-no-global-state)): each has
-  its own tracker; only one can hold the default ports and the shared memory name.
+  its own tracker; only one can hold the default port and the shared-memory name, so a second takes
+  a port and a name of its own (`openiris2-serve --port P --shm NAME`; it runs without shared memory
+  and says so if the name is taken). [D550](../decisions/550-a-second-engine-on-one-computer-takes-a-shared-memory-name-of-its-own.md)
 
 ### 7.2 The clock
 
 - `oi::now()` is per process (seconds since the process started). **Every time in the protocol is the
   engine's:** samples' `host_time`,
-  events' `time` and `happened`, `status` `now` and `recording_started`, calibration phases.
+  events' `host_time`, `status` `now` and `recording_started`, calibration phases.
   [D448](../decisions/448-every-time-in-the-protocol-is-the-engines.md)
 - The interface uses `client.now()` when it compares with engine times (the traces' window, the
   recording timer, the calibration target's animation), and its own clock only for itself (how long a
@@ -778,12 +792,8 @@ The decisions of this section are in the log: [D352](../decisions/352-the-tracke
 1. **Interface choices in profiles, later.** For now `ui.*` settings stay in profiles. To revisit:
    should they become preferences of each computer, so two interfaces on one engine can each show
    the eyes their own way?
-2. **A lighter app for remote use only.** The app contains the whole tracker, with OpenCV (image
-   processing) and FFmpeg (video), even on a computer that only connects to an engine elsewhere:
-   a bigger program to install, and those libraries must build there. An app without them would
-   need what the interface shares with the engine (frames, samples, settings, events) moved into a
-   small library of its own. Kept open: the design doesn't depend on it, and the split can come at
-   any step.
+2. *(Settled, the number is kept: the remote-only interface is the web client,
+   [D551](../decisions/551-the-remote-only-interface-is-the-web-client.md).)*
 3. **The presenters' messages:** how a presenter registers its screens, how the engine asks it to
    show a target, how it reports the time a target appeared, and how a separate program leads
    ([5.11](#511-calibration-targets-three-places); [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions),

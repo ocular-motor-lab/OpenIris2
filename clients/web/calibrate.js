@@ -4,7 +4,7 @@
 // this page shows the targets in a window of its own, as a remote interface does (ENGINE-SPEC 5.11).
 // Not in this page: placing the eye model by hand, fitting from eye movements, the fixations of a
 // file, the cameras' calibration.
-import { S, rpc, bus, isIdle, engineNow } from "./state.js";
+import { S, rpc, bus, isIdle } from "./state.js";
 import { h, fmt, css, toast, ask } from "./ui.js";
 import { setImages } from "./images.js";
 import { EyeImage } from "./eyeimage.js";
@@ -209,7 +209,7 @@ const COLUMNS = ["left", "right"].flatMap((e) => [`${e}_gaze_angles_h`, `${e}_ga
 async function fieldLoop() {
   if (S.tab === "calibrate" && !isIdle() && !document.hidden) {
     try {
-      const t = await rpc.call("traces.recent", { since: engineNow() - 0.7, max_points: 80, columns: COLUMNS });
+      const t = await rpc.call("traces.recent", { seconds: 0.7, max_points: 80, columns: COLUMNS });
       for (const [k, h, v] of [["left", "left_gaze_angles_h", "left_gaze_angles_v"], ["right", "right_gaze_angles_h", "right_gaze_angles_v"], ["both", "gaze_conjugate_angles_h", "gaze_conjugate_angles_v"]]) {
         const a = t.columns?.[h] || [], b = t.columns?.[v] || [];
         trail[k] = a.map((x, i) => [x, b[i]]).filter(([x, y]) => x != null && y != null);

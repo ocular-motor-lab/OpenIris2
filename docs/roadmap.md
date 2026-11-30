@@ -135,7 +135,6 @@ Not ordered within a group. When one moves to Next it gets a row above.
   ROI off the sensor is refused rather than cut ([UI-SPEC 13.3](spec/UI-SPEC.md#133-setting-controls)).
 - **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
 - **Camera calibration** (lens and intrinsics) as a tool.
-- **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
 - **Interface choices per computer** rather than in profiles (ENGINE-SPEC 13, question 1).
 
 ### Platforms

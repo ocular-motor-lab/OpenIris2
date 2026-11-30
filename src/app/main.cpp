@@ -9080,8 +9080,8 @@ class App {
       const std::size_t n = names.size() * 2;
       const auto k = static_cast<std::size_t>(std::clamp(signal_shown_, 0, std::max(0, static_cast<int>(names.size()) - 1)));
       // Drawn: the last 0.3 s every frame, as a line; before, evenly thinned to some 20 000 dots.
-      const double recent = client_->now() - 0.3;
       const std::size_t frames = signal_t_.size();
+      const double recent = (frames > 0 ? signal_t_.back() : 0.0) - 0.3;  // in the set time
       const std::size_t stride = std::max<std::size_t>(1, frames / 20000);
       for (int e = 0; e < 2 && n > 0; ++e) {
         for (std::size_t i = 0; i < frames; ++i) {
@@ -9242,14 +9242,14 @@ class App {
 
     ui::begin_card("gazefield", ImGui::GetContentRegionAvail().y);
     ui::card_title("Gaze");
-    // The last 0.4 s of each eye's gaze, from the traces (on the engine's clock).
-    const oi::Traces traces = client_->trace_since(client_->now() - 0.4, 200);
+    // The last 0.4 s of each eye's gaze, from the traces (in the set's time).
+    const oi::Traces traces = client_->trace_last(0.4, 200);
     // Each eye's, and one for both eyes when the calibration gives that (a webcam network's).
     struct TrailPoint {
       float gaze_h[3];
       float gaze_v[3];
     };
-    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN, NAN}, {NAN, NAN, NAN}});
+    std::vector<TrailPoint> trail(traces.time.size(), TrailPoint{{NAN, NAN, NAN}, {NAN, NAN, NAN}});
     static const char* const kH[] = {"left_eye_angles_h", "right_eye_angles_h", "gaze_conjugate_angles_h"};
     static const char* const kV[] = {"left_eye_angles_v", "right_eye_angles_v", "gaze_conjugate_angles_v"};
     for (int e = 0; e < 3; ++e) {
@@ -14132,12 +14132,14 @@ class App {
     if (ImGui::IsItemHovered()) ui::tooltip("How much time the panels show.");
   }
 
-  void collect_events(double t_now, double window, std::vector<Span>& spans, std::vector<Tick>& ticks) {
+  /// The events the traces show, on the traces' own time (the set time; a file's, its own): each event carries its `time` in it. A
+  /// saccade or blink from its start to its end (or, without a start in view, its duration back); a mark from another program as a
+  /// tick. `window` and `now` choose which are recent: `now` is the newest row's time, where a span still going ends.
+  void collect_events(double window, double now, std::vector<Span>& spans, std::vector<Tick>& ticks) {
     const auto events = client_->recent_events();
     std::array<double, 4> open{NAN, NAN, NAN, NAN};  // saccade L, R, blink L, R: start times
     for (const auto& ev : events) {
-      const double when = std::isnan(ev.happened) ? ev.time : ev.happened;
-      if (when < t_now - window - 2) continue;
+      if (!(ev.time >= now - window - 2)) continue;  // not recent (or no time: not placed)
       const bool saccade = ev.type.rfind("saccade_", 0) == 0;
       const bool blink = ev.type.rfind("blink_", 0) == 0;
       if (saccade || blink) {
@@ -14145,11 +14147,11 @@ class App {
         const int eye = ev.data.value("eye", "left") == "right" ? 1 : 0;
         const std::size_t slot = static_cast<std::size_t>((blink ? 2 : 0) + eye);
         if (ev.type.size() > 6 && ev.type.compare(ev.type.size() - 6, 6, "_start") == 0) {
-          open[slot] = when;  // its onset, on the host clock
+          open[slot] = ev.time;  // its onset
         } else {
           // From its start (or, without one in view, its duration back), to when it ended.
-          const double start = !std::isnan(open[slot]) ? open[slot] : when - ev.data.value("duration_s", 0.0);
-          spans.push_back({start, when, blink, eye});
+          const double start = !std::isnan(open[slot]) ? open[slot] : ev.time - ev.data.value("duration_s", 0.0);
+          spans.push_back({start, ev.time, blink, eye});
           open[slot] = NAN;
         }
         continue;
@@ -14157,13 +14159,13 @@ class App {
       // Events from other programs (event.add): ticks. Not the engine's own bookkeeping.
       if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core") continue;
       if (ev.source.find('.') != std::string::npos) continue;  // analysis steps
-      ticks.push_back({when, ev.message});
+      ticks.push_back({ev.time, ev.message});
     }
-    // Still going: up to now. A start whose end never came (the pupil was lost, the video looped)
+    // Still going: up to the newest row. A start whose end never came (the pupil was lost, the video looped)
     // is dropped after a while instead of shading everything after it.
     for (std::size_t i = 0; i < open.size(); ++i) {
       const double max_open = i >= 2 ? 2.0 : 0.5;
-      if (!std::isnan(open[i]) && t_now - open[i] < max_open) spans.push_back({open[i], t_now, i >= 2, static_cast<int>(i % 2)});
+      if (!std::isnan(open[i]) && now - open[i] < max_open) spans.push_back({open[i], now, i >= 2, static_cast<int>(i % 2)});
     }
   }
 
@@ -14173,10 +14175,10 @@ class App {
     const float gap = 16;
 
     // Data.
-    // The traces (ENGINE-SPEC 5.10): the columns the panels plot, on the engine's clock.
-    const double t_now = client_->now();
+    // The traces (ENGINE-SPEC 5.10): the columns the panels plot, in the set's time (the real time of each measurement, SPEC 9.5): 0 is
+    // the newest row's, and the window the seconds before it. When rows arrived is only for debugging.
     const double window = trace_window_;
-    oi::Traces traces = client_->trace_since(t_now - window, 2000);
+    oi::Traces traces = client_->trace_last(window, 2000);
     // A file playing (SPEC 16): the plot follows the file, not the clock. 0 is the frame shown, a
     // pause holds the plot still, a seek moves it with the position; what was processed of the
     // file in the last seconds shows at its place in it, the newest of each frame, and a part not
@@ -14189,11 +14191,11 @@ class App {
     const double f_now = file && std::isfinite(traces.file_now) ? traces.file_now : 0.0;
     // The rows plotted, in order (indexes into the traces; -1: a break in the line), and when each is.
     std::vector<long> rows;
-    std::vector<double> when;  // seconds: arrival, or time in the file
+    std::vector<double> when;  // seconds: each frame's time (the camera's, a file's its own); never when its row arrived
     if (!file) {
-      for (std::size_t i = 0; i < traces.t.size(); ++i) {
+      for (std::size_t i = 0; i < traces.time.size(); ++i) {
         rows.push_back(static_cast<long>(i));
-        when.push_back(traces.t[i]);
+        when.push_back(traces.time[i]);
       }
     } else {
       // A gap wherever frames of the file weren't processed (skipped by a seek, or passed over
@@ -14210,7 +14212,7 @@ class App {
         when.push_back(f);
       }
     }
-    const double now0 = file ? f_now : t_now;
+    const double now0 = file ? f_now : traces.time.empty() ? 0.0 : traces.time.back();  // the newest row's time
     const std::size_t n = rows.size();
     // Rows with a gap (or the end) on both sides: drawn as dots.
     std::vector<bool> lone(n, false);
@@ -14233,22 +14235,6 @@ class App {
       }
       return out;
     };
-    // An event's time (the engine's clock) where the plot has it: as is live; for a file, the time
-    // in the file of the row that arrived nearest to it (NaN: none near).
-    std::vector<std::pair<double, double>> by_arrival;  // a file: (arrival, time in the file), by arrival
-    if (file) {
-      for (std::size_t i = 0; i < traces.t.size(); ++i) by_arrival.emplace_back(traces.t[i], traces.file_t[i]);
-      std::sort(by_arrival.begin(), by_arrival.end());
-    }
-    auto x_of = [&](double host) {
-      if (!file) return host - t_now;
-      if (by_arrival.empty()) return double(NAN);
-      const auto it = std::lower_bound(by_arrival.begin(), by_arrival.end(), std::make_pair(host, -1e300));
-      std::size_t i = static_cast<std::size_t>(it - by_arrival.begin());
-      if (i == by_arrival.size() || (i > 0 && host - by_arrival[i - 1].first < by_arrival[i].first - host)) i = i > 0 ? i - 1 : 0;
-      if (std::abs(by_arrival[i].first - host) > 0.25) return double(NAN);
-      return by_arrival[i].second - f_now;
-    };
     auto per_eye = [&](const char* field) {
       return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
     };
@@ -14268,7 +14254,7 @@ class App {
     auto hidden = [&](const std::string& label) { return hidden_lines.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
-    collect_events(t_now, file ? 10.0 : window, spans, ticks);  // a file: those of the rows kept
+    collect_events(file ? 10.0 : window, now0, spans, ticks);  // a file: those of the rows kept
 
     // Panels.
     auto panels = monitor_panels();
@@ -14539,7 +14525,7 @@ class App {
         ImPlot::PushPlotClipRect();
         for (const auto& sp : spans) {
           if (!eye_shaded[sp.eye == 1 ? 1 : 0]) continue;
-          const double a = x_of(sp.t0), b = x_of(sp.t1);
+          const double a = sp.t0 - now0, b = sp.t1 - now0;
           if (std::isnan(a) || std::isnan(b) || b < a) continue;
           const float x0 = ImPlot::PlotToPixels(a, 0).x;
           const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(b, 0).x);
@@ -14548,7 +14534,7 @@ class App {
           dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), c);
         }
         for (const auto& tk : ticks) {
-          const double at = x_of(tk.t);
+          const double at = tk.t - now0;
           if (std::isnan(at)) continue;
           const float px = ImPlot::PlotToPixels(at, 0).x;
           dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);

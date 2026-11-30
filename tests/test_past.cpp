@@ -31,7 +31,7 @@ SampleLayoutPtr one_output_layout(Settings& settings, Out<out::EyelidsOpening>& 
 SampleRef sample_at(SamplePool& pool, Out<out::EyelidsOpening> out, double t, double value) {
   SampleRef r = pool.acquire();
   REQUIRE(r);
-  r.writable()->info.hw_timestamp = t;
+  r.writable()->info.time = t;
   r.writable()->write(out, 0, Status::Good).upper = value;
   return r;
 }
@@ -135,7 +135,7 @@ class PastProbe : public Stage {
     for (int k = 1; k <= v.past.count(); ++k) {
       const auto earlier = v.past.at(k)->get(out_, v.view);
       if (!earlier.good() || earlier->upper != frame - k) ++wrong_;
-      if (sample_time(v.sample.info) - sample_time(v.past.at(k)->info) > v.past.seconds() + 1e-6) ++wrong_;
+      if (v.sample.info.time - v.past.at(k)->info.time > v.past.seconds() + 1e-6) ++wrong_;
     }
   }
   struct Seen {

@@ -34,6 +34,7 @@
 #include "openiris/calibration_file.hpp"
 #include "openiris/fixations.hpp"
 #include "openiris/calibration_run.hpp"
+#include "openiris/clock.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/log.hpp"
@@ -146,10 +147,15 @@ struct Display {
   std::vector<FrameRef> frames;
 };
 
-/// Live traces (ENGINE-SPEC 5.10): arrival times, and a column of numbers per name, named like the
-/// samples file's columns ("left_pupil_center_x"), NaN where nothing was measured.
+/// Live traces (ENGINE-SPEC 5.10): each row's time and frame set, and a column of numbers per name, named like the samples file's
+/// columns ("left_pupil_center_x"), NaN where nothing was measured.
 struct Traces {
-  std::vector<double> t;  ///< Arrival times (the engine's clock), increasing.
+  /// Each row's time: the set's (SampleInfo::time, SPEC 9.5), in seconds from the source's first set: the real time of the
+  /// measurement and what a plot draws by, 0 being the newest row's. NaN where no camera gave a time (no row is drawn).
+  std::vector<double> time;
+  /// Each row's frame set (its number, the samples' `frame_number`), increasing within a run: the key a client that mirrors the
+  /// traces asks for new rows by. (When a row arrived is not kept: it is for debugging, and in `_frames.tsv`.)
+  std::vector<std::uint64_t> frame_number;
   /// While a file plays (SPEC 16): each row's time in the file (its frame's), so the Monitor
   /// follows the file through pauses and seeks; NaN for live cameras.
   std::vector<double> file_t;
@@ -160,7 +166,7 @@ struct Traces {
   /// trace_of_file: the time in the file of the frame shown (the newest row's); NaN otherwise.
   double file_now = std::numeric_limits<double>::quiet_NaN();
   std::vector<std::string> names;
-  std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
+  std::vector<std::vector<float>> columns;  ///< One per name, as long as time.
   /// A column by name, or nullptr if the traces don't keep it.
   [[nodiscard]] const std::vector<float>* column(const std::string& name) const {
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -174,6 +180,11 @@ struct Traces {
 /// the file before it and after it, whenever it was processed: four times the Monitor's longest
 /// window (the PI, 2026-11-17: "4x that before and after"). Live, the last 10 s.
 inline constexpr double kTraceFileSpanSeconds = 40.0;
+
+/// The first of the rows that hold the last `seconds` of the set time (rows given in the order they arrived, `time(i)` each
+/// one's time): from the newest back, while the times go back by at most `seconds` and don't turn (a camera that started over
+/// ends it). `count` when the newest has no time (NaN).
+std::size_t first_row_of_last(const std::function<double(std::size_t)>& time, std::size_t count, double seconds);
 
 /// The rows of a file's traces around the frame shown (rows given in the order they arrived, the
 /// newest the frame shown, `file_t(i)` each one's time in the file): those within `before` and
@@ -453,8 +464,18 @@ class Tracker {
   /// The newest sample (PLUGINS-SPEC 3.10), shared: empty before the first. Holding it keeps a
   /// block of the pool, so let go of it when done.
   [[nodiscard]] SampleRef latest_sample() const;
-  /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
-  /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
+  /// Where the run's set time starts (SPEC 9.5): each camera's raw time that is 0, and the time of day there.
+  [[nodiscard]] TimeZero time_zero() const;
+  /// The engine's clock against the set time (a fit of the recent sets' arrival): the one conversion for another program's clock.
+  [[nodiscard]] const ClockFit& clock() const { return clock_fit_; }
+  /// The fit as `status` and event notifications give it: {"offset", "rate"} (host = time + offset + rate * time), null before a set.
+  [[nodiscard]] Json clock_json() const;
+  /// The live traces of the last `seconds` of the set time (kept for about 10 s): the rows from the newest back while their times
+  /// go back by at most that and don't start over (a source restarted), at most `max_points` (evenly thinned): the columns the
+  /// Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
+  [[nodiscard]] Traces trace_last(double seconds, std::size_t max_points = 4000) const;
+  /// The live traces of the frame sets after number `since` (all: a very negative one), the same: for a client that mirrors them,
+  /// asking for what's new. A `since` beyond the newest row is a run that started again: all of them.
   [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
   /// A file playing: the traces within `before` and `after` seconds of the frame shown, by time in
   /// the file (file_window_rows), at most `max_points`; `file_now` the frame shown's time.
@@ -677,6 +698,8 @@ class Tracker {
   /// Chooses the trace columns again (the panels or the samples' layout changed); the channels
   /// whose column changed start over.
   void plan_traces();
+  /// The history's rows from `lo` on, thinned (data_mutex_ held): what trace_last and trace_since give.
+  [[nodiscard]] Traces traces_from(std::size_t lo, std::size_t max_points) const;
   void fail(const std::string& message);
   void join_threads();
   // The live side of a run (PLUGINS-SPEC 18): what the steps run on, apart from the hardware and the grab threads.
@@ -785,7 +808,7 @@ class Tracker {
     const Calibration* calibration = nullptr;  // replaced only while idle, and no run then
     SettingsSnapshotPtr settings;
     std::vector<std::string> names;
-    std::vector<double> t;                                  // now(), each frame
+    std::vector<double> t;                                  // the set time, each frame
     std::array<std::vector<double>, kEyeCount> xy;          // names.size() * 2 numbers a frame, each eye
   };
   mutable std::mutex run_signal_mutex_;
@@ -930,18 +953,22 @@ class Tracker {
   std::atomic<std::uint64_t> live_skipped_{0};
   std::atomic<std::uint64_t> analysis_dropped_{0};
   std::atomic<std::uint64_t> ahead_dropped_{0};
-  std::atomic<std::uint64_t> last_frame_number_{0};
+  std::atomic<std::uint64_t> last_sequence_{0};     // the newest sample's frame set number: what a message's `frame` is
+  std::atomic<double> newest_time_{std::numeric_limits<double>::quiet_NaN()};  // the newest sample's time (set time)
   std::atomic<std::uint64_t> seeks_{0};  // seeks and steps that jump: the live path notices
   std::uint64_t seeks_at_start_ = 0;     // seeks_ when tracking started (set before the threads)
 
   // Published data.
   mutable std::mutex data_mutex_;
+  TimeZero time_zero_;  // the run's: set by the sync thread at the first set; guarded by data_mutex_
+  ClockFit clock_fit_;  // the engine's clock against the set time: fed by the sync thread at each set
   // Fixed rings, allocated once: publishing never allocates.
   // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
   // says which column each channel holds, and where the live path finds it in a sample.
   static constexpr int kTraceChannels = 32;
   struct TraceRow {
-    double t = kNaN;  // arrival time
+    double time = kNaN;          // its set's time (SampleInfo::time)
+    std::uint64_t number = 0;    // its frame set's number
     double file_t = kNaN;        // a file playing: its frame's time in the file
     std::int64_t position = -1;  // and its place: a frame processed again replaces its row
     std::array<float, kTraceChannels> v{};

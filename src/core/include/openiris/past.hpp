@@ -27,9 +27,6 @@
 
 namespace oi {
 
-/// When a sample was taken: the camera's clock, or when its frames arrived when the camera has none.
-[[nodiscard]] double sample_time(const SampleInfo& info);
-
 /// The last samples processed, newest first. Written by the live thread between frames, read by
 /// the steps while a frame is processed: never both at once.
 class PastSamples {
@@ -64,7 +61,7 @@ class PastSamples {
 class Past {
  public:
   Past() = default;
-  /// The samples of `samples` within `seconds` before `now` (sample_time), from samples.at(first) on
+  /// The samples of `samples` within `seconds` before `now` (the samples' `time`), from samples.at(first) on
   /// (0: the newest, the live path's previous sample; a step that reads ahead is further back).
   /// When the samples have no times, as many as fit at `period` seconds each.
   Past(const PastSamples* samples, double seconds, double now, double period, std::size_t first = 0);

@@ -21,6 +21,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -201,6 +202,8 @@ class SampleTable {
   /// (not tracked: not measured), a label from its index; NaN writes
   /// nothing for a status. Timing and view-corner columns are the core's: not written.
   void write(std::size_t k, double number, SampleBlock& sample) const;
+  /// The frame set whose number is 0 (a recording's first set: its numbers are the rows of `_frames.tsv`); 0 until set.
+  void set_sequence_origin(std::uint64_t first) { sequence_origin_.store(first, std::memory_order_relaxed); }
 
  private:
   struct Value {
@@ -212,7 +215,7 @@ class SampleTable {
   [[nodiscard]] Value value(std::size_t k, const SampleBlock& s) const;
 
   enum class Kind : std::uint8_t {
-    FrameNumber, SourcePosition, HwTimestamp, HostTime, Latency, SettingsVersion, Status, Number, Label, Count, ViewCorner
+    FrameNumber, Time, Latency, Status, Number, Label, Count, ViewCorner
   };
   struct Cell {
     Kind kind = Kind::Number;
@@ -224,6 +227,8 @@ class SampleTable {
   std::vector<Column> columns_;
   std::vector<Cell> cells_;
   std::vector<std::string> json_keys_;  // "\"name\":" per column
+  /// The sequence the frame numbers count from: a recording's first frame set (its numbers are the rows of `_frames.tsv`), 0 else.
+  std::atomic<std::uint64_t> sequence_origin_{0};
 };
 
 /// Status codes where a status is a number (shared memory): the Status values (0 not_measured,
@@ -285,6 +290,9 @@ struct RecorderConfig {
   std::size_t queue_frames = 4000;
   std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.
   std::vector<EyeRegion> views;  ///< Every view used (PLUGINS-SPEC 19.4); empty: the source's.
+  /// Where the run's set time starts, asked for whenever the sidecar is written (it is known once the source's first set is):
+  /// each camera's `hw_timestamp_zero` and the sidecar's `time_zero`, the time of day at set time 0.
+  std::function<TimeZero()> time_zero;
 };
 
 class Recorder {
@@ -322,6 +330,7 @@ class Recorder {
   void video_loop();
   void data_loop();
   void write_sidecar(bool final);
+  void refresh_time_zero();
   // Cameras 1, 2...: each compresses and writes its frame of a set on a thread of its own while
   // the video thread does camera 0's, so the cameras use as many cores; the video thread waits
   // for all before the next set, so the files are written in the same order as by one thread.
@@ -337,7 +346,9 @@ class Recorder {
   void pipeline_encode();
   void pipeline_write();
   /// The frame set's lines in _frames.tsv (the camera videos written).
-  void write_frame_lines(int camera, const FrameInfo& info, int width, int height);
+  void write_frame_lines(int camera, const FrameInfo& info, int width, int height, std::uint64_t set);
+  /// A frame set's number in this recording: its sequence less the first set's.
+  [[nodiscard]] std::uint64_t set_number(const FrameSet& set) const;
 
   RecorderConfig config_;
   nlohmann::json sidecar_;
@@ -369,6 +380,7 @@ class Recorder {
   // Frames lost while recording, by cause: the sum of the core's frames entries, for the
   // summary.
   std::mutex losses_mutex_;
+  std::mutex sidecar_mutex_;  // the sidecar is written from the sync thread (the first set) and the one that closes
   nlohmann::json losses_ = nlohmann::json::object();
   bool closed_ = false;
 };
@@ -395,19 +407,19 @@ inline constexpr const char* kRecordingVersionKey = "openiris2_recording";
 /// What the folder's text files promise from the 0.2 freeze (docs/interfaces.md, D535): each only grows. The writers and the
 /// inventory (`format_items`) use these lists, so the file and its promise cannot differ.
 /// The sidecar's keys (`finished` and `summary` are written when the recording stops cleanly).
-inline constexpr std::array<const char*, 13> kSidecarStableKeys = {
-    "openiris2_recording", "software", "session",  "started",          "finished",       "host_time_zero", "conventions",
+inline constexpr std::array<const char*, 14> kSidecarStableKeys = {
+    "openiris2_recording", "software", "session",  "started",          "finished",       "host_time_zero", "time_zero", "conventions",
     "source",              "columns",  "record",   "outputs",          "calibration_record", "summary"};
-/// The samples file's timing columns, always there, and the one first (the camera's count of its frames).
-inline constexpr std::array<const char*, 6> kTimingColumns = {"frame_number", "source_position", "hw_timestamp",
-                                                              "host_time",    "latency",         "settings_version"};
+/// The samples file's timing columns, always there, and the one first (the frame set's number: the rows of each camera's `_frames.tsv` whose `set` is it).
+inline constexpr std::array<const char*, 3> kTimingColumns = {"frame_number", "time", "latency"};
 /// `_events.tsv`'s columns, in order.
-inline constexpr std::array<const char*, 7> kEventColumns = {"host_time", "happened_time", "frame_number", "source",
-                                                             "type",      "message",       "data"};
+inline constexpr std::array<const char*, 7> kEventColumns = {"host_time", "time",    "frame_number", "source",
+                                                             "type",      "message", "data"};
 /// `_frames.tsv`'s columns, in order.
-inline constexpr std::array<const char*, 12> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
+inline constexpr std::array<const char*, 13> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
                                                               "host_time", "roi_x",        "roi_y",           "width",
-                                                              "height",    "lines",        "exposure_ms",     "gain_db"};
+                                                              "height",    "lines",        "exposure_ms",     "gain_db",
+                                                              "set"};
 /// `_log.jsonl`'s keys: the first five on every line, `frame` and `host_time` on the data's timeline, `data` when it has fields.
 inline constexpr std::array<const char*, 8> kLogKeys = {"time", "level", "category", "thread", "message", "frame", "host_time", "data"};
 /// A header line from a list of column names, tab-separated, with its newline.

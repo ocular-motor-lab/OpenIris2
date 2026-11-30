@@ -272,10 +272,21 @@ TEST_CASE("remote client: frames with their sample, traces, events and the engin
 
   // Traces: the engine's columns, filled as it tracks.
   REQUIRE(wait_for(remote, [&] {
-    const Traces tr = remote.trace_since(-1e300, 4000);
+    const Traces tr = remote.trace_last(1e300, 4000);
     const auto* x = tr.column("left_pupil_center_x");
-    return x && tr.t.size() > 50 && std::any_of(x->begin(), x->end(), [](float v) { return !std::isnan(v); });
+    return x && tr.time.size() > 50 && std::any_of(x->begin(), x->end(), [](float v) { return !std::isnan(v); });
   }));
+  // Each row's camera time comes with it, in order; the last seconds of it are from the newest back.
+  const Traces placed = remote.trace_last(1e300, 4000);
+  REQUIRE(placed.time.size() == placed.time.size());
+  for (std::size_t i = 0; i < placed.time.size(); ++i) {
+    CHECK(std::isfinite(placed.time[i]));
+    if (i > 0) CHECK(placed.time[i] > placed.time[i - 1]);
+  }
+  const Traces last = remote.trace_last(0.1, 4000);
+  REQUIRE_FALSE(last.time.empty());
+  CHECK(last.time.back() == placed.time.back());
+  CHECK(last.time.back() - last.time.front() <= 0.1);
 
   // Events, as they happen.
   remote.call("event.add", {{"message", "stimulus on"}});

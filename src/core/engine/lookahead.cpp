@@ -100,7 +100,7 @@ void Lookaheads::advance(bool ended, const SettingsSnapshot& settings, ModelStor
     deliver();
     return;
   }
-  const double newest = sample_time(ring_.at(0).info);
+  const double newest = ring_.at(0).info.time;
   for (std::size_t j = 0; j < steps_.size(); ++j) {
     AheadStep& step = steps_[j];
     while (next_[j] < n) {
@@ -112,7 +112,7 @@ void Lookaheads::advance(bool ended, const SettingsSnapshot& settings, ModelStor
       if (!ended) {
         // Its turn once the newest sample is a delay after it: then its lookahead is there, and so
         // are the outputs it reads of the steps that read ahead before it.
-        const double t = sample_time(ring_.at(place).info);
+        const double t = ring_.at(place).info.time;
         const bool ready = std::isfinite(t) && std::isfinite(newest)
                                ? newest >= t + step.delay - 1e-6
                                : static_cast<double>(place) * period_ >= step.delay - 1e-9;
@@ -129,7 +129,7 @@ void Lookaheads::run(AheadStep& step, std::size_t place, bool ended, const Setti
   const SampleRef& ref = ring_.ref(place);
   SampleBlock& b = *ref.writable();
   const SampleLayout& layout = b.layout();
-  const double now = sample_time(b.info);
+  const double now = b.info.time;
   const int views = std::min(layout.view_count(), static_cast<int>(step.views.size()));
   for (int v = 0; v < views; ++v) {
     Stage* stage = step.views[static_cast<std::size_t>(v)];

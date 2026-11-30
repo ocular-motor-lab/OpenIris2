@@ -117,11 +117,10 @@ good = T(T.left_pupil_center_status == "good", :);
 
 What the columns are:
 
-- **Timing, always:** `frame_number` (the camera's own count of its frames), `hw_timestamp` (the camera's own
-  clock, seconds), `host_time` (the engine's own clock when the frames arrived, seconds since the program
-  started: **the clock of every sample, event and log line**), `latency` (from the frames' arrival to the
-  sample, seconds), `settings_version` (changes when a setting does). [Units, axes and clocks](#units-axes-and-clocks)
-  says what each clock is and how to get the time of day.
+- **Timing, always:** `frame_number` (the frame set's number, from 0: the rows of each camera's `session_frames.tsv` whose `set` is it are its frames),
+  `time` (the set's time, seconds from the source's first set: **the time of a sample**, the mean of its cameras' own times),
+  `latency` (from the frames' arrival to the sample, seconds).
+  [Units, axes and clocks](#units-axes-and-clocks) says what the time is and how to get the time of day.
 - **A measure** has a column for its **status** and one for each of its values: `left_pupil_center_status`,
   `left_pupil_center_x`, `left_pupil_center_y`. The name is the eye (`left_`, `right_`), the output's ID
   without `oi/`, and the field: `oi/pupil/center` field `center.x` is `left_pupil_center_x`.
@@ -149,7 +148,7 @@ print(sidecar["software"]["build"] == sidecar["software"]["version"] + ("+" + si
 ```
 
 ```text output
-analysis calibration_record column_names columns conventions files finished host_time_zero model_files openiris2_recording outputs pacing plugins profile record session settings software source started summary
+analysis calibration_record column_names columns conventions files finished host_time_zero model_files openiris2_recording outputs pacing plugins profile record session settings software source started summary time_zero
 True
 ```
 
@@ -157,8 +156,8 @@ True
 |---|---|
 | `openiris2_recording` | The version of the text files, once for the five: **1** now ([The version](#the-version)) |
 | `software`, `plugins`, `model_files` | The build that made the recording (`version`, `commit`, `build`), the plugins that were loaded, the learned models used |
-| `session`, `started`, `finished`, `host_time_zero` | The session's name; the times it began and ended and the time of day at `host_time` 0, each with its UTC offset (`2026-11-27T14:32:07.250-08:00`; a recording cut short has no `finished`) |
-| `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`, and which eye each sees |
+| `session`, `started`, `finished`, `host_time_zero`, `time_zero` | The session's name; the times it began and ended, and the time of day at `host_time` 0 and at set time 0 (where `time` starts), each with its UTC offset (`2026-11-27T14:32:07.250-08:00`; a recording cut short has no `finished`) |
+| `source` | Where the frames came from: each camera's `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror`, `clock` and `hw_timestamp_zero` (its own time at set time 0), and which eye each sees |
 | `columns`, `column_names` | The samples file's columns: for each, its `name`, `output`, `field`, `eye`, `units`, `signs`, `decimals` (what the number is rounded to) and a `description`; and how they are named |
 | `outputs`, `record` | The definition of every output recorded, and the list of what was kept (`record.outputs`; the default is everything) |
 | `settings` | The value of every setting when recording started |
@@ -208,8 +207,8 @@ with no number, from a build before there was one, is refused too. The binary fi
 ## Events and marks
 
 `session_events.tsv` has what the analysis found: one line for each event, with the `type` (`saccade_start`,
-`blink_end`…), `host_time` (when it was decided), `happened_time` (when it happened: a saccade's onset), the
-`frame_number` it was found on, and its `data` as JSON. A start always has an end. It is empty when the
+`blink_end`…), `host_time` (when the engine decided it, on its own clock: for debugging), `time` (when it happened, in the samples' time: a
+saccade's onset), the `frame_number` of the sample it was found on (the same number as the samples file's), and its `data` as JSON. A start always has an end. It is empty when the
 steps in use find nothing, as here.
 
 **Your marks are in the log.** `event.add` writes a line with `category` `mark`, the frame it was made on and
@@ -229,7 +228,7 @@ stimulus on from client
 ```
 
 Each log line is one JSON object with `time` (local), `level`, `category`, `message` and, for a line made
-while tracking, the `frame` and `host_time` it was made at. The category says what kind of line it is
+while tracking, the `frame` (the frame set's number, as the samples file's `frame_number`) and `host_time` (the engine's clock: for debugging) it was made at. The category says what kind of line it is
 (`mark`, `settings`, `command`, `calibration`, `state`, `frames`…); the *texts* of the messages are for
 people and may change. The same in a shell, if you have `jq`:
 
@@ -241,16 +240,19 @@ jq -r 'select(.category == "mark") | .message' session_log.jsonl
 stimulus on
 ```
 
-The mark's `frame` is the `frame_number` of a sample, and its `host_time` the same clock as the samples',
-so a mark lines up with the data:
+The mark's `frame` is the `frame_number` of a sample, so a mark lines up with the data (its `time` of day, local, is also there:
+a sample's time of day is the sidecar's `time_zero` plus its `time`):
 
 ```python run in=recording
 import csv, json
+from datetime import datetime, timedelta
 
 rows = list(csv.DictReader(open("session_samples.tsv", newline=""), delimiter="\t"))
+zero = datetime.fromisoformat(json.load(open("session_samples.json"))["time_zero"])      # the time of day at set time 0
 mark = next(e for e in map(json.loads, open("session_log.jsonl")) if e["category"] == "mark")
-row = next(r for r in rows if int(r["frame_number"]) >= mark["frame"])        # the first sample at or after it
-print(abs(float(row["host_time"]) - mark["host_time"]) < 0.1)
+row = next(r for r in rows if int(r["frame_number"]) >= mark["frame"])                   # the first sample at or after it
+made = datetime.fromisoformat(mark["time"]).astimezone(zero.tzinfo)                      # a mark's time of day is local
+print(abs(zero + timedelta(seconds=float(row["time"])) - made) < timedelta(seconds=0.1))
 ```
 
 ```text output
@@ -263,8 +265,8 @@ True
 
 ## Frames and videos
 
-`session_frames.tsv` has a row for every frame of every camera that was recorded: `camera`, `frame_number`,
-`hw_timestamp`, `host_time`, the region of the sensor (`roi_x`, `roi_y`, `width`, `height`) and the
+`session_frames.tsv` has a row for every frame of every camera that was recorded: `camera`, `frame_number` (the camera's
+own), `source_position`, `hw_timestamp` (the camera's own clock, raw), `host_time` (when the frame arrived: for debugging), the region of the sensor (`roi_x`, `roi_y`, `width`, `height`) and the
 `exposure_ms` and `gain_db` the camera **actually used** (`NaN` where it cannot say). **Row *i* of a camera is frame
 *i* of that camera's video**: the video's own time stamps are only nominal, so take times from this file.
 
@@ -312,11 +314,13 @@ in `columns` (`units`, `signs`). In short:
 - **Signs, per column:** `signs` is `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise`… (the direction a positive
   value is in), or `none` for a size, a count or a time. An ellipse's center and axes are pixels and its angle degrees:
   a column has the unit of its own part.
-- **Two clocks and the time of day:** `host_time` is the engine's own clock, in seconds since the program started
-  (not since the recording began); `hw_timestamp` is the camera's own, in seconds, and what it measures depends on the
+- **The set's time, and the time of day:** a sample's `time` is the mean over its cameras of each camera's own
+  `hw_timestamp` less what it was at the source's first set (the sidecar's `source.cameras[].hw_timestamp_zero`), in seconds:
+  the real time of the measurement, the same for both eyes. What a camera's `hw_timestamp` measures depends on the
   source: `source.cameras[].clock` says (`hardware`, `simulated`, `file`, `arrival`, `arkit`, `varjo`). The time of
-  day of a sample is the sidecar's `host_time_zero` plus its `host_time`. An event's `host_time` and
-  `happened_time` are on the engine's clock; `data.onset_t` is the same moment on the camera's.
+  day of a sample is the sidecar's `time_zero` plus its `time`. `host_time` is the engine's own clock, in seconds since the
+  program started (not since the recording began): when a frame arrived or a line was written, for debugging (the log's and an event's
+  `host_time` are on it). An event's `time` is in the set time, like a sample's, and its `frame_number` the frame set's number.
 - A value that was not measured is `NaN`.
 
 ## Reading it again
