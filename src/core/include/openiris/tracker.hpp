@@ -696,6 +696,8 @@ class Tracker {
     std::uint64_t camera_incomplete = 0, camera_no_buffer = 0, camera_dropped = 0, camera_overflow = 0;
     bool video_failed = false;  // the recording's camera videos can't be written
   };
+  /// Reads the source (its drivers' counts, its cameras): the caller holds source_mutex_ (shared), as stats() and
+  /// report_drops() do. Taking it here would take it twice on stats()' thread, which a shared_mutex doesn't allow.
   DropTotals drop_totals() const;
   std::mutex drop_report_mutex_;
   double drop_report_time_ = 0;
