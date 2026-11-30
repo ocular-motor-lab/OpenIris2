@@ -1484,6 +1484,14 @@ in its `declare()`, as in every other component: **required** (`require<…>()`:
 glint the model learns p − P1 itself). A new combination of inputs is a new subclass of a few dozen
 lines (`GazePupil`, `calibration_regression.cpp`). [D59](../decisions/059-thin-regression-plugins.md)
 
+The core's regression is **the alternative to the eye model**: a profile's gaze calibration is one
+or the other, and all that is not the fit is the same code for both, the target grid's settings
+and targets, the procedures and what shows their targets
+([8.3](#83-targets-and-presenters)), the
+record ([8.7](#87-the-calibration-record)) and the point on the screen
+([8.5](#85-the-basic-sets)). Which of a target's frames are kept is each one's own.
+[D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
+
 | Component | Inputs | Model | Targets |
 |---|---|---|---|
 | `oi.gaze.pupil_fit` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints` | linear unless more terms are asked, λ chosen; with a glint, the shift rule over 3 mm | 9 at ±10° |
@@ -5022,13 +5030,14 @@ core's names are the short ones, and **no plugin is named like a family**:
 *Not built.* Until it is, each calibration is one component with its fit's ID (`oi.gaze.model_fit`,
 `dpi.gaze.model_fit`, `sam.gaze.model_fit`, `webcam.gaze.model_fit`, `oi.head.reference_fit`), so
 the split only adds the estimator; what it does every frame is its own `apply()`, and the settings
-that reads (`follow_head`) are still under `calibration.`. The core's regression has the interim
-ID `oi.gaze.pupil_fit` until it moves to the webcam plugin and is named there
-([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
-[#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116)).
+that reads (`follow_head`) are still under `calibration.`. The core's regression, its
+other gaze calibration, has the interim ID `oi.gaze.pupil_fit` until its pair is named
+([D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)).
 
 A calibration is two components, linked by the model, and each says its role in its method's
-name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`):
+name; the plugin's name says which calibration (`oi.gaze.*`, `dpi.gaze.*`). The core has two gaze
+calibrations, the eye model and the regression ([8.6](#86-one-regression-for-gaze)): the eye
+model's pair has the names below, and the regression's says which it is in its own **[open]**:
 
 - **The fit** (kind calibration) has the procedures and the target grid and makes the models; it is
   what `calibration.start` names, and its settings are under `calibration.`: `oi.gaze.model_fit`.
@@ -5180,9 +5189,10 @@ only stable outputs ([interfaces.md](../interfaces.md),
 [D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
 *Decided for the promotions, and not built*
 ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
-the core's regression (`oi.gaze.pupil_fit`) moves to the webcam plugin; `oi/torsion/angle` keeps its angle alone, its rings and wedges in
+`oi/torsion/angle` keeps its angle alone, its rings and wedges in
 `oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; when `dpi.eye.center` goes; devices and streams
+when they do; when `dpi.eye.center` goes; the names of the regression's fit and estimator, which
+stays in the core ([D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)); devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

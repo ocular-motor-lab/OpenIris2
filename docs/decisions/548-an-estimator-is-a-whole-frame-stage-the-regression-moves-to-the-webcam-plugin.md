@@ -4,7 +4,8 @@
 - **Who:** the PI (#62, asked one question at a time)
 - **Spec:** [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-a-fit-and-an-estimator), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)
-- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116), not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 (`d3f75511`, merged into `main` as `65d96705`): the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
+- **Revised by:** [D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md) (point 2: the regression stays in the core)
+- **Build:** built in part. Points 1, 4 and 5: [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115) (its parts 4 and 5), not built. Point 2: taken back by D552, and [#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116) is not built. Point 3: [#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117), **built** 2026-11-30 (`d3f75511`, merged into `main` as `65d96705`): the every-frame part of the eye model's calibration (today's `apply()`, which becomes `oi.gaze.estimator`) gives both points; see *Settled when point 3 was built*, below.
 
 ## 1. An estimator is a whole-frame stage, placed after the eyes
 
@@ -15,6 +16,8 @@
 **Not taken.** *A kind of its own* (`estimator`, with its class, registry and list): one more kind, and a both-eyes step that is not a calibration would still have no place. *One object under two IDs:* still one component.
 
 ## 2. The core's regression moves to the webcam plugin
+
+*Taken back on 2026-11-30 by [D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md): the regression stays in the core, an alternative to the eye model, and its grid settings stay promised. What follows is the decision as it was.*
 
 **As it is.** `gaze.pupil` (gaze by a regression fitted on targets) is used by one shipped profile, the webcam plugin's `webcam_mediapipe.json`; 21 profiles use the eye model. Its code (`GazeRegression`) is shared with SaccadeJS's calibration in the webcam plugin. Its five target-grid settings are promised for as long as it is in the core, because a calibration's grid is stable by declaration ([D538](538-standard-settings-the-core-declares-what-components-share.md)).
 
