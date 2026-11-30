@@ -15456,6 +15456,37 @@ class App {
       }
     }
     if (running()) {
+      // The cameras' frame rate, as it arrives (the last second): one number when they agree, each camera's when they don't.
+      {
+        double lo = 0, hi = 0;
+        for (std::size_t c = 0; c < s.camera_rate.size(); ++c) {
+          lo = c == 0 ? s.camera_rate[c] : std::min(lo, s.camera_rate[c]);
+          hi = c == 0 ? s.camera_rate[c] : std::max(hi, s.camera_rate[c]);
+        }
+        std::string text = "Cameras: ";
+        if (s.camera_rate.empty()) {
+          text += "-";
+        } else if (hi - lo <= std::max(1.0, 0.01 * hi)) {
+          std::snprintf(buf, sizeof buf, "%.0f Hz", hi);
+          text += buf;
+        } else {
+          for (std::size_t c = 0; c < s.camera_rate.size(); ++c) {
+            std::snprintf(buf, sizeof buf, "%s%.0f", c ? " / " : "", s.camera_rate[c]);
+            text += buf;
+          }
+          text += " Hz";
+        }
+        std::string help = "Frames arriving from each camera, over the last second:";
+        for (std::size_t c = 0; c < s.camera_rate.size(); ++c) {
+          std::snprintf(buf, sizeof buf, "\n  camera %zu: %.1f Hz", c, s.camera_rate[c]);
+          help += buf;
+        }
+        std::snprintf(buf, sizeof buf, "\nFrame sets (a frame from every camera): %.1f Hz\nTracked live: %.0f Hz", s.frameset_rate,
+                      s.live_rate);
+        help += buf;
+        help += "\nThe frame sets the live tracking can't keep up with are still recorded, and can be tracked offline.";
+        item(hi > 0 ? col::kGood : col::kTextFaint, text.c_str(), help.c_str());
+      }
       const double p999 = s.latency.p999 * 1e3;
       const ImU32 lat_col = std::isnan(p999) ? col::kTextFaint : p999 < 2 ? col::kGood : p999 < 5 ? col::kWarn : col::kBad;
       std::snprintf(buf, sizeof buf, "Latency 99.9%%: %.2f ms", p999);

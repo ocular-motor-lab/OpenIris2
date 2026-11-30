@@ -93,7 +93,8 @@ struct TrackerStats {
   /// Samples the steps that read ahead missed (their queue was full): those samples never got their
   /// outputs, nor reached the consumers waiting for them (PLUGINS-SPEC 23.3).
   std::uint64_t ahead_dropped = 0;
-  double frameset_rate = 0.0;              ///< Hz, last second.
+  double frameset_rate = 0.0;              ///< Hz, last second: frame sets, one frame from each camera.
+  std::vector<double> camera_rate;         ///< Hz, last second: each camera's frames as they arrive.
   double live_rate = 0.0;                  ///< Hz, last second.
   LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
   double process_time_median = kNaN;       ///< Pipeline time per FrameSet, seconds.
@@ -946,6 +947,14 @@ class Tracker {
   // whether the recording held the pool then, and the unpaired frames put down to it (of unpaired_; of those, the recording's).
   std::atomic<double> last_pool_wait_{-1e9};
   std::atomic<bool> last_pool_wait_recording_{false};
+  // The counts stats() saw over the last second or so, to give frameset_rate and camera_rate from.
+  struct RateSample {
+    double time = 0;
+    std::uint64_t framesets = 0;
+    std::array<std::uint64_t, kMaxCameras> grabbed{};
+  };
+  mutable std::mutex rate_mutex_;
+  mutable std::deque<RateSample> rate_samples_;
   std::atomic<std::uint64_t> unpaired_no_free_frame_{0};
   std::atomic<std::uint64_t> unpaired_recording_behind_{0};
   std::atomic<std::uint64_t> live_processed_{0};
