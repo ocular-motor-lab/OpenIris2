@@ -26,7 +26,7 @@
 
 **As it is.** Where an eye looks is given as angles (`oi/eye/angles`) and as a point on the screen (`oi/gaze/screen_point` per eye, `oi/gaze/conjugate_screen_point` for both, mm from the screen's center), both stable. In the core only the regression gives the per-eye point; the eye model's calibration gives neither, and its projection on the screen is listed as not built ([PLUGINS-SPEC 8](../spec/PLUGINS-SPEC.md#8-calibration)). With the regression out of the core (point 2), nothing in the core would say where on the screen the subject looks.
 
-**Decided.** `oi.gaze.estimator` gives both, from each eye's line of sight and where the rig says the screen is (`rig.screen.*`). New work, apart from the renames.
+**Decided.** `oi.gaze.estimator` gives both, from each eye's line of sight and where the rig says the screen is (`rig.screen.*`). New work, apart from the renames: in 0.2 and before the regression moves out (point 2), so that no release of the core is without a point on the screen.
 
 **Not taken.** *Leaving them to plugins* (an output's promise does not say that a build gives it). *Taking the two outputs off the promised list.*
 
@@ -34,7 +34,7 @@
 
 **As it is.** `oi/torsion/angle` (`proposed`) has five fields: `angle` (deg, positive clockwise as displayed), and four for the overlay: `inner` and `outer` (the rings between which the iris is read, polygons), `wedges` and `wedge_size` (the 12 wedges the fit uses, and a dot's size for each). Marking it stable would freeze all five.
 
-**Decided.** `oi/torsion/angle` keeps one field, `angle`, and is what `oi.torsion.iris` promises ([D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)). The rings and the wedges move to an output of their own that stays changing: they are how this one method draws itself ([D542](542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)). Its name is not chosen; `oi/torsion/rings` is proposed.
+**Decided.** `oi/torsion/angle` keeps one field, `angle`, and is what `oi.torsion.iris` promises ([D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)). The rings and the wedges move to an output of their own that stays changing: they are how this one method draws itself ([D542](542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)). It is `oi/torsion/rings` (the PI's choice among `rings`, `wedges` and `iris_read`).
 
 **Not taken.** *All five as they are:* another torsion method would have to give rings and 12 wedges, or leave them empty. *Torsion not promoted in 0.2.*
 

@@ -5,7 +5,7 @@
 - **Spec:** [PLUGINS-SPEC 25](../spec/PLUGINS-SPEC.md#25-names-decided-not-built), [PLUGINS-SPEC 3.4](../spec/PLUGINS-SPEC.md#34-ids-and-names), [PLUGINS-SPEC 8.4](../spec/PLUGINS-SPEC.md#84-component-roles), [PLUGINS-SPEC 18.1](../spec/PLUGINS-SPEC.md#181-the-words), [PLUGINS-SPEC 18.7](../spec/PLUGINS-SPEC.md#187-settings)
 - **Follows:** [D4](004-outputs-are-named-by-what-they.md), [D113](113-sensors-are-sources-of-their-own.md), [D232](232-plugins-and-their-components.md), [D508](508-face-outputs-are-not-core.md)
 - **Revises:** [D51](051-a-plugins-settings-are-named-after.md) (where a setting lives), [D538](538-standard-settings-the-core-declares-what-components-share.md) (the paths of the sources' and the calibrations' standards)
-- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), not built. The names below were confirmed by the PI on 2026-11-29, two excepted (marked).
+- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), not built. The names below were confirmed by the PI on 2026-11-29; the regression is named when it moves to the webcam plugin ([D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)).
 
 ## What was wrong
 
@@ -108,7 +108,7 @@ What the engine does **not** check is that a component's outputs are in its fami
 | `synthetic`, `rendered`, `samples`, `video`, `recording`, `webcam` | `oi.cameras.synthetic`, `oi.cameras.rendered`, `oi.cameras.samples`, `oi.cameras.video`, `oi.cameras.recording`, `oi.cameras.webcam` | source | `rule` |
 | `latency simulation` (the latency tool's source) | `oi.cameras.latency` | source | `confirmed` |
 | `dpi.p4` | `dpi.p4.blob` | eye stage | `confirmed` (the PI: *"I think p4 is also blob"*) |
-| `dpi.center` | not named | eye stage | **`open`**: the PI expects it to go ([D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)); if it is still there when this is built, `dpi.eye.center` was the name offered (it gives `oi/eye/center`) |
+| `dpi.center` | `dpi.eye.center` | eye stage | `confirmed` for now: the PI expects it to go later ([D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)); the family is `eye` because it gives `oi/eye/center` |
 | `gaze.dpi` | `dpi.gaze.estimator` and `dpi.gaze.model_fit` | estimator; calibration | `confirmed` |
 | `saccades.velocity`, `blinks.status` | `events.saccades.velocity`, `events.blinks.status` | analysis | `rule` |
 | `omlab` (a file reader, and the source it opens) | `omlab.cameras` | source | `rule` (two parts) |
@@ -179,7 +179,7 @@ The event types (`event/saccade_start`, `event/saccade_end`, `event/blink_start`
 
 - Unchanged: `pipeline.glints.blob.*` (7), `pipeline.torsion.iris.*` (4), `pipeline.head.slip.*` (2).
 - `pipeline.pupil.centroid.approx.step` becomes `pipeline.pupil_approx.blob.step`.
-- dpi: `pipeline.dpi.p4.*` (7) becomes `pipeline.dpi.p4.blob.*`; `pipeline.dpi.center.window` waits with `dpi.center`; `calibration.gaze.dpi.*` becomes `calibration.dpi.gaze.model_fit.*`.
+- dpi: `pipeline.dpi.p4.*` (7) becomes `pipeline.dpi.p4.blob.*`; `pipeline.dpi.center.window` becomes `pipeline.dpi.eye.center.window`; `calibration.gaze.dpi.*` becomes `calibration.dpi.gaze.model_fit.*`.
 - webcam: `pipeline.face.mediapipe.*` (2), `pipeline.eyes.mediapipe.smoothing`, `pipeline.eyes.saccadejs.*` (3), `pipeline.iris.mediapipe.*` (2) gain `webcam.` after the area; `calibration.gaze.embedding.*` (9) becomes `calibration.webcam.gaze.model_fit.*`.
 - sam: `pipeline.iris.sam.*` (5) becomes `pipeline.sam.iris.segment.*`; `pipeline.head.skin.*` (3) becomes `pipeline.sam.head.skin.*`; `calibration.gaze.iris.head` becomes `calibration.sam.gaze.model_fit.head`.
 - smoothing: `pipeline.gaze.smooth.window` becomes `pipeline.smoothing.gaze.smooth.window`.

@@ -4982,8 +4982,8 @@ only stable outputs ([interfaces.md](../interfaces.md),
 *Decided for the promotions, and not built*
 ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
 the core's regression (`gaze.pupil`) moves to the webcam plugin; the eye model's estimator also
-gives the point on the screen; `oi/torsion/angle` keeps its angle alone, its rings and wedges in an
-output of their own; the eye's image has the depth its source gives.
+gives the point on the screen; `oi/torsion/angle` keeps its angle alone, its rings and wedges in
+`oi/torsion/rings`; the eye's image has the depth its source gives.
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; `dpi.center`, which is expected to go and has no new name; devices and streams
+when they do; when `dpi.center` goes (it is `dpi.eye.center` until then); devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.
