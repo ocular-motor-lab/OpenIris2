@@ -52,7 +52,7 @@
 
 ## Settled when point 3 was built
 
-2026-11-30 ([#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117)). [PLUGINS-SPEC 8.5](../spec/PLUGINS-SPEC.md#85-the-basic-sets), *The point on the screen*, states them as the design. The first three are what the two definitions and the regression's code already said, done the same; the fourth is what the issue asked for; the fifth is a choice of the build, put to the PI and not answered yet.
+2026-11-30 ([#117](https://github.com/ocular-motor-lab/OpenIris2/issues/117)). [PLUGINS-SPEC 8.5](../spec/PLUGINS-SPEC.md#85-the-basic-sets), *The point on the screen*, states them as the design. The first three are what the two definitions and the regression's code already said, done the same; the fourth is what the issue asked for; the fifth is a choice of the build that the PI accepted as built (asked the same day: the roll the calibration found, or an upright head; the PI: *"ok"*).
 
 1. **One code for every calibration that gives a point** (`GazeOnScreen`, `calibration.hpp`): the regression's placing of the eyes against the screen and its line meeting the screen, moved there and called by both. The regression's points are the same to the last digit (120 cases compared before and after).
 2. **A rig always describes a screen.** `rig.screen.distance` has a value in every profile (613.5 mm from the eyes' centers until one is typed), and the regression gives its point with every rig: so does the eye model. There is no rig without a screen to decide about.
