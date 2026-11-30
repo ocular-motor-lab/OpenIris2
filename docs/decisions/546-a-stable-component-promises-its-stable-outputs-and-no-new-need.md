@@ -4,7 +4,7 @@
 - **Who:** the PI (#62, the two questions [D545](545-every-id-has-three-parts-who-family-what.md) left open)
 - **Spec:** [interfaces.md](../interfaces.md#the-rules), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md)
-- **Build:** not built. Not in an issue yet: the PI is asked whether it joins [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115).
+- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part; not built.
 
 ## The question
 
