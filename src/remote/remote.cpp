@@ -848,7 +848,11 @@ class RemoteServer::Impl {
 
   // Any thread.
   void on_event(const Event& e) {
-    Json n = {{"jsonrpc", "2.0"}, {"method", "event"}, {"params", event_json(e)}};
+    // With the engine's clock against the set time (a fit, `status`'s `clock`): a program that lines events up with its own clock (the LSL
+    // bridge) converts the event's `time` (set time) by it, the one conversion between the clocks.
+    Json params = event_json(e);
+    params["clock"] = tracker_.clock_json();
+    Json n = {{"jsonrpc", "2.0"}, {"method", "event"}, {"params", std::move(params)}};
     const bool state = e.source == "state";
     asio::post(io_, [this, n = std::move(n), state] {
       for (const auto& s : sessions_) {

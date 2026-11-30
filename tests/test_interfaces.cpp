@@ -318,7 +318,7 @@ TEST_CASE("interfaces: the recording folder's text files promise the key of thei
   CHECK(std::string(kRecordingVersionKey) == "openiris2_recording");
   // The other files promise names (keys, columns by place), never a value or a text.
   CHECK(has_fact(item_named(items, "format", "recording.sidecar"), "format  recording.sidecar  key  calibration_record"));
-  CHECK(has_fact(item_named(items, "format", "recording.samples"), "format  recording.samples  timing_column  host_time"));
+  CHECK(has_fact(item_named(items, "format", "recording.samples"), "format  recording.samples  timing_column  time"));
   CHECK(has_fact(item_named(items, "format", "recording.events"), "format  recording.events  column  5  type"));
   CHECK(has_fact(item_named(items, "format", "recording.frames"), "format  recording.frames  column  1  camera"));
   CHECK(has_fact(item_named(items, "format", "recording.log"), "format  recording.log  key  category"));

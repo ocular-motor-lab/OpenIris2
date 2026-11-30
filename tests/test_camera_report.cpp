@@ -331,8 +331,8 @@ TEST_CASE("a source that can't say what its cameras used records NaN, and plays 
 
 TEST_CASE("_frames.tsv is read by name: a blank or NaN cell is a value the camera couldn't say, and a missing column is refused") {
   const fs::path dir = temp_folder("by-name");
-  const std::string rest_header = "source_position\thw_timestamp\thost_time\troi_x\troi_y\tlines";
-  const std::string rest = "-1\t0.5\t1.5\t0\t0\t-1";
+  const std::string rest_header = "source_position\thw_timestamp\thost_time\troi_x\troi_y\tlines\tset";
+  const std::string rest = "-1\t0.5\t1.5\t0\t0\t-1\t0";
   {
     std::ofstream out(dir / "x_frames.tsv");
     // The columns in another order, and a blank exposure: read by name.

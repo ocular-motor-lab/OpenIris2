@@ -1092,6 +1092,7 @@ std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& fil
     r.info.gain_db = real("gain_db");
     r.width = static_cast<int>(integer("width", 0));
     r.height = static_cast<int>(integer("height", 0));
+    r.set = static_cast<std::uint64_t>(integer("set", 0));
     out[r.info.camera].push_back(r);
   }
   return out;

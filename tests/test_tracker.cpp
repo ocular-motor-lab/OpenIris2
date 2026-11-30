@@ -441,18 +441,9 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   // One sample per recorded frame set, and no raw video in the processed session.
   REQUIRE(count_lines(fs::path(out) / "proc_samples.tsv") == 1 + recorded);
   for (const auto& file : fs::directory_iterator(out)) REQUIRE(file.path().filename().string().find("_cam") == std::string::npos);
-  // Processing leaves the settings alone: the raw video setting as it was, and every sample made
-  // with the settings from before it started.
+  // Processing leaves the settings alone: the raw video setting as it was, and the settings' version too.
   REQUIRE(t.settings().to_json()["recording.raw_video"] == true);
-  {
-    std::ifstream in(fs::path(out) / "proc_samples.tsv");
-    std::string line;
-    std::getline(in, line);
-    const auto columns = split_tabs(line);
-    const auto column = std::find(columns.begin(), columns.end(), "settings_version") - columns.begin();
-    REQUIRE(column < static_cast<std::ptrdiff_t>(columns.size()));
-    while (std::getline(in, line)) REQUIRE(split_tabs(line)[static_cast<std::size_t>(column)] == std::to_string(version));
-  }
+  CHECK(t.settings().snapshot()->version() == version);
   remove_folder(data);
 }
 

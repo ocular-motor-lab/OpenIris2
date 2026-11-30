@@ -86,7 +86,7 @@ export function initDrawer() {
   bus.on("event", (e) => {
     const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
     log.append(h("div", { title: e.data ? JSON.stringify(e.data) : "" },
-      h("span", { class: "t", textContent: fmt(e.time, 2) + "  " }), `${e.source}${e.type ? ":" + e.type : ""}  ${e.message}`));
+      h("span", { class: "t", textContent: fmt(e.host_time, 2) + "  " }), `${e.source}${e.type ? ":" + e.type : ""}  ${e.message}`));
     while (log.children.length > 300) log.firstChild.remove();
     if (stick) log.scrollTop = log.scrollHeight;
   });

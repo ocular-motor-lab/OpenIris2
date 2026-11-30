@@ -200,7 +200,7 @@ TEST_CASE("every sample row has one value per column") {
   const auto layout = every_output();
   const SampleTable t(*layout, {"*"}, nlohmann::json::object());
   auto s = SampleBlock::make(layout);
-  s->info.frame_number = 7;
+  s->info.sequence = 7;  // the frame set's number (a table counts from its first set, 0)
   std::string row;
   t.row(*s, row);
   REQUIRE(cells(row).size() == t.columns().size());
@@ -258,7 +258,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   const SampleTable only_pupil(*layout, {"oi/pupil/*"}, nlohmann::json::object());
   CHECK(has_column(only_pupil, "left_pupil_center_x"));
   CHECK_FALSE(has_column(only_pupil, "left_glints_count"));
-  CHECK(has_column(only_pupil, "hw_timestamp"));  // timing: always
+  CHECK(has_column(only_pupil, "time"));  // timing: always
 
   const SampleTable t(*layout, {"*"}, {{"pipeline.glints.blob.max_count", 3}});
   CHECK(has_column(t, "left_glints_3_position_x"));
@@ -268,7 +268,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK_FALSE(has_column(t, "left_glints_1_source"));
 
   auto first = SampleBlock::make(layout);
-  first->info.frame_number = 10;
+  first->info.sequence = 10;
   first->info.views[0].tracked = true;  // the right eye's view has no frame
   first->set(center, 0, {.center = {1.5, 2.5}}, Status::Good, 0.75);
   auto& g = first->write(points, 0, Status::Good);
@@ -285,7 +285,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK(c[column_index(t, "left_glints_2_position_x")] == "NaN");  // beyond the count
 
   auto second = SampleBlock::make(layout);
-  second->info.frame_number = 11;
+  second->info.sequence = 11;
   second->info.views[0].tracked = true;
   t.row(*second, row);
   c = cells(row);

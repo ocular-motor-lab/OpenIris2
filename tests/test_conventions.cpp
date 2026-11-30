@@ -252,14 +252,14 @@ TEST_CASE("every column says its unit and its sign, and the units are spelled on
   CHECK(column_named(t, "left_pupil_size_area").units == "px²");
   CHECK(column_named(t, "left_pupil_size_area").signs == "none");
   CHECK(column_named(t, "left_pupil_contour_count").signs == "none");  // a count has no direction
-  CHECK(column_named(t, "host_time").units == "s");
+  CHECK(column_named(t, "time").units == "s");
   // The decimals the file rounds to, by unit (file-formats.md: stated, not promised), each in the sidecar's column.
   CHECK(column_named(t, "left_pupil_center_x").decimals == 4);        // px
   CHECK(column_named(t, "left_pupil_ellipse_angle").decimals == 4);   // deg
   CHECK(column_named(t, "left_pupil_size_area").decimals == 2);       // px²
   CHECK(column_named(t, "head_position_x").decimals == 3);            // mm
   CHECK(column_named(t, "head_orientation_quaternion_w").decimals == 6);  // no unit
-  CHECK(column_named(t, "host_time").decimals == 6);                  // s: a microsecond
+  CHECK(column_named(t, "time").decimals == 6);                       // s: a microsecond
   CHECK(column_named(t, "latency").decimals == 6);                    // s
   CHECK(column_named(t, "left_pupil_center_quality").decimals == 3);  // a rating
   CHECK(column_named(t, "left_pupil_center_status").decimals == -1);  // text

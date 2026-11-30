@@ -24,11 +24,13 @@ struct StageTimes {
 /// Something that happened (PLUGINS-SPEC 3.9): a message (a command, a settings edit, a remote
 /// client's mark), or an event a component detected (a saccade started), with its fields.
 struct Event {
-  double time = kNaN;  ///< When it was logged, or decided, host clock (s).
-  /// When it happened, host clock: earlier than `time` for an event found after the fact (a
-  /// saccade's onset, dated back once the detector was sure). The same as `time` for messages.
-  double happened = kNaN;
-  std::uint64_t frame_number = 0;  ///< The sample it was found on; the latest frame for messages.
+  /// When the engine logged or decided it, on its own clock (s since the program started): a debugging link to the log and to other
+  /// programs' clocks. Never what data is lined up by.
+  double host_time = kNaN;
+  /// When it happened, in the set time (SPEC 9.5), the clock of the samples' `time`: a saccade's onset, dated back once the detector
+  /// was sure. An event with no moment of its own takes the newest sample's time when it is made; NaN before there is one.
+  double time = kNaN;
+  std::uint64_t frame_number = 0;  ///< The frame set it was found on (a set's number; the latest for messages).
   std::string source;              ///< "ui", "remote", "settings", "core", a component name…
   std::string type;                ///< A component's event type ("saccade_start"); empty for messages.
   std::string message;             ///< Text, for people: the message, or the type.
@@ -37,8 +39,8 @@ struct Event {
 
 /// An event as remote clients get it (event notifications, events.recent).
 inline nlohmann::json event_json(const Event& e) {
-  return {{"time", e.time},
-          {"happened", e.happened != e.happened ? e.time : e.happened},  // NaN: when it was logged
+  return {{"host_time", e.host_time},
+          {"time", e.time},
           {"frame", e.frame_number},
           {"source", e.source},
           {"type", e.type},

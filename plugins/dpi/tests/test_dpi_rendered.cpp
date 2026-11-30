@@ -117,10 +117,10 @@ bool look_at(Tracker& t, double h, double v) {
   const auto s0 = t.latest_sample();
   if (!s0) return false;
   t.source()->subject()->look_at({h, v}, kFarAway);
-  const double from = s0->info.hw_timestamp + 0.1 + kSimulatedReactionS + 0.3;
+  const double from = s0->info.time + 0.1 + kSimulatedReactionS + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();
-    return s && s->info.hw_timestamp >= from;
+    return s && s->info.time >= from;
   }, 60.0);
 }
 

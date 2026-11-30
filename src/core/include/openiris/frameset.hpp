@@ -4,6 +4,8 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <string>
 
 #include "openiris/frame.hpp"
 
@@ -48,8 +50,20 @@ struct EyeRegion {
   [[nodiscard]] bool tracked() const { return camera >= 0; }
 };
 
+/// Where a run's set time starts (SPEC 9.5): each camera's raw `hw_timestamp` that is time 0 (NaN until its first frame), and the
+/// time of day at set time 0 (the recorded one for a recording replayed; else by the engine's clock against the set time; empty
+/// until there is a set).
+struct TimeZero {
+  std::array<double, kMaxCameras> camera;
+  std::string wall;
+  TimeZero() { camera.fill(std::numeric_limits<double>::quiet_NaN()); }
+};
+
 struct FrameSet {
   std::uint64_t sequence = 0;  ///< Counts FrameSets from the start of tracking.
+  /// The set's time, in seconds from the source's first set (SPEC 9.5): the mean over the cameras of each one's own zeroed
+  /// `hw_timestamp`, so no camera's clock is more right than another's and their epochs cancel. NaN: no camera gave a time.
+  double time = std::numeric_limits<double>::quiet_NaN();
   std::array<FrameRef, kMaxCameras> frames;
   int camera_count = 0;
   /// The views, the left eye's first, each eye's in camera order (PLUGINS-SPEC 19.4): fixed for a

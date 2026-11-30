@@ -88,7 +88,7 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   start_log(dir, "test");
   log_info("before", "not in the session");
   Event e;
-  e.time = 4.5;
+  e.host_time = 4.5;
   e.frame_number = 17;
   e.source = "model";
   e.message = "model fitted: oi/model/eye";
@@ -98,6 +98,7 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   {
     SessionLog copy(session);
     REQUIRE(copy.ok());
+    copy.set_frame_origin(10);  // the recording's first frame set: its numbers count from there
     log_info("during", "in both");
     log_event(e, LogLevel::Warning);
     counted = copy.lines();
@@ -113,7 +114,7 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   CHECK_FALSE(s[0].contains("frame"));
   CHECK(s[1]["category"] == "model");
   CHECK(s[1]["level"] == "warning");
-  CHECK(s[1]["frame"] == 17);
+  CHECK(s[1]["frame"] == 7);  // 17, counted from the recording's first set (10), as the samples file's frame_number is
   CHECK(s[1]["host_time"] == 4.5);
   CHECK(s[1]["data"] == nlohmann::json{{"id", "oi/model/eye"}});
 
@@ -123,7 +124,9 @@ TEST_CASE("an entry on the data's timeline has its frame and time, and its data;
   bool same = false;
   for (const auto& l : all) {
     in_session += l["category"] == "before" || l["category"] == "during" || l["category"] == "after";
-    same = same || l == s[1];
+    auto mine = s[1];
+    mine["frame"] = 17;  // the log's own line has the run's number
+    same = same || l == mine;
   }
   CHECK(in_session == 3);
   CHECK(same);

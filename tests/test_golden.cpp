@@ -43,7 +43,7 @@ namespace {
 const fs::path kGolden = fs::path(OPENIRIS_SOURCE_DIR) / "tests" / "data" / "golden";
 
 // Columns that depend on the machine and the moment, not on the frames.
-const std::vector<std::string> kVarying = {"host_time", "latency"};
+const std::vector<std::string> kVarying = {"latency"};
 
 // The analysis components' events: their messages are data. (Core events name folders and times.)
 const std::vector<std::string> kAnalysisSources = {"saccades.velocity", "blinks.status"};
@@ -213,6 +213,10 @@ fs::path write_fixed_session(const fs::path& data) {
   constexpr int kFrames = 200;
   constexpr double kStart = 0.4;
   FramePool pool(2, sp.width, sp.height);
+  // Its _frames.tsv, as the recorder writes it: a row per camera per frame, the frame set each belongs to the last column.
+  std::ofstream frames_tsv(session / "golden_frames.tsv");
+  for (std::size_t i = 0; i < kFrameColumns.size(); ++i) frames_tsv << (i ? "\t" : "") << kFrameColumns[i];
+  frames_tsv << '\n';
   for (int c = 0; c < 2; ++c) {
     OividWriter w(session / ("golden_cam" + std::to_string(c) + ".oivid"), OividHeader{c, sp.width, sp.height, FrameRole::Eye});
     const Rect roi = synthetic_roi(sp, c);
@@ -232,6 +236,8 @@ fs::path write_fixed_session(const fs::path& data) {
       info.roi = roi;
       frame.correct(0, true, sp.width, sp.height);  // the camera is behind a mirror (the rig's): a recording stores the frames corrected
       w.write(frame);
+      frames_tsv << c << '\t' << info.frame_number << "\t-1\t" << t << '\t' << t << '\t' << roi.x << '\t' << roi.y << '\t' << roi.width
+                 << '\t' << roi.height << "\t-1\tNaN\tNaN\t" << i << '\n';
     }
     w.close();
   }
@@ -283,7 +289,8 @@ fs::path write_fixed_session(const fs::path& data) {
   std::ofstream(session / "golden_calibration.json", std::ios::binary) << record;
   std::ofstream(session / "golden_samples.json")
       << Json{{kRecordingVersionKey, kRecordingVersion},
-              {"source", {{"cameras", Json::array({{{"clock", "simulated"}}, {{"clock", "simulated"}}})},  // what each hw_timestamp measures
+              {"source", {{"cameras", Json::array({{{"clock", "simulated"}, {"hw_timestamp_zero", 0.0}},  // what each hw_timestamp measures, and its time at 0
+                                           {{"clock", "simulated"}, {"hw_timestamp_zero", 0.0}}})},
                           {"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}},
               {"settings", {{"rig.camera0.mirror", true}, {"rig.camera1.mirror", true}}},  // recorded behind a mirror: played back with no flip
               {"calibration_record", {{"file", "golden_calibration.json"}, {"sha256", sha256_hex(record.data(), record.size())}}}}
@@ -319,15 +326,23 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
     const std::string text((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
     REQUIRE(text.find("saccade_start") == std::string::npos);
   }
-  // A saccade's start is dated back to its onset: it happened before it was decided.
+  // An event's frame_number finds its sample's row, and a saccade's start is dated back to its onset: it happened (its `time`, in the
+  // set time) before the sample that decided it.
   {
     const auto rows = read_tsv(out / "proc_events.tsv");
-    REQUIRE(rows[0] == std::vector<std::string>{"host_time", "happened_time", "frame_number", "source", "type", "message", "data"});
+    REQUIRE(rows[0] == std::vector<std::string>{"host_time", "time", "frame_number", "source", "type", "message", "data"});
+    const auto sample_rows = read_tsv(out / "proc_samples.tsv");
+    REQUIRE(sample_rows[0][0] == "frame_number");
+    REQUIRE(sample_rows[0][1] == "time");
     int starts = 0;
     for (std::size_t i = 1; i < rows.size(); ++i) {
+      const std::size_t set = std::stoull(rows[i][2]);
+      REQUIRE(set + 1 < sample_rows.size());
+      REQUIRE(sample_rows[set + 1][0] == rows[i][2]);  // every set was processed: row `set` of the samples is that frame set
+      REQUIRE(std::stod(rows[i][1]) <= std::stod(sample_rows[set + 1][1]) + 1e-9);  // an event is no later than the sample it was found on
       if (rows[i][4] != "saccade_start") continue;
       ++starts;
-      REQUIRE(std::stod(rows[i][1]) < std::stod(rows[i][0]));
+      REQUIRE(std::stod(rows[i][1]) < std::stod(sample_rows[set + 1][1]));
       REQUIRE(Json::parse(rows[i][6])["eye"] == "both");
     }
     REQUIRE(starts == 1);  // the saccade at 0.6 s, of both eyes' gaze

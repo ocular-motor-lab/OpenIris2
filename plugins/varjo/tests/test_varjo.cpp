@@ -96,7 +96,7 @@ struct Collector {
     rows.reserve(20000);
     t.on_sample([this](const SampleRef& s) {
       Row r;
-      r.t = s->info.hw_timestamp;
+      r.t = s->info.time;
       const auto head = s->read<out::HeadTrackerPose>();  // the headset's, in its tracking space
       r.head = head.good();
       if (r.head) {

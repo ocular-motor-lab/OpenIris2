@@ -371,9 +371,21 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
   offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
-  - **`traces.recent {since, max_points}`** returns that history:
-    `{"t": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
-    like `trace_since`. A remote interface calls it when it connects.
+  - **`traces.recent {seconds | since, max_points}`** returns that history:
+    `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
+    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `since` the
+    rows of the frame sets after a number, for a client that mirrors the history and asks for what is new (the remote client does,
+    every 100 ms). A remote interface calls it when it connects.
+  - **A plot draws by the set time, never by arrival** ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)). The set time (`time`, [SPEC 9.5](SPEC.md#95-clocks): the mean
+    of the cameras' own times from the source's first set) is the real time of a measurement, for both eyes: each row has its
+    sample's (`SampleInfo::time`), and the Monitor's axis is in it, 0 being the newest row's and the window the seconds of it
+    before it (`trace_last`: from the newest back while the times go back by at most that and do not turn). There is no offset to the
+    engine's clock for the lines. When a row arrived is not kept in the traces (it is in `_frames.tsv`, for debugging): a row is
+    keyed by its frame set's number (`frame_number`), increasing within a run, which is what a mirroring client asks for new rows by
+    (`since`; one beyond the newest is a run that started again: all the rows). A row with no time (NaN, null) is not drawn.
+  - **The events the Monitor draws go on the same axis:** every event carries its `time` in the set time (a saccade's onset, a mark
+    from another program the newest sample's time when it came), so a saccade or blink is drawn from its start's `time` to its end's,
+    and a tick at its `time`; the Monitor places nothing by arrival.
   - **A file playing** (SPEC 16): each row also has its frame's time in the file (`file_t`, the
     frame's timestamp; null for live cameras) and its frame (`position`, -1 live), and a frame processed again (paused: the frame shown
     is processed over and over) takes its row's place with its new numbers instead of adding rows,
@@ -490,7 +502,7 @@ class Client {
   // client has none.
   [[nodiscard]] virtual std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step,
                                                                       const std::string& id) = 0;
-  [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) const = 0;  // the panels' columns
+  [[nodiscard]] virtual Traces trace_last(double seconds, std::size_t max_points) const = 0;  // the panels' columns, the last seconds of the set time
   [[nodiscard]] virtual std::vector<Event> recent_events() const = 0;
   [[nodiscard]] virtual double now() const = 0;  // the engine's clock (7.2)
 
@@ -617,7 +629,7 @@ however many engines it runs. [D447](../decisions/447-an-engine-object-owns-the-
 
 - `oi::now()` is per process (seconds since the process started). **Every time in the protocol is the
   engine's:** samples' `host_time`,
-  events' `time` and `happened`, `status` `now` and `recording_started`, calibration phases.
+  events' `host_time`, `status` `now` and `recording_started`, calibration phases.
   [D448](../decisions/448-every-time-in-the-protocol-is-the-engines.md)
 - The interface uses `client.now()` when it compares with engine times (the traces' window, the
   recording timer, the calibration target's animation), and its own clock only for itself (how long a

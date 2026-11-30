@@ -465,8 +465,8 @@ RecordedSession read_session(const fs::path& folder) {
     if (pos >= s.frame_count) pos = s.frame_count - 1;
     if (pos < 0) continue;
     Event e;
+    e.host_time = t;
     e.time = t;
-    e.happened = t;
     const int row = rows[static_cast<std::size_t>(pos)];
     e.frame_number = row >= 0 ? static_cast<std::uint64_t>(row) : static_cast<std::uint64_t>(pos);
     e.source = "mark";  // what the app said happened, as a stimulus program's marks are

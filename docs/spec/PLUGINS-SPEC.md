@@ -311,19 +311,16 @@ what it takes, with no lines. *Not built:* the consumers' inputs connected this 
 ### 3.9 Events
 
 **Events record that something happened:** a saccade started, a blink ended, a calibration target
-appeared. Unlike measures, they're **sparse**, and they have **two times,** both on the engine's own clock
-(`host_time`, [SPEC 9.5](SPEC.md#95-clocks)):
-when it happened (`happened_time`: a saccade's onset, dated back by how long before the deciding sample it was on
-the camera's clock) and when it was decided (`host_time`), once the detector was sure. The difference is the
-detection latency, which matters for gaze-contingent experiments. The moment it happened is also in the event's
-`data.onset_t`, on the camera's clock (`hw_timestamp`): one moment, the two clocks. Its frame number is the sample
-that decided it. A component declares its events by name (`emits("event/saccade_start")`); their
+appeared. Unlike measures, they're **sparse**, and they have **two times** ([SPEC 9.5](SPEC.md#95-clocks)):
+when it happened (`time`, in the set time, the samples' `time`: a saccade's onset, dated back to where in the data it began)
+and when the engine decided it (`host_time`, its own clock, once the detector was sure: for debugging and other programs' clocks).
+Its frame number is the number of the frame set that decided it (the samples' `frame_number`). A component declares its events by name (`emits("event/saccade_start")`); their
 fields are free JSON (`data`), kept all the way. *Not built:* event definitions in
 [docs/outputs](../outputs/README.md), and spans as a start and an end sharing an ID.
 
 **Events are not inputs.** They go only to consumers: the recording's events file, `_events.tsv`
-(`happened_time`, `type`, `data`), for the types the record list has; remote clients (pushed live, for
-saccade-contingent stimuli), LSL markers (stamped when it happened) and the Monitor's traces. They are
+(`time`, `type`, `data`), for the types the record list has; remote clients (pushed live, for
+saccade-contingent stimuli), LSL markers (stamped when it happened, converted from the set time) and the Monitor's traces. They are
 not in the log: that is for what the program says (commands, settings and state changes, the
 calibration procedures', marks from remote clients), as entries with a category. Anything another
 component needs on every sample (for example "in a saccade") is a measure.
@@ -535,7 +532,7 @@ A calibration (`Calibration`, `calibration.hpp`) has procedures, a fit, and an
 alongside Tracking or Recording (a calibration is usually recorded), not as a state of its own: a
 **calibration run** ([8.1.1](#811-calibration-runs)), a temporary pipeline beside the live one, fed
 the frames on the analysis thread. Its targets move (settle, then collect) in the samples' own time
-(`sample_time`: a camera's clock; the host's without one), so the subject's seconds count however
+(`sample_time`: the set time; the host's without one), so the subject's seconds count however
 fast the frames are processed; the source's simulated subject is shown it (`FrameSource::subject()`,
 [8.12](#812-the-eyes-places-parallax-and-the-head): the synthetic and rendered eyes and the simulated
 headset look at it, from their newest frame's time on), and an event is emitted per target, so a stimulus

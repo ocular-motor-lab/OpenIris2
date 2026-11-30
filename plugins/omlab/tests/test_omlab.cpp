@@ -289,7 +289,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   for (std::size_t i = 0; i < rows.size(); ++i) {
     const int row = kRows[i];
     INFO("sample " << i << ", row " << row);
-    CHECK(rows[i][static_cast<std::size_t>(fn)] == std::to_string(row));
+    CHECK(rows[i][static_cast<std::size_t>(fn)] == std::to_string(i));  // the frame set's number: a frame the camera lost takes none
     if (row < 11) {
       CHECK(std::stod(rows[i][static_cast<std::size_t>(lh)]) == row);           // h = -LeftEyeX
       CHECK(std::stod(rows[i][static_cast<std::size_t>(h)]) == row + 1.0);      // the right eye's own

@@ -71,7 +71,7 @@ struct ViewContext {
   /// (Declarations::reads_ahead): set by the core before it runs. Empty for every other step.
   Ahead ahead{};
   /// Where the pipeline finds the past for each step: the core's samples, this sample's time
-  /// (sample_time), and the nominal frame period for samples without times. Null: no past (tests).
+  /// (the samples' `time`: a set with none has none, and is not placed), and the nominal frame period for samples without times. Null: no past (tests).
   const PastSamples* past_samples = nullptr;
   double now = kNaN;
   double period = 0.0;

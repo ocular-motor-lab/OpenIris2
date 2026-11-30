@@ -364,7 +364,7 @@ void emit(const nlohmann::ordered_json& j, const std::string& display, LogLevel 
     std::fputs(line.c_str(), g_file);
     std::fflush(g_file);  // a crash right after loses nothing
   }
-  for (SessionLog* s : g_sessions) s->append(line);
+  for (SessionLog* s : g_sessions) s->append(j, line);
 }
 
 std::string display_line(LogLevel level, const std::string& category, const std::string& message) {
@@ -388,10 +388,10 @@ void log(LogLevel level, const std::string& category, const std::string& message
 void log_event(const Event& e, LogLevel level) {
   if (level == LogLevel::Info && e.message.rfind("error", 0) == 0) level = LogLevel::Error;
   nlohmann::ordered_json j = line_of(level, e.source, e.message);
-  // On the data's timeline: the frame it was at, and when (the engine's clock, s).
+  // On the data's timeline: the frame set it was at (its number), and when the engine logged it (its own clock, s: for debugging).
   if (e.frame_number != 0) {
     j["frame"] = e.frame_number;
-    if (!std::isnan(e.time)) j["host_time"] = e.time;
+    if (!std::isnan(e.host_time)) j["host_time"] = e.host_time;
   }
   if (!e.data.is_null()) j["data"] = e.data;
   emit(j, display_line(level, e.source, e.message), level);
@@ -406,8 +406,23 @@ SessionLog::SessionLog(const fs::path& file) {
 
 SessionLog::~SessionLog() { close(); }
 
-void SessionLog::append(const std::string& line) {
+void SessionLog::set_frame_origin(std::uint64_t first) {
+  std::lock_guard lock(g_mutex);
+  origin_ = first;
+}
+
+void SessionLog::append(const nlohmann::ordered_json& entry, const std::string& line) {
   if (!file_) return;
+  if (entry.contains("frame")) {  // a frame set's number, counted from the recording's first (0 before it)
+    nlohmann::ordered_json mine = entry;
+    const auto frame = entry["frame"].get<std::uint64_t>();
+    mine["frame"] = frame >= origin_ ? frame - origin_ : 0;
+    const std::string text = mine.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace) + '\n';
+    std::fputs(text.c_str(), file_);
+    std::fflush(file_);
+    ++lines_;
+    return;
+  }
   std::fputs(line.c_str(), file_);
   std::fflush(file_);
   ++lines_;

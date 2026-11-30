@@ -404,11 +404,11 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   for (const auto& c : approx) CHECK(std::find(kept.begin(), kept.end(), c) != kept.end());
 
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 4000).t.size() > 200; }, 5.0));
+  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 4000).time.size() > 200; }, 5.0));
   const Traces tr = t.trace_since(-1e300, 4000);
   REQUIRE(tr.names.size() == tr.columns.size());
-  for (const auto& c : tr.columns) CHECK(c.size() == tr.t.size());
-  for (std::size_t i = 1; i < tr.t.size(); ++i) CHECK(tr.t[i] >= tr.t[i - 1]);
+  for (const auto& c : tr.columns) CHECK(c.size() == tr.time.size());
+  for (std::size_t i = 1; i < tr.time.size(); ++i) CHECK(tr.frame_number[i] > tr.frame_number[i - 1]);
   auto measured = [&](const std::string& name) {
     const auto* col = tr.column(name);
     if (!col) return false;
@@ -471,21 +471,22 @@ TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
   LocalClient c(e);
   e.tracker().settings().set("source.synthetic.frame_rate", 500.0);
   c.call("tracking.start");
-  REQUIRE(wait_for([&] { return c.trace_since(-1e300, 10).t.size() >= 10; }, 5.0));
+  REQUIRE(wait_for([&] { return c.trace_last(1e300, 10).time.size() >= 10; }, 5.0));
   const double before = c.now();
   c.call("event.add", {{"message", "stimulus on"}});
 
   const Json tr = c.call("traces.recent", {{"max_points", 50}, {"columns", {"left_pupil_center_x", "head_angles_h"}}});
-  REQUIRE(tr["t"].size() > 0);
-  CHECK(tr["t"].size() <= 51);
+  REQUIRE(tr["frame_number"].size() > 0);
+  CHECK(tr["frame_number"].size() <= 51);
+  CHECK(tr["time"].size() == tr["frame_number"].size());
   CHECK(tr["columns"].size() == 2);
-  CHECK(tr["columns"]["left_pupil_center_x"].size() == tr["t"].size());
+  CHECK(tr["columns"]["left_pupil_center_x"].size() == tr["frame_number"].size());
   CHECK(tr["columns"]["head_angles_h"][0].is_null());  // not measured: null
 
   const Json ev = c.call("events.recent", {{"since", before}});
   bool stimulus = false;
   for (const auto& x : ev["events"]) {
-    CHECK(x["time"].get<double>() > before);
+    CHECK(x["host_time"].get<double>() > before);  // asked for by the engine's clock; its `time` is the set time
     stimulus = stimulus || x["message"] == "stimulus on";
   }
   CHECK(stimulus);
@@ -499,7 +500,7 @@ TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
   // The client's view of the same: the tracker's, shared.
   const Display d = c.display();
   CHECK(d.sample);
-  CHECK(c.trace_since(-1e300, 4000).names == e.tracker().trace_columns());
+  CHECK(c.trace_last(1e300, 4000).names == e.tracker().trace_columns());
   CHECK(c.now() >= before);
   c.call("tracking.stop");
 }

@@ -89,7 +89,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
     if (&s.layout() != &layout) continue;  // the layout changed mid-run (it can't while tracking)
     Json tracked = Json::array();
     for (int v = 0; v < layout.view_count(); ++v) tracked.push_back(s.info.views[static_cast<std::size_t>(v)].tracked);
-    Json row = {s.info.frame_number, number(s.info.times.arrival), t.target, t.at.h, t.at.v, tracked};
+    Json row = {s.info.frame_number, number(s.info.time), t.target, t.at.h, t.at.v, tracked};
     for (const FieldColumn* c : cols) {
       if (c->length == 1) {
         row.push_back(number(read_number(s, *c)));
@@ -594,7 +594,7 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   for (const auto& row : frames.value("rows", Json::array())) {
     auto block = SampleBlock::make(layout);
     block->info.frame_number = row[0].get<std::uint64_t>();
-    block->info.times.arrival = as_number(row[1]);
+    block->info.time = as_number(row[1]);
     for (std::size_t v = 0; v < row[5].size() && v < static_cast<std::size_t>(kMaxViews); ++v) block->info.views[v].tracked = row[5][v].get<bool>();
     const Json view_cameras = frames.value("cameras", Json::array());
     for (std::size_t v = 0; v < view_cameras.size() && v < static_cast<std::size_t>(kMaxViews); ++v) {

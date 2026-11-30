@@ -11,7 +11,7 @@
  *   oi2_shm_close(&shm);
  *
  * Version 2 (2026-11-09) is self-describing: the header lists the fields, named like the samples
- * file's columns (frame_number, hw_timestamp, host_time, left_pupil_center_x…), and each record
+ * file's columns (frame_number, time, latency, left_pupil_center_x…: `time` is the frame set's time in seconds), and each record
  * is one float64 per field. A status is its code (OI2_STATUS_*), a label its index, NaN when
  * missing. The fields depend on the steps in use: when oi2_shm_generation() changes (tracking
  * started with other steps), look your fields up again.
@@ -61,7 +61,7 @@ typedef struct {
   uint32_t max_fields;       /* room per record */
   uint64_t write_count;      /* records written; the newest is write_count - 1 */
   uint64_t writer_pid;
-  double clock_origin;       /* writer's steady clock at host_time 0: host_time + clock_origin is comparable across processes */
+  double clock_origin;       /* writer's steady clock at the engine's clock 0 (`host_time`): host_time + clock_origin is comparable across processes */
   uint64_t generation;       /* changes when the fields change; odd while they're rewritten */
   uint64_t generation_start; /* write_count when the current fields began */
 } oi2_header;

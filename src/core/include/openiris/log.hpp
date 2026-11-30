@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -77,12 +78,16 @@ class SessionLog {
   /// Lines written so far.
   [[nodiscard]] std::uint64_t lines() const;
 
-  /// The log's own: appends a line (with its newline), called with the log's lock held.
-  void append(const std::string& line);
+  /// The log's own: appends a line (with its newline), called with the log's lock held. Its `frame`, a frame set's number, is
+  /// counted from the recording's first set (set_frame_origin), as the samples file's `frame_number` is.
+  void append(const nlohmann::ordered_json& entry, const std::string& line);
+  /// The frame set the recording's numbers count from, its first (until it is set a line's frame is 0).
+  void set_frame_origin(std::uint64_t first);
 
  private:
   std::FILE* file_ = nullptr;
   std::uint64_t lines_ = 0;  // under the log's lock
+  std::uint64_t origin_ = ~std::uint64_t{0};  // under the log's lock
 };
 
 /// The last `n` lines written this run (kept in memory as well, as text for people: time, thread,

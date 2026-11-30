@@ -22,10 +22,10 @@
 namespace oi {
 
 struct AnalysisEvent {
-  /// When it happened, host clock: a saccade's onset is dated back from the sample that decided
-  /// it (its arrival time, less how long before it the onset was on the camera's clock).
+  /// When it happened, in the set time (SPEC 9.5): a saccade's onset is dated back from the sample that decided
+  /// it, to where in the data it began.
   double time = kNaN;
-  std::uint64_t frame_number = 0;  ///< The sample it was detected on.
+  std::uint64_t frame_number = 0;  ///< The frame set it was detected on (its number).
   std::string type;                ///< e.g. "saccade_start"
   nlohmann::json data;             ///< e.g. {"eye": "both", "amplitude_deg": 4.2}
 };
