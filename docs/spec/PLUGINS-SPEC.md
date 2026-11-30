@@ -717,9 +717,10 @@ Its procedures:
   camera moved). Enough for many tasks, and the only calibration some setups can do.
 - **A grid** (`grid`, 3 × 3 by default, at least 5 targets seen): the eye's center, its size, kappa
   and, with glints, the cornea, each with its prior (8.5.3; the camera's pose stays the rig's). Its
-  error at the targets is the model's own, and what the model leaves stays its error: no
-  polynomial on it. An empirical stage with a physical reason (the pupil's size, say) would be a
-  step of its own, chosen and labelled. [D236](../decisions/236-a-grids-correction-deleted.md),
+  error at the targets is the model's own, and what the model leaves stays its error: nothing hides it. After the
+  fit, optionally (`second_stage`, off by default), a visible second stage: a ridge regression on what the model
+  leaves, whose gaze is the eye's where it beats the model on targets left out, with the model's own given beside it and the record saying how it did
+  (8.5.3). [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md), [D236](../decisions/236-a-grids-correction-deleted.md),
   [D227](../decisions/227-a-grids-correction-only-when-chosen.md)
 - **By hand**, with no target ([8.8.1](#881-the-eye-model-placed-by-hand)).
 
@@ -952,7 +953,37 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   pupil's distance; 0.005 mm per mm per degree for the slope); the record's `priors` say each one's value, spread and the data's share, and `fitted` lists `pupil_size` when the
   data gave more than half of the shift. A run at one size leaves the term out of the model, and the pupil's size is not used. A drift correction keeps it. The model's error at
   the targets is the targets' (each counts once). **Not yet:** the rendered eyes do not decenter the pupil, so only the model's own forward test and a grid on its synthetic
-  eyes check it; real recordings with a varying background have not been fitted; the second stage's visible regression on what the model leaves is after it. [D284](../decisions/284-the-pupils-size-is-a-term.md)
+  eyes check it; real recordings with a varying background have not been fitted. [D284](../decisions/284-the-pupils-size-is-a-term.md)
+- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `gaze.dpi`'s): after a grid has
+  fitted the model, an optional ridge regression, per eye, on what the model leaves at the targets. The model stays what it is, fixed physics fitted as well as it
+  can be, and its own gaze is given; this is a separate, labelled step, never a correction nobody sees. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)
+  - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on **the model's own h
+    and v of that eye alone**: linear (h, v) or quadratic (h, v, h·v, h², v²: the crossed term is the quadratic's), each over 20°. No other input: not the pupil's size (the model has its own
+    term for it, above, so the stage never sees it), not the head's position, not the other eye. **Every term is shrunk toward no correction:** a ridge with no
+    free constant, since an offset is the zero's and drift correction's job. The penalty λ (`second_stage_lambda`; 0: chosen) is chosen by leaving each target out (the observations a run that
+    moved the pupil's size gave a target leave together), among values from none to so strong that the correction vanishes, so residuals with no signal in them
+    choose a correction near nothing. Only with more targets than terms (a quadratic's five): otherwise it is not fitted, and the record says why. The ridge is the shared one of 8.6 (`regression.hpp`).
+  - **Kept for an eye only if it beats the model on the targets left out.** The penalty alone does not keep a ridge from fitting noise on nine targets, so the stage's error on the targets left out (below)
+    must be at least a tenth below the model's own (`kKeepMargin`); otherwise that eye's gaze is the model's own, `applied` is false, and the record says why and keeps the numbers of what was fitted.
+  - **Scored on targets left out.** For each target: fitted on the others, λ chosen among them, then its residual predicted: the stage's error on a target it did not see,
+    kept beside the model's own and the stage's error on the targets it was fitted on. The model was fitted on every target, so this is the stage's error given that model,
+    not the model refitted without the target.
+  - **Applied on every frame**, live, in a recording's replay and from a calibration record alike: the map at the model's own h and v is added to the line of sight, the eye's deviation from Listing's law kept at the new line. `oi/eye/orientation` and `oi/eye/angles` are then the gaze
+    with the stage, and `oi/eye/model_angles` (h, v) is the model's own, always given (the same as the eye's without a stage, or for an eye it was not fitted or not kept for), so both are
+    in the data. The torsion is not corrected. The head's position is not an input.
+  - **Beyond the range.** The map's inputs are held at what the targets covered (the model's own h and v at them): beyond, the correction is its value at the
+    edge, so it never extrapolates and never steps; it is continuous across the edge, its slope only changing there. A frame more than 1° beyond the targets' range is outside
+    by the readers' rule (8.8), stage or no stage.
+  - **Said.** Each eye's values in the record hold `second_stage`: the order, the penalty (and whether it was typed), the terms and their coefficients, the range, per target
+    the residual before, after (fitted) and on the target left out, the correction there, the largest correction anywhere in the range and whether it is large
+    (`second_stage_large`, 1° by default: *the model is wrong here*, said only of a stage that is kept); `applied: false` with `why` and, when it was fitted and not kept, its numbers. The fit's message, the log and *Models in effect* say it. One target keeps it with
+    the range; a placement by hand or from movements makes a new eye model and drops it.
+  - **What it can and cannot do.** It removes a smooth, systematic error the model leaves across the range the grid covered. It does not find what the model is missing (the residuals
+    suggest it), it says nothing beyond that range, it does not follow the head, and nine targets tell a quadratic's six numbers only so well: the error on targets left out is the number
+    to read, not the error on the targets it was fitted on. Measured (`tests/test_eye_model.cpp`): on synthetic eyes whose pupil a smooth displacement the model has no term for moves, the model's
+    0.58° at the targets is 0.03° on targets left out, and the stage is kept; on the rendered eyes, where what the model leaves (0.1°, noise and refraction) is not a smooth map of the gaze that nine targets
+    can tell, the penalty alone fitted noise in about half the runs (0.19° to 0.34° between the targets), and with the keep rule 2 of 56 eye-fits were kept (error on targets left out 0.77 and 0.71 of the model's), one of them making
+    the gaze between the targets worse (0.095° to 0.212°). A tenth better on nine targets is passed by chance in a few percent of fits on noise; the error on targets left out is the number to read.
 - **Every frame:** the camera where the head step and the slip put it in the head's frame (what
   `GlobeOf` works out), the eye where it was: no adjustments in the image.
 - **On the image:** its overlay is the model itself, an **eye** mark ([10](#10-what-every-component-can-declare)),
@@ -1582,7 +1613,7 @@ tracker's gaze, OMLAB-SPEC 5.1), `average` (an average eye placed by one target)
 (8.8.4); the last three have been checked against no target. Two things that changed per sample are not labels:
 **outside** (extrapolating) is worked out from the angles: h or v more than 1° beyond the model's `range_deg`
 (`{"h": [min, max], "v": [min, max]}`, each eye's on its own targets, lopsided with parallax, 8.12, kept when one
-target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. And
+target moves it), for a fitted or taught model; an average, by-hand or by-the-iris model has no range. The 3D eye model's second stage (8.5.3) works to the same range and holds its value at the edge beyond it. And
 **fallback** (a reduced model standing in for an optional input that is missing) is the **quality** of
 both eyes together (`oi/gaze/conjugate_angles`, the lowest of the eyes'): 1 with every input, below 1 with a
 fallback (its left-out error relative to the full model's). Each eye's own quality stays in the sample for the
@@ -4071,7 +4102,8 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
 | `oi/eye/orientation` | eye | quaternion | **Each eye's** orientation in the head, as one rotation (3D eye model only). |
-| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation; t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
+| `oi/eye/model_angles` | eye | h, v | **Each eye's** angles from the 3D eye model alone, before its optional second stage (8.5.3); the same as `oi/eye/angles`' h and v without one. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md) |
+| `oi/eye/angles` | eye | h, v, t, listing_torsion | **Each eye's** angles in the head. h and v from a regression or from the 3D eye model's orientation (moved by its second stage when one is fitted, 8.5.3); t and the Listing torsion only when torsion is measured (a regression has none; the eye model has it with the torsion step), else NaN, the eye model's orientation then being Listing's law's, an assumption that stays in the quaternion. Quality: 1, or less when a reduced model stood in for a missing input (8.6). |
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. |

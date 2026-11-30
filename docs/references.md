@@ -57,7 +57,7 @@ the pupil changes size and the eye does not turn, with the background going slow
 - **Compensation that exists** (all by calibrating under varying light, or regressing on pupil size): Merchant et al. 1974 (a table of null vectors by pupil diameter), Cleveland 2003 (a patent: calibrate under varying scene light, build a pupil-shift curve), Wyatt 2010 (up to 45 % of it),
   Drewes et al. 2014 (offline calibration under different lighting, **up to 74 %**; they note that a calibration with pupil size **and** viewing direction as variables could in principle prevent it), Choe et al. 2016 (regress pupil size out during fixation).
   The authors ask for a calibration that gives that mapping in less time.
-- **For us:** the second stage's pupil term is **per eye, with an interaction with the gaze direction relative to the camera's axis**, and the calibration should **vary the background's luminance** (a setting, with a sweep) so the pupil spans its working range; see the shared notes' `second-stage-design.md`.
+- **For us:** the eye model's pupil-size term (D284; the second stage does not take the pupil's size) is **per eye, with an interaction with the gaze direction relative to the camera's axis**, and the calibration should **vary the background's luminance** (a setting, with a sweep) so the pupil spans its working range; see the shared notes' `second-stage-design.md`.
 
 ## To get (cited by the paper above, relevant to our decisions)
 

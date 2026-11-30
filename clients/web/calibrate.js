@@ -125,13 +125,30 @@ function progress() {
 
 // ---- models ------------------------------------------------------------------------------------------
 const title = (id) => { const t = id.split("/").pop().replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
+// The eye model's second stage (PLUGINS-SPEC 8.5.3): its error on targets left out, beside the model's own error said above it, and when it
+// was not fitted or adds more than its limit.
+function secondStageText(stage) {
+  if (!stage) return "";
+  const held = [], trouble = [];
+  let order = "";
+  for (const k of ["left", "right"]) {
+    const v = stage[k]; if (!v) continue;
+    order = v.order;
+    if (!v.applied) { trouble.push(`second stage (${v.order}) not applied on the ${k} eye: ${v.why}`); continue; }
+    if (v.held_out_deg != null) held.push(`${k} ${fmt(v.held_out_deg, 2)}°`);
+    if (v.large) trouble.push(`the second stage adds up to ${fmt(v.max_correction_deg, 2)}° on the ${k} eye: the model is wrong here`);
+  }
+  return [held.length && `second stage ${order}, on targets left out: ${held.join(", ")}`, ...trouble].filter(Boolean).join(" · ");
+}
 function modelsList() {
   const ms = list?.models || [];
   modelsBox.replaceChildren(...(ms.length ? ms.map((m) => {
     const e = m.quality?.error_deg;
     const q = e ? `from their targets: ${["left", "right"].filter((k) => e[k] != null).map((k) => `${k} ${fmt(e[k], 2)}°`).join(", ")}` : m.source === "typed" ? "typed in" : "";
+    const stage = secondStageText(m.quality?.second_stage);
     return h("div", { class: "model" }, h("div", { class: "grow" }, h("div", { textContent: title(m.id) }),
-      h("small", { textContent: [m.by, m.time && `at ${m.time}`, m.source].filter(Boolean).join(" · ") }), q ? h("small", { textContent: q }) : ""),
+      h("small", { textContent: [m.by, m.time && `at ${m.time}`, m.source].filter(Boolean).join(" · ") }), q ? h("small", { textContent: q }) : "",
+      stage ? h("small", { textContent: stage }) : ""),
       h("button", { class: "reset", textContent: "↺", title: "Forget this model", style: { display: "inline-block" }, onclick: () => models({ id: m.id }) }));
   }) : [h("div", { class: "mute", textContent: "No model in effect: uncalibrated." })]));
 }

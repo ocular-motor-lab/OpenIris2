@@ -6070,6 +6070,33 @@ class App {
     ImGui::PopTextWrapPos();
   }
 
+  /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
+  /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
+  static std::string second_stage_text(const oi::Json& q) {
+    if (!q.contains("second_stage") || !q["second_stage"].is_object()) return {};
+    std::string out, trouble;
+    char buf[200];
+    for (const auto& [eye, v] : q["second_stage"].items()) {
+      if (!v.is_object()) continue;
+      const std::string order = v.value("order", "");
+      if (!v.value("applied", false)) {  // not fitted, or fitted and not kept: its reason is its own
+        trouble += " · second stage (" + order + ") not applied on the " + eye + " eye: " + v.value("why", "");
+        continue;
+      }
+      if (out.empty()) out = " · second stage " + order + ", on targets left out:";
+      if (const oi::Json held = v.value("held_out_deg", oi::Json()); held.is_number()) {
+        std::snprintf(buf, sizeof buf, " %.2f° %s,", held.get<double>(), eye.c_str());
+        out += buf;
+      }
+      if (v.value("large", false)) {
+        std::snprintf(buf, sizeof buf, " · the second stage adds up to %.2f° on the %s eye: the model is wrong here", v.value("max_correction_deg", 0.0), eye.c_str());
+        trouble += buf;
+      }
+    }
+    if (!out.empty() && out.back() == ',') out.pop_back();
+    return out + trouble;
+  }
+
   /// A short summary of a model's quality, for people.
   static std::string quality_text(const oi::Json& q) {
     // A model without a quality (the torsion reference's is null) has nothing to say; value() on
@@ -6112,6 +6139,7 @@ class App {
         out += buf;
       }
       out.pop_back();
+      out += second_stage_text(q);
       return drift.empty() ? out : out + " · " + drift;
     }
     if (!drift.empty()) return drift;
