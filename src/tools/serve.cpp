@@ -1,12 +1,14 @@
 // openiris2-serve: OpenIris 2 without a user interface, controlled remotely (spec 18: headless).
 // An engine (ENGINE-SPEC 7.1) and nothing else.
 //
-//   openiris2-serve [--port 9010] [--bind 127.0.0.1] [--profile NAME] [--seconds S]
+//   openiris2-serve [--port 9010] [--bind 127.0.0.1] [--shm NAME] [--profile NAME] [--seconds S]
 //   openiris2-serve --interfaces
 //
 // Runs until Ctrl-C (or for S seconds). Clients connect with JSON-RPC over TCP (see
 // clients/python/openiris2.py). The channels follow the remote.* settings, after the profile if
-// one is given; --port and --bind take precedence, and JSON-RPC is always on: it's the only way in.
+// one is given; --port, --bind and --shm take precedence, and JSON-RPC is always on: it's the only
+// way in. --shm names the shared-memory object (default openiris2_samples): two engines on one
+// computer each need a name of their own, and a program reading one passes the same name.
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -38,10 +40,11 @@ int main(int argc, char** argv) {
     if (a == "--interfaces") list_interfaces = true;  // print the interface inventory and quit (#62)
     else if (a == "--port" && i + 1 < argc) channels.port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
     else if (a == "--bind" && i + 1 < argc) channels.bind = argv[++i];
+    else if (a == "--shm" && i + 1 < argc) channels.shm_name = argv[++i];
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
     else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
     else {
-      std::fprintf(stderr, "usage: %s [--port P] [--bind ADDRESS] [--profile NAME] [--seconds S] | --interfaces\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--port P] [--bind ADDRESS] [--shm NAME] [--profile NAME] [--seconds S] | --interfaces\n", argv[0]);
       return 2;
     }
   }
