@@ -132,12 +132,12 @@ std::vector<std::string> camera_views();
 void register_camera_view(const std::string& name);
 /// An image the source's cameras give (PLUGINS-SPEC 3.2), and which cameras give it, for people.
 struct CameraImage {
-  std::string id;    ///< "image", "frame/face", "color"
+  std::string id;    ///< "oi/image/eye", "oi/image/face", "oi/image/color"
   std::string note;  ///< "Camera 0: left eye; Camera 1: right eye"
 };
 /// The images a source's cameras give, as each camera sees now (`settings`' rig.camera<N>.sees, else
-/// as the source maps it): `image` from a camera on an eye, `frame/<what it sees>` from one that
-/// sees more (a face, a scene), `color` beside them from one that gives it. Each ID once.
+/// as the source maps it): `oi/image/eye` from a camera on an eye, `oi/image/<what it sees>` from one that
+/// sees more (a face, a scene), `oi/image/color` beside them from one that gives it. Each ID once.
 std::vector<CameraImage> camera_images(const FrameSource& source, const SettingsSnapshot& settings);
 
 /// The newest published sample and the frames it was measured on, one per camera (empty where a
@@ -309,8 +309,8 @@ class Tracker {
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
-  /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "image" (the eye's image); one
-  /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
+  /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "oi/image/eye" (the eye's image); one
+  /// that sees the face, the scene or anything else gives "oi/image/<view>" (the whole frame); every
   /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
   /// "sees"}]}. Also the command source.describe.
   [[nodiscard]] Json source_contract() const;

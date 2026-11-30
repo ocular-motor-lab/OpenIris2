@@ -1128,7 +1128,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   };
   run("oi.gaze.model_fit", "one_point");  // the eye model, and with it the torsion reference (none yet)
   REQUIRE(wait_until([&] {
-    const auto m = t.models().get("oi/model/torsion_reference");
+    const auto m = t.models().get("oi/torsion/reference");
     return m && m->values.contains("left") && m->values["left"].contains("pattern") && m->values.contains("right") &&
            m->values["right"].contains("pattern");
   }, 10.0));
@@ -1183,7 +1183,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         // magnification looking straight on), where the model's cornea shows it with the eye looking
         // at the camera; seen obliquely it's an ellipse whose longest half-axis is about that: within
         // 3 % (the step's own pupil size, measured, moves it by 0.3 of its error).
-        const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
+        const Json ev = t.models().get("oi/eye/model")->values[to_string(eye)];
         ModelEye read;
         REQUIRE(model_eye(ev, read));
         const Eye3D& me = read.eye;

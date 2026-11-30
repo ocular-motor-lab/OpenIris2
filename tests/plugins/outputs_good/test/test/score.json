@@ -1,0 +1,18 @@
+{
+  "id": "test/test/score",
+  "name": "Score",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A number a test module writes (the loader's tests).",
+  "developer": "Defined by the test_good module, to check that a module's own output loads with it (PLUGINS-SPEC 18.10).",
+  "fields": [
+    {
+      "id": "value",
+      "name": "Score",
+      "type": "number",
+      "units": "",
+      "signs": "none"
+    }
+  ]
+}

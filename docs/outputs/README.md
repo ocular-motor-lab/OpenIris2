@@ -9,13 +9,23 @@ each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-a
 recordings take their column descriptions from them. The outputs marked `draft` may still change
 with the calibration design; the ones marked `stable` only grow ([docs/interfaces.md](../interfaces.md)).
 
-**Where they are:** the core's library (`oi/`), the face's (`face/`: MediaPipe's, read by two plugins) and
-the images and regions the sources and the face steps hand on (`frame/`, `image`, `color`, `views`) are
-here, compiled into the core. A plugin's own outputs,
+**An ID is `<library>/<family>/<what>`** ([PLUGINS-SPEC 25.2](../spec/PLUGINS-SPEC.md#252-the-form-of-an-id)):
+the library says who defines it (`oi`: the core), the family is a declared function of the tracker
+(`pupil`, `gaze`, `image`: [25.1](../spec/PLUGINS-SPEC.md#251-families)), and a family's one output in a
+library may stop at two parts (`oi/glints`). A file is at its ID's path. What an output is (a measure, a
+model, an image, a region) is its `kind`, never its ID: the family `eye` has the eye's angles and its
+model, `image` the pictures steps read. An ID of another form, or of a family nobody declared, is
+refused: by the build for its form, and when the output is registered for its family. A library and a
+family start with a letter (they name a C++ namespace and type), and two IDs of a library may not
+differ only by a slash for an underscore (`x/a_b`, `x/a/b`: one type name).
+
+**Where they are:** the core's library (`oi/`: the measures, the models, the pictures and the eyes'
+regions the sources and the face steps hand on) and MediaPipe's (`mediapipe/`: the face's, read by two
+plugins) are here, compiled into the core. A plugin's own outputs,
 in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
-(`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
-of an ID differs from one already registered is refused, and a module can't define `oi/` IDs.
+(`<name>/outputs.hpp`), and the module registers them when it loads, after the families it declares. A module whose definition
+of an ID differs from one already registered is refused before it registers anything, and a module can't define `oi/` IDs.
 Recordings and calibration records carry the definitions they use, so they read without the plugin
 ([PLUGINS-SPEC 18.10](../spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 
@@ -50,25 +60,30 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(stable)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
-| [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | oi.gaze.pupil_fit's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
-| [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | webcam.gaze.model_fit's fit for both eyes, the network it belongs to, drift checks *(draft)* |
+| [`oi/eye/model`](oi/eye/model.json) | Eye model (model) | the eye in 3D, per eye: where it is in the head, its shape, how far the line of sight is from the pupil's axis, and the camera that sees it *(draft)* |
+| [`oi/head/model`](oi/head/model.json) | Head model (model) | where this subject's eyes are in the head, as a calibration found them, and where the head was then *(draft)* |
+| [`oi/head/reference`](oi/head/reference.json) | Head reference (model) | where a head tracker's head was at rest, looking at the center target *(draft)* |
+| [`oi/torsion/reference`](oi/torsion/reference.json) | Torsion reference (model) | what the iris looks like at zero torsion, per eye: torsion is measured against it *(draft)* |
+| [`oi/gaze/pupil_model`](oi/gaze/pupil_model.json) | Gaze from the pupil (model) | oi.gaze.pupil_fit's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
+| [`oi/gaze/embedding_model`](oi/gaze/embedding_model.json) | Gaze from the eye embedding (model) | webcam.gaze.model_fit's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/eye/reference`](oi/eye/reference.json) | Reference eye angles | h, v (deg, eye in head), per eye: another eye tracker's, given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration that has no targets *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (Fick deg from the screen's center, as the calibration's targets and gaze are): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(stable)* |
 | [`oi/gaze/vergence`](oi/gaze/vergence.json) | Vergence | h, v, t (Fick, deg), listing_torsion (deg): the eyes' relative rotation, left against right, in head axes *(stable)* |
 
-## Face (`face/`)
+## Face (`mediapipe/face/`)
 
 Not core: MediaPipe's, so not among the `oi/` IDs that are promised as standard columns
 ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs), D508). A library of its own that two
 plugins read, `webcam` (which makes them) and `sam` (which reads them), so it is here and not in either
-plugin's folder: compiled into the core like `frame/` and `views`, generated into `oi::out::face`
-(`out::face::Detection`, `out::face::Landmarks`). Marked `draft`: they may change.
+plugin's folder: compiled into the core and no plugin's, generated into `oi::out::mediapipe`
+(`out::mediapipe::FaceDetection`, `out::mediapipe::FaceLandmarks`). Their family is the core's `face`.
+Marked `draft`: they may change.
 
 | ID | Name | Fields |
 |---|---|---|
-| [`face/detection`](face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
-| [`face/landmarks`](face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
+| [`mediapipe/face/detection`](mediapipe/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
+| [`mediapipe/face/landmarks`](mediapipe/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
 
 ## Dual Purkinje imaging (`dpi/`)
 
@@ -80,7 +95,7 @@ live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `o
 | ID | Name | Fields |
 |---|---|---|
 | [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | position (point), size (area, px²: a glint's format), level *(draft)* |
-| [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+| [`dpi/p4/minus_p1`](../../plugins/dpi/outputs/dpi/p4/minus_p1.json) | P4 − P1 | minus_p1 (point): the DPI signal *(draft)* |
 
 ## Iris in videos (`sam/`)
 
@@ -90,22 +105,23 @@ when its module loads.
 
 | ID | Name | Fields |
 |---|---|---|
-| [`sam/skin`](../../plugins/sam/outputs/sam/skin.json) | Skin around the eye | center (point, px), roll (deg), scale: how the skin around the eye moved since the first frame, per view; quality = how alike it is once aligned *(draft)* |
-| [`sam/model/gaze_iris`](../../plugins/sam/outputs/sam/model/gaze_iris.json) | Eye angles from the iris (model) | sam.gaze.model_fit's straight ahead, scale and the head's place at the reference, per eye *(draft)* |
+| [`sam/head/skin`](../../plugins/sam/outputs/sam/head/skin.json) | Skin around the eye | center (point, px), roll (deg), scale: how the skin around the eye moved since the first frame, per view; quality = how alike it is once aligned *(draft)* |
+| [`sam/gaze/iris_model`](../../plugins/sam/outputs/sam/gaze/iris_model.json) | Eye angles from the iris (model) | sam.gaze.model_fit's straight ahead, scale and the head's place at the reference, per eye *(draft)* |
 
 ## What sources and the core hand on
 
-Not measures: the images and timing every component works from. A source produces them according
+Not measures: the pictures every component works from (the family `image`, kind `image`) and where the
+eyes are in a whole frame (`oi/eyes/regions`, kind `region`). A source produces the pictures according
 to what each camera sees (`rig.camera<N>.sees`); the core makes eye images from eye regions and
 shows calibration targets. The diagram in Settings · Data pipeline draws them like any output.
 
 | ID | Name | Produced by |
 |---|---|---|
-| [`image`](image.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
-| [`frame/face`](frame/face.json) | Whole frame (face) | a camera that sees the face |
-| [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
-| [`color`](color.json) | Color | a camera that gives color (video files, webcams), kept when a step reads it |
-| [`views`](views.json) | Eye regions | a face stage |
+| [`oi/image/eye`](oi/image/eye.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
+| [`oi/image/face`](oi/image/face.json) | Whole frame (face) | a camera that sees the face |
+| [`oi/image/scene`](oi/image/scene.json), [`oi/image/retina`](oi/image/retina.json) | Whole frame | a camera that sees the scene, the retina |
+| [`oi/image/color`](oi/image/color.json) | Color | a camera that gives color (video files, webcams), kept when a step reads it |
+| [`oi/eyes/regions`](oi/eyes/regions.json) | Eye regions | a face stage |
 
 ## File format
 
@@ -126,9 +142,9 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 
 | Key | Meaning |
 |---|---|
-| `id` | Unique and stable: `library/family/facet` (`oi/pupil/center`), or `library/family` for a family with one output (`oi/glints`). Changing the fields means a new ID. |
+| `id` | Unique and stable: `<library>/<family>/<what>` (`oi/pupil/center`), or `<library>/<family>` for a family's one output in a library (`oi/glints`); each part lowercase letters, digits and underscores, the family a declared one. Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
-| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image` (pixels for one frame, never in the sample: a camera's frame, an eye's image, its colors), `region` (where each eye's image is in a whole frame, for one frame). Every kind becomes a C++ type, declared, provided and connected alike (`oi::out::PupilCenter`, `oi::out::ModelEye`, `oi::out::Image`, `oi::out::FrameFace`); only measures have fields and a scope. |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image` (pixels for one frame, never in the sample: a camera's frame, an eye's image, its colors), `region` (where each eye's image is in a whole frame, for one frame). Every kind becomes a C++ type, declared, provided and connected alike (`oi::out::PupilCenter`, `oi::out::EyeModel`, `oi::out::ImageEye`, `oi::out::EyesRegions`: the ID after its library, in camel case); only measures have fields and a scope. The kind is said here and nowhere else: nothing reads it from the ID. |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
 | `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
@@ -216,7 +232,7 @@ in the order the producer gives them.
 
 In recordings, a field's columns are named from its output's ID (decided 2026-11-09): the eye
 (`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
-part; a field named like its facet or family is left out, list items are numbered from 1:
+part; a field named like its ID's last part or its family is left out, list items are numbered from 1:
 `left_pupil_center_x`, `left_pupil_size_area`, `left_glints_2_position_x` (an item of a list is numbered from 1: for `oi/glints` with the lights known, light 2),
 `head_angles_h`. When several steps produce an output, the first in the order they run
 keeps the plain names and the others' end in their step

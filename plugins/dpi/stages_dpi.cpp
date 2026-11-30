@@ -265,7 +265,7 @@ class DpiP4Stage : public Stage {
                "Finds P4, the dim reflection of the light on the back of the lens, inside the pupil, and P4 − P1: the "
                "dual Purkinje (DPI) signal, which follows the eye's rotation and ignores small shifts. Ryan "
                "Ressmeyer's method (OpenIrisDPI).",
-               std::string("Where P4 should be (dpi/p4_predicted): from P1, the pupil's center and where the eye's "
+               std::string("Where P4 should be (dpi/p4/predicted): from P1, the pupil's center and where the eye's "
                            "globe shows, in an eye of the eye model's shape (dpi::p4_predicted); the globe where the "
                            "eye model has it, or the default eye model's before a calibration (globe_in_view). Inside "
                            "the pupil (its "
@@ -294,7 +294,7 @@ class DpiP4Stage : public Stage {
              "light, the exposure, the gain). The default (20) is what the rendered DPI eyes (a pupil about 10 gray) need; real DPI images haven't been checked.";
     // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
     // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
-    t.preview = Preview::zoom("dpi/p4", "dpi/p4_predicted", "dpi/p4", "level", 0.75)
+    t.preview = Preview::zoom("dpi/p4", "dpi/p4/predicted", "dpi/p4", "level", 0.75)
                     .smoothed_by(d.prefix() + "blur")
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
@@ -315,8 +315,8 @@ class DpiP4Stage : public Stage {
                                                    "taken for P4. In mm at the eye.")};
     // The same search as P1's and the glint stage's (PLUGINS-SPEC 8.5.3): where P1 and the pupil put it (model), around the pupil, or the whole pupil, within
     // the size in mm (what 40 px was, at the DPI camera's scale: about 1.2 mm; 1.5 here).
-    search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4_predicted", 1.5);
-    (void)d.require<out::Image>("The eye's image.");
+    search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4/predicted", 1.5);
+    (void)d.require<out::ImageEye>("The eye's image.");
     glints_ = d.require<out::Glints>("The center of the glints' pattern (P1: with one light, its one reflection's center): what to leave out, and where P4 should be; without it, no P4.");
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
@@ -324,13 +324,13 @@ class DpiP4Stage : public Stage {
     head_.declare(d, "Where the eye's globe is, for where P4 should be (PLUGINS-SPEC 8.12 part 4).");
     p4_ = d.provide<out::dpi::P4>("Position and size (area, px²) of P4, as a glint's.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
-    signal_ = d.provide<out::dpi::P4P1>("P4 minus P1.");
+    signal_ = d.provide<out::dpi::P4MinusP1>("P4 minus P1.");
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size", .color = 0xFF5FD7FFu,
                .label = "P4"});
-    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p4_predicted", .field = "position",
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p4/predicted", .field = "position",
                .color = 0xFF5FD799u});
     // The search around it, drawn as a circle of its diameter (as P1's).
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4_predicted", .field = "position", .size = "search", .color = 0xFF5FD766u});
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4/predicted", .field = "position", .size = "search", .color = 0xFF5FD766u});
   }
 
   void process(ViewContext& v) override {
@@ -392,7 +392,7 @@ class DpiP4Stage : public Stage {
       return;
     }
     v.set(p4_, {.position = {spot.x, spot.y}, .size = spot.area, .level = level}, Status::Good);  // the area, px²: as a glint's
-    v.set(signal_, {.p4_p1 = {spot.x - p1_at.x, spot.y - p1_at.y}}, Status::Good);
+    v.set(signal_, {.minus_p1 = {spot.x - p1_at.x, spot.y - p1_at.y}}, Status::Good);
   }
 
  private:
@@ -409,7 +409,7 @@ class DpiP4Stage : public Stage {
   In<out::PupilEllipse> ellipse_;
   Out<out::dpi::P4> p4_;
   Out<out::dpi::P4Predicted> predicted_;
-  Out<out::dpi::P4P1> signal_;
+  Out<out::dpi::P4MinusP1> signal_;
   dpi::Workspace work_;
   GlobeInputs head_;
   GlobeOf globe_of_;
@@ -439,7 +439,7 @@ class DpiCenterStage : public Stage {
         "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.", Live::Idle);
     glints_ = d.require<out::Glints>("The center of the glints' pattern: P1.");
     p4_ = d.require<out::dpi::P4>("P4.");
-    eye_model_ = d.can_use<out::ModelEye>("The eye's shape: its cornea, and P4 − P1's sphere in proportion to its size.");
+    eye_model_ = d.can_use<out::EyeModel>("The eye's shape: its cornea, and P4 − P1's sphere in proportion to its size.");
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,

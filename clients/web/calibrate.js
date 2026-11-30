@@ -144,7 +144,7 @@ function secondStageText(stage) {
 // error, the stage's on the targets it was fitted on and on the one left out, and what it adds there. Of the model in effect, so it stays while it is.
 function secondStageTable(m) {
   const eyes = ["left", "right"].filter((k) => m.values?.[k]?.second_stage);
-  if (m.id !== "oi/model/eye" || !eyes.length) return "";
+  if (m.id !== "oi/eye/model" || !eyes.length) return "";
   const deg = (v, d = 2) => (v === null || v === undefined ? "–" : `${fmt(v, d)}°`), sign = (v) => `${v >= 0 ? "+" : ""}${fmt(v, 2)}`;
   const blocks = eyes.map((k) => {
     const st = m.values[k].second_stage, name = `${k === "left" ? "Left" : "Right"} eye`, each = st.per_target || [];

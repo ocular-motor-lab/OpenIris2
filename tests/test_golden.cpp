@@ -281,7 +281,7 @@ fs::path write_fixed_session(const fs::path& data) {
                          {"fitted", Json::array({"center"})}};
   }
   Model model;
-  model.id = "oi/model/eye";
+  model.id = "oi/eye/model";
   model.source = "loaded";
   model.by = "oi.gaze.model_fit";
   model.values = eye;

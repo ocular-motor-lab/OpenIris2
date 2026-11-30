@@ -13,7 +13,7 @@ face for it to find. Three pieces:
 - **`sam.head.skin`** (eye stage): how the head moved in the image, from the skin around each eye,
   for close-ups with no face. Each eye's region without its middle (the eye's opening) is followed
   from the first frame on: the similarity (shift, roll, scale) that carries that skin onto each
-  frame, by Lucas-Kanade alignment, coarse to fine, with robust weights. Gives `sam/skin`. No
+  frame, by Lucas-Kanade alignment, coarse to fine, with robust weights. Gives `sam/head/skin`. No
   network: about 20–40 ms per eye and frame on the CPU, next to SAM's 200 ms or more.
 - **`sam.gaze.model_fit`** (calibration): rough eye angles from the iris alone. The iris's width in the
   image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference

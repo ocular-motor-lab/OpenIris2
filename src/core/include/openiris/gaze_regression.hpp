@@ -33,7 +33,7 @@ struct GazeRegressionSetup {
     bool optional = false;         ///< Fallback fits are made without it; read when it's there.
     bool position = false;         ///< x, y in the eye image: shifts with the image (the shift rule).
   };
-  const OutputDef* model = nullptr;  ///< The model it fits: &out::ModelGazePupil::def()
+  const OutputDef* model = nullptr;  ///< The model it fits: &out::GazePupilModel::def()
   std::vector<Input> inputs;       ///< In the order read() numbers them.
   bool binocular = false;          ///< One fit for both eyes (frame-scope inputs), else one per eye.
   RegressionOptions options;       ///< What's tried; the settings narrow it.

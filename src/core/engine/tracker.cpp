@@ -316,12 +316,12 @@ Tracker::Tracker() {
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
       if ((path == kRigLights || is_light_rig_path(path) || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
-        if (const auto eye = models_.get(out::ModelEye::kId); eye) {
+        if (const auto eye = models_.get(out::EyeModel::kId); eye) {
           bool glints = false;
           for (const char* key : {"left", "right"}) {
             glints = glints || (eye->values.contains(key) && eye->values[key].value("input", std::string()) == "pupil-glint");
           }
-          if (glints) forget_models(out::ModelEye::kId, "the lights changed");
+          if (glints) forget_models(out::EyeModel::kId, "the lights changed");
         }
       }
       if (path == "recording.folder" || path == "profiles.folder") add("engine");
@@ -1056,7 +1056,7 @@ void Tracker::declare_plugins() {
     }
     for (const auto& in : d.inputs) {
       if (in.def->kind == OutputKind::Image || in.def->kind == OutputKind::Region) {
-        problems.push_back(d.step + " reads ahead, so it runs after its frame's images are gone: it can't use the " +
+        problems.push_back(d.step + " reads ahead, so it runs after its frame's images are gone: it can't use " +
                            in.def->id);
       }
     }
@@ -1065,7 +1065,7 @@ void Tracker::declare_plugins() {
   // that give only luminance, is a step whose input nothing provides (the layout says so).
   bool color = false;
   for (const auto& d : decls) {
-    for (const auto& in : d.inputs) color = color || in.def->id == "color";
+    for (const auto& in : d.inputs) color = color || in.def == &out::ImageColor::def();
   }
   color_wanted_.store(color, std::memory_order_relaxed);
   try {
@@ -1229,7 +1229,7 @@ std::vector<Column> Tracker::record_columns() const {
   if (!layout_) return {};
   bool views = false;
   for (const auto& d : declarations_) {
-    for (const auto& o : d.provides) views = views || o.def->id == "views";
+    for (const auto& o : d.provides) views = views || o.def == &out::EyesRegions::def();
   }
   return SampleTable(*layout_, list, settings, views).columns();
 }
@@ -1544,9 +1544,9 @@ std::vector<CameraImage> camera_images(const FrameSource& source, const Settings
     }
     if (view == "nothing") continue;
     const CameraInfo& cam = cams[static_cast<std::size_t>(c)];
-    if (view.find("eye") != std::string::npos) add("image", cam.name + ": " + view);
-    else add("frame/" + view, cam.name);
-    if (cam.color) add("color", cam.name);
+    if (view.find("eye") != std::string::npos) add(out::ImageEye::kId, cam.name + ": " + view);
+    else add("oi/image/" + view, cam.name);  // the whole frame, named by what the camera sees: oi/image/face
+    if (cam.color) add(out::ImageColor::kId, cam.name);
   }
   return out;
 }
@@ -2668,7 +2668,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)
   const auto snapshot = settings_.snapshot();
   // Each eye's own direction to each target, from the head model in effect (PLUGINS-SPEC 8.12, 8.14).
-  place_eye_targets(c.samples, *snapshot, models_.get(out::ModelHead::kId).get());
+  place_eye_targets(c.samples, *snapshot, models_.get(out::HeadModel::kId).get());
   // The luminance behind the targets and the pupil sizes the run covered, kept with it; a background that varied without moving the pupil is said.
   std::string background_warning;
   if (!c.info.background.is_null()) {
@@ -4222,7 +4222,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     std::lock_guard lock(profile_mutex_);
     cfg.layout = layout_;
     for (const auto& d : declarations_) {
-      for (const auto& o : d.provides) cfg.view_corners = cfg.view_corners || o.def->id == "views";
+      for (const auto& o : d.provides) cfg.view_corners = cfg.view_corners || o.def == &out::EyesRegions::def();
     }
   }
   // Offline, the recorder may be slower than processing: wait for it rather than lose rows.
@@ -7023,7 +7023,7 @@ void Tracker::register_commands() {
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
   commands_.add({"models.reset",
-                 "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id. Not while recording.",
+                 "Forget a model: {\"id\": \"oi/gaze/pupil_model\"}, or all of them without an id. Not while recording.",
                  not_recording, [this](const Json& p) {
                    forget_models(p.contains("id") ? p["id"].get<std::string>() : std::string(), "");
                    return calibration_list()["models"];

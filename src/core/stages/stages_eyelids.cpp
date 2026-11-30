@@ -267,7 +267,7 @@ class EyelidsEdgesStage : public Stage {
                "held as the median of where the lids met over 2 s; each lid then the parabola through the corners and "
                "its extreme. Sizes scale with the iris: its outline (oi/iris/ellipse), else its width (the subject's, "
                "or the eye model's) over the pixel size at the pupil.");
-    (void)d.require<out::Image>("The eye's image: the lids' edges.");
+    (void)d.require<out::ImageEye>("The eye's image: the lids' edges.");
     pupil_ = d.require<out::PupilCenter>("Where the bands are placed: on the pupil's column.");
     size_ = d.require<out::PupilSize>("A pupil much smaller than usual isn't trusted (a lid over it).");
     glints_ = d.can_use<out::Glints>("Glints in the bands are masked.");

@@ -124,7 +124,7 @@ void GazeRegression::declare(Declarations& d) {
   }
   weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
-  head_model_ = d.can_use<out::ModelHead>(
+  head_model_ = d.can_use<out::HeadModel>(
       "Where each eye is in the head (PLUGINS-SPEC 8.12, 8.14): for its point on the screen; else a typical head's.");
   head_position_ = d.can_use<out::HeadPosition>(
       "The head this frame (oi.head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
@@ -991,7 +991,7 @@ namespace {
 
 GazeRegressionSetup pupil_setup() {
   GazeRegressionSetup s;
-  s.model = &out::ModelGazePupil::def();
+  s.model = &out::GazePupilModel::def();
   s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
   s.average_radius_mm = EyeShape{}.pupil_distance_mm;  // the default eye's: its entrance pupil turns on this sphere

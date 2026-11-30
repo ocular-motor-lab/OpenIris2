@@ -216,11 +216,33 @@ std::string settings_address(std::string_view area, std::string_view step) {
   return std::string(area) + "." + std::string(without_oi(step)) + ".";
 }
 
+bool output_id_formed(std::string_view output_id) {
+  int parts = 0;
+  for (std::size_t from = 0; from <= output_id.size();) {
+    const auto slash = std::min(output_id.find('/', from), output_id.size());
+    if (!id_part(output_id.substr(from, slash - from))) return false;
+    ++parts;
+    from = slash + 1;
+  }
+  return parts == 2 || parts == 3;
+}
+
 std::string output_family(std::string_view output_id) {
   const auto first = output_id.find('/');
   if (first == std::string_view::npos) return {};
   const auto second = output_id.find('/', first + 1);
   return std::string(output_id.substr(first + 1, second == std::string_view::npos ? second : second - first - 1));
+}
+
+std::string output_id_problem(std::string_view output_id, bool families_here) {
+  const std::string id(output_id);
+  if (!output_id_formed(output_id)) {
+    return "\"" + id + "\" is not an output's ID: <library>/<family> or <library>/<family>/<what>, each part lowercase letters, digits and underscores";
+  }
+  if (const std::string family = output_family(output_id); families_here && FamilyRegistry::instance().declared_by(family).empty()) {
+    return id + ": \"" + family + "\" is not a declared family (the core's are in families.hpp; a plugin declares its own with declare_family, before its outputs are registered)";
+  }
+  return {};
 }
 
 std::vector<std::string> settings_problems(const std::string& id, const std::string& address, const std::vector<ParamDesc>& settings) {
@@ -260,7 +282,6 @@ std::string register_component(const char* kind, const char* area, const std::st
   if (FamilyRegistry::instance().declared_by(family).empty()) {
     throw NameRefused(what + ": \"" + family + "\" is not a declared family (the core's are in families.hpp; a plugin declares its own with declare_family)");
   }
-  if (OutputCatalog::instance().find(id) != nullptr) throw NameRefused(what + ": an output has that ID");
   // What it declares, on settings of its own: each under its address, or a family's shared one.
   if (declare) {
     Settings scratch;

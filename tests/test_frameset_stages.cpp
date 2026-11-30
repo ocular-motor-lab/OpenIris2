@@ -123,7 +123,7 @@ class ReadsPastStage : public FrameSetStage {
   void declare(Declarations& d) override {
     d.describe("Reads the past (tests)", "For tests", "Reads the sample before this one.", "For tests.");
     d.reads_past(100, "The sample before this one.");
-    eye_model_ = d.can_use<out::ModelEye>("For the test: that the models are handed over.");
+    eye_model_ = d.can_use<out::EyeModel>("For the test: that the models are handed over.");
   }
   void process(FrameSetContext& c) override {
     ++frames;
@@ -148,7 +148,7 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
   t.commands().invoke("pipeline.set", {{"frameset", {"oi.test.reads_past"}}});
   t.settings().set("source.synthetic.frame_rate", 200.0);
   Model eye;  // an eye model in effect, handed over through the step's input
-  eye.id = out::ModelEye::kId;
+  eye.id = out::EyeModel::kId;
   eye.values = nlohmann::json::object();
   t.models().set(eye);
   t.commands().invoke("tracking.start");
@@ -164,7 +164,7 @@ TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does
 }
 
 TEST_CASE("a profile's frame-set stages are a list of names") {
-  Json p = {{"openiris2_profile", 3}, {"name", "x"}, {"pipeline", {{"frameset", {"webcam.face.mediapipe"}}}}};
+  Json p = {{"openiris2_profile", kProfileVersion}, {"name", "x"}, {"pipeline", {{"frameset", {"webcam.face.mediapipe"}}}}};
   REQUIRE(validate_profile(p).empty());
   p["pipeline"]["frameset"] = "webcam.face.mediapipe";
   REQUIRE_FALSE(validate_profile(p).empty());
@@ -181,9 +181,9 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
     [[nodiscard]] ViewsGiven views_given() const override { return given; }
     void declare(Declarations& d) override {
       d.describe("Gives views", "For tests", "For a test.", "");
-      (void)d.require<out::FrameFace>();
-      (void)d.provide<out::Views>();
-      if (given == ViewsGiven::EachEye) (void)d.provide<out::Image>();  // each eye's, cut out along its region
+      (void)d.require<out::ImageFace>();
+      (void)d.provide<out::EyesRegions>();
+      if (given == ViewsGiven::EachEye) (void)d.provide<out::ImageEye>();  // each eye's, cut out along its region
     }
     void process(FrameSetContext&) override {}
   };

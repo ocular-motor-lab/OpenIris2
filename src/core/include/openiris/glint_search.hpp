@@ -25,7 +25,7 @@ struct GlintSearchParams {
 };
 /// Declares them under `prefix` ("pipeline.glints.blob."), the same for every step; `default_mode` is the step's own for now: the core's oi.glints.blob looks around
 /// the pupil (DPI's profiles say `model`), dpi.p4.blob around the prediction. `what` names what is looked for ("Glint", "P4"): the settings are labeled "<what> search"
-/// and "<what> search radius"; `center` is what the circle's preview is drawn round: a point output ("dpi/p4_predicted") or kGlintSearchCenter (round each light's place, which the interface works out); `default_radius_mm` the radius to start from. The
+/// and "<what> search radius"; `center` is what the circle's preview is drawn round: a point output ("dpi/p4/predicted") or kGlintSearchCenter (round each light's place, which the interface works out); `default_radius_mm` the radius to start from. The
 /// prediction is a first try: a step that finds nothing there looks around the pupil too, within the same size. Not enough where the prediction is off by more than
 /// the search is wide (a head that moved since, an eye far off the cameras' axis) and another bright blob is in the window: the core's stage, which the slip and the
 /// eye's center are found from, keeps `pupil` until the lights' glints are found together, the arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not

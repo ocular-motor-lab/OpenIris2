@@ -1,9 +1,0 @@
-{
-  "id": "image",
-  "name": "Eye image",
-  "kind": "image",
-  "status": "proposed",
-  "user": "The image of one eye: from a camera that sees the eye, or cut out of a whole frame along the eye's region.",
-  "developer": "Luminance, 8 bits (a step that uses `color` reads the colors too, SPEC 8.1). For an eye camera, its frame (or its region of interest); for a face camera, the eye's region (views) resampled by the core. Read by eye stages through their image view (PLUGINS-SPEC 4.1).",
-  "fields": []
-}

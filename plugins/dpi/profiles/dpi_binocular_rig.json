@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "DPI binocular rig",
   "description": "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images.",
   "source": {
@@ -23,7 +23,7 @@
     "outputs": [
       "oi/*",
       "dpi/p4",
-      "dpi/p4_p1"
+      "dpi/p4/minus_p1"
     ]
   },
   "settings": {
@@ -42,7 +42,7 @@
   },
   "monitor": {
     "panels": [
-      "dpi/p4_p1",
+      "dpi/p4/minus_p1",
       "size"
     ]
   }

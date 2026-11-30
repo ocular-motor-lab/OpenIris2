@@ -243,7 +243,7 @@ class ImageAhead : public Stage {
  public:
   void declare(Declarations& d) override {
     d.describe("Image ahead (tests)", "For tests", "Reads ahead and the image.", "For tests.");
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     out_ = d.provide<out::IrisCenter>("Nothing.");
     d.reads_ahead(5, "The frames after.");
   }
@@ -511,7 +511,7 @@ TEST_CASE("lookahead: a step of the live path can't read a delayed output; one t
   t.remove_step("oi.test.live_reader");
   CHECK(t.plugin_problems().empty());
   t.add_step("oi.test.image_ahead");
-  CHECK(problem("test.image_ahead reads ahead, so it runs after its frame's images are gone: it can't use the image"));
+  CHECK(problem("test.image_ahead reads ahead, so it runs after its frame's images are gone: it can't use oi/image/eye"));
 }
 
 TEST_CASE("lookahead: live and reprocessed give the same numbers; at the recording's end the window is cut short") {

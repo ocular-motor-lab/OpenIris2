@@ -1,0 +1,20 @@
+{
+  "id": "sam/gaze/iris_model",
+  "name": "Eye angles from the iris (model)",
+  "kind": "model",
+  "status": "draft",
+  "user": "What sam.gaze.model_fit found: where each eye's iris is when looking straight ahead, and how big a pixel is at the eye (from the iris's width).",
+  "developer": "From sam.gaze.model_fit (plugins/sam). Values per eye (left, right): x and y, the reference iris center (px); mm_per_px (the iris's width over the median iris diameter); iris_mm, that width, the one the model was made with (the typical width, or a model in effect's, PLUGINS-SPEC 8.13); iris_px, that median; radius_mm, the sphere the iris turns on (10.4); camera, the rig's direction and whether it sees the eye directly; head, when the angles are the eye's in the head, where the head was at the reference: from (skin, sam.head.skin's sam/head/skin; or eye corners, the face mesh's), x and y (the skin's place, or the corners' midpoint, px), angle (its roll, or the corners' line, in degrees, clockwise as displayed) and size (the skin's scale, or the corners' spacing in px). Quality per eye: frames used and the median distance of the iris from the reference (spread_px).",
+  "fields": [
+    {
+      "id": "left",
+      "name": "Left eye",
+      "type": "object"
+    },
+    {
+      "id": "right",
+      "name": "Right eye",
+      "type": "object"
+    }
+  ]
+}

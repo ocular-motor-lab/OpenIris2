@@ -70,7 +70,7 @@ class IrisFrames : public Stage {
  public:
   void declare(Declarations& d) override {
     d.describe("Iris frames (test)", "Stores eye images", "For tests.", "Eye images, pupils and glints; or torsion.");
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     pupil_ = d.require<out::PupilCenter>("The pupil.");
     edge_ = d.can_use<out::PupilEllipse>("The pupil's edge: its longest axis, as the torsion step reads it.");
     glints_ = d.can_use<out::Glints>("The glints, left out.");
@@ -239,7 +239,7 @@ Json place_by_hand(Json placed, const std::string& save_to = "") {
   REQUIRE(status["result"]["ok"] == true);
   Json out = status["result"];
   out["placed"] = placed;
-  out["eyes"] = t.models().get("oi/model/eye")->values;
+  out["eyes"] = t.models().get("oi/eye/model")->values;
   if (!save_to.empty()) t.commands().invoke("calibration.save", {{"file", save_to}});
   t.stop();
   return out;
@@ -1116,7 +1116,7 @@ TEST_CASE("the distortion around the iris on the demo videos, against references
   const auto frames = demo_frames(files);
   Tracker t;
   (void)t.load_profile("Demo video");
-  const Json models = t.models().get("oi/model/eye")->values;
+  const Json models = t.models().get("oi/eye/model")->values;
   std::ostringstream report;
   report << std::fixed << std::setprecision(2);
   for (std::size_t e = 0; e < kEyeCount; ++e) {
@@ -1268,7 +1268,7 @@ TEST_CASE("From eye movements on the demo videos: it refines as the frames come,
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   CHECK(result["message"].get<std::string>().rfind("placed by the iris", 0) == 0);
-  const auto m = t.models().get("oi/model/eye");
+  const auto m = t.models().get("oi/eye/model");
   REQUIRE(m);
   CHECK(m->source == "by the iris");
   CHECK(m->values["left"]["placed_by"] == "iris");
@@ -1288,7 +1288,7 @@ TEST_CASE("From eye movements: stopped, nothing is fitted") {
   INFO(status.dump());
   CHECK(status["active"] == false);
   CHECK(status["result"]["message"] == "stopped");
-  CHECK(!t.models().get("oi/model/eye"));
+  CHECK(!t.models().get("oi/eye/model"));
   CHECK_THROWS(t.refining());
   t.stop();
 }
@@ -1313,7 +1313,7 @@ TEST_CASE("From eye movements on the rendered eyes, run to its end, against the 
   const auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
   const RenderedEyeParams p = source->params();
-  const auto m = t.models().get("oi/model/eye");
+  const auto m = t.models().get("oi/eye/model");
   REQUIRE(m);
   std::ostringstream report;
   report << std::fixed << std::setprecision(2) << "From eye movements on the rendered eyes, " << now() - started << " s: "
@@ -1339,7 +1339,7 @@ TEST_CASE("From eye movements on the demo videos, run to its end", "[.iris-fit]"
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  const auto m = t.models().get("oi/model/eye");
+  const auto m = t.models().get("oi/eye/model");
   REQUIRE(m);
   WARN("From eye movements on the demo videos, " << now() - started << " s: " << result["message"].get<std::string>()
                                                  << "\n  quality: " << m->quality.dump());

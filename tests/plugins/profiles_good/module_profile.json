@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 3,
+  "openiris2_profile": 4,
   "name": "Test module's profile",
   "description": "A profile the test_good module brings (PLUGINS-SPEC 22.4): the module's own source, a type the core doesn't know (22.12), and its stage.",
   "source": {"type": "test_source"},

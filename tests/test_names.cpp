@@ -1,6 +1,6 @@
-// The names (PLUGINS-SPEC 25, D545): one model for the IDs of components and the addresses of their settings, checked here for
-// everything this build registers (the tests run with every plugin on), with the same refusals when something registers.
-// The points are those of D545's "The check"; point 2, the outputs' IDs, is checked with the outputs.
+// The names (PLUGINS-SPEC 25, D545): one model for the IDs of outputs and components and the addresses of their settings,
+// checked here for everything this build registers (the tests run with every plugin on), with the same refusals when
+// something registers. The points are those of D545's "The check".
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -59,7 +59,7 @@ class Declares : public Stage {
   explicit Declares(std::function<void(Declarations&)> what) : declare_(std::move(what)) {}
   void declare(Declarations& d) override {
     d.describe("For the names' tests", "For tests", "For a test.", "Declares what the test says.");
-    (void)d.require<out::Image>("The eye's image.");
+    (void)d.require<out::ImageEye>("The eye's image.");
     if (declare_) declare_(d);
   }
   void process(ViewContext&) override {}
@@ -129,6 +129,14 @@ TEST_CASE("names: components.describe gives the families, and for each component
     CHECK(families.count(c.at("family").get<std::string>()) == 1);
     CHECK(c.contains("method"));
     for (const auto& f : c.at("gives_families")) CHECK(families.count(f.get<std::string>()) == 1);
+    // The family of every output it gives, none left out: each output has a declared one (point 2).
+    for (const auto& o : c.at("outputs")) {
+      const std::string output = o.at("id");
+      if (OutputCatalog::instance().find(output) == nullptr) continue;  // an event's type: no definition yet
+      INFO(output);
+      const Json& gives = c.at("gives_families");
+      CHECK(std::find(gives.begin(), gives.end(), Json(output_family(output))) != gives.end());
+    }
   }
   // A component gives outputs of any family (its own is its function): the gaze fit gives the eye's angles and gaze.
   const Json gives = components.at("oi.gaze.model_fit").at("gives_families");
@@ -206,6 +214,131 @@ TEST_CASE("names 1: a component whose name does not follow the model is refused 
   CHECK(component_kind_of("oi.test.named_right") == "eye_stage");
 }
 
+TEST_CASE("names 2: an output's ID is <library>/<family> or <library>/<family>/<what>, its family declared") {
+  Tracker t;  // loads the plugins: their outputs register with them
+  const auto families = family_names();
+  auto slashed = [](const std::string& id) {
+    std::vector<std::string> out(1);
+    for (char c : id) {
+      if (c == '/') {
+        out.emplace_back();
+      } else {
+        out.back() += c;
+      }
+    }
+    return out;
+  };
+  int two = 0, three = 0;
+  for (const OutputDef* def : OutputCatalog::instance().all()) {
+    INFO(def->id);
+    const auto p = slashed(def->id);
+    REQUIRE((p.size() == 2 || p.size() == 3));
+    for (const auto& part : p) CHECK(id_part(part));
+    CHECK(output_id_formed(def->id));
+    CHECK(output_family(def->id) == p[1]);
+    (p.size() == 2 ? two : three) += 1;
+    // Its family is declared, for what this build defines: the core's and the plugins'. (A definition read back from data
+    // has the family of the build that made it; none is in the catalog when this case runs alone.)
+    const std::string source = OutputCatalog::instance().source_of(*def);
+    if (source == "core" || plugin_known(source)) {
+      CHECK(families.count(p[1]) == 1);
+      CHECK(output_id_problem(def->id).empty());
+    }
+    // The oi/ library is the core's.
+    if (p[0] == "oi") CHECK(source == "core");
+  }
+  CHECK(two >= 2);     // oi/glints, oi/target: a family's one output in a library
+  CHECK(three >= 40);  // every other of the core's
+  // What an output is comes from its definition, never from its ID (rule 7): one family has measures and a model, another
+  // the pictures, and the eyes' regions are in the family that finds the eyes.
+  auto kind_of = [](const char* id) {
+    const OutputDef* def = OutputCatalog::instance().find(id);
+    REQUIRE(def != nullptr);
+    return def->kind;
+  };
+  CHECK(kind_of("oi/eye/angles") == OutputKind::Measure);
+  CHECK(kind_of("oi/eye/model") == OutputKind::Model);
+  CHECK(kind_of("oi/head/model") == OutputKind::Model);
+  CHECK(kind_of("oi/head/reference") == OutputKind::Model);
+  CHECK(kind_of("oi/torsion/reference") == OutputKind::Model);
+  CHECK(kind_of("oi/gaze/pupil_model") == OutputKind::Model);
+  CHECK(kind_of("oi/gaze/embedding_model") == OutputKind::Model);
+  CHECK(kind_of("oi/image/eye") == OutputKind::Image);
+  CHECK(kind_of("oi/image/color") == OutputKind::Image);
+  CHECK(kind_of("oi/image/face") == OutputKind::Image);
+  CHECK(kind_of("oi/torsion/iris_pattern") == OutputKind::Image);
+  CHECK(kind_of("oi/eyes/regions") == OutputKind::Region);
+  CHECK(kind_of("oi/eyes/embedding") == OutputKind::Measure);
+  // MediaPipe's library is compiled into the core and is no plugin's (D508).
+  CHECK(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("mediapipe/face/detection")) == "core");
+  CHECK(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("mediapipe/face/landmarks")) == "core");
+  // A plugin's, in a family it declares (dpi's p4) or one of the core's (sam's skin is the head's), when it is loaded.
+  for (const char* id : {"dpi/p4", "dpi/p4/predicted", "dpi/p4/minus_p1", "sam/head/skin", "sam/gaze/iris_model", "omlab/face/blend_shapes",
+                         "omlab/gaze/look_at"}) {
+    const std::string library = slashed(id)[0];
+    const auto modules = plugin_modules();
+    const bool loaded = std::any_of(modules.begin(), modules.end(), [&](const PluginModule& m) {
+      return m.name == library && m.on && (m.status == "loaded" || m.status == "built in");
+    });
+    INFO(id);
+    if (loaded) CHECK(OutputCatalog::instance().find(id) != nullptr);
+  }
+}
+
+TEST_CASE("names 2: an output whose ID does not follow the model is refused when it registers") {
+  declare_test_family();
+  auto& catalog = OutputCatalog::instance();
+  auto def = [](const std::string& id) {
+    OutputDef d = out::PupilCenter::make();
+    d.id = id;
+    return d;
+  };
+  // The form: two or three parts between slashes, each lowercase letters, digits and underscores. Whoever brings it, a
+  // definition read back from data too.
+  for (const char* id : {"one_part", "names_test/test/a/b", "names_test//a", "/test/a", "names_test/test/", "names_test/Test/a",
+                         "names_test/test/a-b", "names_test/test/a b", "names_test.test.a", "names_test/test/a.b", ""}) {
+    INFO("\"" << id << "\"");
+    CHECK_FALSE(output_id_formed(id));
+    CHECK_THROWS_WITH(catalog.add({def(id)}, "a module"), ContainsSubstring("not an output's ID"));
+    CHECK_THROWS_AS(catalog.intern(def(id), "a module"), OutputClash);
+    CHECK_THROWS_WITH(catalog.add_carried({def(id)}, "a recording"), ContainsSubstring("not an output's ID"));
+    CHECK(catalog.find(id) == nullptr);
+  }
+  // Its family: a declared one.
+  REQUIRE(FamilyRegistry::instance().declared_by("no_such_family").empty());
+  CHECK_THROWS_WITH(catalog.add({def("names_test/no_such_family/a")}, "a module"),
+                    ContainsSubstring("names_test/no_such_family/a") && ContainsSubstring("not a declared family"));
+  CHECK_THROWS_WITH(catalog.intern(def("names_test/no_such_family"), "a module"), ContainsSubstring("not a declared family"));
+  // All or none: one refused keeps the others it came with out.
+  CHECK_THROWS_AS(catalog.add({def("names_test/test/kept_out"), def("names_test/no_such_family/a")}, "a module"), OutputClash);
+  CHECK(catalog.find("names_test/test/kept_out") == nullptr);
+  CHECK(catalog.find("names_test/no_such_family/a") == nullptr);
+  CHECK(catalog.find("names_test/no_such_family") == nullptr);
+  // What follows it registers: with three parts, and with two (a family's one output in a library).
+  catalog.add({def("names_test/test/a"), def("names_test/test")}, "a module");
+  REQUIRE(catalog.find("names_test/test/a") != nullptr);
+  REQUIRE(catalog.find("names_test/test") != nullptr);
+  CHECK(output_family("names_test/test/a") == "test");
+  CHECK(output_family("names_test/test") == "test");
+  // Before a module's body has declared its families, its definitions are checked for the rest (check()): the form and
+  // a clash are refused then, a family not declared yet is not, and nothing is registered.
+  CHECK_THROWS_WITH(catalog.check({def("names_test/test/a.b")}, "a module"), ContainsSubstring("not an output's ID"));
+  OutputDef other = out::PupilSize::make();
+  other.id = "names_test/test/a";
+  CHECK_THROWS_WITH(catalog.check({other}, "another module"), ContainsSubstring("names_test/test/a is defined differently by a module"));
+  CHECK_NOTHROW(catalog.check({def("names_test/no_such_family/later"), def("names_test/test/a")}, "a module"));
+  CHECK(catalog.find("names_test/no_such_family/later") == nullptr);
+  // A definition read back from data (a recording's, a calibration record's, a remote engine's) has the family the build
+  // that made it declared: a plugin's that is not loaded here is not asked for, so the data reads without it.
+  catalog.add_carried({def("names_test/no_such_family/a")}, "a recording");
+  REQUIRE(catalog.find("names_test/no_such_family/a") != nullptr);
+  CHECK(catalog.source_of(*catalog.find("names_test/no_such_family/a")) == "a recording");
+  CHECK_NOTHROW(catalog.add_carried({def("names_test/no_such_family/a")}, "another recording"));
+  // That it was read back first does not let a module define it without its family: what defines it is still asked.
+  CHECK_THROWS_WITH(catalog.add({def("names_test/no_such_family/a")}, "a module"), ContainsSubstring("not a declared family"));
+  CHECK_THROWS_WITH(catalog.intern(def("names_test/no_such_family/a"), "a module"), ContainsSubstring("not a declared family"));
+}
+
 TEST_CASE("names 3: no two components share an ID, whatever their kinds, and no component ID is an output's") {
   Tracker t;
   std::set<std::string> ids;
@@ -228,19 +361,15 @@ TEST_CASE("names 3: no two components share an ID, whatever their kinds, and no 
   CHECK_THROWS_WITH(FrameSetStageRegistry::instance().add({"test", "only_once", "For tests.", [] { return std::make_unique<Quiet>(); }, {}}),
                     ContainsSubstring("taken by the eye_stage"));
   CHECK(FrameSetStageRegistry::instance().create("oi.test.only_once") == nullptr);
-  // And an ID an output has.
-  OutputDef def;
-  def.id = "oi.test.an_output";
-  def.name = "An output named like a component (tests)";
-  (void)OutputCatalog::instance().intern(def, "core");
-  CHECK_THROWS_WITH(StageRegistry::instance().add(stage("test", "an_output")), ContainsSubstring("an output has that ID"));
-  // The other way round too: an output defined after a component can't take its ID.
-  OutputDef late;
-  late.id = "oi.test.only_once";
-  late.name = "An output named like a component registered before it (tests)";
-  CHECK_THROWS_WITH(OutputCatalog::instance().intern(late, "core"), ContainsSubstring("the ID of a component"));
-  CHECK_THROWS_AS(OutputCatalog::instance().add({late}, "core"), OutputClash);
+  // No output can have a component's ID: an output's has slashes and no dot (point 2), so one named like a component is
+  // refused for its form, whichever registers first.
+  OutputDef named = out::PupilCenter::make();
+  named.id = "oi.test.only_once";
+  CHECK_FALSE(output_id_formed(named.id));
+  CHECK_THROWS_WITH(OutputCatalog::instance().intern(named, "core"), ContainsSubstring("not an output's ID"));
+  CHECK_THROWS_AS(OutputCatalog::instance().add({named}, "core"), OutputClash);
   CHECK(OutputCatalog::instance().find("oi.test.only_once") == nullptr);
+  for (const auto& c : describe_components()) CHECK_FALSE(output_id_formed(c.at("id").get<std::string>()));
 }
 
 TEST_CASE("names 4: every setting a component declares is under its own address, or is a declared shared setting of a family") {
@@ -451,7 +580,7 @@ TEST_CASE("names 7: a family declared twice is the same record, or the second is
 }
 
 #if defined(OPENIRIS_TEST_PLUGINS_DIR)
-TEST_CASE("names 1, 6, 7: a module whose names do not follow the model is refused, and its components are taken out") {
+TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is refused, and its components are taken out") {
   load_plugins();
   const fs::path dir = OPENIRIS_TEST_PLUGINS_DIR;
   const std::string ext = OPENIRIS_MODULE_SUFFIX;
@@ -467,6 +596,18 @@ TEST_CASE("names 1, 6, 7: a module whose names do not follow the model is refuse
   CHECK(component_kind_of("test_partial.test.module_analysis").empty());
   CHECK(FamilyRegistry::instance().declared_by("test") != "test_partial");
   for (const auto& c : describe_components()) CHECK(c.at("plugin") != "test_partial");
+  // An output of its own in a family nobody declared (point 2), which none of its components gives: its body runs whole,
+  // then its outputs register and it is refused. Its components are taken out, and the output is not in the catalog.
+  const PluginModule nofamily = load_plugin_module(dir / ("openiris-test_nofamily" + ext));
+  INFO(nofamily.reason);
+  CHECK(nofamily.status == "refused");
+  CHECK_THAT(nofamily.reason, ContainsSubstring("test_nofamily defines test/no_such_family/score") && ContainsSubstring("not a declared family"));
+  CHECK(OutputCatalog::instance().find("test/no_such_family/score") == nullptr);
+  CHECK(StageRegistry::instance().create("test_nofamily.test.module_stage") == nullptr);
+  CHECK(AnalysisRegistry::instance().create("test_nofamily.test.module_analysis") == nullptr);
+  CHECK(component_kind_of("test_nofamily.test.module_stage").empty());
+  CHECK(FamilyRegistry::instance().declared_by("test") != "test_nofamily");
+  for (const auto& c : describe_components()) CHECK(c.at("plugin") != "test_nofamily");
   // Named like the core: what it registered would be stamped and named as the core's. Refused before it registers.
   const PluginModule core_name = load_plugin_module(dir / ("openiris-test_core_name" + ext));
   INFO(core_name.reason);

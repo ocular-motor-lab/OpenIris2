@@ -1,5 +1,5 @@
 {
-  "id": "face/detection",
+  "id": "mediapipe/face/detection",
   "name": "Face",
   "kind": "measure",
   "scope": "frame",

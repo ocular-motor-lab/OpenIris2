@@ -25,7 +25,7 @@ as right as ARKit on average. From a terminal, both at once:
   ARKit's gaze for each eye and both together, eye in head, right and up positive
   (`oi/eye/reference`); the target the phone's demos showed (`oi/target`: Saccades' still targets,
   Pursuit's motion, OKN's fixation; degrees from the screen's center, up positive); ARKit's 14 eye
-  blend shapes (`omlab/blend_shapes`) and look-at point in the head (`omlab/look_at`, mm).
+  blend shapes (`omlab/face/blend_shapes`) and look-at point in the head (`omlab/gaze/look_at`, mm).
 - **The messages** (the events file: a computer's UDP messages, the demos' trial messages) are
   replayed at their frames and written to a reprocessed session with their times.
 - **Not given:** the head's pose (ARKit's camera frame turns with the phone's orientation; to come).

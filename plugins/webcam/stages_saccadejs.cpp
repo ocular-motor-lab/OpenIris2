@@ -304,9 +304,9 @@ class SaccadeJsStage : public FrameSetStage {
     model_file_ = Param<std::string>{s.declare_file(p + "model_file", "", {"onnx"},
                                                     "The network's file (empty: the SaccadeJS 1.0.0 file shipped with "
                                                     "OpenIris 2). Another file must take the same input.", Live::Idle)};
-    (void)d.require<out::FrameFace>("The whole frame of the camera that sees the face.");
-    (void)d.provide<out::Views>("One image of both eyes: the strip the network sees, in the camera image.");
-    landmarks_ = d.require<out::face::Landmarks>("Where to cut the strip: mesh points around the eyes.");
+    (void)d.require<out::ImageFace>("The whole frame of the camera that sees the face.");
+    (void)d.provide<out::EyesRegions>("One image of both eyes: the strip the network sees, in the camera image.");
+    landmarks_ = d.require<out::mediapipe::FaceLandmarks>("Where to cut the strip: mesh points around the eyes.");
     embedding_ = d.provide<out::EyesEmbedding>("128 numbers per frame, and the frame's usability (0 to 1) as quality.");
   }
 
@@ -419,7 +419,7 @@ class SaccadeJsStage : public FrameSetStage {
 
   Param<int> threads_;
   Param<std::string> runtime_, model_file_;
-  In<out::face::Landmarks> landmarks_;
+  In<out::mediapipe::FaceLandmarks> landmarks_;
   Out<out::EyesEmbedding> embedding_;
   std::unique_ptr<Ort::Session> session_;
   Ort::MemoryInfo memory_ = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);

@@ -975,8 +975,8 @@ TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and wi
   std::set<std::string> inputs;
   for (const auto& in : plugin[0]["inputs"]) inputs.insert(in["id"].get<std::string>());
   REQUIRE(inputs.count("oi/pupil/center"));
-  REQUIRE(inputs.count("oi/model/eye"));
-  REQUIRE(inputs.count("oi/model/torsion_reference"));
+  REQUIRE(inputs.count("oi/eye/model"));
+  REQUIRE(inputs.count("oi/torsion/reference"));
   t.settings().set("source.synthetic.frame_rate", 500.0);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));

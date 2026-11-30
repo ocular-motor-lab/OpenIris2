@@ -35,7 +35,7 @@ class HeadSkinStage : public Stage {
                "the last frame where it was found, and, when that fails or matches below 0.8, also from the best "
                "of the shifts by up to 64 pixels at the coarsest scale (the better match wins). A region set for "
                "the camera that changes takes a new reference. Gives where the region's center went, the "
-               "roll and the scale (sam/skin), with the correlation of the aligned pixels as the quality.");
+               "roll and the scale (sam/head/skin), with the correlation of the aligned pixels as the quality.");
     Settings& s = d.settings();
     const std::string& p = d.prefix();
     opening_w_ = Param<double>{s.declare_double(p + "opening_width", 0.8, 0.0, 1.0, "of the region",
@@ -54,9 +54,9 @@ class HeadSkinStage : public Stage {
     min_match_ = Param<double>{s.declare_double(p + "min_match", 0.5, 0.0, 1.0, "",
                                                 "How alike the skin must be to the first frame's, once aligned (the "
                                                 "correlation of their pixels), to count as found.")};
-    (void)d.require<out::Image>("The eye's image: its region (a rectangle, or the four corners a face stage gives) and the "
+    (void)d.require<out::ImageEye>("The eye's image: its region (a rectangle, or the four corners a face stage gives) and the "
                     "frame around it.");
-    skin_ = d.provide<out::sam::Skin>("Where the skin around the eye went since the first frame: shift, roll, scale.");
+    skin_ = d.provide<out::sam::HeadSkin>("Where the skin around the eye went since the first frame: shift, roll, scale.");
   }
 
   void reset() override { patch_ = sam::SkinPatch{}; }
@@ -102,7 +102,7 @@ class HeadSkinStage : public Stage {
 
  private:
   Param<double> opening_w_, opening_h_, min_match_;
-  Out<out::sam::Skin> skin_;
+  Out<out::sam::HeadSkin> skin_;
   sam::SkinPatch patch_;
   sam::Similarity last_;
   Rect region_;

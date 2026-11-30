@@ -179,7 +179,7 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   REQUIRE(face->views_given() == ViewsGiven::None);  // the face only: the eyes are the next step's
   REQUIRE(regions->views_given() == ViewsGiven::EachEye);
   Declarations source(settings, "source.test.", "source", 0);  // the camera that sees the face
-  (void)source.provide<out::FrameFace>();
+  (void)source.provide<out::ImageFace>();
   Declarations face_declared(settings, "pipeline.webcam.face.mediapipe.", "webcam.face.mediapipe", 1);
   face->declare(face_declared);
   Declarations regions_declared(settings, "pipeline.webcam.eyes.mediapipe.", "webcam.eyes.mediapipe", 2);
@@ -210,7 +210,7 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
     FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
     face->process(context);
   }
-  REQUIRE(sample->read<out::face::Detection>().good());
+  REQUIRE(sample->read<out::mediapipe::FaceDetection>().good());
   REQUIRE(sample->read<out::HeadCameraPose>().good());
   REQUIRE_FALSE(set.eye(Eye::Left).corners.set);  // the face step doesn't place the eyes
   {
@@ -269,7 +269,7 @@ TEST_CASE("the webcam profiles on a face video: MediaPipe gives each eye an imag
     const double end = now() + 20;
     while (now() < end) {
       s = t.latest_sample();
-      if (s && s->read<out::face::Landmarks>().good()) break;
+      if (s && s->read<out::mediapipe::FaceLandmarks>().good()) break;
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     t.commands().invoke("tracking.stop");

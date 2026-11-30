@@ -33,8 +33,10 @@ constexpr const char* kFormat = "openiris2-calibration";
 // 6: the head, world and rig frame is x forward, y right, z down (issue #94): every position, direction and rotation
 // in the models and the runs is in it; the eye and the gaze outputs have their new names (oi/eye/..., oi/gaze).
 // 7: a component's ID is <who>.<family>.<method> and its settings follow it (D545): the runs' `component`, the models' `by`,
-// the steps and the settings' paths. Nothing earlier is read or converted.
-constexpr int kVersion = 7;
+// the steps and the settings' paths.
+// 8: an output's ID is <library>/<family>/<what> (D545): the models' `id` (oi/eye/model, a model in its family), the
+// steps' inputs (oi/image/eye) and the runs' inputs. Nothing earlier is read or converted.
+constexpr int kVersion = 8;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -346,9 +348,10 @@ Json read_calibration_record(const fs::path& path) {
     throw std::runtime_error(path.filename().string() + " is a calibration record of version " +
                              std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
                              std::to_string(kVersion) +
-                             ", where a component's ID is <who>.<family>.<method> (PLUGINS-SPEC 25) and the frame is x forward, y "
-                             "right, z down. An older record names its components another way (and, before version 6, has its "
-                             "positions and directions in the earlier frame, y left, z up) and isn't read: calibrate again");
+                             ", where a component's ID is <who>.<family>.<method> and an output's <library>/<family>/<what> "
+                             "(PLUGINS-SPEC 25), and the frame is x forward, y right, z down. An older record names its models and "
+                             "its components another way (and, before version 6, has its positions and directions in the earlier "
+                             "frame, y left, z up) and isn't read: calibrate again");
   }
   if (!j.contains("pipeline") || !j["pipeline"].is_object() || !j.contains("calibration") || !j["calibration"].is_array() ||
       !j.contains("models") || !j["models"].is_array() || !j.contains("runs") || !j["runs"].is_array()) {
@@ -564,7 +567,7 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
     const OutputDef* def = output_def(id);
     if (!def && in.contains("definition")) {
       // A module's output, the module not loaded: the run's own definition (PLUGINS-SPEC 18.10).
-      OutputCatalog::instance().add({output_def_from_json(in["definition"])}, "calibration record");
+      OutputCatalog::instance().add_carried({output_def_from_json(in["definition"])}, "calibration record");
       def = output_def(id);
     }
     if (!def) throw std::runtime_error("this build has no output " + id);
@@ -636,7 +639,7 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   const std::string procedure = head.value("procedure", "");
   const auto snapshot = settings.snapshot();  // its rig (PLUGINS-SPEC 8.14), from the run's settings
   // From the run's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
-  place_eye_targets(samples, *snapshot, models.get(out::ModelHead::kId).get());
+  place_eye_targets(samples, *snapshot, models.get(out::HeadModel::kId).get());
   out.result = calibration->fit(procedure, samples, Models(&models), *snapshot);
   keep_unseen_eye(out.result, seen_by(samples), models);  // one eye's: the other's as they were then
   out.component = name;

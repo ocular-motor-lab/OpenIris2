@@ -443,7 +443,10 @@ TEST_CASE("rig: the settings' snapshot holds the rig, decoded again only when a 
   REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());
   // No source output and no input to connect: steps read the rig from the snapshot.
   const Json outputs = t.source_contract()["outputs"];
-  CHECK_FALSE(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
+  CHECK_FALSE(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) {
+    const OutputDef* def = OutputCatalog::instance().find(o["id"].get<std::string>());
+    return def != nullptr && def->kind == OutputKind::Model;  // no model of the cameras
+  }));
   // A part per camera, the lights copied into each.
   REQUIRE(t.settings().load_json(rig_lights_values({RigLight{.x = 40, .y = -14, .z = -24}, RigLight{.x = 40, .y = 46, .z = -24}}), ChangeOrigin::Code).empty());
   const auto first = t.settings().snapshot();
@@ -518,22 +521,22 @@ TEST_CASE("rig: the lights change while tracking; a fit on the glints is forgott
   CHECK_FALSE(t.settings().snapshot()->rig().shared.lights_head_fixed);
   auto eye_model_with = [&](const char* input) {
     Model m;
-    m.id = out::ModelEye::kId;
+    m.id = out::EyeModel::kId;
     m.values = {{"left", {{"input", input}}}, {"right", {{"input", input}}}};
     t.models().set(m);
   };
   // Fitted on the pupil alone: it doesn't depend on the lights.
   eye_model_with("pupil");
   CHECK(t.settings().load_json(rig_lights_values({pair[0]}), ChangeOrigin::Ui).empty());
-  CHECK(t.models().get(out::ModelEye::kId));
+  CHECK(t.models().get(out::EyeModel::kId));
   // Fitted on the pupil-to-glint vector, made with the other lights: forgotten, said in the events.
   eye_model_with("pupil-glint");
   CHECK(t.settings().load_json(rig_lights_values(pair), ChangeOrigin::Ui).empty());
-  CHECK_FALSE(t.models().get(out::ModelEye::kId));
+  CHECK_FALSE(t.models().get(out::EyeModel::kId));
   // A source's own change (Code) isn't a person's: nothing is forgotten.
   eye_model_with("pupil-glint");
   CHECK(t.settings().load_json(rig_lights_values({pair[0]}), ChangeOrigin::Code).empty());
-  CHECK(t.models().get(out::ModelEye::kId));
+  CHECK(t.models().get(out::EyeModel::kId));
   t.commands().invoke("tracking.stop");
 }
 

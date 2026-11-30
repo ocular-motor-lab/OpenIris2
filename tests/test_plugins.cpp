@@ -89,7 +89,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(SourceRegistry::instance().plugin_of("test_source") == "test_good");
 
   // Its own output loaded with it (PLUGINS-SPEC 18.10), and its stage provides it.
-  const OutputDef* score = OutputCatalog::instance().find("test/score");
+  const OutputDef* score = OutputCatalog::instance().find("test/test/score");
   REQUIRE(score != nullptr);
   REQUIRE(OutputCatalog::instance().source_of(*score) == "test_good");
   {
@@ -109,8 +109,13 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   const PluginModule clash = load_plugin_module(dir / ("openiris-test_clash" + ext));
   REQUIRE(clash.status == "refused");
   INFO(clash.reason);
-  REQUIRE(clash.reason.find("test/score is defined differently by test_good") != std::string::npos);
-  REQUIRE(OutputCatalog::instance().find("test/score") == score);
+  REQUIRE(clash.reason.find("test/test/score is defined differently by test_good") != std::string::npos);
+  REQUIRE(OutputCatalog::instance().find("test/test/score") == score);
+  // Refused before its body ran: it registered nothing, and the source of that name is still the first module's.
+  CHECK(StageRegistry::instance().create("test_clash.test.module_stage") == nullptr);
+  CHECK(StageRegistry::instance().plugin_of("test_clash.test.module_stage").empty());
+  CHECK(AnalysisRegistry::instance().plugin_of("test_clash.test.module_analysis").empty());
+  CHECK(SourceRegistry::instance().plugin_of("test_source") == "test_good");
 
   // A second copy of the same plugin is skipped, saying where the first came from.
   const PluginModule again = load_plugin_module(dir / ("openiris-test_good" + ext));

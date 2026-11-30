@@ -446,10 +446,10 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   CHECK(t.calibration_status()["result"]["message"].get<std::string>().find("head at rest") != std::string::npos);
-  const auto model = t.models().get("oi/model/head_reference");
+  const auto model = t.models().get("oi/head/reference");
   REQUIRE(model);
   CHECK_THAT(model->values.value("yaw_deg", 0.0), WithinAbs(40, 1e-9));  // right-hand about down: + to the right
-  REQUIRE(t.models().get("oi/model/eye"));  // the eyes placed by the same run
+  REQUIRE(t.models().get("oi/eye/model"));  // the eyes placed by the same run
 
   // Now the head moves around its rest posture: in the world, its turn from the heading at rest.
   REQUIRE(t.settings().set("source.varjo.simulated.head", 25.0).empty());

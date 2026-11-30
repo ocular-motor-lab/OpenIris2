@@ -993,7 +993,7 @@ class App {
     oi::EyePlaces places = oi::usual_eye_places();
     if (found) *found = {false, false};
     for (const auto& m : list.value("models", oi::Json::array())) {
-      if (m.value("id", "") != oi::out::ModelHead::kId || !m.contains("values")) continue;
+      if (m.value("id", "") != oi::out::HeadModel::kId || !m.contains("values")) continue;
       for (int e = 0; e < oi::kEyeCount; ++e) {
         const bool f = oi::model_eye_place(m["values"], e, places[static_cast<std::size_t>(e)]);
         if (found) (*found)[static_cast<std::size_t>(e)] = f;
@@ -1016,7 +1016,7 @@ class App {
     if (position.good() && orientation.good()) {
       oi::Pose as_found;
       for (const auto& m : list.value("models", oi::Json::array())) {
-        if (m.value("id", "") == oi::out::ModelHead::kId && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
+        if (m.value("id", "") == oi::out::HeadModel::kId && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
       }
       places = oi::eyes_with_head_pose(places, as_found,
                                        {.rotation = orientation->quaternion, .translation = position->position}, on_world);
@@ -4925,12 +4925,12 @@ class App {
     }
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
-      // (a face stage's "views" replace them).
+      // (a face stage's replace them: an output of kind region).
       for (const auto& st : steps_in("frameset")) {
         const oi::Json* e = catalog_entry(st.component);
         if (!e) continue;
         for (const auto& o : (*e)["outputs"]) {
-          if (o.value("id", "") == "views") return false;
+          if (output_kind(o.value("id", "")) == "region") return false;
         }
       }
       return true;
@@ -6613,8 +6613,8 @@ class App {
         ui::caption("From the run %s", run.c_str());
         if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
-      if (id == oi::out::ModelHead::kId) draw_head_model_lines(m);
-      if (id == oi::out::ModelEye::kId) draw_second_stage(m);
+      if (id == oi::out::HeadModel::kId) draw_head_model_lines(m);
+      if (id == oi::out::EyeModel::kId) draw_second_stage(m);
       ImGui::PopID();
     }
     // The calibration in effect is one record (PLUGINS-SPEC 8.7): its models, the runs behind them with
@@ -10980,11 +10980,10 @@ class App {
   // from which components are in use: nobody draws them by hand.
 
   /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns), and
-  /// the views' corners. Events and models are always kept.
+  /// the eyes' regions (their corners). Events and models are always kept.
   bool recordable(const std::string& id) {
-    if (id == "views") return true;
-    const oi::Json* d = output_definition(id);
-    return d && d->value("kind", "") == "measure";
+    const std::string kind = output_kind(id);
+    return kind == "measure" || kind == "region";
   }
   /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); events and models are
   /// always kept.
@@ -11040,11 +11039,14 @@ class App {
     if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0 && !is_model(id);
     if (sink == "events") return id.rfind("event/", 0) == 0;
     if (sink == "video") {
+      // The frames' luminance: every image the source gives but their colors, which no video keeps yet
+      // (file-formats.md, "Color isn't recorded yet").
       const oi::Value v = value_of("recording.raw_video");
       const auto* on = std::get_if<bool>(&v);
-      return on && *on && from_source && (id.rfind("frame/", 0) == 0 || id == "image");
+      return on && *on && from_source && output_kind(id) == "image" && id != oi::out::ImageColor::kId;
     }
-    if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
+    // Every measure and the eyes' regions, in the samples; every event.
+    if (sink == "remote") return output_kind(id) == "measure" || output_kind(id) == "region" || id.rfind("event/", 0) == 0;
     if (sink == "monitor") {
       const auto panels = monitor_panels();
       for (const auto& p : panels) {
@@ -11057,19 +11059,18 @@ class App {
     return false;
   }
 
-  /// A model (PLUGINS-SPEC 8.2): slow, fitted now and then, read as last fitted.
-  /// A model (PLUGINS-SPEC 8.2), as its definition's kind says: fixed until it's fitted again, not in
-  /// every sample.
-  bool is_model(const std::string& id) {
+  /// What an output is, as its definition says (PLUGINS-SPEC 25.2): "measure", "model", "image" or "region"; empty for
+  /// an ID with no definition (an event's type, which has none yet). Never read from the ID.
+  std::string output_kind(const std::string& id) {
     const oi::Json* d = output_definition(id);
-    return d != nullptr && d->value("kind", "") == "model";
+    return d != nullptr ? d->value("kind", "") : std::string();
   }
+  /// A model (PLUGINS-SPEC 8.2): fixed until it's fitted again, not in every sample.
+  bool is_model(const std::string& id) { return output_kind(id) == "model"; }
 
   /// A name people read for an output ID.
   std::string output_name(const std::string& id) {
     if (const oi::Json* d = output_definition(id)) return d->value("name", id);
-    if (id.rfind("frame/", 0) == 0) return "Whole frame (" + id.substr(6) + ")";  // a view a plugin added
-    if (is_model(id)) return humanize(id.substr(9)) + " model";
     if (id.rfind("event/", 0) == 0) return humanize(id.substr(6));
     return humanize(id);
   }
@@ -11770,7 +11771,7 @@ class App {
         const std::string& id = n.inputs[i].id;
         const bool lacking = !produced_before(nodes, id, n.order, n.lane);
         std::string label = output_name(id);
-        if (id == "image" && !n.images.empty()) label += " " + n.images;  // how many, each frame
+        if (id == oi::out::ImageEye::kId && !n.images.empty()) label += " " + n.images;  // how many, each frame
         ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : is_model(id) ? col::kModel : col::kTextDim;
         if (lacking) {
           label += n.inputs[i].required ? " (missing)" : " (optional)";
@@ -13545,7 +13546,7 @@ class App {
     if (pv.center == oi::kGlintSearchCenter) {
       // A glint search's radius: round each light's place when the search is by the model, else round the rough pupil (oi::GlintPlacesOnImage), in the globe's scale.
       oi::GlintPlaces places;
-      if (!sample || pv.kind != Kind::Circle || !glint_places_of(*sample, view, "oi/model/eye", places) || !(places.mm_per_px > 0)) return;
+      if (!sample || pv.kind != Kind::Circle || !glint_places_of(*sample, view, "oi/eye/model", places) || !(places.mm_per_px > 0)) return;
       const double radius = value(pv.circle.setting) / places.mm_per_px;
       const std::string mode_path = d.path.substr(0, d.path.rfind("search_radius")) + "search";
       const oi::Value mode = value_of(mode_path);
@@ -15222,11 +15223,11 @@ class App {
   bool glint_places_of(const oi::SampleBlock& sample, int view, const std::string& model_id, oi::GlintPlaces& out) {
     const MirroredModels& models = mirrored_models();
     const auto snap = client_->settings()->snapshot();
-    return places_on_image_[view](sample, view, *snap, snap->rig_ptr(), models.get(model_id), models.get(oi::out::ModelHead::kId), out);
+    return places_on_image_[view](sample, view, *snap, snap->rig_ptr(), models.get(model_id), models.get(oi::out::HeadModel::kId), out);
   }
 
   /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint and, when the search is by the model, a circle of the
-  /// search radius round it, as P4's predicted place and search circle are drawn (`dpi/p4_predicted`: a cross, and a ring of the search's diameter, in the same color
+  /// search radius round it, as P4's predicted place and search circle are drawn (`dpi/p4/predicted`: a cross, and a ring of the search's diameter, in the same color
   /// fainter: 0x99 and 0x66), from no output.
   void draw_lights_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, const oi::Json& m) {
     if (view < 0) return;
@@ -15265,7 +15266,7 @@ class App {
     const oi::Value follow = value_of(m.value("follow", ""));
     const bool following = std::holds_alternative<bool>(follow) && std::get<bool>(follow);
     oi::EyeInImage drawn;
-    if (!eyes_on_image_[view](sample, view, q, client_->settings()->snapshot()->rig_ptr(), eye_model, models.get(oi::out::ModelHead::kId), following, drawn)) {
+    if (!eyes_on_image_[view](sample, view, q, client_->settings()->snapshot()->rig_ptr(), eye_model, models.get(oi::out::HeadModel::kId), following, drawn)) {
       return;
     }
     draw_eye_model(dl, map, drawn, true, mark_color(m), m.value("step", 15.0));

@@ -1,5 +1,5 @@
 # The dpi plugin: dual Purkinje imaging (docs/spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI.
-# Its outputs (outputs/dpi: dpi/p4, dpi/p4_predicted, dpi/p4_p1) and
+# Its outputs (outputs/dpi: dpi/p4, dpi/p4/predicted, dpi/p4/minus_p1) and
 # its profiles (profiles/: "DPI binocular rig", "Synthetic DPI rig (basic)",
 # "Synthetic DPI rig (realistic)") go in its
 # module (PLUGINS-SPEC 18.10, 22.4). Needs nothing beyond the core.

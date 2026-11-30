@@ -207,11 +207,11 @@ class EyeModelCalibration : public Calibration {
         "The pupil's diameter: where its size shifts the pupil's center (the pupil-size term), told from the eye's offset when a calibration "
         "moves the pupil's size at each target (the calibration's background varying).");
     d.reads_rig("Each eye's camera, its lens and pose, and the lights: where to start from (PLUGINS-SPEC 8.14).", true);
-    eye_model_ = d.provide<out::ModelEye>("The eye's geometry, as the camera sees it.");
-    head_model_ = d.provide<out::ModelHead>(
+    eye_model_ = d.provide<out::EyeModel>("The eye's geometry, as the camera sees it.");
+    head_model_ = d.provide<out::HeadModel>(
         "Where each eye is in the head, and where the head was, when a procedure finds where the eyes are "
         "(PLUGINS-SPEC 8.14).");
-    torsion_model_ = d.provide<out::ModelTorsionReference>(
+    torsion_model_ = d.provide<out::TorsionReference>(
         "Each eye's iris at zero torsion (PLUGINS-SPEC 8.5.1): the frame a procedure takes (by hand, its frame; from "
         "eye movements, its reference moment; at targets, the best at the center: both pupils steady and roundest), "
         "its iris, pupil and glints, and the pattern read on it through the eye model fitted.");
@@ -245,7 +245,7 @@ class EyeModelCalibration : public Calibration {
     // other globe line; the iris's edge (the limbus), the arc the globe hides dotted. No center (the PI: "not
     // useful").
     d.overlay({.kind = OverlayMark::Kind::Eye, .output = out::EyeOrientation::kId, .field = "quaternion",
-               .color = 0x38BDF8FFu, .model = out::ModelEye::kId, .follow = d.prefix() + "follow_head", .step = 15.0});
+               .color = 0x38BDF8FFu, .model = out::EyeModel::kId, .follow = d.prefix() + "follow_head", .step = 15.0});
     both_.declare(d, false);
     std::vector<DeclaredProcedure> procedures;
     procedures.push_back({"one_point",
@@ -253,15 +253,15 @@ class EyeModelCalibration : public Calibration {
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
                   {"oi/glints", "With use_glints.", false}},
-                 {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."},
-                  {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
+                 {{"oi/eye/model", "Where each eye is in the image; the rest kept, or typical values."},
+                  {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"grid",
                  "Start calibration",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
                   {"oi/glints", "With use_glints.", false}},
-                 {{"oi/model/eye", "The eye's geometry, fitted."},
-                  {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
+                 {{"oi/eye/model", "The eye's geometry, fitted."},
+                  {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"by_hand",
                  "Calibrate by hand",
                  "The eye model placed by hand on the frame shown: no targets.",
@@ -269,8 +269,8 @@ class EyeModelCalibration : public Calibration {
                   {"oi/glints", "Where the cornea starts.", false},
                   {"oi/iris/size", "The pixel size to start from.", false},
                   {"oi/eyelids/landmarks", "Where the eye's corners start.", false}},
-                 {{"oi/model/eye", "The eye model, as placed."},
-                  {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
+                 {{"oi/eye/model", "The eye model, as placed."},
+                  {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"movements",
                  "From eye movements",
                  "The eye model fitted from the eyes' own movements, by the iris: no targets, nothing asked of the subject.",
@@ -278,8 +278,8 @@ class EyeModelCalibration : public Calibration {
                   {"oi/pupil/ellipse", "The pupil's edge, where the iris starts, and how round it is."},
                   {"oi/glints", "Left out of the iris; where it starts.", false},
                   {"oi/eyelids/landmarks", "Where the eye's corners start.", false}},
-                 {{"oi/model/eye", "Each globe where its iris unwraps the same on every frame, as placed by hand otherwise."},
-                  {"oi/model/head", "Where each eye is in the head, and where the head was."}}});
+                 {{"oi/eye/model", "Each globe where its iris unwraps the same on every frame, as placed by hand otherwise."},
+                  {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     // The signal's description, in place of the above, and its inputs: every procedure fits from
     // them too.
     const std::size_t before = d.declaration().inputs.size();
@@ -289,7 +289,7 @@ class EyeModelCalibration : public Calibration {
       for (std::size_t i = before; i < inputs.size(); ++i) {
         p.inputs.push_back({inputs[i].def->id, inputs[i].note, inputs[i].required});
       }
-      p.outputs.push_back({out::ModelTorsionReference::kId,
+      p.outputs.push_back({out::TorsionReference::kId,
                            p.id == "one_point" ? "Its best frame at the target, when there's none or the setting says so."
                                                : "Its frame, the iris read on it through the eye model fitted."});
       d.procedure(std::move(p));
@@ -309,7 +309,7 @@ class EyeModelCalibration : public Calibration {
     one.targets = {{0.0, 0.0}};
     one.settle_seconds = s.get(settle_);
     one.collect_seconds = s.get(collect_);
-    one.option = {torsion_one_path_, "Also set the torsion reference", out::ModelTorsionReference::kId};
+    one.option = {torsion_one_path_, "Also set the torsion reference", out::TorsionReference::kId};
     ProcedureInfo grid;
     grid.id = "grid";
     grid.name = "Start calibration";  // the calibration (UI-SPEC 12): a grid of targets

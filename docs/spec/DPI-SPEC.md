@@ -70,7 +70,7 @@ they run:
 | `oi.pupil_approx.blob` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
 | **`oi.glints.blob`** (the core's) | 4. P1 | (`oi/pupil_approx/center`) | `oi/glints` (P1, the first; `glints_center` is P1) |
 | `oi.pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
-| **`dpi.p4.blob`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
+| **`dpi.p4.blob`** | 5. P4 | `oi/glints` (P1: `glints_center`), `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4/predicted`**, **`dpi/p4/minus_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
   a coarse grid), and it shares the pupil threshold.
@@ -98,16 +98,16 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 ## 4. The `dpi/` outputs
 
 Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), generated with the
-plugin (`dpi/outputs.hpp`: `oi::out::dpi::P4`, `P4Predicted` and `P4P1`) and registered when its module
+plugin (`dpi/outputs.hpp`: `oi::out::dpi::P4`, `P4Predicted` and `P4MinusP1`) and registered when its module
 loads; recordings and calibration records carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
-view, in image pixels. `dpi.gaze.model_fit` gives the eye model's own model, `oi/model/eye` (9).
+view, in image pixels. `dpi.gaze.model_fit` gives the eye model's own model, `oi/eye/model` (9).
 
 | ID | Fields | Status |
 |---|---|---|
 | `dpi/p4` | `position` (point, px), `size` (area, px²), the format of a glint's (`oi/glints`), and `level` (gray level: P4's level for the frame, also with no P4 found, 7) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
-| `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7); `search` (px): the diameter of the circle it is searched in | `good`; `not_measured` without P1 or a pupil |
-| `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
+| `dpi/p4/predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7); `search` (px): the diameter of the circle it is searched in | `good`; `not_measured` without P1 or a pupil |
+| `dpi/p4/minus_p1` | `minus_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
 - **Position:** the centroid of the spot's brightness above its level (for P1 the glint threshold; for P4 the average brightness of the smoothed
   pupil pixels it is searched in plus the P4 threshold, worked out every frame, 7), sub-pixel; P4's on the smoothed image resampled four times finer (7).
@@ -115,8 +115,8 @@ view, in image pixels. `dpi.gaze.model_fit` gives the eye model's own model, `oi
 - **Size:** the area of the spot's moment ellipse, π/4 × major × minor, in px² of the sensor's frame (as a glint's `size`, `oi/glints`, and the pupil's
   area), where each axis is 4 √λ of the brightness-weighted second moments. For a uniform disk this is its own area; for a Gaussian spot of width σ,
   4π σ². Measured on the frame's own pixels (the finer resampling is for the position only), so nothing is rescaled.
-- Recording columns: `left_dpi_p4_position_x`, `left_dpi_p4_size`, `left_dpi_p4_level`, `left_dpi_p4_p1_x`… (P1 is the first of the glints', in their columns)
-- **`dpi/p4_predicted` is not on the DPI profiles' record list** (`record.outputs`: `oi/*`, `dpi/p4`, `dpi/p4_p1`): it is worked out from P1, the pupil and the eye model, which a recording has, and it is there to be drawn (the cross, the search circle, the zoom's fallback), so the Recording's list of outputs shows it unchecked; ticked, or with a list that takes everything, it has columns (`left_dpi_p4_predicted_position_x`). It stays an output because the app draws only what an output carries (the app names no plugin, [PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
+- Recording columns: `left_dpi_p4_position_x`, `left_dpi_p4_size`, `left_dpi_p4_level`, `left_dpi_p4_minus_p1_x`… (P1 is the first of the glints', in their columns)
+- **`dpi/p4/predicted` is not on the DPI profiles' record list** (`record.outputs`: `oi/*`, `dpi/p4`, `dpi/p4/minus_p1`): it is worked out from P1, the pupil and the eye model, which a recording has, and it is there to be drawn (the cross, the search circle, the zoom's fallback), so the Recording's list of outputs shows it unchecked; ticked, or with a list that takes everything, it has columns (`left_dpi_p4_predicted_position_x`). It stays an output because the app draws only what an output carries (the app names no plugin, [PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 - Ryan's spot angle and elongation are not kept (nothing used them); a later facet can add them.
 
 ## 5. Settings
@@ -163,7 +163,7 @@ module and are listed with the built-in profiles while it's on
   not checked on real images.
 - **Calibration:** `dpi.gaze.model_fit`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
-- **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
+- **Monitor:** P4 − P1 (`dpi/p4/minus_p1`) and the pupil.
 
 **"Synthetic DPI rig (basic)"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
 (`source.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the
@@ -275,7 +275,7 @@ Changed, on purpose:
   the eye's globe shows (`globe_in_view`, as for P1); an error there moves the place only 0.16
   times as much. Only P4's brightest pixel must be in the circle; P4 is measured on its own
   spot's pixels, so one near the circle's edge isn't cut, and it must still lie inside the
-  pupil. The place is its own output, `dpi/p4_predicted`, drawn as a faint cross, and the radius's
+  pupil. The place is its own output, `dpi/p4/predicted`, drawn as a faint cross, and the radius's
   circle around it while it's set. 0: anywhere in the pupil, as Ryan's (the basic synthetic profile:
   its eyes are drawn by their own rule, not traced). [D482](../decisions/482-p4-searched-where-it-should-be.md), [D285](../decisions/285-p4-looks-the-way-p1-and.md), [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's

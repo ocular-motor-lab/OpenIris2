@@ -79,7 +79,7 @@ struct EyeShape {
   /// that is not plausible): what sizing the globe by hand does.
   [[nodiscard]] EyeShape with_globe_radius(double iris_mm, double radius_mm) const;
 };
-/// The shape as the eye model holds it, in each eye's values (`oi/model/eye`): pupil_distance_mm,
+/// The shape as the eye model holds it, in each eye's values (`oi/eye/model`): pupil_distance_mm,
 /// cornea_offset_mm, cornea_radius_mm.
 [[nodiscard]] nlohmann::json eye_shape_json(const EyeShape& shape);
 /// The shape from what holds those fields (an eye's values). False when they aren't all there, or
@@ -336,7 +336,7 @@ bool eye_pupil_axis_through_cornea(const Eye3D& eye, double x, double y, Vec3& a
 /// would show were the sclera clear).
 bool eye_show_through_cornea(const Eye3D& eye, const Vec3& axis, const Vec3& p, double& x, double& y,
                              bool whole = false);
-/// One eye of the eye model's values (`oi/model/eye`, PLUGINS-SPEC 8.5.3): the eye, in the head's
+/// One eye of the eye model's values (`oi/eye/model`, PLUGINS-SPEC 8.5.3): the eye, in the head's
 /// frame as its calibration found it, through the camera as the model has it. False if they aren't
 /// an eye's (no old forms).
 bool eye_3d_from_model(const nlohmann::json& eye_values, Eye3D& eye);
@@ -470,7 +470,7 @@ class ModelStore;
 /// 4): the one way the pipeline finds the eye's center.
 struct GlobeInView {
   bool known = false;       ///< Something places it: a calibration, or the rig's camera pose for the default eye.
-  bool calibrated = false;  ///< From a calibration (oi/model/eye); false: the default eye model, never the gaze estimate.
+  bool calibrated = false;  ///< From a calibration (oi/eye/model); false: the default eye model, never the gaze estimate.
   bool in_3d = false;       ///< Its place is known (the camera's pose is): `in_head` and `lights` are set.
   Vec3 in_head;             ///< mm, the head's frame (x forward, y right, z down, from the point between the eyes).
   Point image;              ///< px, where its center shows.
@@ -560,14 +560,14 @@ bool eye_view_of(const std::vector<TaggedSample>& samples, const Rig& rig, int e
 /// can't see it.
 bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px);
 
-/// One eye of the eye model (`oi/model/eye`), as a step reads it.
+/// One eye of the eye model (`oi/eye/model`), as a step reads it.
 struct ModelEye {
   Eye3D eye;             ///< In the head's frame as its calibration found it, its camera the model's.
   EyeGeometry geometry;  ///< For the pupil itself (not the pupil-to-glint vector).
   double mm_per_px = kNaN;  ///< At the pupil, as its calibration measured it in its camera.
   bool glints = false;      ///< Fitted on the pupil-to-glint vector, whose center isn't the pupil's.
 };
-/// The eye whose values are `eye_values` (`oi/model/eye`'s, for that eye). False if they aren't an
+/// The eye whose values are `eye_values` (`oi/eye/model`'s, for that eye). False if they aren't an
 /// eye's.
 bool model_eye(const nlohmann::json& eye_values, ModelEye& out);
 

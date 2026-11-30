@@ -1,5 +1,5 @@
 {
-  "id": "omlab/look_at",
+  "id": "omlab/gaze/look_at",
   "name": "ARKit's look-at point",
   "kind": "measure",
   "scope": "frame",

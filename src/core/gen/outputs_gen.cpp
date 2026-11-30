@@ -4,15 +4,17 @@
 //   openiris_outputs_gen <header.hpp> <source.cpp> <header as included> <list function> [--plugin]
 //                        <definitions folder>...
 //
-// Every definition of kind "measure" or "model" becomes a struct in namespace oi::out
-// (oi::out::<library> for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with
-// its fields, its ID, scope and hash, and def(), its description at run time, registered with the
-// core's catalog the first time it's used (PLUGINS-SPEC 18.10). A model's (oi/model/eye →
-// oi::out::ModelEye, kModel) has no members: the core keeps it as JSON, never in the sample, and its
-// fields only describe that JSON (PLUGINS-SPEC 3.3). The list function returns every definition of the
-// files, for the core's catalog (the core's) or a module's registration when it loads (a
-// plugin's: --plugin, which may not define oi/ outputs). The files are written only when their
-// content changes, so a rebuild doesn't recompile what includes them for nothing.
+// Every definition becomes a struct in namespace oi::out (oi::out::<library> for libraries other
+// than oi/), named from its ID after the library: oi/pupil/center → oi::out::PupilCenter,
+// mediapipe/face/detection → oi::out::mediapipe::FaceDetection. It has its ID, scope, kind and hash,
+// and def(), its description at run time, registered with the core's catalog the first time it's
+// used (PLUGINS-SPEC 18.10). Only a measure has members, its fields: a model (oi/eye/model →
+// oi::out::EyeModel) is kept by the core as JSON, never in the sample, and its fields only describe
+// that JSON (PLUGINS-SPEC 3.3); an image or a region is handed on for one frame. What an output is
+// is its definition's "kind", never its ID (PLUGINS-SPEC 25.2). The list function returns every
+// definition of the files, for the core's catalog (the core's) or a module's registration when it
+// loads (a plugin's: --plugin, which may not define oi/ outputs). The files are written only when
+// their content changes, so a rebuild doesn't recompile what includes them for nothing.
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -62,19 +64,44 @@ std::string camel(const std::string& s) {
   return out;
 }
 
+/// True if `id` has an output ID's form (PLUGINS-SPEC 25.2): two or three parts between slashes, each of lowercase
+/// letters, digits and underscores. The same rule as the core's output_id_formed (families.hpp), which this tool
+/// can't link: it is built before the core.
+bool output_id(const std::string& id) {
+  int parts = 1;
+  std::size_t length = 0;
+  for (char c : id) {
+    if (c == '/') {
+      if (length == 0) return false;
+      ++parts;
+      length = 0;
+    } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+      ++length;
+    } else {
+      return false;
+    }
+  }
+  return length > 0 && (parts == 2 || parts == 3);
+}
+
 bool identifier(const std::string& s) {
   if (s.empty() || std::isdigit(static_cast<unsigned char>(s[0]))) return false;
   return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
 }
 
+/// True if `s` is a C++ keyword a lowercase name could be.
+bool reserved(const std::string& s) {
+  static const std::set<std::string> words = {"auto", "bool", "break", "case", "char", "class", "const", "default",
+                                              "delete", "do", "double", "else", "enum", "float", "for", "if", "int",
+                                              "long", "new", "operator", "private", "public", "return", "short",
+                                              "signed", "sizeof", "static", "struct", "switch", "template", "this",
+                                              "union", "unsigned", "using", "virtual", "void", "while"};
+  return words.count(s) != 0;
+}
+
 std::string member(const Definition& d, const std::string& id) {
-  static const std::set<std::string> reserved = {"auto", "bool", "break", "case", "char", "class", "const", "default",
-                                                 "delete", "do", "double", "else", "enum", "float", "for", "if", "int",
-                                                 "long", "new", "operator", "private", "public", "return", "short",
-                                                 "signed", "sizeof", "static", "struct", "switch", "template", "this",
-                                                 "union", "unsigned", "using", "virtual", "void", "while"};
   if (!identifier(id)) fail(d, "field id \"" + id + "\" isn't a valid name (letters, digits, _)");
-  return reserved.count(id) ? id + "_" : id;
+  return reserved(id) ? id + "_" : id;
 }
 
 std::uint64_t fnv1a(const std::string& s) {
@@ -319,6 +346,7 @@ int main(int argc, char** argv) {
   try {
     std::vector<Definition> defs;
     std::set<std::string> ids;
+    std::set<std::string> types;
     for (int a = first_folder; a < argc; ++a) {
       std::vector<fs::path> files;
       for (const auto& e : fs::recursive_directory_iterator(argv[a])) {
@@ -341,19 +369,25 @@ int main(int argc, char** argv) {
         else fail(d, "\"kind\" must be measure, model, image or region");
         const std::string id = d.json.at("id");
         if (!ids.insert(id).second) fail(d, "another file already defines " + id);
-        const auto slash = id.find('/');
-        if (!plugin && d.kind != "Measure" && d.kind != "Model" && id.rfind("oi/", 0) != 0) {
-          // What the core and the source hand on for one frame, named before outputs had libraries
-          // (image, color, frame/face, views): oi::out::Image, FrameFace…
-          d.library = "oi";
-          d.type_name = camel(id);
-        } else {
-          if (slash == std::string::npos) fail(d, "an output's id is library/family/facet, or library/family");
-          d.library = id.substr(0, slash);
-          if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
-          d.type_name = camel(id.substr(slash + 1));
+        // The form of an ID (PLUGINS-SPEC 25.2), whatever the output's kind. That its family is a declared one is
+        // checked when it is registered (the families are declared in code, families.hpp).
+        if (!output_id(id)) {
+          fail(d, "the id \"" + id + "\" is not <library>/<family> or <library>/<family>/<what>, each part lowercase letters, digits and underscores");
         }
+        const auto slash = id.find('/');
+        d.library = id.substr(0, slash);
+        if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
+        d.type_name = camel(id.substr(slash + 1));
         d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
+        // The library is a C++ namespace and the rest a type's name: neither starts with a digit, the library is no
+        // keyword, and no two IDs of these files make the same type (x/a_b and x/a/b would).
+        if (!identifier(d.library) || reserved(d.library) || !identifier(d.type_name)) {
+          fail(d, "the id \"" + id + "\" gives the C++ type " + d.ns + "::" + d.type_name +
+                      ", which is not a name: a library and a family start with a letter or an underscore, and a library is not a C++ keyword");
+        }
+        if (!types.insert(d.ns + "::" + d.type_name).second) {
+          fail(d, "the id \"" + id + "\" gives the C++ type " + d.ns + "::" + d.type_name + ", which another definition of these files gives too");
+        }
         // Only a measure has a scope of its own, and fields: a model is one per profile (its values
         // per eye when they differ), an image or a region the core hands on.
         const bool fields = d.kind == "Measure";

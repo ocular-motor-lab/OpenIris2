@@ -8,7 +8,11 @@
 //   }
 //
 // A component registers with its family and its method, and the core composes its ID with the plugin's name first
-// (PLUGINS-SPEC 25.2, families.hpp). A family the plugin adds is declared first, in the body: declare_family.
+// (PLUGINS-SPEC 25.2, families.hpp). A family the plugin adds is declared first, in the body: declare_family. The
+// plugin's own outputs (its outputs/ folder) are checked before the body for what does not need its families (one that
+// clashes with a definition already registered refuses the module before it registers anything), and registered after
+// it, when the families they are in are declared; one a component of the body gives or reads is registered when that
+// component is.
 //
 // Built as a module (the default), that's the module's two exported C functions,
 // oi_plugin_info() and oi_plugin_register(); built in (OPENIRIS_BUILTIN_PLUGINS, which defines
@@ -105,15 +109,20 @@ struct PluginContext {
   std::string name;            ///< The plugin's name, as in its OiPluginInfo.
   std::filesystem::path file;  ///< The module's file; empty when built in.
   std::string error;           ///< Set by the plugin to say why it failed (or throw).
-  /// Set when its output definitions clash with ones already there, or a name it gives does not follow the model (a family
-  /// declared as another record, a component's ID or settings: NameRefused): the loader then says it was refused, not that
-  /// it failed.
+  /// Set when a name it gives is refused (NameRefused: a family declared as another record, a component's ID or settings,
+  /// an output defined another way than one already there or whose ID is not an output's): the loader then says it was
+  /// refused, not that it failed.
   bool refused = false;
 };
 
-/// Registers a module's own output definitions (PLUGINS-SPEC 18.10), all or none, before its
-/// plugins: OI_PLUGIN does it when the build gives the module definitions (OI_PLUGIN_OUTPUTS_FN,
-/// set by oi_add_plugin). Throws OutputClash, marking the module refused.
+/// A module's own output definitions (PLUGINS-SPEC 18.10), when the build gives the module some
+/// (OI_PLUGIN_OUTPUTS_FN, set by oi_add_plugin). OI_PLUGIN checks them before the plugin's body
+/// and registers them after it, all or none: the body declares the families they are in
+/// (PLUGINS-SPEC 25.7). Each throws OutputClash, marking the module refused: the check for a
+/// definition that differs from one already registered, that is in oi/, or whose ID has not an
+/// output's form (the body then never runs: nothing was registered); the registration also for one
+/// whose family nobody declared.
+void check_plugin_outputs(const std::vector<OutputDef>& defs, PluginContext& plugin);
 void register_plugin_outputs(std::vector<OutputDef> defs, PluginContext& plugin);
 
 /// Registers a module's own profiles (PLUGINS-SPEC 22.4, profiles.hpp): `json` is the JSON array
@@ -183,8 +192,10 @@ const ShippedPlugin* shipped_plugins(int& count);
 // A module's own outputs: oi_add_plugin names the function its definitions' generated code has.
 #if defined(OI_PLUGIN_OUTPUTS_FN)
 std::vector<::oi::OutputDef> OI_PLUGIN_OUTPUTS_FN();
+#define OI_PLUGIN_OUTPUTS_CHECK_(plugin) ::oi::check_plugin_outputs(OI_PLUGIN_OUTPUTS_FN(), plugin)
 #define OI_PLUGIN_OUTPUTS_(plugin) ::oi::register_plugin_outputs(OI_PLUGIN_OUTPUTS_FN(), plugin)
 #else
+#define OI_PLUGIN_OUTPUTS_CHECK_(plugin) ((void)(plugin))
 #define OI_PLUGIN_OUTPUTS_(plugin) ((void)(plugin))
 #endif
 // And its own profiles (PLUGINS-SPEC 22.4): the function its build made from its profiles/ folder.
@@ -197,14 +208,15 @@ const char* OI_PLUGIN_PROFILES_FN();
 
 /// Declares a plugin and opens its registration function, whose parameter is `plugin`
 /// (oi::PluginContext&). NAME is an identifier ("saccadejs"); VERSION and DESCRIPTION are text.
-/// The module's own output definitions are registered first (PLUGINS-SPEC 18.10), its own
-/// profiles last (PLUGINS-SPEC 22.4).
+/// The module's own output definitions are checked before the body and registered after it
+/// (PLUGINS-SPEC 18.10), its own profiles last (PLUGINS-SPEC 22.4).
 #define OI_PLUGIN(NAME, VERSION, DESCRIPTION) OI_PLUGIN_(NAME, VERSION, DESCRIPTION)  // expands NAME first
 #define OI_PLUGIN_(NAME, VERSION, DESCRIPTION)                                                                    \
   static void oi_plugin_body_(::oi::PluginContext& plugin);                                                    \
   static void oi_plugin_run_(::oi::PluginContext& plugin) {                                                    \
-    OI_PLUGIN_OUTPUTS_(plugin);                                                                                \
+    OI_PLUGIN_OUTPUTS_CHECK_(plugin);                                                                          \
     oi_plugin_body_(plugin);                                                                                   \
+    if (plugin.error.empty()) OI_PLUGIN_OUTPUTS_(plugin);                                                      \
     if (plugin.error.empty()) OI_PLUGIN_PROFILES_(plugin);                                                     \
   }                                                                                                            \
   extern "C" OI_PLUGIN_API_ const ::OiPluginInfo* OI_PLUGIN_FN_(info, NAME)() {                                \

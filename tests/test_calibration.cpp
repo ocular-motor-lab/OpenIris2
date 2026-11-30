@@ -111,18 +111,18 @@ TEST_CASE("targets are Fick angles: drawn where that line of sight meets the scr
 
 TEST_CASE("the model store replaces and clears the fitted models, and keeps the given ones apart") {
   ModelStore store;
-  store.set({"oi/model/gaze_pupil", "fitted", "test", kNaN, "", {{"a", 1}}, {}});
-  REQUIRE(store.get("oi/model/gaze_pupil"));
-  CHECK(store.get("oi/model/gaze_pupil")->values["a"] == 1);
-  store.set({"oi/model/gaze_pupil", "fitted", "test", kNaN, "", {{"a", 2}}, {}});
-  CHECK(store.get("oi/model/gaze_pupil")->values["a"] == 2);
+  store.set({"oi/gaze/pupil_model", "fitted", "test", kNaN, "", {{"a", 1}}, {}});
+  REQUIRE(store.get("oi/gaze/pupil_model"));
+  CHECK(store.get("oi/gaze/pupil_model")->values["a"] == 1);
+  store.set({"oi/gaze/pupil_model", "fitted", "test", kNaN, "", {{"a", 2}}, {}});
+  CHECK(store.get("oi/gaze/pupil_model")->values["a"] == 2);
   CHECK(store.all().size() == 1);
-  store.clear("oi/model/gaze_pupil");
-  CHECK_FALSE(store.get("oi/model/gaze_pupil"));
-  store.set({"oi/model/gaze_pupil", "fitted", "test", kNaN, "", {{"a", 3}}, {}});
+  store.clear("oi/gaze/pupil_model");
+  CHECK_FALSE(store.get("oi/gaze/pupil_model"));
+  store.set({"oi/gaze/pupil_model", "fitted", "test", kNaN, "", {{"a", 3}}, {}});
   CHECK(store.all().size() == 1);
   store.clear_all();
-  CHECK_FALSE(store.get("oi/model/gaze_pupil"));
+  CHECK_FALSE(store.get("oi/gaze/pupil_model"));
   CHECK(store.all().empty());
 }
 
@@ -132,9 +132,9 @@ TEST_CASE("calibrations describe their procedures in the catalog") {
   REQUIRE(gaze.size() == 1);
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
-  CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze_pupil");
+  CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/gaze/pupil_model");
   bool fits_its_model = false;  // an output of the step (PLUGINS-SPEC 3.3)
-  for (const auto& o : gaze[0]["outputs"]) fits_its_model = fits_its_model || o["id"] == "oi/model/gaze_pupil";
+  for (const auto& o : gaze[0]["outputs"]) fits_its_model = fits_its_model || o["id"] == "oi/gaze/pupil_model";
   CHECK(fits_its_model);
 }
 
@@ -173,7 +173,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees", 
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
 
-  const auto model = t.models().get("oi/model/gaze_pupil");
+  const auto model = t.models().get("oi/gaze/pupil_model");
   REQUIRE(model);
   CHECK(model->source == "fitted");
   CHECK(!model->wall_time.empty());
@@ -217,8 +217,8 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees", 
   CHECK(s->read<out::GazeConjugateScreenPoint>().good());
 
   // Forgetting the model stops the calibrated data.
-  t.commands().invoke("models.reset", {{"id", "oi/model/gaze_pupil"}});
-  CHECK_FALSE(t.models().get("oi/model/gaze_pupil"));
+  t.commands().invoke("models.reset", {{"id", "oi/gaze/pupil_model"}});
+  CHECK_FALSE(t.models().get("oi/gaze/pupil_model"));
   t.commands().invoke("tracking.stop");
 }
 
@@ -433,7 +433,7 @@ TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   const Json stopped = t.commands().invoke("calibration.stop");
   CHECK(stopped["active"] == false);
   CHECK(stopped["result"]["message"] == "stopped");
-  CHECK_FALSE(t.models().get("oi/model/eye"));
+  CHECK_FALSE(t.models().get("oi/eye/model"));
   t.commands().invoke("tracking.stop");
 }
 
@@ -516,7 +516,7 @@ TEST_CASE("the head from a tracker: its reference set by a gaze calibration's on
   auto r = reference.fit("one_point", samples, Models(&bench.models), *bench.settings.snapshot());
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
-  CHECK(r.models[0].id == "oi/model/head_reference");
+  CHECK(r.models[0].id == "oi/head/reference");
   CHECK_THAT(r.models[0].values["yaw_deg"].get<double>(), Catch::Matchers::WithinAbs(40, 1e-9));  // right-hand about down: + to the right
   for (auto& m : r.models) bench.models.set(m);
   // Then turned 50° right, 10 mm along the tracker's x: in the world, 10° right of the heading at
@@ -596,7 +596,7 @@ TEST_CASE("the head fixed: where the rig puts it, as the eye model's calibration
   CHECK_THAT(o->t, Catch::Matchers::WithinAbs(0, 1e-12));
   // Where the calibration found it: 2 mm left, 1 mm down, rolled 3° (right ear down).
   Model head;
-  head.id = out::ModelHead::kId;
+  head.id = out::HeadModel::kId;
   head.values = {{"head", {{"left_mm", 2.0}, {"up_mm", -1.0}, {"roll_deg", 3.0}, {"eye_distance_mm", 62.0}}}};
   bench.models.set(head);
   s = SampleBlock::make(layout);
@@ -626,7 +626,7 @@ TEST_CASE("oi.gaze.pupil_fit before a grid: one target places an average eye's m
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const auto model = t.models().get("oi/model/gaze_pupil");
+  const auto model = t.models().get("oi/gaze/pupil_model");
   REQUIRE(model);
   CHECK(model->values["basis"] == "average");  // an average eye placed by one target: said once, in the record (PLUGINS-SPEC 8.8)
   CHECK(model->values["drift"].empty());  // nothing to compare with yet
@@ -708,7 +708,7 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
   CHECK(one_target()["name"] == "Calibrate, 1 target");
   CHECK(one_target()["description"].get<std::string>().find("average eye's map") != std::string::npos);
   run();
-  const auto placed = t.models().get("oi/model/gaze_pupil");
+  const auto placed = t.models().get("oi/gaze/pupil_model");
   REQUIRE(placed);
   CHECK(placed->by == "oi.gaze.pupil_fit: Calibrate, 1 target");
   CHECK(placed->values["drift"].empty());  // nothing to compare with yet
@@ -716,7 +716,7 @@ TEST_CASE("one target is Calibrate, 1 target until a model is in effect, then Dr
   CHECK(one_target()["name"] == "Drift correction");
   const Json second = run();
   INFO(second.dump());
-  const auto corrected = t.models().get("oi/model/gaze_pupil");
+  const auto corrected = t.models().get("oi/gaze/pupil_model");
   REQUIRE(corrected);
   CHECK(corrected->by == "oi.gaze.pupil_fit: Drift correction");
   CHECK(corrected->values["drift"].size() == 2);  // one check per eye

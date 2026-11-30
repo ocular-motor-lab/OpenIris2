@@ -3,7 +3,7 @@
 // plugins bring (PLUGINS-SPEC 22.4); users save their own copies, stored as JSON files:
 //
 //   {
-//     "openiris2_profile": 3,
+//     "openiris2_profile": 4,
 //     "name": "My rig",
 //     "description": "...",
 //     "source": {"type": "synthetic"},
@@ -27,9 +27,10 @@
 namespace oi {
 
 /// `openiris2_profile` of a profile file: the version of its format (docs/interfaces.md). A profile
-/// of another version is refused (validate_profile). 3: a component's ID is `<who>.<family>.<method>`
-/// and its settings follow it (PLUGINS-SPEC 25, D545); 2: the rig in the frame x forward, y right, z down.
-inline constexpr int kProfileVersion = 3;
+/// of another version is refused (validate_profile). 4: an output's ID is `<library>/<family>/<what>`
+/// (PLUGINS-SPEC 25, D545), in the steps' `inputs` and the record list; 3: a component's ID is
+/// `<who>.<family>.<method>` and its settings follow it; 2: the rig in the frame x forward, y right, z down.
+inline constexpr int kProfileVersion = 4;
 
 struct ProfileInfo {
   std::string name;

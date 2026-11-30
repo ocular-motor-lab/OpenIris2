@@ -1,11 +1,11 @@
 // The head (PLUGINS-SPEC 8.12 part 4, decisions 16 and 17): fixed or measured, never calibrated.
 // Its pose belongs to its frame, from the one head step the setup has, before the eyes:
 //   - oi.head.fixed: a head-fixed setup (a chin rest, a bite bar): the head where the rig puts it, as
-//     the eye model's calibration found it (oi/model/head's head: sideways, up, roll; decision 12),
+//     the eye model's calibration found it (oi/head/model's head: sideways, up, roll; decision 12),
 //     the same every frame until a calibration changes it;
 //   - oi.head.sensor: a head-free setup: a head tracker's pose (oi/head/tracker_pose: a headset's
 //     tracking, later an IMU), its heading and position less those at rest (the reference,
-//     oi/model/head_reference), gravity's up kept (8.11, decision 2); or a camera's view of the face
+//     oi/head/reference), gravity's up kept (8.11, decision 2); or a camera's view of the face
 //     (oi/head/camera_pose: a webcam), through the camera's place in the rig.
 // The reference, at most: oi.head.reference_fit, a calibration that only sets it (the heading and position
 // at rest, over a gaze calibration's one target), never a fit of the head.
@@ -75,10 +75,10 @@ class HeadFixedStage : public FrameSetStage {
                "For a head-fixed setup (a chin rest, a bite bar): the head is where the rig puts it, as the eye "
                "model's calibration found it (sideways, up, and the roll of the line between the eyes), the same "
                "every frame. What the eyes see moving (the head shifting in the chin rest) is the slip, added to it.",
-               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/head's head (left_mm, up_mm, forward_mm, "
+               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/head/model's head (left_mm, up_mm, forward_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
-    head_model_ = d.can_use<out::ModelHead>("Where the calibration found the head (its head); without it, level at the origin.");
+    head_model_ = d.can_use<out::HeadModel>("Where the calibration found the head (its head); without it, level at the origin.");
     out_.declare(d);
   }
 
@@ -117,13 +117,13 @@ class HeadSensorStage : public FrameSetStage {
                "reference, with a gaze calibration's Drift correction). From a camera that sees the face (a "
                "webcam), through where the rig says the camera is.",
                "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times "
-               "its pose, its position less the one at rest turned the same way (oi/model/head_reference, set by "
+               "its pose, its position less the one at rest turned the same way (oi/head/reference, set by "
                "oi.head.reference_fit); pitch and roll stay relative to gravity. A camera: the face's pose (yaw 0 facing the "
                "camera) turned and moved by the camera's place in the rig (rig_camera). Not measured without "
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
-    rest_model_ = d.can_use<out::ModelHeadReference>("A tracker's heading and position at rest (oi.head.reference_fit).");
+    rest_model_ = d.can_use<out::HeadReference>("A tracker's heading and position at rest (oi.head.reference_fit).");
     d.reads_rig("The camera that sees the face: where it is (PLUGINS-SPEC 8.14).");
     out_.declare(d);
   }
@@ -193,9 +193,9 @@ class HeadReferenceCalibration : public Calibration {
                "zero facing straight ahead: when the subject looks at the center target with the head at rest, with "
                "a gaze calibration's Drift correction. Nothing about the head is fitted.",
                "PLUGINS-SPEC 8.11, 8.12 part 4, decision 16. The median heading and position of the tracker's pose "
-               "over the run (joins any one_point procedure): oi/model/head, which oi.head.sensor reads.");
+               "over the run (joins any one_point procedure): oi/head/model, which oi.head.sensor reads.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's), at rest.");
-    rest_model_ = d.provide<out::ModelHeadReference>("The head at rest: a tracker's heading and position, which oi.head.sensor reads.");
+    rest_model_ = d.provide<out::HeadReference>("The head at rest: a tracker's heading and position, which oi.head.sensor reads.");
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }

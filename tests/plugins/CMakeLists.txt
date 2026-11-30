@@ -1,6 +1,7 @@
 # Modules for the loader's tests (test_plugins.cpp): one built as it should be, one for another
 # core, one for another plugin API, one whose output clashes with the first's, one that declares a family of the core's as
-# another record, one named like a family, one named like the core, one that registers a component and is then refused. In
+# another record, one named like a family, one named like the core, one that registers a component and is then refused, one
+# with an output in a family nobody declared. In
 # their own folder, so no program loads them by itself. None
 # when the plugins are built in: a static core can't share itself with a module.
 if(OPENIRIS_BUILTIN_PLUGINS)
@@ -16,7 +17,7 @@ foreach(_variant good wrongcore wrongapi clash family)
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
 endforeach()
-# Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/score, test_clash the
+# Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/test/score, test_clash the
 # same ID with another field, so it must be refused. test_good brings a profile too (PLUGINS-SPEC
 # 22.4). Made as a plugin's are (cmake/OpenIris2Plugin.cmake).
 foreach(_variant good clash)
@@ -44,5 +45,11 @@ endfunction()
 oi_test_names_module(named TEST_PLUGIN_NAME=gaze)
 oi_test_names_module(core_name TEST_PLUGIN_NAME=oi)
 oi_test_names_module(partial TEST_PLUGIN_NAME=test_partial TEST_PLUGIN_PARTIAL)
+# And one with an output of its own in a family nobody declares (outputs_nofamily: test/no_such_family/score), which none of
+# its components gives: refused when its outputs register, after its body, and what it registered is taken out.
+oi_test_names_module(nofamily TEST_PLUGIN_NAME=test_nofamily)
+openiris2_plugin_outputs(openiris-test_nofamily test_nofamily ${CMAKE_CURRENT_SOURCE_DIR}/outputs_nofamily _defs)
+target_compile_definitions(openiris-test_nofamily PRIVATE ${_defs})
 add_custom_target(openiris_test_plugins DEPENDS openiris-test_good openiris-test_wrongcore openiris-test_wrongapi
-  openiris-test_clash openiris-test_family openiris-test_named openiris-test_core_name openiris-test_partial)
+  openiris-test_clash openiris-test_family openiris-test_named openiris-test_core_name openiris-test_partial
+  openiris-test_nofamily)

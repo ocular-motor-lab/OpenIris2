@@ -831,7 +831,7 @@ class FixationsRun : public CalibrationRun {
     const Models models = core_.models();
     {
       std::vector<TaggedSample> dry = tagged;
-      place_eye_targets(dry, *snapshot, core_.model(out::ModelHead::kId).get());
+      place_eye_targets(dry, *snapshot, core_.model(out::HeadModel::kId).get());
       const FitResult r = calibration_.fit(procedure_, dry, models, *snapshot);
       if (!r.ok) throw CommandError(r.message);
     }

@@ -31,7 +31,7 @@ double model_iris_mm(const Model& m, int eye) {
 
 double iris_width(const Models& models, int eye) {
   if (models.store_ != nullptr) {
-    if (const auto m = models.store_->get("oi/model/eye")) {
+    if (const auto m = models.store_->get("oi/eye/model")) {
       if (const double mm = model_iris_mm(*m, eye); mm > 0) return mm;
     }
   }

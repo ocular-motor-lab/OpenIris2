@@ -105,11 +105,11 @@ measures, images and models, which other components can read, and events, which 
 
 ### 3.2 Images
 
-- **The cameras' images,** the source's step's outputs: `image` from a camera on an eye,
-  `frame/face` (`frame/scene`, `frame/retina`) from one that sees more, and `color` beside them
+- **The cameras' images,** the source's step's outputs: `oi/image/eye` from a camera on an eye,
+  `oi/image/face` (`oi/image/scene`, `oi/image/retina`) from one that sees more, and `oi/image/color` beside them
   from a camera that gives it, kept only while a step reads it ([SPEC 8.1](SPEC.md#81-pixels-and-color)).
-  A face step gives the eye regions (`views`) and the eye images cut along them (`image`). A step
-  requires or can use them as any input (`require<out::Image>()`, `can_use<out::Color>()`),
+  A face step gives the eye regions (`oi/eyes/regions`) and the eye images cut along them (`oi/image/eye`). A step
+  requires or can use them as any input (`require<out::ImageEye>()`, `can_use<out::ImageColor>()`),
   connected to what provides them (18.3), and gets them from its context: an eye step its view's
   `EyeImage`, a region of the frame (no copy, [4.1](#41-views)), a frame-set step the frame set.
   They live **for one frame**, never in the sample. A step that needs color, on cameras that give
@@ -118,7 +118,7 @@ measures, images and models, which other components can read, and events, which 
 - **An image a step gives** is an input and an output like any other (the rule for models,
   [3.3](#33-models)): a step provides one (its definition's kind `image`, with its pixel type and
   size), and later steps of the same frame require or can use it, connected to it (18.3). The
-  cameras' source provides the cameras' (`image`, `frame/face`…, `color`: the color kept only when
+  cameras' source provides the cameras' (`oi/image/eye`, `oi/image/face`…, `oi/image/color`: the color kept only when
   a step is connected to it). **No copies:** a camera's image stays a view of its frame
   (`EyeImage`); a step's has room kept with the view's steps (or the frame set's, for a frame-set
   step), sized when tracking starts, never allocated per frame. One frame long, never in the sample
@@ -133,14 +133,14 @@ measures, images and models, which other components can read, and events, which 
   keeps the camera's crop ([8.5.1](#851-torsion-from-the-iris-pattern)), and a run holds the
   cameras' images of the frames it asks for ([8.1.1](#811-calibration-runs)).
   [D198](../decisions/198-an-image-a-step-gives-the.md)
-- The definitions' kinds `image` and `region` are types like the others (`out::Image`,
-  `out::Color`, `out::FrameFace`, `out::Views`; `OutputKind`, no fields, never in the sample):
+- The definitions' kinds `image` and `region` are types like the others (`out::ImageEye`,
+  `out::ImageColor`, `out::ImageFace`, `out::EyesRegions`; `OutputKind`, no fields, never in the sample):
   `provide` gives an `ImageOut`, `require` and `can_use` an `ImageIn`. The core declares the
   cameras' images as the source's step's outputs (`camera_images()`: as each camera sees,
   `rig.camera<N>.sees`), so every source is a step; `source.describe` gives them as the cameras see
-  now, before tracking starts declares them again. `webcam.eyes.mediapipe` provides `views` and `image`,
-  `webcam.eyes.saccadejs` `views`; `webcam.face.mediapipe` and `webcam.eyes.saccadejs` require `frame/face`,
-  `webcam.iris.mediapipe` `views`, the eye steps `image`, `sam.iris.segment` can use `color`. The checks read the
+  now, before tracking starts declares them again. `webcam.eyes.mediapipe` provides `oi/eyes/regions` and `oi/image/eye`,
+  `webcam.eyes.saccadejs` `oi/eyes/regions`; `webcam.face.mediapipe` and `webcam.eyes.saccadejs` require `oi/image/face`,
+  `webcam.iris.mediapipe` `oi/eyes/regions`, the eye steps `oi/image/eye`, `sam.iris.segment` can use `oi/image/color`. The checks read the
   inputs: the source keeps color when a step reads it, and a step that reads ahead can't read an
   image or a region. The Data pipeline's lines from the cameras' box follow the connections too (an
   eye image a face step cuts isn't the camera's). Eye steps read their view's image from the
@@ -157,7 +157,7 @@ measures, images and models, which other components can read, and events, which 
   tracker's pose at rest.
 - **A model is an output and an input, as a measure is.** The step that fits it provides it; the
   steps that read it require it or can use it, with the same calls (`provide`, `require`,
-  `can_use`) and a generated type (`out::ModelEye`); the definition's `kind` says where it lives. A
+  `can_use`) and a generated type (`out::EyeModel`); the definition's `kind` says where it lives. A
   reader is connected to the step that fits it as any input is ([18.3](#183-connections)), even one
   that runs later: a model is fitted on frames before. This is how feedback works without loops.
   [D184](../decisions/184-a-model-is-an-output-and.md)
@@ -197,8 +197,8 @@ measures, images and models, which other components can read, and events, which 
   brings it ([18.10](#1810-output-definitions-load-with-their-module)). A recording keeps each
   recorded output's definition, the step that made each column and each plugin module's version.
 - **The form of every ID** (an output's, a component's, a setting's address) is one model:
-  [25](#25-names). A component's ID and its settings' addresses follow it; the outputs' IDs that
-  do not yet (`image`, `views`, `oi/model/*`) are listed there. The IDs in this document are the
+  [25](#25-names). An output's is `<library>/<family>/<what>`, and what it is (a measure, a model,
+  an image, a region) is its definition's kind, never its ID. The IDs in this document are the
   ones in the code.
 
 ### 3.5 Small outputs: facets
@@ -220,7 +220,7 @@ measures, images and models, which other components can read, and events, which 
 
 Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file per facet in
 [docs/outputs/oi/](../outputs/README.md). Calibration and analysis can rely on them; other outputs
-(`dpi/p4`…, and the face's `face/detection` and `face/landmarks`, MediaPipe's:
+(`dpi/p4`…, and the face's `mediapipe/face/detection` and `mediapipe/face/landmarks`, MediaPipe's:
 [D508](../decisions/508-face-outputs-are-not-core.md)) are read only by components that require them. Otherwise they're like any output: recorded
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
@@ -238,7 +238,7 @@ OpenIris's data to them.
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
-| others | `oi/eyes/embedding`, `oi/target`, the models (`oi/model/…`) |
+| others | `oi/eyes/embedding`, `oi/target`; the pictures (`oi/image/eye`, `oi/image/color`, `oi/image/face`…) and the eyes' regions (`oi/eyes/regions`); the models, each in its family (`oi/eye/model`, `oi/head/model`, `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`, `oi/gaze/embedding_model`) |
 
 ### 3.7 Geometry types
 
@@ -345,11 +345,13 @@ it. Sources, stages, calibration and analysis declare the same way.
 **Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
 C++ struct in `oi::out` (`src/core/gen/outputs_gen.cpp`), as ROS does with its message files; a
 plugin's own library (`dpi/…`) is its `outputs/` folder; a library that several plugins read
-(`face/…`, MediaPipe's) is in `docs/outputs`, compiled into the core, in `oi::out::face`. A model's type has no members: the core
+(`mediapipe/…`: the face's) is in `docs/outputs`, compiled into the core, in `oi::out::mediapipe`. A type is named
+from its ID after the library (`oi/eye/model`: `out::EyeModel`; `mediapipe/face/detection`:
+`out::mediapipe::FaceDetection`). A model's type has no members: the core
 keeps the model as JSON. The JSON files stay the one source.
 
 ```cpp
-eye_model_ = d.can_use<out::ModelEye>(…);           // declare(): inputs, a model and a measure,
+eye_model_ = d.can_use<out::EyeModel>(…);           // declare(): inputs, a model and a measure,
 approx_ = d.can_use<out::PupilApproxCenter>(…);
 center_ = d.provide<out::PupilCenter>(…);           // and an output (oi.pupil.centroid)
 const auto a = v.get(approx_);                      // process(): through the handles
@@ -482,13 +484,13 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
 | Item | Example: `oi.pupil.centroid` | Example: `webcam.face.mediapipe` |
 |---|---|---|
 | Scope | one view | frame set |
-| Uses | `image` (luminance, any camera) | `frame/face` |
-| Requires / can use | can use `oi/pupil_approx/center` and `size` (else its own first pass), `oi/model/eye` | — |
-| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `face/detection`, `face/landmarks`, `oi/head/camera_pose` |
+| Uses | `oi/image/eye` (luminance, any camera) | `oi/image/face` |
+| Requires / can use | can use `oi/pupil_approx/center` and `size` (else its own first pass), `oi/eye/model` | — |
+| Provides | `oi/pupil/center`, `size`, `ellipse`, `contour` | `mediapipe/face/detection`, `mediapipe/face/landmarks`, `oi/head/camera_pose` |
 | Settings | threshold, smoothing (blur), smallest radius (per eye)… | the minimum score, the field of view |
 | Overlay marks | the pupil contour, the center | the face's outline and score, where the mesh searched |
 
-A step that works better in color can use `color` (`sam.iris.segment`: `can_use<out::Color>()`); one that
+A step that works better in color can use `oi/image/color` (`sam.iris.segment`: `can_use<out::ImageColor>()`); one that
 can't work without requires it. *Not built:* traces declared by a step.
 
 ### 6.3 Rates are internal
@@ -547,7 +549,7 @@ The calibrations: in the core `oi.gaze.model_fit` (the 3D eye model, which also 
 reference), `oi.gaze.pupil_fit` and `oi.head.reference_fit`; `dpi.gaze.model_fit` (the `dpi` plugin), `webcam.gaze.model_fit` (`webcam`) and `sam.gaze.model_fit`
 (`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* presenters other than
 the app's window (8.3), validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
-between components (8.1), `oi/model/viewing` and the screen projection (8.5). Details are still open
+between components (8.1), the viewing model and the screen projection (8.5). Details are still open
 ([15](#15-open-questions)).
 
 ### 8.1 Collect, fit, apply
@@ -614,15 +616,16 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/model/eye` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
-| `oi/model/head` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
-| `oi/model/head_reference` | a head tracker's heading and position at rest | `oi.head.reference_fit` |
-| `oi/model/torsion_reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.model_fit`, with the eye model (8.5.1) |
-| `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `oi.gaze.pupil_fit`, `webcam.gaze.model_fit` |
-| `sam/model/gaze_iris` | per eye: the iris straight ahead, the pixel size | `sam.gaze.model_fit` |
+| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
+| `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
+| `oi/head/reference` | a head tracker's heading and position at rest | `oi.head.reference_fit` |
+| `oi/torsion/reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.model_fit`, with the eye model (8.5.1) |
+| `oi/gaze/pupil_model`, `oi/gaze/embedding_model` | a regression's maps (8.6) | `oi.gaze.pupil_fit`, `webcam.gaze.model_fit` |
+| `sam/gaze/iris_model` | per eye: the iris straight ahead, the pixel size | `sam.gaze.model_fit` |
 
-*Not built:* `oi/model/viewing`, what the subject looks at (nothing known, a screen, a head-fixed
-display or a scene camera) and its geometry; the screen is the settings `rig.screen.*`
+*Not built:* the viewing model, what the subject looks at (nothing known, a screen, a head-fixed
+display or a scene camera) and its geometry (a model in the family it serves, its ID chosen when
+it is built, [25.2](#252-the-form-of-an-id)); the screen is the settings `rig.screen.*`
 (`monitor`, `distance`, `width`).
 
 ### 8.3 Targets and presenters
@@ -635,7 +638,7 @@ order, how long, when a target is accepted) is separate from the **presenter** t
   remote API ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
 - **A separate program** (a stimulus program). Either OpenIris leads ("show target k at (x, y)",
   the client replies when it's on screen, so the tags have the right timing) or the client leads
-  ("target at (x, y) now"), and reports its display geometry (`oi/model/viewing`).
+  ("target at (x, y) now"), and reports its display geometry (the viewing model).
 - **None:** for references only ("look straight ahead", or a button press).
 
 The engine times each target itself: settling, then collecting, each a fixed time, and nothing
@@ -683,7 +686,7 @@ what the subject looks at, and share the eye model. [D32](../decisions/032-two-b
 **The head** comes from the setup's one head step, before the eyes
 ([8.12](#812-the-eyes-places-parallax-and-the-head) part 4): `oi.head.fixed` (a chin
 rest or bite bar: where the rig puts the head, as the eye model's calibration found it) or
-`oi.head.sensor` (a tracker's pose through its rest, `oi/model/head_reference`; or the face's through the rig's
+`oi.head.sensor` (a tracker's pose through its rest, `oi/head/reference`; or the face's through the rig's
 camera). Nothing about the head is fitted. [D179](../decisions/179-the-head-is-fixed-or-measured.md)
 
 **The eye model** (`oi.gaze.model_fit`, `eye_model.hpp`): per eye, its shape (`EyeShape`): the pupil
@@ -725,7 +728,7 @@ Its procedures:
 
 **Targets are angles,** in the head frame, from the point between the eyes; each eye's fit uses its
 own direction to them at `rig.screen.distance` (parallax, 8.12). *Not built:* targets
-placed from `oi/model/viewing` (a screen and the head's pose, so a webcam's subject may move; a
+placed from the viewing model (a screen and the head's pose, so a webcam's subject may move; a
 display's or scene camera's geometry; or angles directly: a laser grid), and **the screen
 projection**, an apply stage in the profile only when there is a screen: from each eye's direction,
 its globe, the head's pose and the screen's geometry, where each line of sight meets the screen
@@ -742,7 +745,7 @@ through `oi.head.sensor` (Varjo's source gives it, [9.1](#91-a-sources-own-outpu
 [VARJO-SPEC](VARJO-SPEC.md)), and the headset slipping is followed from the glints (`oi.head.slip`, the slip
 estimator, 8.12). Headsets that give only their own gaze come in through a source that outputs
 measures ([9](#9-frame-sources)). *Not built:* the head from an IMU ([15](#15-open-questions)); the
-globe refitted slowly from the pupil's ellipses; a VR display (`oi/model/viewing` from the
+globe refitted slowly from the pupil's ellipses; a VR display (the viewing model, from the
 application) or a scene camera (whose projection needs how far the subject looks); targets the
 application leads, with gaze sent back fast for rendering, or markers seen by a scene camera.
 
@@ -852,7 +855,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   true proportions at the band's middle, so torsion is a sideways shift between the last two and
   what the eye model misses is features that don't line up the same way all around.
   [D234](../decisions/234-debug-images-and-debug-mode.md)
-- **The reference** (`oi/model/torsion_reference`, per eye, torsion's own model with its own
+- **The reference** (`oi/torsion/reference`, per eye, torsion's own model with its own
   memory): one frame's iris, its raw crop (a square 1.3 iris radii across: `image`, its `roi`
   and `pixels`) with the pupil and the glints' masks, and its pattern read on it through the eye
   model fitted with it, so the step needn't read it again. **The 3D eye model's procedures set
@@ -924,7 +927,7 @@ the true axis at 20°, 0.63° at 30° on goggles, for a simple cornea).
 The eye model is the eye fixed in the head and the camera moving around it, with the camera's
 intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-through.md)
 
-**The model, per eye** (`oi/model/eye`): the eye fixed in the head, the camera moving around it.
+**The model, per eye** (`oi/eye/model`): the eye fixed in the head, the camera moving around it.
 - **The eye:** its center of rotation (mm, the rig's frame, the head as the calibration found it);
   its shape (8.5: the pupil's distance, the cornea's center and radius); kappa (a turn fixed in the
   eye); turned as Listing's law says about the head's forward axis (primary position). [D196](../decisions/196-kappa-a-turn-fixed-in-the.md)
@@ -1246,7 +1249,7 @@ above 0 the iris's width may move the eye along its ray, as far as that width al
 the iris isn't fitted. [D210](../decisions/210-placing-by-hand-stays-in-2d.md)
 
 **What a person sees: millimeters and pixels, never ratios.** The population file holds the
-fractions; the model keeps millimeters, as `oi/model/eye` does (`pupil_distance_mm`, `cornea_offset_mm`,
+fractions; the model keeps millimeters, as `oi/eye/model` does (`pupil_distance_mm`, `cornea_offset_mm`,
 `cornea_radius_mm`), and so do the sliders that type them in (Calibrate by hand's advanced numbers) and
 the fit's report (each parameter's value, prior, width and spread, a fraction's width times `R`). The
 overlays are drawn through the camera, so in pixels: the globe's outline, the iris's width. [D262](../decisions/262-millimeters-and-pixels-never-ratios.md)
@@ -1333,7 +1336,7 @@ the cornea's share of the eye's size to 0.5 %, and the size and the depth as the
 *(The core's entries are `human` and `le-grand`; a species' plugin is not built, `SPECIES-SPEC.md`.)*
 
 **An eye population** is a named distribution over eyes in the terms of 8.5.3: one scale, the
-parts as fractions of it, kappa, and the eyes' distance; **`R` is the globe's radius and is typed; the cornea's center follows it, the cornea's radius and the iris's width** (below). It is not called an eye model: `oi/model/eye` is what a calibration fits. One owner for what is scattered: the
+parts as fractions of it, kappa, and the eyes' distance; **`R` is the globe's radius and is typed; the cornea's center follows it, the cornea's radius and the iris's width** (below). It is not called an eye model: `oi/eye/model` is what a calibration fits. One owner for what is scattered: the
 default eye's numbers (`EyeShape`: 10.4, 5.7, 7.8 mm), `kTypicalIrisMm`, `typical_kappa_h_deg`,
 `kTypicalEyeDistanceMm`, the typical lids, and the sources' own. It is read by:
 - **the fit** (8.5.3): its means and widths are the priors;
@@ -1491,7 +1494,7 @@ missing (a lost glint): a **fallback model without it**, fitted with the rest; t
 (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight (in the world: the head's orientation composed, inside) from the
 eye's place meets the screen at `rig.screen.distance` (8.3, 8.12). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
 
-**The model** (`oi/model/gaze_pupil`, `oi/model/gaze_embedding`) records each input by name and
+**The model** (`oi/gaze/pupil_model`, `oi/gaze/embedding_model`) records each input by name and
 output ID with its definition's hash (and a network's SHA-256), the terms and λ, the errors, the
 shift rule, the fallback models and the drift. A model whose inputs' definitions or network changed
 isn't applied, and the log says so. A regression a reference tracker can teach (`webcam.gaze.model_fit`)
@@ -1541,7 +1544,7 @@ choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222]
   the calibration read (a step that makes one of its models' components' inputs, or one a run lists as read, or feeds a step that does)
   differ from those in use, and an input whose definition (its hash) has changed since the run; loading says them in its answer (`note`) and the log. `"pipeline": "use"` changes to its steps first (not while
   tracking), after which the record's own steps are what is asked; the app and the web client offer *Use its steps* when it can't be used.
-  The record's format is version 7; one of another version doesn't load.
+  The record's format is version 8; one of another version doesn't load.
   [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md) (revised by [D540](../decisions/540-a-calibration-needs-its-component-and-the-outputs-it-was-fitted-on-not-the-same-steps.md)), [D192](../decisions/192-a-calibration-files-steps-only-those.md)
 - **A profile can name some** (`"calibration_files"`, records in order, SPEC 13.1: the eye
   models, then a 1 target that sets gaze's zero and the torsion reference), loaded after its steps, beside the profile's file (a
@@ -1694,7 +1697,7 @@ tag (`TaggedSample::placed`), is `{"left": {"center": [x, y], "mm_per_px", "shap
 "cornea_offset_mm", "cornea_radius_mm"}, "kappa_deg": [h, v], "corners"}, "right": {…}, "zero": bool}`;
 a shape no eye has (`EyeShape::plausible`) is refused; none given, the default eye's.
 
-**The model** is `oi/model/eye` with the grid's fields, so whatever reads it works as it is.
+**The model** is `oi/eye/model` with the grid's fields, so whatever reads it works as it is.
 `source` `by hand`, `fitted` empty, `placed` per eye (`center`, `scale`, `shape`,
 `kappa`, `zero`, `corners`); a grid's correction is taken out of effect (`FitResult::cleared`); its
 model's `basis` is `by_hand`. Its file holds `placed`, and fitting again rebuilds the model from it.
@@ -1719,7 +1722,7 @@ another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibr
 inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
 where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
 target, the grid, the globe, the head and the slip. The calibration is the component's, with its
-own name and settings, and gives `oi/model/eye` (the signal's values under each eye's `signal`).
+own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`).
 The DPI plugin's `dpi.gaze.model_fit` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
 turn as the camera sees it) + w × P1, R from the subject's eye's cornea and lens (8.5.4: 6.4 mm in Le Grand's), w from 1.
 
@@ -2287,7 +2290,7 @@ rest posture pitched or rolled (VARJO-SPEC question 9).
 places the eyes (8.8) and, when a tracker measures the head, takes its heading; on a desk there's
 nothing to take. A blended calibration (8.1): `oi.head.reference_fit` has no procedure of its own and joins
 any `one_point` (`Calibration::joins`), keeping the tracker's median heading and position,
-`oi/model/head_reference`, for `oi.head.sensor`. [D95](../decisions/095-the-one-target-also-zeroes-the-head.md)
+`oi/head/reference`, for `oi.head.sensor`. [D95](../decisions/095-the-one-target-also-zeroes-the-head.md)
 
 ### 8.12 The eyes' places, parallax and the head
 
@@ -2313,7 +2316,7 @@ the code cites (parts 1, 1b, 2a, 2b, 3, 4a to 4e, 5). Its decisions are in the l
 |---|---|---|
 | camera → world (a camera on the world) or camera → head (on the head) | the camera's pose and lens (`RigCameraPose`) | the rig: `rig.camera<N>.*`, typed in or calibrated ([8.9](#89-the-camera-calibration)); a camera on the head moved by the slip (`CameraSlip`) [D169](../decisions/169-the-rig-is-known.md) |
 | head → world | the head's pose, `oi/head/position` and `oi/head/orientation` (`HeadPose`) | the setup's one head step, never fitted; with cameras on the world, moved by the slip (`head_slipped`) [D179](../decisions/179-the-head-is-fixed-or-measured.md) |
-| globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: the head model's (`oi/model/head`) `place_mm` through its `head` |
+| globe → head | each eye's center of rotation in the head's frame | the 3D eye model's calibration, every procedure: the head model's (`oi/head/model`) `place_mm` through its `head` |
 | screen → world | the display | the rig |
 
 The world is SPEC 9.2's: the head's axes at its reference (x forward, y right, z down), the origin
@@ -2382,7 +2385,7 @@ the image (part 5).
   seen from there, until the place moves less than 0.02 mm (up to 4 passes). Placing by hand lifts
   the placed globe the same way, and takes the camera's direction from there unless the zero aims
   it. [D126](../decisions/126-eye-model-alone-places-the-eyes.md), [D170](../decisions/170-head-distance-yaw-pitch-assumed.md)
-- **Kept in the head model, `oi/model/head`** (8.14), fitted beside the eye model: each eye's
+- **Kept in the head model, `oi/head/model`** (8.14), fitted beside the eye model: each eye's
   `place_mm` (in the rig's frame, as at calibration) and, from both, the head (`head`: `left_mm`,
   `up_mm`, `roll_deg`, `eye_distance_mm`), which the calibration's message states, and
   `at_calibration`, the same four numbers as the calibration found them: a correction (one target with
@@ -2491,7 +2494,7 @@ the image (part 5).
 - **`oi.head.reference_fit`** sets a tracker's reference: a calibration with no
   procedure of its own that joins any `one_point` (`Calibration::joins`, a blended
   calibration, 8.1). When the gaze calibration's one target ends well, the core runs its fit on the
-  same frames: the median heading and position over the run, `oi/model/head_reference` (`yaw_deg`,
+  same frames: the median heading and position over the run, `oi/head/reference` (`yaw_deg`,
   `position_mm`; the heading's spread as its quality), said in the run's message. No tracker:
   nothing set. [D179](../decisions/179-the-head-is-fixed-or-measured.md)
 - **Profiles:** both Varjo profiles have `oi.head.sensor` and `oi.head.reference_fit`; the webcam's (MediaPipe)
@@ -2807,13 +2810,13 @@ puts it with a prior mean 0 and a width (the rig's, `rig.head_tolerance.*`), and
 (the eye population's), are what its fit solves for, both eyes together (8.5.3). A width of 0 holds
 a dimension: by default the depth, yaw and pitch, which the images can't tell. `place_mm` per eye is
 the head's pose applied to the eyes' distance, as the model reports it. The fit gives where the head
-was (the midpoint and the roll of the line between the eyes: `oi/model/head`'s `head`) and this
+was (the midpoint and the roll of the line between the eyes: `oi/head/model`'s `head`) and this
 subject's eyes in the head (the head model). After it, `oi.head.fixed` gives the head found, and every
 reader takes each eye from the head's pose and the head model. Where nothing measures it (the
 webcam's regressions, one eye only), the typical head stays; a webcam's eye distance could later be
 measured in its image, with the iris's width as the ruler (8.13). [D271](../decisions/271-the-eyes-priors-as-ratios-the.md)
 
-**The head model.** `oi/model/head` is the head model, a model of its own: per eye its `place_mm`
+**The head model.** `oi/head/model` is the head model, a model of its own: per eye its `place_mm`
 and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`). `oi.gaze.model_fit`
 (and `dpi.gaze.model_fit`) fits it beside the eye model (one step fits both, [3.3](#33-models)): each
 procedure's fit gives the eye model, then the head model from where it found each eye; a fit that
@@ -2822,7 +2825,7 @@ stands in until then: `usual_eye_places()`, `eye_view()`. Readers: `oi.head.fixe
 `oi.head.slip` (each eye's place, with the eye model's `center_seen_px`), the regressions (which don't
 read the eye model), the globe's accessor (`GlobeInputs`, `globe_setup`), the core aiming each fit's
 targets (`place_eye_targets`), the app's gaze dots. `oi.head.reference_fit`'s model, the tracker's zero, is
-`oi/model/head_reference`. [D182](../decisions/182-the-head-model-is-its-own-model.md)
+`oi/head/reference`. [D182](../decisions/182-the-head-model-is-its-own-model.md)
 
 **Each camera's pose** is a full pose from the point between the eyes, the shift included (a
 goggle's camera has its 31.5 mm or so to the side in its place): `x`, `y`, `z` (mm, the rig's frame)
@@ -3344,7 +3347,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   field, gaps and faint dots where unseen), **ellipse** (full axes, angle in degrees), **outline**
   (a closed polygon), **square** (a center, its side and turn from number fields: where a step
   searched), and **eye**, the 3D eye model with its pose: its field a quaternion, the eye's
-  orientation (`oi/eye/orientation`'s), `model` the eye model it draws (`oi/model/eye`), `follow` the step's setting that says whether
+  orientation (`oi/eye/orientation`'s), `model` the eye model it draws (`oi/eye/model`), `follow` the step's setting that says whether
   it follows the head and the slip (`…follow_head`), `step` its grid's spacing; the interface works
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
@@ -3354,7 +3357,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   search is by the model, a circle of the search radius round it (`radius`: the per-eye setting in mm, `mode`: the choice
   setting, `model`: the eye model), from the rough pupil's center, the models and the head and slip by name
   (`GlintPlacesOnImage`), whether or not a glint was found; the glint stage's, as P4's predicted place and search circle
-  are drawn from `dpi/p4_predicted`, the same marks in the same alphas in the stage's own color. Each has an output, a field by
+  are drawn from `dpi/p4/predicted`, the same marks in the same alphas in the stage's own color. Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
   "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
   a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's
@@ -3408,7 +3411,7 @@ settings in `declare_settings()`. [D10](../decisions/010-each-plugin-declares-ev
   is its `outputs/` folder ([18.10](#1810-output-definitions-load-with-their-module)). JSON, like
   profiles and sidecars, read by C++, Python and MATLAB. [D9](../decisions/009-outputs-are-defined-once-in-their.md)
 - **The build generates the C++ types** from them (`openiris_outputs_gen`, run by CMake), measures
-  and models alike (`oi::out::PupilCenter`, `oi::out::ModelEye`), so a component can't write a field
+  and models alike (`oi::out::PupilCenter`, `oi::out::EyeModel`), so a component can't write a field
   that isn't defined; recording sidecars take their column descriptions from the same files
   ([3.10](#310-at-run-time-the-sample)).
 - **A measure's `scope`** (`view`, `eye` or `frame`) decides how many of it each sample holds.
@@ -3632,7 +3635,7 @@ detector. Meta's SAM 2.1, a general segmentation network, needs neither training
   straight ahead (one target, or the median over the whole file), on the core's eye model with
   kappa zero. The head's shift, roll and distance are taken out through the eye's corners on a
   face, or on a close-up through `sam.head.skin`, which follows the skin around each eye as a shift,
-  roll and scale (`sam/skin`; no network, 20 to 40 ms per eye and frame). With neither, the angles
+  roll and scale (`sam/head/skin`; no network, 20 to 40 ms per eye and frame). With neither, the angles
   are in the camera's frame. Trials so far: `plugins/sam/README.md`.
 
 ## 17. Loading plugins
@@ -3797,7 +3800,7 @@ the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`)
 plugins, components, steps and connections.
 
 The code and its files use the same words: `components.describe` lists the
-components and `plugins.list` the plugins; a profile's step, a calibration record (version 7), a
+components and `plugins.list` the plugins; a profile's step, a calibration record (version 8), a
 calibration's result and the learned model files name a component `component`; a declaration and
 the samples file's producers name the step that made them `step`; the interfaces are `Stage`,
 `FrameSetStage`, `Calibration` and `Analysis`; the change notice for the steps in use is `steps`.
@@ -3927,19 +3930,33 @@ A module can produce IDs the core wasn't built with: a lab adding a plugin with 
 needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-their-module.md)
 
 - **A module carries the definitions it uses** that aren't the core's (a lab's plugin reading
-  `dpi/p4_p1` carries that one too). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
+  `dpi/p4/minus_p1` carries that one too, and declares its family, `p4`, as the same record
+  ([25.1](#251-families)): an output registers only with its family declared, whichever of the two
+  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
   plugin kit) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
   core's generator; the core keeps the `oi/` library ([`docs/outputs`](../outputs/README.md)).
-- **`OI_PLUGIN` registers them when the module loads,** before its plugins, all or none, complete
+- **`OI_PLUGIN` registers them when the module loads,** all or none, complete
   (ID, name, fields with types and units, size and place of each field, the fields' hash,
-  [3.4](#34-ids-and-names)).
-- **Clashes are caught then.** The same ID with the same hash is one output (two labs' plugins can
+  [3.4](#34-ids-and-names)), in two moments: **checked before the plugin's body,** for all that
+  does not need the plugin's families, and **registered after it,** when the body has declared the
+  families they are in ([25.1](#251-families)). One that a component of the body gives or reads is
+  registered when that component is.
+- **Clashes are caught before the body.** The same ID with the same hash is one output (two labs' plugins can
   both produce `dpi/p4`); with another, the module is refused, naming both: *"dpi/p4 is defined
   differently by dpi (fields x, y, diameter) and dpi_lab (fields x, y)"*. The core's come first,
-  then the modules in the order found; the first stays. A module can't define an ID in `oi/`.
+  then the modules in the order found; the first stays. A module can't define an ID in `oi/`, and
+  an ID that has not an output's form is refused then too
+  ([25.7](#257-the-check), point 2; the build refuses the form earlier still, when it generates the
+  definition's type). The body of a module refused this way never runs: it registered nothing.
+- **An output of a family nobody declared is refused when it registers,** after the body: the
+  module is refused, the components it had registered taken out (as for any refusal in the middle of
+  a registration, [25.7](#257-the-check)).
 - **Files carry the definitions they need,** so they read without the modules: a recording's
   sidecar (`outputs`, with their layout), a calibration record (each run's inputs' `definition`, which a
-  refit registers if this build lacks it). A remote client gets them in `samples.layout`.
+  refit registers if this build lacks it). A remote client gets them in `samples.layout`. A
+  definition read back this way has its form checked and its family not asked for: the build that
+  made the data declared it, in a plugin that may not be loaded here (`OutputCatalog::add_carried`).
+  When a module later defines the same output, its family is asked then.
 - **Nothing per frame:** an output's index is given when it registers, plugins keep typed access
   (`oi::out::PupilCenter`), and a step's handles point where its connections chose. The core's
   fingerprint ([17.4](#174-built-for-this-core-or-refused)) doesn't cover a module's outputs.
@@ -4592,7 +4609,7 @@ live and reprocessed; the live path's latency unchanged.
      delay of any step that reads ahead whose outputs it reads (23.4). It gets `ViewContext::past`
      and `ahead` (`ahead.at(1)` the next sample …), no image. Real time, a full queue drops the
      sample, counted (`ahead_dropped`); offline the live path waits. Only eye steps read ahead, and
-     none that uses `image` or `color` (the frames are gone by then). [D156](../decisions/156-lookaheads-live-as-a-declared-delay.md)
+     none that uses `oi/image/eye` or `oi/image/color` (the frames are gone by then). [D156](../decisions/156-lookaheads-live-as-a-declared-delay.md)
    - **The sample is ready in stages** (3.10): published, then each step that reads ahead adds its
      outputs to the same block. A consumer that chose those outputs gets the sample once they're
      there (a listener, `Tracker::on_sample(callback, outputs)`; the recording; the analysis; the
@@ -4818,7 +4835,7 @@ follows the eye (0 to 1) and the peak's offset (within 15°), from 40 frames' fr
 apart, by Nelder and Mead's simplex, one step a frame; 0.7, half-following, until then. Kept
 through a seek; a new eye model starts again.
 
-**The corners:** part of the eye model (`oi/model/eye`'s `lids`: each corner's Fick angles, the
+**The corners:** part of the eye model (`oi/eye/model`'s `lids`: each corner's Fick angles, the
 sphere's radius, and `placed`, whether a person put them; every fit keeps it with them). The
 degrees rest on them, so `oi/eyelids/opening` says which they are, *typical* or *placed*. Every eye
 has the **typical corners** until a person moves them (`typical_corners`): 55° either side of
@@ -4866,10 +4883,9 @@ ones (moved by hand); the lookahead (24.4).
 **Status:** decided 2026-11-29
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
-families and their registry (25.1), a component's ID composed from its family and method (25.2), the
-settings' addresses (25.4) and the check for components and settings (25.7). **Not built:** the
-outputs' IDs that do not follow the form yet, and their check (25.2, 25.7 point 2); a calibration as
-two components (25.5); sources as components (25.6); what a stable component promises (25.8). Each
+families and their registry (25.1), every output's and every component's ID (25.2), the settings'
+addresses (25.4) and the check, its eight points (25.7). **Not built:** a calibration as two
+components (25.5); sources as components (25.6); what a stable component promises (25.8). Each
 part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
@@ -4890,9 +4906,10 @@ what it gives: a component gives outputs of any family.
   `components.describe` lists them (`families`: the name, what it does, what declared it, the
   shared settings).
 - **Every component and every output belongs to exactly one.** A family may have only outputs
-  (`image`, `target`), and members of several kinds: `head` has stages, a fit and, with sensors
-  ([9.2](#92-sensors-are-sources-draft)), sources. *Not built:* the outputs whose IDs do not have
-  a family yet (25.2).
+  (`image`, `target`), and members of several kinds: `head` has stages, a fit, measures, two models
+  and, with sensors ([9.2](#92-sensors-are-sources-draft)), sources. An output's family is the
+  second part of its ID, and a plugin's output may be in a family of the core's (`sam/head/skin`,
+  `omlab/gaze/look_at`, `mediapipe/face/detection`).
 - **Not a class.** A kind is a class and a registry ([18.1](#181-the-words)); every concrete class
   derives straight from its kind's base class.
 
@@ -4904,14 +4921,18 @@ what it gives: a component gives outputs of any family.
 | **Component** (code) | `<who>.<family>.<method>`, with dots | `oi.pupil.centroid` | `dpi.p4.blob` |
 
 - **Slashes are data, dots are code and settings:** a name says which it is, and no component ID
-  is an output ID.
-- *Not built:* the outputs' renames. In the code P4's two are `dpi/p4_predicted` and `dpi/p4_p1`,
-  the pictures `image`, `color`, `views` and `frame/*`, the models `oi/model/*`, and `face/*`,
-  `sam/skin`, `omlab/blend_shapes` and `omlab/look_at` have no family
-  ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md) lists what each becomes).
+  is an output ID (an output's has no dot, a component's no slash).
 - **An output's library** says who defines it ([3.4](#34-ids-and-names)): `oi`, a plugin, or a
-  library several plugins share. A family's one output in a library may stop at two parts
-  (`oi/glints`).
+  library several plugins share (`mediapipe`, compiled into the core and no plugin's). A family's
+  one output in a library may stop at two parts (`oi/glints`, `dpi/p4`). Every part is lowercase
+  letters, digits and underscores. A definition's file is at its ID's path
+  (`docs/outputs/oi/eye/model.json`, `plugins/dpi/outputs/dpi/p4/predicted.json`), and its C++
+  type is named from the ID after the library (`out::EyeModel`, `out::dpi::P4Predicted`).
+- **The pictures are a family,** `image`: the eye's (`oi/image/eye`), a camera's whole frame by
+  what it sees (`oi/image/face`, `oi/image/scene`, `oi/image/retina`), the colors
+  (`oi/image/color`). The eyes' regions in a whole frame are in the family that finds the eyes
+  (`oi/eyes/regions`), and a model is in the family it serves (`oi/eye/model`, `oi/head/model`,
+  `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`): no family `model`.
 - **A component registers with its family and its method, and the engine composes the ID,** putting
   first the name of what registers it: `oi` for the core, else the plugin
   (`StageRegistry::instance().add({"pupil", "centroid", …})` is `oi.pupil.centroid`). No component
@@ -4922,9 +4943,12 @@ what it gives: a component gives outputs of any family.
   would only repeat the plugin: `spinnaker.cameras`, `varjo.cameras`. A plugin has at most one
   such in a family; another stands beside it with three parts. The core names every method. (No
   component of today has two parts: the first will be the plugins' sources, 25.6.)
-- **What kind of output an ID names** (a measure, a model, an image, a region, an event) is its
-  definition's `kind`, never its ID: nothing reads a kind from a prefix. *Not built:* the app still
-  tests for `oi/model/`, `event/` and `views`.
+- **What kind of output an ID names** (a measure, a model, an image, a region) is its
+  definition's `kind`, never its ID: nothing reads a kind from a prefix or a spelling. The engine
+  asks the definition (`OutputDef::kind`), the app the definitions the engine describes
+  (`outputs.describe`), and the generator makes every kind's type the same way. *Not built:* the
+  event types, which have no definitions yet ([3.9](#39-events)): the app still tells an event by
+  the start of its type's name (`event/`).
 - **A plugin's name starts everything it declares:** its components, their settings and the
   outputs of its own library. It may not be a family's name (25.3).
 
@@ -5010,24 +5034,36 @@ The engine refuses at registration, and one test holds for every build, that:
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
 
-*Built:* points 1 and 3 to 8, for the components (`tests/test_names.cpp`; the cameras' standards,
-a source's, are in `tests/test_standard_settings.cpp` until sources are components). When
+*Built:* the eight points (`tests/test_names.cpp`; the cameras' standards, a source's, are in
+`tests/test_standard_settings.cpp` until sources are components). When
 something registers, the registry refuses a component whose name or settings do not follow them
 (`register_component`, `families.hpp`), the family registry a family declared as another record
-or named like a plugin, the output catalog an output with a component's ID, and the loader a plugin
-named like a family or like the core (`oi`, `core`). A module refused this way has the components
-it had registered taken out and the families it declared forgotten (its sources, file readers and
-output definitions stay, as for any module whose registration fails), and its reason says what is
-wrong and names both sides. *Not built:* point 2, with the outputs' renames.
+or named like a plugin, the output catalog an output whose ID has not the form or whose family
+nobody declared (`output_id_problem`; `OutputCatalog::add` and `intern`, and the core's own when
+the catalog is made), and the loader a plugin named like a family or like the core (`oi`, `core`).
+The form alone is also refused when the build generates a definition's type
+(`openiris_outputs_gen`), and point 3's second half follows from the forms: an output's ID has
+slashes and no dot. A module's own outputs are checked for their form before its body and registered
+after it, where it declares its families ([18.10](#1810-output-definitions-load-with-their-module)). A module refused this way has
+the components it had registered taken out and the families it declared forgotten (its sources,
+file readers and output definitions stay, as for any module whose registration fails), and its
+reason says what is wrong and names both sides.
+
+**A definition read back from data is checked for its form only** (a recording's, a calibration
+record's, a remote engine's layout): its family was declared by the build that made the data, in a
+plugin that may not be loaded where it is read, and the data must read without it
+([18.10](#1810-output-definitions-load-with-their-module)).
 
 ### 25.8 Not built, and open
 
-*Not built:* the outputs' renames and their check (25.2, 25.7); a calibration as a fit and an
+*Not built:* a calibration as a fit and an
 estimator (25.5); sources and file readers as components, in `components.describe` (25.6).
-*With the build so far:* a profile is version 3 and a calibration record version 7; one made
-before names components and settings another way and is refused, nothing is converted
-([D63](../decisions/063-no-backward-compatibility.md)). A recording's version did not rise (its
-files' keys and columns did not change): one made before plays, its steps not found.
+*With the build so far:* a profile is version 4 and a calibration record version 8; one made
+before names outputs, components or settings another way and is refused, nothing is converted
+([D63](../decisions/063-no-backward-compatibility.md)). A recording's version did not rise
+([interfaces.md](../interfaces.md): its text files' keys and the stable outputs' columns did not
+change; the columns of the renamed outputs, none of them stable, did). A session recorded before
+does not open all the same: its calibration record is of the earlier version.
 *Decided with it, and not built either:* a stable component promises its ID, kind and family, each
 stable output it gives, and that it will never require an input it did not require; it may require
 only stable outputs ([interfaces.md](../interfaces.md),

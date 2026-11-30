@@ -1,5 +1,5 @@
 {
-  "id": "face/landmarks",
+  "id": "mediapipe/face/landmarks",
   "name": "Face landmarks",
   "kind": "measure",
   "scope": "frame",

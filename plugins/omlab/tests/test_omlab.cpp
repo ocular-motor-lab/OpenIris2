@@ -276,7 +276,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   };
   INFO(line);
   const int fn = column("frame_number"), lh = column("left_eye_reference_h"), h = column("right_eye_reference_h"),
-            th = column("target_h"), tv = column("target_v"), blink = column("omlab_blend_shapes_left_blink");
+            th = column("target_h"), tv = column("target_v"), blink = column("omlab_face_blend_shapes_left_blink");
   REQUIRE(fn >= 0);
   REQUIRE(lh >= 0);
   REQUIRE(h >= 0);
@@ -359,7 +359,7 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   REQUIRE(result["ok"] == true);
   CHECK(result["samples"] == 11);  // every frame of the file
   CHECK(std::string(result["message"]).find("from the reference on left-out stretches (10 of 11 frames)") != std::string::npos);
-  const auto model = t.models().get("oi/model/gaze_embedding");
+  const auto model = t.models().get("oi/gaze/embedding_model");
   REQUIRE(model);
   CHECK(model->values["basis"] == "taught");  // fitted to the reference's gaze, not to targets: said once, in the record
   CHECK(model->values["taught"]["by"] == "oi/eye/reference");

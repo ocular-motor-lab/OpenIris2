@@ -40,7 +40,7 @@ struct EyeImage {
     const Rect& roi = frame->info().roi;
     return frame->at(x - roi.x, y - roi.y);
   }
-  /// The frame has color: only for a step that declared it uses `color` (SPEC 8.1), on a camera
+  /// The frame has color: only for a step that declared it uses `oi/image/color` (SPEC 8.1), on a camera
   /// that gives it.
   [[nodiscard]] bool color() const { return frame->color(); }
   /// A region in full-sensor coordinates (within the frame's ROI) as packed RGB (Frame::rgb()).
@@ -228,8 +228,8 @@ class FrameSetStage : public Component {
   virtual void declare(Declarations& d) = 0;
   /// Called when tracking starts: forget what earlier frames showed.
   virtual void reset() {}
-  /// May move the eyes (c.set.eyes: which camera and region each view looks at: the `views` it
-  /// gives), and writes its outputs into the sample (head, face…).
+  /// May move the eyes (c.set.eyes: which camera and region each view looks at: the `oi/eyes/regions`
+  /// it gives), and writes its outputs into the sample (head, face…).
   virtual void process(FrameSetContext& c) = 0;
 };
 

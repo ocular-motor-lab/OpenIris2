@@ -127,7 +127,7 @@ const char* to_string(Preview::Test test);
 const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
-/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4_predicted",
+/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4/predicted",
 /// "level": {"output": "dpi/p4", "field": "level"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.dpi.p4.blob.edge_margin"}, "drop": {"center":
 /// "oi/glints", "radius": "pipeline.dpi.p4.blob.p1_exclusion"}}, "center": "dpi/p4", "blur": "pipeline.dpi.p4.blob.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);

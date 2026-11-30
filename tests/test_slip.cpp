@@ -171,8 +171,8 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
     set(t, "source.rendered.torsion", swing);
-    REQUIRE(t.models().get("oi/model/torsion_reference"));
-    const auto model = t.models().get("oi/model/eye");
+    REQUIRE(t.models().get("oi/torsion/reference"));
+    const auto model = t.models().get("oi/eye/model");
     REQUIRE(model);
     INFO(model->values.dump());
     REQUIRE(model->values["left"].contains("center_seen_px"));

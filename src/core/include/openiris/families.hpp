@@ -120,15 +120,24 @@ template <class T>
 /// for the step "oi.pupil.centroid", "pipeline.dpi.p4.blob." for "dpi.p4.blob", "pipeline.glints.blob-2." for a second copy.
 [[nodiscard]] std::string settings_address(std::string_view area, std::string_view step);
 
-/// The family of an output, from its ID (`<library>/<family>` or `<library>/<family>/<what>`): its second part; empty for an
-/// ID of one part.
+/// True if `output_id` has an output ID's form (PLUGINS-SPEC 25.2): `<library>/<family>` or `<library>/<family>/<what>`, each
+/// part lowercase letters, digits and underscores.
+[[nodiscard]] bool output_id_formed(std::string_view output_id);
+
+/// The family of an output, from its ID: its second part. Empty for an ID of one part, which no output has.
 [[nodiscard]] std::string output_family(std::string_view output_id);
+
+/// Why an output can't have this ID (PLUGINS-SPEC 25.7, point 2), or empty when it can: it has the form, and its family is a
+/// declared one. `families_here`: false for a definition read back from data (a recording, a calibration record, a remote
+/// engine's layout), whose family was declared in the build that made it and may be a plugin's that is not loaded here.
+[[nodiscard]] std::string output_id_problem(std::string_view output_id, bool families_here = true);
 
 /// Registers a component's name (PLUGINS-SPEC 25.7): composes its ID from what registers it (`plugin`), its family and its
 /// method, and returns it. Throws NameRefused, naming the component and what is wrong, when a part is not lowercase letters,
 /// digits and underscores; the family is not declared; the core gives no method; the ID is taken (whatever the kind of the
-/// component that has it) or is an output's; or, declared on settings of its own under its address (`declare`, which may be
-/// empty), it declares a setting that is neither under that address nor a family's shared one.
+/// component that has it); or, declared on settings of its own under its address (`declare`, which may be empty), it
+/// declares a setting that is neither under that address nor a family's shared one. An output never has the ID: an
+/// output's has slashes and no dot (output_id_formed).
 std::string register_component(const char* kind, const char* area, const std::string& plugin, const std::string& family,
                                const std::string& method, const std::function<void(Declarations&)>& declare);
 
