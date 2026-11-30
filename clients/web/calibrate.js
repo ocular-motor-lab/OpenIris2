@@ -140,6 +140,30 @@ function secondStageText(stage) {
   }
   return [held.length && `second stage ${order}, on targets left out: ${held.join(", ")}`, ...trouble].filter(Boolean).join(" · ");
 }
+// The eye model's second stage after a fit (PLUGINS-SPEC 8.5.3), per eye from what the record holds: whether it is applied (or why not) and per target the model's
+// error, the stage's on the targets it was fitted on and on the one left out, and what it adds there. Of the model in effect, so it stays while it is.
+function secondStageTable(m) {
+  const eyes = ["left", "right"].filter((k) => m.values?.[k]?.second_stage);
+  if (m.id !== "oi/model/eye" || !eyes.length) return "";
+  const deg = (v, d = 2) => (v === null || v === undefined ? "–" : `${fmt(v, d)}°`), sign = (v) => `${v >= 0 ? "+" : ""}${fmt(v, 2)}`;
+  const blocks = eyes.map((k) => {
+    const st = m.values[k].second_stage, name = `${k === "left" ? "Left" : "Right"} eye`, each = st.per_target || [];
+    if (!each.length) return h("div", {}, h("div", { class: "warn", textContent: `${name} · ${st.order}: not applied: ${st.why}` }));
+    const head = h("div", { class: st.applied ? "good" : "warn", textContent: `${name} · ${st.order}, penalty ${Number(st.lambda.toPrecision(3))} · ${st.applied ? "applied" : "not applied"}` });
+    const row = (cells, cls = "") => h("tr", { class: cls }, cells.map((c, i) => (c && c.el) ? h(i ? "td" : "th", { class: c.cls, textContent: c.text }) : h(i ? "td" : "th", { textContent: c })));
+    const rows = each.map((t) => {
+      const worse = t.held_out_deg != null && t.held_out_deg > t.model_deg;   // left out, the stage did worse than the model alone
+      return row([`${sign(t.h)}, ${sign(t.v)}°`, deg(t.model_deg), deg(t.fitted_deg), { el: true, cls: worse ? "warn" : "", text: deg(t.held_out_deg) }, `${sign(t.correction_h)}, ${sign(t.correction_v)}°`]);
+    });
+    const r = st.rms_deg || {};
+    rows.push(row(["All, rms", deg(r.model), deg(r.fitted), deg(r.held_out), `up to ${deg(st.max_correction_deg)}`], "mute"));
+    return h("div", {}, head, st.applied ? "" : h("small", { textContent: st.why }),
+      h("small", { class: "mute", textContent: "Targets as this eye sees them (parallax: the center is not 0° for each eye); the center is shown again last, a target of its own." }),
+      h("table", { class: "stage" }, h("tr", {}, ["Target", "Model's error", "Stage, fitted", "Stage, left out", "Adds (h, v)"].map((t) => h("th", { textContent: t }))), rows),
+      st.large ? h("div", { class: "warn", textContent: `${name}: the model is wrong here: the stage adds up to ${deg(st.max_correction_deg)} in the range the targets covered.` }) : "");
+  });
+  return h("details", { open: true, class: "stagebox" }, h("summary", { textContent: "Second stage" }), blocks);
+}
 function modelsList() {
   const ms = list?.models || [];
   modelsBox.replaceChildren(...(ms.length ? ms.map((m) => {
@@ -148,7 +172,7 @@ function modelsList() {
     const stage = secondStageText(m.quality?.second_stage);
     return h("div", { class: "model" }, h("div", { class: "grow" }, h("div", { textContent: title(m.id) }),
       h("small", { textContent: [m.by, m.time && `at ${m.time}`, m.source].filter(Boolean).join(" · ") }), q ? h("small", { textContent: q }) : "",
-      stage ? h("small", { textContent: stage }) : ""),
+      stage ? h("small", { textContent: stage }) : "", secondStageTable(m)),
       h("button", { class: "reset", textContent: "↺", title: "Forget this model", style: { display: "inline-block" }, onclick: () => models({ id: m.id }) }));
   }) : [h("div", { class: "mute", textContent: "No model in effect: uncalibrated." })]));
 }

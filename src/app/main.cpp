@@ -6070,6 +6070,91 @@ class App {
     ImGui::PopTextWrapPos();
   }
 
+  /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in Models in effect, after the fit: per eye whether it is applied (or why not), and per target
+  /// where the eye was asked to look, the model's own error there, the stage's on the targets it was fitted on and on the one left out, and what it adds.
+  /// What the record holds (`second_stage` in each eye's values), read where it is, so the table is of the model in effect and stays while it is.
+  void draw_second_stage(const oi::Json& m) {
+    const oi::Json values = m.value("values", oi::Json::object());
+    auto stage_of = [&](const char* eye) -> const oi::Json* {
+      if (!values.contains(eye) || !values[eye].is_object() || !values[eye].contains("second_stage")) return nullptr;
+      return &values[eye]["second_stage"];
+    };
+    if (!stage_of("left") && !stage_of("right")) return;
+    if (!ImGui::TreeNodeEx("Second stage##secondstage", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    auto degrees = [](const oi::Json& v) -> std::string {
+      if (!v.is_number()) return "\xE2\x80\x93";  // not scored: a dash
+      char b[32];
+      std::snprintf(b, sizeof b, "%.2f\xC2\xB0", v.get<double>());
+      return b;
+    };
+    for (const char* eye : {"left", "right"}) {
+      const oi::Json* stage = stage_of(eye);
+      if (!stage) continue;
+      const std::string order = stage->value("order", "");
+      const bool applied = stage->value("applied", false);
+      const oi::Json each = stage->value("per_target", oi::Json::array());
+      const std::string name = std::string(eye) == "left" ? "Left eye" : "Right eye";
+      ImGui::PushTextWrapPos(0);
+      if (!each.is_array() || each.empty()) {  // not fitted: too few targets, or nothing to fit
+        ImGui::TextColored(col::vec(col::kWarn), "%s \xC2\xB7 %s: not applied: %s", name.c_str(), order.c_str(), stage->value("why", "").c_str());
+        ImGui::PopTextWrapPos();
+        continue;
+      }
+      char head[200];
+      std::snprintf(head, sizeof head, "%s \xC2\xB7 %s, penalty %g \xC2\xB7 %s", name.c_str(), order.c_str(), stage->value("lambda", 0.0),
+                    applied ? "applied" : "not applied");
+      ImGui::TextColored(col::vec(applied ? col::kGood : col::kWarn), "%s", head);
+      if (!applied) ui::caption("%s", stage->value("why", "").c_str());
+      ui::caption("Targets as this eye sees them (parallax: the center is not 0\xC2\xB0 for each eye); the center is shown again last, a target of its own.");
+      ImGui::PopTextWrapPos();
+      const std::string table_id = std::string("##stage_") + eye;
+      if (ImGui::BeginTable(table_id.c_str(), 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Model's error", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Stage, fitted", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Stage, left out", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Adds (h, v)", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableHeadersRow();
+        for (const auto& t : each) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::Text("%+.1f, %+.1f\xC2\xB0", t.value("h", 0.0), t.value("v", 0.0));
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(degrees(t.value("model_deg", oi::Json())).c_str());
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(degrees(t.value("fitted_deg", oi::Json())).c_str());
+          ImGui::TableNextColumn();
+          const oi::Json held = t.value("held_out_deg", oi::Json());
+          const bool worse = held.is_number() && held.get<double>() > t.value("model_deg", 0.0);  // left out, the stage did worse than the model alone
+          ImGui::TextColored(col::vec(worse ? col::kWarn : col::kText), "%s", degrees(held).c_str());
+          ImGui::TableNextColumn();
+          ImGui::Text("%+.2f, %+.2f\xC2\xB0", t.value("correction_h", 0.0), t.value("correction_v", 0.0));
+        }
+        const oi::Json rms = stage->value("rms_deg", oi::Json::object());  // the targets together, each counting once
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextColored(col::vec(col::kTextDim), "All, rms");
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("model", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("fitted", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(rms.value("held_out", oi::Json())).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextColored(col::vec(col::kTextDim), "up to %.2f\xC2\xB0", stage->value("max_correction_deg", 0.0));
+        ImGui::EndTable();
+      }
+      if (stage->value("large", false)) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kWarn), "%s: the model is wrong here: the stage adds up to %.2f\xC2\xB0 in the range the targets covered.",
+                           name.c_str(), stage->value("max_correction_deg", 0.0));
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::Spacing();
+    }
+    ImGui::TreePop();
+  }
+
   /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
   /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
   static std::string second_stage_text(const oi::Json& q) {
@@ -6522,6 +6607,7 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
       if (id == oi::out::ModelHead::kId) draw_head_model_lines(m);
+      if (id == oi::out::ModelEye::kId) draw_second_stage(m);
       ImGui::PopID();
     }
     // The calibration in effect is one record (PLUGINS-SPEC 8.7): its models, the runs behind them with
