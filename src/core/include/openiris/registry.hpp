@@ -113,7 +113,7 @@ class ComponentRegistry : public Registry<Info> {
  public:
   /// Adds one, its ID composed from the plugin registering now, its family and its method. Throws NameRefused when the name
   /// does not follow PLUGINS-SPEC 25.7 (register_component says what is checked): a module's registration then fails, and
-  /// it gives nothing.
+  /// the loader takes out the components it had registered.
   void add(Info info) {
     const std::string plugin = registering_plugin();
     info.id = register_component(Info::kKind, Info::kArea, plugin, info.family, info.method, [&](Declarations& d) {

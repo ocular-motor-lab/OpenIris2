@@ -1,7 +1,8 @@
-// A plugin for the loader's tests (test_plugins.cpp), built five times: as it should be
-// (test_good), for another core (test_wrongcore), for another plugin API (test_wrongapi), with
-// an output whose ID test_good defines differently (test_clash), and declaring the core's family
-// `pupil` as another record (test_family). It registers a stage, a source and an analysis component,
+// A plugin for the loader's tests (test_plugins.cpp, test_names.cpp), built several times: as it
+// should be (test_good), for another core (test_wrongcore), for another plugin API (test_wrongapi),
+// with an output whose ID test_good defines differently (test_clash), declaring the core's family
+// `pupil` as another record (test_family), named like a family (`gaze`) or like the core (`oi`),
+// and registering a component of a family nobody declared after its others (test_partial). It registers a stage, a source and an analysis component,
 // to check that each works from a module; test_good's stage writes its own output, test/score.
 // Its components are in the family `test`, which it declares (the same record as the tests' own,
 // tests/test_family.hpp): test_good.test.module_stage, test_good.test.module_analysis.
@@ -68,8 +69,13 @@ OI_PLUGIN(TEST_PLUGIN_NAME, "1.2.3", "A plugin for the loader's tests") {
                                       "Test source",
                                       "From a module (tests)"});
   oi::AnalysisRegistry::instance().add({"test", "module_analysis", "Ticks (tests).", [] { return std::make_unique<TickAnalysis>(); }});
+#if defined(TEST_PLUGIN_PARTIAL)
+  // After the others, one whose family nobody declared: the module is refused here, in the middle (PLUGINS-SPEC 25.7).
+  oi::StageRegistry::instance().add(
+      {"no_such_family", "stage", "A stage of no family (tests).", [] { return std::make_unique<ExtraStage>(); }});
+#endif
   if (plugin.name != "test_good" && plugin.name != "test_wrongcore" && plugin.name != "test_wrongapi" &&
-      plugin.name != "test_clash" && plugin.name != "test_family") {
+      plugin.name != "test_clash" && plugin.name != "test_family" && plugin.name != "test_partial") {
     plugin.error = "unexpected name " + plugin.name;
   }
 }

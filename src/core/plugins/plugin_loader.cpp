@@ -236,6 +236,13 @@ bool already_there(const std::string& name, std::string& where) {
 
 /// Runs a plugin's registration, stamping what it registers with its name.
 void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
+  // The core's own names: what a plugin registers is stamped and named with its name (PLUGINS-SPEC 25.2), so one named `oi`
+  // or `core` would pass as the core.
+  if (m.name == "oi" || m.name == "core") {
+    m.status = "refused";
+    m.reason = "\"" + m.name + "\" is the core's name: no plugin has it";
+    return;
+  }
   // A setting's address leaves the core's `oi` out, so a plugin is never named like a family (PLUGINS-SPEC 25.3).
   if (const std::string by = FamilyRegistry::instance().declared_by(m.name); !by.empty()) {
     m.status = "refused";
@@ -249,14 +256,15 @@ void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
   if (rc != 0) {
     m.status = context.refused ? "refused" : "failed";
     m.reason = context.error.empty() ? "its registration failed" : context.error;
-    // It gives nothing: what it registered before it failed is taken out, with the families it declared.
-    (void)SourceRegistry::instance().take_out(m.name);
+    // The components it registered before it failed are taken out, their IDs free again, with the families it declared: a
+    // refusal comes in the middle of a registration, and half a plugin's steps are not offered. What has a name stays as it
+    // always did (a source or a file reader it registered, which may have replaced the core's of that name), and so do its
+    // output definitions (the catalog takes none back). The registries still say who gave each (plugin_of), for the message
+    // that names the plugins that didn't load.
     (void)FrameSetStageRegistry::instance().take_out(m.name);
     (void)StageRegistry::instance().take_out(m.name);
     (void)CalibrationRegistry::instance().take_out(m.name);
     (void)AnalysisRegistry::instance().take_out(m.name);
-    (void)FileReaderRegistry::instance().take_out(m.name);
-    (void)ProfileRegistry::instance().take_out(m.name);
     FamilyRegistry::instance().forget(m.name);
   }
 }

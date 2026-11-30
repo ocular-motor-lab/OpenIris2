@@ -61,16 +61,16 @@ class FamilyRegistry {
   static FamilyRegistry& instance();
   /// Declares a family, stamped with what declares it (registering_plugin()). The same record again is nothing new, whoever
   /// declares it; another record under a name taken throws NameRefused, naming both. So does a name that is not lowercase
-  /// letters, digits and underscores, and one that is a plugin's name (a setting's address leaves the core's `oi` out, so
-  /// `pipeline.<plugin>.` and `pipeline.<family>.` must never be the same).
+  /// letters, digits and underscores (the family's, or a shared setting's area or name), and one that is a plugin's name (a
+  /// setting's address leaves the core's `oi` out, so `pipeline.<plugin>.` and `pipeline.<family>.` must never be the same).
   void declare(Family family);
   [[nodiscard]] std::optional<Family> find(const std::string& name) const;
   /// Every family, in the order declared (the core's first, in the order of the functions of a frame).
   [[nodiscard]] std::vector<Family> all() const;
   /// What declared it: "core", or a plugin's name; empty if none did.
   [[nodiscard]] std::string declared_by(const std::string& name) const;
-  /// Takes out the families a module declared and the IDs of the components it registered (its registration was refused or
-  /// failed: it gives nothing).
+  /// Takes out the families a module declared and frees the IDs of the components it registered (its registration was
+  /// refused or failed: the loader takes its components out of their registries).
   void forget(const std::string& plugin);
 
  private:
@@ -137,7 +137,7 @@ std::string register_component(const char* kind, const char* area, const std::st
 
 /// Why the settings a component declared do not follow PLUGINS-SPEC 25.4, one line each; empty when they do. `settings`: every
 /// setting it declared and nothing else; `address`: its own ("pipeline.glints.blob."). Each is under the address, or is a
-/// declared family's shared setting, declared from the record (ParamDesc::family).
+/// declared family's shared setting as the record declares it (ParamDesc::family, its address, its type, per eye or not).
 [[nodiscard]] std::vector<std::string> settings_problems(const std::string& id, const std::string& address,
                                                          const std::vector<ParamDesc>& settings);
 

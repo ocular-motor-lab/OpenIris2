@@ -142,7 +142,6 @@ TEST_CASE("names: components.describe gives the families, and for each component
 TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from what registered it; a plugin's may stop at its family") {
   Tracker t;
   const auto families = family_names();
-  std::map<std::string, int> two_parts;  // plugin.family -> how many
   int seen = 0;
   for (const auto& c : describe_components()) {
     const std::string id = c.at("id"), plugin = c.at("plugin"), family = c.at("family"), method = c.at("method");
@@ -155,11 +154,7 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
     CHECK(p[0] == (plugin == "core" ? "oi" : plugin));  // the name of what registered it
     CHECK(families.count(p[1]) == 1);                   // a declared family
     if (plugin == "core") CHECK(p.size() == 3);         // the core names every method
-    if (p.size() == 2) ++two_parts[id];
-  }
-  for (const auto& [id, n] : two_parts) {
-    INFO(id);
-    CHECK(n == 1);  // one at most for each family
+    // A plugin has one at most with two parts in a family: two would be one ID, which names 3 refuses.
   }
   CHECK(seen >= 11);  // the core's alone
   // The IDs as D545 lists them, for the core's own (a calibration is one component until it is a fit and an estimator, and
@@ -239,6 +234,13 @@ TEST_CASE("names 3: no two components share an ID, whatever their kinds, and no 
   def.name = "An output named like a component (tests)";
   (void)OutputCatalog::instance().intern(def, "core");
   CHECK_THROWS_WITH(StageRegistry::instance().add(stage("test", "an_output")), ContainsSubstring("an output has that ID"));
+  // The other way round too: an output defined after a component can't take its ID.
+  OutputDef late;
+  late.id = "oi.test.only_once";
+  late.name = "An output named like a component registered before it (tests)";
+  CHECK_THROWS_WITH(OutputCatalog::instance().intern(late, "core"), ContainsSubstring("the ID of a component"));
+  CHECK_THROWS_AS(OutputCatalog::instance().add({late}, "core"), OutputClash);
+  CHECK(OutputCatalog::instance().find("oi.test.only_once") == nullptr);
 }
 
 TEST_CASE("names 4: every setting a component declares is under its own address, or is a declared shared setting of a family") {
@@ -302,6 +304,25 @@ TEST_CASE("names 4: a component that declares a setting outside its address is r
                       d.settings().declare(p);
                     })),
                     ContainsSubstring("pipeline.pupil.made_up") && ContainsSubstring("declares no such setting"));
+  // A family's own setting, at its address, declared by hand another way than the record (one for both eyes, another type).
+  CHECK_THROWS_WITH(r.add(stage("test", "by_hand", [](Declarations& d) {
+                      ParamDesc p;
+                      p.path = "pipeline.pupil.threshold";
+                      p.family = "pupil";
+                      p.type = ParamType::Double;
+                      p.default_value = 60.0;
+                      d.settings().declare(p);  // not per eye
+                    })),
+                    ContainsSubstring("another way than its family"));
+  CHECK_THROWS_AS(r.add(stage("test", "other_type", [](Declarations& d) {
+                    ParamDesc p;
+                    p.path = "pipeline.pupil.threshold";
+                    p.family = "pupil";
+                    p.type = ParamType::Int;
+                    p.default_value = std::int64_t{60};
+                    (void)d.settings().declare_per_eye(p);
+                  })),
+                  NameRefused);
   // In another step's address.
   CHECK_THROWS_AS(r.add(stage("test", "in_anothers", [](Declarations& d) { d.settings().declare_bool("pipeline.pupil.centroid.extra", false, "For a test."); })),
                   NameRefused);
@@ -393,6 +414,16 @@ TEST_CASE("names 6: no plugin is named like a family, and no area's own setting 
   CHECK(FamilyRegistry::instance().declared_by("dpi").empty());
   CHECK_THROWS_AS(FamilyRegistry::instance().declare({"Not_A_Name", "something (tests)", {}}), NameRefused);
   CHECK_THROWS_AS(FamilyRegistry::instance().declare({"oi", "something (tests)", {}}), NameRefused);
+  // And a family whose shared setting would not sit at <area>.<family>.<name>: its area and its name are one part each.
+  Family odd{"odd_family", "something (tests)", {}};
+  odd.settings.emplace_back();
+  odd.settings[0].area = "pipeline";
+  odd.settings[0].desc.path = "in.a.step";
+  CHECK_THROWS_WITH(FamilyRegistry::instance().declare(odd), ContainsSubstring("pipeline.odd_family.in.a.step"));
+  odd.settings[0].area = "pipeline.pupil";
+  odd.settings[0].desc.path = "name";
+  CHECK_THROWS_AS(FamilyRegistry::instance().declare(odd), NameRefused);
+  CHECK(FamilyRegistry::instance().declared_by("odd_family").empty());
 }
 
 TEST_CASE("names 7: a family declared twice is the same record, or the second is refused, naming both") {
@@ -420,10 +451,29 @@ TEST_CASE("names 7: a family declared twice is the same record, or the second is
 }
 
 #if defined(OPENIRIS_TEST_PLUGINS_DIR)
-TEST_CASE("names 6, 7: a module that declares a family of the core's as another record, or is named like a family, is refused and gives nothing") {
+TEST_CASE("names 1, 6, 7: a module whose names do not follow the model is refused, and its components are taken out") {
   load_plugins();
   const fs::path dir = OPENIRIS_TEST_PLUGINS_DIR;
   const std::string ext = OPENIRIS_MODULE_SUFFIX;
+  // Registers a stage and an analysis of the family it declares, then a stage of a family nobody declared: refused in the
+  // middle. What it registered before is taken out, the IDs free again, and the family it declared forgotten.
+  const PluginModule partial = load_plugin_module(dir / ("openiris-test_partial" + ext));
+  INFO(partial.reason);
+  CHECK(partial.status == "refused");
+  CHECK_THAT(partial.reason, ContainsSubstring("test_partial.no_such_family.stage") && ContainsSubstring("not a declared family"));
+  CHECK(StageRegistry::instance().create("test_partial.test.module_stage") == nullptr);
+  CHECK(AnalysisRegistry::instance().create("test_partial.test.module_analysis") == nullptr);
+  CHECK(component_kind_of("test_partial.test.module_stage").empty());
+  CHECK(component_kind_of("test_partial.test.module_analysis").empty());
+  CHECK(FamilyRegistry::instance().declared_by("test") != "test_partial");
+  for (const auto& c : describe_components()) CHECK(c.at("plugin") != "test_partial");
+  // Named like the core: what it registered would be stamped and named as the core's. Refused before it registers.
+  const PluginModule core_name = load_plugin_module(dir / ("openiris-test_core_name" + ext));
+  INFO(core_name.reason);
+  CHECK(core_name.name == "oi");
+  CHECK(core_name.status == "refused");
+  CHECK_THAT(core_name.reason, ContainsSubstring("the core's name"));
+  CHECK(StageRegistry::instance().create("oi.test.module_stage") == nullptr);
   // Declares `pupil` with other words: refused, the reason naming both.
   const PluginModule clash = load_plugin_module(dir / ("openiris-test_family" + ext));
   INFO(clash.reason);

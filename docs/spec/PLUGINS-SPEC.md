@@ -5014,9 +5014,11 @@ It does not check that a component's outputs are in its family: they need not be
 a source's, are in `tests/test_standard_settings.cpp` until sources are components). When
 something registers, the registry refuses a component whose name or settings do not follow them
 (`register_component`, `families.hpp`), the family registry a family declared as another record
-or named like a plugin, and the loader a plugin named like a family: a module refused this way
-gives nothing, and its reason says what is wrong and names both sides. *Not built:* point 2, with
-the outputs' renames.
+or named like a plugin, the output catalog an output with a component's ID, and the loader a plugin
+named like a family or like the core (`oi`, `core`). A module refused this way has the components
+it had registered taken out and the families it declared forgotten (its sources, file readers and
+output definitions stay, as for any module whose registration fails), and its reason says what is
+wrong and names both sides. *Not built:* point 2, with the outputs' renames.
 
 ### 25.8 Not built, and open
 

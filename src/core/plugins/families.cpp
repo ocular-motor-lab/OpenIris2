@@ -143,6 +143,13 @@ void FamilyRegistry::declare(Family family) {
   if (!id_part(family.name)) {
     throw NameRefused(by + " declares the family \"" + family.name + "\": a family's name is lowercase letters, digits and underscores");
   }
+  // A shared setting is at <area>.<family>.<name>: one part each, so it is in no component's address.
+  for (const auto& s : family.settings) {
+    if (!id_part(s.area) || !id_part(s.desc.path)) {
+      throw NameRefused(by + " declares the family \"" + family.name + "\" with the shared setting \"" + s.area + "." + family.name + "." +
+                        s.desc.path + "\": its area and its name are each lowercase letters, digits and underscores");
+    }
+  }
   // A new one: a setting's address leaves the core's `oi` out, so a plugin and a family never share a name (PLUGINS-SPEC
   // 25.3). Asked before this registry's lock: it takes the loader's.
   const bool a_plugins_name = family.name == id_owner(by) || plugin_known(family.name);
@@ -226,11 +233,17 @@ std::vector<std::string> settings_problems(const std::string& id, const std::str
                          ") nor a family's shared setting, declared from the family's record (families.hpp)");
       continue;
     }
+    // As the family's record declares it: there, of its type, and per eye or not.
     const auto family = FamilyRegistry::instance().find(d.family);
-    const bool shared = family && std::any_of(family->settings.begin(), family->settings.end(), [&](const FamilySetting& s) {
+    const auto shared = family ? std::find_if(family->settings.begin(), family->settings.end(), [&](const FamilySetting& s) {
       return family_setting_path(*family, s) == path;
-    });
-    if (!shared) problems.push_back(id + " declares the setting " + path + " as shared by the family \"" + d.family + "\", which declares no such setting");
+    }) : std::vector<FamilySetting>::const_iterator{};
+    if (!family || shared == family->settings.end()) {
+      problems.push_back(id + " declares the setting " + path + " as shared by the family \"" + d.family + "\", which declares no such setting");
+    } else if (shared->desc.type != d.type || shared->per_eye != !d.base.empty()) {
+      problems.push_back(id + " declares the setting " + path + " another way than its family \"" + d.family +
+                         "\" does (its type, or one for each eye): a shared setting is declared from the family's record");
+    }
   }
   return problems;
 }

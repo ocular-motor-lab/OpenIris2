@@ -1,6 +1,7 @@
 # Modules for the loader's tests (test_plugins.cpp): one built as it should be, one for another
 # core, one for another plugin API, one whose output clashes with the first's, one that declares a family of the core's as
-# another record, one named like a family. In their own folder, so no program loads them by itself. None
+# another record, one named like a family, one named like the core, one that registers a component and is then refused. In
+# their own folder, so no program loads them by itself. None
 # when the plugins are built in: a static core can't share itself with a module.
 if(OPENIRIS_BUILTIN_PLUGINS)
   return()
@@ -27,14 +28,21 @@ target_compile_definitions(openiris-test_good PRIVATE ${_defs})
 target_compile_definitions(openiris-test_wrongcore PRIVATE OI_PLUGIN_CORE_ABI="0000000000000000")
 target_compile_definitions(openiris-test_wrongapi PRIVATE OI_PLUGIN_BUILT_FOR_API=999)
 target_compile_definitions(openiris-test_family PRIVATE TEST_PLUGIN_FAMILY_CLASH)
-# One whose plugin is named like a family of the core's, `gaze` (its file is openiris-test_named): refused before it registers,
-# since a setting's address leaves the core's `oi` out (PLUGINS-SPEC 25.3).
-add_library(openiris-test_named MODULE test_plugin.cpp)
-target_link_libraries(openiris-test_named PRIVATE openiris_core openiris_warnings)
-target_compile_definitions(openiris-test_named PRIVATE TEST_PLUGIN_NAME=gaze)
-set_target_properties(openiris-test_named PROPERTIES
-  PREFIX "" SUFFIX ${OPENIRIS2_MODULE_SUFFIX}
-  LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
-  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
+# Three more for the names (PLUGINS-SPEC 25.7, tests/test_names.cpp), each a module file openiris-test_<variant> with its own
+# definitions: one whose plugin is named like a family of the core's, `gaze`, and one named like the core, `oi` (both refused
+# before they register: a setting's address leaves the core's `oi` out, 25.3); and one that registers its components and
+# then one of a family nobody declared (refused in the middle: what it registered is taken out).
+function(oi_test_names_module variant)
+  add_library(openiris-test_${variant} MODULE test_plugin.cpp)
+  target_link_libraries(openiris-test_${variant} PRIVATE openiris_core openiris_warnings)
+  target_compile_definitions(openiris-test_${variant} PRIVATE ${ARGN})
+  set_target_properties(openiris-test_${variant} PROPERTIES
+    PREFIX "" SUFFIX ${OPENIRIS2_MODULE_SUFFIX}
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
+endfunction()
+oi_test_names_module(named TEST_PLUGIN_NAME=gaze)
+oi_test_names_module(core_name TEST_PLUGIN_NAME=oi)
+oi_test_names_module(partial TEST_PLUGIN_NAME=test_partial TEST_PLUGIN_PARTIAL)
 add_custom_target(openiris_test_plugins DEPENDS openiris-test_good openiris-test_wrongcore openiris-test_wrongapi
-  openiris-test_clash openiris-test_family openiris-test_named)
+  openiris-test_clash openiris-test_family openiris-test_named openiris-test_core_name openiris-test_partial)

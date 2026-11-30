@@ -11,6 +11,7 @@
 #include "openiris/plugin.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/families.hpp"
 
 namespace oi {
 
@@ -79,6 +80,10 @@ std::string OutputCatalog::clash(const OutputDef& def, const std::string& source
   }
   if (source != "core" && def.id.rfind("oi/", 0) == 0) {
     return def.id + ": " + source + " can't define an oi/ output (that library is the core's)";
+  }
+  // No output has a component's ID, whichever registers first (PLUGINS-SPEC 25.2): a component is refused an output's.
+  if (const std::string kind = component_kind_of(def.id); !kind.empty()) {
+    return def.id + ": " + source + " can't define an output with the ID of a component (the " + kind + " " + def.id + ")";
   }
   return {};
 }
