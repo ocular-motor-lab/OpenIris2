@@ -374,6 +374,30 @@ output  oi/glints  field  glints.size  number  px²
 output  oi/glints  field  glints.size  signs  none
 output  oi/glints  kind  measure
 output  oi/glints  scope  view
+output  oi/head/angles
+output  oi/head/angles  field  h  number  deg
+output  oi/head/angles  field  h  signs  + right
+output  oi/head/angles  field  t  number  deg
+output  oi/head/angles  field  t  signs  + clockwise
+output  oi/head/angles  field  v  number  deg
+output  oi/head/angles  field  v  signs  + up
+output  oi/head/angles  kind  measure
+output  oi/head/angles  scope  frame
+output  oi/head/orientation
+output  oi/head/orientation  field  quaternion  quaternion
+output  oi/head/orientation  field  quaternion  signs  w  none
+output  oi/head/orientation  field  quaternion  signs  x  + clockwise (w > 0)
+output  oi/head/orientation  field  quaternion  signs  y  + up (w > 0)
+output  oi/head/orientation  field  quaternion  signs  z  + right (w > 0)
+output  oi/head/orientation  kind  measure
+output  oi/head/orientation  scope  frame
+output  oi/head/position
+output  oi/head/position  field  position  signs  x  + forward
+output  oi/head/position  field  position  signs  y  + right
+output  oi/head/position  field  position  signs  z  + down
+output  oi/head/position  field  position  vector3  mm
+output  oi/head/position  kind  measure
+output  oi/head/position  scope  frame
 output  oi/image/eye
 output  oi/image/eye  kind  image
 output  oi/iris/center

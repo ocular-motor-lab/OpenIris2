@@ -549,9 +549,9 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   // Nothing is promised that the PI hasn't promoted (docs/interfaces.md): 28 commands, 89 settings (the recording's folder, session
   // name, participant, keep-free space and raw video, the pupil's and the glints' thresholds, the profiles' folder, the four remote.*, and
   // the core's standards, D538: the five of the calibrations' grid for the two core calibrations, and the sources' frame rate and each
-  // camera's device, window, size, exposure and gain: 13 of the synthetic eyes, 49 of the rendered, 1 of the demo videos, 4 of the webcam), 10 outputs (the pupil's center and size, the
+  // camera's device, window, size, exposure and gain: 13 of the synthetic eyes, 49 of the rendered, 1 of the demo videos, 4 of the webcam), 15 outputs (the pupil's center and size, the
   // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points, and with the components
-  // of D546 the eye's image and torsion's angle), 5 components (the pupil's centroid, the glints' blob, torsion from the iris, the eye
+  // of D546 the eye's image and torsion's angle, and the head's quaternion, angles and position, D565), 5 components (the pupil's centroid, the glints' blob, torsion from the iris, the eye
   // model's calibration and the regression: none of their own settings with them), and the 6
   // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
@@ -559,7 +559,7 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   CHECK(stable["command"] == 28);
   CHECK(stable["setting"] == 89);
   CHECK(stable["component"] == 5);
-  CHECK(stable["output"] == 12);
+  CHECK(stable["output"] == 15);
   CHECK(stable["format"] == 6);
   // The inventory names the stable ones and counts all five surfaces.
   const std::string text = inventory_text(items);

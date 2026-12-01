@@ -50,9 +50,9 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) *(stable)* |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw: the camera's, deg, clockwise as the subject sees): its one field *(stable)* |
-| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |
-| [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(draft)* |
-| [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
+| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(stable)* |
+| [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(stable)* |
+| [`oi/head/position`](oi/head/position.json) | Head position | position (vector) *(stable)* |
 | [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head *(stable)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(stable)* |
 | [`oi/eye/model_angles`](oi/eye/model_angles.json) | Eye model's own angles | h, v (Fick, deg): the eye model's gaze before its optional second stage, D547 *(draft)* |
