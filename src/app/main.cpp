@@ -642,6 +642,11 @@ class App {
       view_ = static_cast<View>(view_request_);
       view_request_ = -1;
     }
+    // Tracking over (stopped, or it never started): no camera procedure stays open for a view that isn't there.
+    if (!tracking_now && (cams_.open || grid_cal_.open)) {
+      cams_.open = false;
+      grid_close();
+    }
     was_tracking_ = tracking_now;
     if (forced_view_ >= 0 && tracking_now && !forced_applied_) {
       view_ = static_cast<View>(forced_view_);
@@ -3131,10 +3136,11 @@ class App {
       ImGui::PushID(w.id);
       if (ui::icon_button("run", Icon::Play, w.name, can_run ? Tone::Primary : Tone::Neutral, can_run)) {
         close_settings();
-        view_ = View::Calibrate;
         if (running()) {
           calibrate_cameras(w.id);
         } else {
+          // Starting tracking opens Eyes unless a view is asked for: ask for Calibrate, where the steps open.
+          view_request_ = static_cast<int>(View::Calibrate);
           camera_way_pending_ = w.id;
           start_tracking();
         }
@@ -7642,10 +7648,12 @@ class App {
       calibrate_cameras(std::exchange(camera_way_pending_, std::string()));
     } else if (idle() && !busy_) {
       camera_way_pending_.clear();  // it didn't start (the error says why)
+      view_request_ = -1;
     }
   }
 
   void calibrate_cameras(std::string_view way) {
+    view_ = View::Calibrate;  // the steps open there, from wherever they were asked
     if (way == "iris") {
       cameras_hold();
     } else {
