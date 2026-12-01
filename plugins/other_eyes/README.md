@@ -18,7 +18,8 @@ The core's *Realistic synthetic eyes, one camera per eye* with:
   simplification, one rule for the whole scene, not fitted to images;
 - **each camera facing its pupil**: the optic axis is kappa from the line of sight, so the camera sits kappa to the side, as a real rig is beside a mouse's head. No `both eyes` rig.
 
-`make_profiles.py` writes them from the file's numbers (nothing is typed per species); run it again when `species.json` changes.
+`make_profiles.py` writes them from the file's numbers (nothing is typed per species); run it again when `species.json` changes. A test in `ctest`
+([tests/test_make_profiles.py](tests/test_make_profiles.py)) runs it into a scratch folder (`--out`) and checks that it writes the committed profiles.
 
 ## What is drawn, and what is not
 
