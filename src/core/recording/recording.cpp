@@ -602,7 +602,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
       if (t == FieldType::List) continue;  // its count: the items that aren't NaN, so no column (the metadata rule, #95)
       // A radial, a vector or a polygon is tens to hundreds of columns: only a list that names its output (a vector that
       // says it is small, the pupil shape's harmonics, goes with a wildcard).
-      if ((t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) && !c.field->small &&
+      if ((t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) && !c.field->short_vector &&
           !record_list_names(record_list, c.output->id)) {
         continue;
       }

@@ -211,7 +211,8 @@ TEST_CASE("rig: a rig has at most kMaxLights lights, the room the glints have, e
   CHECK(yaw.group->kind == GroupKind::Angles);
   CHECK(yaw.group->path == x.group->aim);
   declare_camera_rig(s, 0);
-  const ParamDesc& cx = s.descriptors()[static_cast<std::size_t>(s.index_of(camera_rig_prefix(0) + "x"))];
+  const auto with_camera = s.descriptors();  // a copy: Settings gives them by value
+  const ParamDesc& cx = with_camera[static_cast<std::size_t>(s.index_of(camera_rig_prefix(0) + "x"))];
   REQUIRE(cx.group);
   CHECK(cx.group->kind == GroupKind::Place);
   CHECK(cx.group->aim == camera_rig_prefix(0) + "angles");

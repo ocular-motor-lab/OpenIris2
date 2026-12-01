@@ -17,7 +17,7 @@ OI_PLUGIN(varjo, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
        [](const nlohmann::json&, int) { return oi::varjo::make_source(); },
        [] { return nlohmann::json{{"headset", oi::varjo::headset_supported()}, {"simulated", true}}; },
        "Varjo headset",
-       oi::varjo::headset_supported() ? "The eye cameras of a Varjo headset, with the head's pose; or a simulated one"
+       oi::varjo::headset_supported() ? "A Varjo headset's eye cameras and head pose; or simulated"
                                       : "Simulated here: this build has no Varjo SDK (Windows only)",
        {},
        2,  // a headset has an eye camera for each eye

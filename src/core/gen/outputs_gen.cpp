@@ -273,7 +273,7 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
     out << indent << var << ".capacity = " << capacity_text(d, f, size_key) << ";\n";
     if (f.value("small", false)) {
       if (t != "vector") fail(d, "field \"" + f.at("id").get<std::string>() + "\": \"small\" is for a vector");
-      out << indent << var << ".small = true;\n";
+      out << indent << var << ".short_vector = true;\n";
     }
     if (f[size_key].is_object() && f[size_key].contains("setting")) {
       out << indent << var << ".size_setting = " << quoted(f[size_key]["setting"].get<std::string>()) << ";\n";
