@@ -41,7 +41,8 @@ sidecar with no number is refused too (it is from a build before recordings had 
 would break a reader (a column that means something else, a unit that changes, a file that goes) raises it by one, and later builds
 **still open the older one**. The engine's readers (playback, reprocessing, `openiris2-process`, `openiris2-convert`) and the Python
 client's `read_sidecar(folder)` check it. The binary files keep their own versions: the calibration record's, shared memory's and
-`.oivid`'s.
+`.oivid`'s. A recording from each release is kept in the program's tests (`tests/fixtures`), with a file of each other format, and every build
+opens it ([D567](decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)).
 [D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
 
 **What to rely on** (from the 0.2 freeze these only grow, and a reader ignores what it does not know):
@@ -70,7 +71,7 @@ event types, every `message` text, the number of decimals, and the columns of ou
 | `calibration_record` | `file` and `sha256`: the session's calibration record, `<name>_calibration.json`, with the hash of its bytes: the models in effect when recording started, the runs behind them (frames and all) and the steps they work with ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record)). None changes while it records. A session whose record isn't the hashed one doesn't open |
 | `derived_from` | Only for a session made while a file played: what it came from |
 | `lookaheads` | Only when a step reads ahead ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
-| `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
+| `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, `video_errors` when there were any, and `step_timing` (how long each step took, the mean over the whole recording, as `pipeline.timing` gives it: [remote.md](remote.md); changing) |
 
 Each camera of `source.cameras` says how its frames got to the pipeline and what its `hw_timestamp` is, and where its time starts. `rotation` (0, 90, 180 or
 270) is how far the frames were turned clockwise and `mirror` whether they were then flipped left to right (a camera behind a hot mirror),
@@ -78,7 +79,7 @@ before anything saw them ([SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data)
 turned and flipped, and undoing the flip and then the turn maps it to the sensor. A session made from a recording has 0 and `false`; the
 recording's sidecar has the camera's. `clock` is what `hw_timestamp` measures: `hardware` (the camera's own counter), `simulated`
 (a simulation's time), `file` (a video file's), `arrival` (when the frame reached the program), `arkit` (ARKit's) or `varjo` (the
-headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): the samples' `time` is the mean over the cameras of `hw_timestamp` less it, and a recording played again reads it, so its sets have the same times.
+headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): an unmapped camera's frames' `time` is their `hw_timestamp` less it, and a recording from before D560, played again, reads it, so its sets have the same times. `clock_map` is how a live camera's clock was mapped onto the engine's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)), as it was when the recording stopped: `method` (`latch`, the camera's clock latches, or `arrivals`, the frames' earliest arrivals) and the line through `hw` (the camera's clock) and `host` (the engine's) at `rate` (engine seconds per camera second); null for a camera whose clock isn't mapped. `source.set_time_zero_host` is set time 0 on the engine's clock when the clocks are mapped (null otherwise): a frame's `time` is its mapped time less it.
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
@@ -123,6 +124,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` (light 2 with the lights known) | `left_glints_2_position_x` |
+| `oi/torsion/angle`, `angle` (the raw torsion; the field is named like its ID's last part, so it is left out) | `left_torsion_angle` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
 | `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |
@@ -145,8 +147,8 @@ each column (`step`).
 
 - Timing, always: `frame_number` (the frame set's number, from 0 at the recording's first set: the rows of each camera's `_frames.tsv`
   whose `set` is it are its frames, and row *i* of a camera is frame *i* of its video; a set the live path skipped, or the recorder dropped, leaves a gap), `time` (the set's time, s from the source's first set:
-  the mean over its cameras of each one's own `hw_timestamp` less its value at zero, the sidecar's `source.cameras[].hw_timestamp_zero`;
-  the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
+  the mean of its frames' `time` in `_frames.tsv`, so for live cameras with clocks of their own on the computer's clock at their own
+  precision; the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
   cameras' own times, the frames' arrival and where a frame is in the file that plays are per frame, in `_frames.tsv`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `not_tracked` when the
   eye's camera had no frame;
@@ -189,7 +191,7 @@ each column (`step`).
   positive up; x roll or torsion, positive clockwise); the sidecar's conventions say so.
 - **Each column's unit and sign** are in the sidecar's `columns`: `units` (`px`, `deg`, `mm`, `s`… or empty for a unit vector, a
   score or a count) and `signs`, which says what a positive value means: `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise` (as the
-  subject sees, for an angle of an eye or head; as displayed, for an angle in an image), or a word for what grows (`+ converge`,
+  subject sees, for an angle of an eye or head, the raw torsion `oi/torsion/angle` among them; as displayed, for an angle in an image), or a word for what grows (`+ converge`,
   `+ open`), or `none` for a size, a count, a time or a rating, which have no direction. A quaternion's `x`, `y` and `z` carry
   the sign of the turn about that axis when `w` is positive (`q` and `-q` are one rotation). An ellipse's angle is in degrees and its
   center and axes in pixels: the unit is that of the column, not of the field.
@@ -281,10 +283,15 @@ its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
 ## Frame timing: `_frames.tsv`
 
 One row per camera per recorded frame: `camera`, `frame_number` (the camera's own), `source_position`,
-`hw_timestamp` (the camera's own clock, raw: what a set's `time` is made from, with the sidecar's `hw_timestamp_zero`), `host_time` (when the frame arrived,
+`hw_timestamp` (the camera's own clock, raw: what the frame's `time` is made from), `host_time` (when the frame arrived,
 the engine's clock: for debugging, never the time of the measurement), `roi_x`, `roi_y`, `width`, `height`, `lines`, `exposure_ms`,
-`gain_db`, `set`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
-`frame_number` (and the log's `frame`), counted from the recording's first set. The frames of a set are the rows whose `set` is its
+`gain_db`, `set`, `time`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
+`frame_number` (and the log's `frame`), counted from the recording's first set; empty for a frame in no set (cameras on their own
+clocks: the faster one's extra frame; or a frame whose partner was lost), which is in the video all the same
+([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)). `time` is the frame's time from set time 0 (s): its camera's clock
+mapped onto the engine's less set time 0 for a live camera with a clock of its own (the sidecar's `clock_map`), else its
+`hw_timestamp` less its zero; a set's `time` in the samples is the mean of its frames'. It came later: a recording from before
+D560 has no `time` column, and is read without it (the format only grew, so its version is still 1). The frames of a set are the rows whose `set` is its
 number, from every camera; a row's place is not its set's number, because the recorder can drop a set (a gap in `set`, counted in the
 sidecar's `summary.frames_lost.not_recorded`). `roi_x`, `roi_y`, `width` and `height` are the frame's window on
 the sensor's image **as turned and flipped** (the frame the pipeline sees, [SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data));
@@ -504,7 +511,7 @@ models and runs an item per line, a run's frames a row per line:
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …, "7": "cut_short"}` (the table's `not_tracked` is 100, in shared memory) |
-| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values` (a gaze model's `basis`: how it was made, once; `range_deg`: how far its targets went; the eye model's `second_stage` per eye, when chosen: what a ridge fitted on what the model leaves, its residuals before, after and on targets left out, PLUGINS-SPEC 8.5.3), `quality`, and `run` (the id of the run in `runs` that fitted it) |
+| `models` | the models in effect: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values` (a gaze model's `basis`: how it was made, once; `range_deg`: how far its targets went; the eye model's `second_stage` per eye, when chosen: what a ridge fitted on what the model leaves, its residuals before, after and on targets left out, PLUGINS-SPEC 8.5.3), `quality` (a gaze model's `estimate`: its error on frames it was not fitted on, [remote.md](remote.md#the-error-estimate)), and `run` (the id of the run in `runs` that fitted it) |
 | `runs` | the runs behind the models (one that fitted none isn't kept), below |
 
 A run:
@@ -517,6 +524,7 @@ A run:
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the id of the run whose model it moved on from: one target on a calibration in effect (`null` otherwise); that run is in the record too |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees (Fick angles from the point between the eyes), and the seconds per target (`collect` at least a cycle of a varying background) |
+| `target_pass` | which pass of the grid each target is in, in the order of `targets` (`[0, 0, …, 1, 1, …]`: the grid shown `repeats` times, the center's extra look in the last pass; all 0 for one pass): what an error estimate leaves out together ([PLUGINS-SPEC 8.8.6](spec/PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)); a run without it has one pass |
 | `background` | The luminance behind the targets (a fraction of the display's range: 0 black, 1 white): `variation` (`off`, `sweep`, `steps`), `level`, and while it varies `min`, `max`, `period_s`, `steps`; and `pupil`: per eye (`left`, `right`) the pupil's diameter the run covered in mm at the pupil (`n`, `min_mm`, `p5_mm`, `p95_mm`, `max_mm`, `range_mm`); `warning` when it varied and the pupil covered under 1 mm |
 | `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.target_eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
 | `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`rig.screen.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |

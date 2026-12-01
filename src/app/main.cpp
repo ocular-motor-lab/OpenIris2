@@ -906,6 +906,11 @@ class App {
     if (!page.empty()) help_selected_ = page;
   }
   void show_log() { show_log_ = true; }
+  /// Details open on its Timing tab (--details, for screenshots).
+  void show_details_timing() {
+    show_details_ = true;
+    select_timing_tab_ = true;
+  }
   void show_about() { show_about_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
@@ -6127,6 +6132,87 @@ class App {
     ImGui::TreePop();
   }
 
+  /// The estimate of a model's error on frames it was not fitted on (PLUGINS-SPEC 8.8.6) in Models in effect: how it was made, a row per
+  /// target (where it was, each eye's error there, and whether it was scored by extrapolation) and the totals, and with passes each
+  /// pass's. What the record holds (`quality.estimate`), so it stays while the model is in effect; not estimated says why.
+  void draw_estimate(const oi::Json& m) {
+    const oi::Json quality = m.value("quality", oi::Json::object());
+    if (!quality.is_object() || !quality.contains("estimate") || !quality["estimate"].is_object()) return;
+    const oi::Json& est = quality["estimate"];
+    if (!est.value("estimated", false)) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Error not estimated: %s", est.value("why", "").c_str());
+      ImGui::PopTextWrapPos();
+      return;
+    }
+    if (!ImGui::TreeNodeEx("Estimated error##estimate", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    static const char* const kKeys[] = {"left", "right", "both"};
+    std::vector<const char*> keys;
+    for (const char* k : kKeys) {
+      if (est.value("error_deg", oi::Json::object()).contains(k)) keys.push_back(k);
+    }
+    auto degrees = [](const oi::Json& v) -> std::string {
+      if (!v.is_number()) return "\xE2\x80\x93";  // not scored: a dash
+      char b[32];
+      std::snprintf(b, sizeof b, "%.2f\xC2\xB0", v.get<double>());
+      return b;
+    };
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s.", est.value("label", "").c_str());
+    if (est.contains("note")) ImGui::TextColored(col::vec(col::kWarn), "%s", est.value("note", "").c_str());
+    ui::caption("Targets as shown, from between the eyes. Each is scored on the median of the frames collected there, against where that eye should look.");
+    ImGui::PopTextWrapPos();
+    if (ImGui::BeginTable("##estimate", static_cast<int>(keys.size()) + 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+      for (const char* k : keys) ImGui::TableSetupColumn(k, ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+      ImGui::TableHeadersRow();
+      for (const auto& t : est.value("per_target", oi::Json::array())) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%+.1f, %+.1f\xC2\xB0", t.value("h", 0.0), t.value("v", 0.0));
+        for (const char* k : keys) {
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(degrees(t.value(std::string(k) + "_deg", oi::Json())).c_str());
+        }
+        ImGui::TableNextColumn();
+        if (t.value("extrapolated", false)) ImGui::TextColored(col::vec(col::kTextDim), "extrapolated");
+      }
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextColored(col::vec(col::kTextDim), "All, rms");
+      for (const char* k : keys) {
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(est["error_deg"].value(k, oi::Json())).c_str());
+      }
+      ImGui::TableNextColumn();
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextColored(col::vec(col::kTextDim), "Largest");
+      for (const char* k : keys) {
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(degrees(est.value("max_deg", oi::Json::object()).value(k, oi::Json())).c_str());
+      }
+      ImGui::TableNextColumn();
+      ImGui::EndTable();
+    }
+    // With passes: what each pass left out gave, so the pass in which something moved is seen.
+    const oi::Json passes = est.value("per_pass", oi::Json::array());
+    if (passes.is_array() && !passes.empty()) {
+      std::string said;
+      for (const auto& p : passes) {
+        said += (said.empty() ? "" : " \xC2\xB7 ") + std::to_string(p.value("pass", 0) + 1) + ": ";
+        std::string part;
+        for (const char* k : keys) part += (part.empty() ? "" : ", ") + degrees(p.value(std::string(k) + "_deg", oi::Json()));
+        said += part;
+      }
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Each pass left out (%s): %s", [&] { std::string n; for (const char* k : keys) n += (n.empty() ? "" : ", ") + std::string(k); return n; }().c_str(), said.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::TreePop();
+  }
+
   /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
   /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
   static std::string second_stage_text(const oi::Json& q) {
@@ -6360,7 +6446,10 @@ class App {
           } else {
             // The eye that sees it, when one does (PLUGINS-SPEC 20.4).
             const std::string seen = status.value("seen_by", "both");
-            std::snprintf(label, sizeof label, "Target %d of %d · %s%s", status.value("target", 0) + 1,
+            const std::string pass = status.value("passes", 1) > 1
+                                         ? "Pass " + std::to_string(status.value("pass", 0) + 1) + " of " + std::to_string(status.value("passes", 1)) + " · "
+                                         : std::string();
+            std::snprintf(label, sizeof label, "%sTarget %d of %d · %s%s", pass.c_str(), status.value("target", 0) + 1,
                           status.value("targets", 0), status.value("phase", "").c_str(),
                           seen == "left" ? " · left eye" : seen == "right" ? " · right eye" : "");
           }
@@ -6490,6 +6579,7 @@ class App {
           setting_table("##targets", {{proc.value("amplitude_setting", std::string()), "Farthest target, horizontally"},
                                       {proc.value("aspect_setting", std::string()), "Aspect ratio"},
                                       {proc.value("count_setting", std::string()), "Targets"},
+                                      {proc.value("repeats_setting", std::string()), "Passes of the grid"},
                                       {"calibration.target_eyes", "Eyes that see the targets"},
                                       {"calibration.first_settle", "First target, more time"},
                                       {"calibration.background", "Background luminance"},
@@ -6508,9 +6598,18 @@ class App {
           // Its models since replaced: said, and dimmed, so it doesn't stand beside what's in effect.
           const oi::Json replaced = result.value("replaced", oi::Json());
           const ImU32 tone = !ok ? col::kWarn : replaced.is_object() ? col::kTextDim : col::kGood;
+          // The headline is the estimate (PLUGINS-SPEC 8.8.6): what the calibration does on frames it was not fitted on; the fit's own
+          // error, on its targets, is what the message says, beside it. Not estimated: the reason, in the estimate's place.
+          const oi::Json estimate = result.value("estimate", oi::Json());
+          const bool estimated = ok && estimate.is_object() && estimate.value("estimated", false);
           ImGui::TextColored(col::vec(tone), "%s%s: %s", ok ? "Done" : "Not fitted",
                              result.contains("time") ? (" " + result.value("time", "")).c_str() : "",
-                             result.value("message", "").c_str());
+                             estimated ? estimate.value("summary", "").c_str() : result.value("message", "").c_str());
+          if (estimated) {
+            ui::caption("On its own targets: %s", result.value("message", "").c_str());
+          } else if (ok && estimate.is_object()) {
+            ui::caption("Not estimated: %s", estimate.value("why", "").c_str());
+          }
           if (replaced.is_object()) {
             const oi::Json by = replaced.value("by", oi::Json());
             const std::string what = by.is_string() ? fs::path(by.get<std::string>()).filename().string() : std::string();
@@ -6579,6 +6678,7 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("%s", run.c_str());
       }
       if (id == oi::out::HeadModel::kId) draw_head_model_lines(m);
+      draw_estimate(m);
       if (id == oi::out::EyeModel::kId) draw_second_stage(m);
       ImGui::PopID();
     }
@@ -9003,7 +9103,8 @@ class App {
     };
     struct Mark {
       double x, y;
-      int number;  // the target's, from 1
+      int number;       // the target's, from 1
+      std::string place;  // where it was shown ("h,v"): a grid shown again has the same place's looks
     };
     std::vector<Point> points[2];
     std::vector<Mark> marks[2];
@@ -9083,7 +9184,12 @@ class App {
             ys.push_back(q[at + 1].get<double>());
             points[e].push_back({xs.back(), ys.back(), false});
           }
-          if (!xs.empty()) marks[e].push_back({median(xs), median(ys), number});
+          if (!xs.empty()) {
+            const oi::Json where = t.value("at", oi::Json::array());
+            char place[48] = "";
+            if (where.is_array() && where.size() == 2) std::snprintf(place, sizeof place, "%.4f,%.4f", where[0].get<double>(), where[1].get<double>());
+            marks[e].push_back({median(xs), median(ys), number, place});
+          }
         }
       }
     }
@@ -9160,12 +9266,15 @@ class App {
         now = q;
       }
       if (live && !std::isnan(now.x)) dl->AddCircleFilled(now, 5, kColor[e]);
+      // A grid shown several times looks at each place several times: its numbers, once, beside the first look's ring.
+      std::map<std::string, std::string> numbers;
+      for (const Mark& m : marks[e]) numbers[m.place] += (numbers[m.place].empty() ? "" : ", ") + std::to_string(m.number);
+      std::set<std::string> labelled;
       for (const Mark& m : marks[e]) {
         const ImVec2 q = at(m.x, m.y);
         dl->AddCircle(q, 6, kColor[e], 0, 1.5f);
-        char n[8];
-        std::snprintf(n, sizeof n, "%d", m.number);
-        dl->AddText(ImVec2(q.x + 7, q.y - 7), col::kText, n);
+        if (!labelled.insert(m.place).second) continue;
+        dl->AddText(ImVec2(q.x + 7, q.y - 7), col::kText, numbers[m.place].c_str());
       }
       dl->PopClipRect();
       std::snprintf(head, sizeof head, "%s eye · %s%s · x %.0f–%.0f, y %.0f–%.0f px", kName[e], point_name.c_str(),
@@ -9341,6 +9450,34 @@ class App {
         dl->AddCircle(tp, 15, col::kAccent, 0, 1.5f);
       } else {
         dl->AddCircle(tp, 8, col::kTextDim, 0, 1.5f);
+      }
+    }
+    // The estimated error beside each target (PLUGINS-SPEC 8.8.6), of the calibration in effect: the larger eye's, in degrees, from fits
+    // that left it out; a star where it was scored by extrapolation. Not while a procedure shows its targets.
+    if (!active) {
+      for (const auto& m : list["models"]) {
+        const oi::Json quality = m.value("quality", oi::Json::object());
+        if (!quality.is_object() || !quality.contains("estimate") || !quality["estimate"].value("estimated", false)) continue;
+        ImFont* small = ui::fonts().small;
+        const float size = small->FontSize * ImGui::GetIO().FontGlobalScale;
+        bool beyond = false;
+        for (const auto& t : quality["estimate"].value("per_target", oi::Json::array())) {
+          double worst = NAN;
+          for (const char* k : {"left_deg", "right_deg", "both_deg"}) {
+            if (t.contains(k) && t[k].is_number() && !(worst >= t[k].get<double>())) worst = t[k].get<double>();
+          }
+          if (std::isnan(worst)) continue;
+          const bool star = t.value("extrapolated", false);
+          beyond = beyond || star;
+          char lab[24];
+          std::snprintf(lab, sizeof lab, "%.2f\xC2\xB0%s", worst, star ? "*" : "");
+          const ImVec2 tp = at(t.value("h", 0.0), t.value("v", 0.0));
+          dl->AddText(small, size, ImVec2(tp.x - small->CalcTextSizeA(size, FLT_MAX, 0.0f, lab).x * 0.5f, tp.y + 11), col::kText, lab);
+        }
+        std::string foot = "Estimated error beside each target";
+        if (beyond) foot += "; * extrapolated";
+        dl->AddText(small, size, ImVec2(p0.x + 8, p0.y + side - size - 6), col::kTextFaint, foot.c_str());
+        break;
       }
     }
     // Gaze, with a trail. Each eye's dot is where its line of sight meets the targets' screen, seen
@@ -9658,8 +9795,9 @@ class App {
         const ImVec2 ts = ImGui::CalcTextSize(msg);
         dl->AddText(ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), words_color, msg);
       }
-      char buf[96];
-      std::snprintf(buf, sizeof buf, "%s · target %d of %d · Esc stops", st.value("name", "").c_str(), k + 1, st.value("targets", 0));
+      char buf[128];
+      const std::string pass = st.value("passes", 1) > 1 ? " · pass " + std::to_string(st.value("pass", 0) + 1) + " of " + std::to_string(st.value("passes", 1)) : std::string();
+      std::snprintf(buf, sizeof buf, "%s%s · target %d of %d · Esc stops", st.value("name", "").c_str(), pass.c_str(), k + 1, st.value("targets", 0));
       dl->AddText(ImVec2(screen.pos.x + 16, screen.pos.y + screen.size.y - 28), footer_color, buf);
     }
     ImGui::End();
@@ -15773,6 +15911,12 @@ class App {
           }
           ImGui::EndTabItem();
         }
+        const ImGuiTabItemFlags timing_flags = select_timing_tab_ ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+        select_timing_tab_ = false;
+        if (ImGui::BeginTabItem("Timing", nullptr, timing_flags)) {
+          draw_step_timing();
+          ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("Connections")) {
           ui::caption("Other programs (MATLAB, Python, stimulus software) can control OpenIris and read samples here.");
           if (ImGui::BeginTable("ep", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -15815,6 +15959,149 @@ class App {
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+  }
+
+  /// The Timing tab of Details (UI-SPEC 8.3, SPEC 17.3): how long each step takes, as `pipeline.timing` gives it, asked twice a second
+  /// while the tab is open. The live path's parts add up to a frame set's time; the steps off it are listed apart.
+  void draw_step_timing() {
+    const double t = oi::now();
+    if (t - step_timing_asked_ >= 0.5) {
+      step_timing_asked_ = t;
+      client_->run("pipeline.timing", oi::Json::object(), [this](const oi::Client::Reply& r) {
+        if (r.ok) step_timing_ = r.result;
+      });
+    }
+    const oi::Json& r = step_timing_;
+    const std::uint64_t frames = r.is_object() ? r.value("frames", std::uint64_t{0}) : 0;
+    if (frames == 0) {
+      ui::caption("Nothing to show yet: the time each step takes appears here once tracking has processed some frames.");
+      return;
+    }
+    const double period_ms = r.value("period_ms", 0.0);
+    const oi::Json& live = r["live"];
+    // A step's name as the Data pipeline shows it: its component's title, then its ID when that differs.
+    std::map<std::string, std::string> component_of;
+    for (const auto& st : steps_in_use()) component_of[st.id] = st.component;
+    auto title = [&](const std::string& step) {
+      const auto it = component_of.find(step);
+      const std::string component = it == component_of.end() ? step : it->second;
+      const oi::Json* e = catalog_entry(component);
+      std::string name = e ? e->value("name", component) : component;
+      if (step != component) name += " (" + step + ")";
+      return name;
+    };
+    auto number = [](const oi::Json& j, const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<double>() : oi::kNaN; };
+    auto shown = [](double v, const char* fmt, char* out, std::size_t n) {
+      if (std::isnan(v)) {
+        std::snprintf(out, n, "-");
+      } else {
+        std::snprintf(out, n, fmt, v);
+      }
+    };
+    char buf[160];
+    const double process = number(live, "process_ms");
+    const double share = number(live, "share");
+    std::snprintf(buf, sizeof buf, "A frame set takes %.3f ms: %.0f%% of the %.3f ms the cameras allow.", process, share * 100, period_ms);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::vec(share >= 1.0 ? col::kBad : col::kText));
+    ImGui::TextUnformatted(buf);
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the live thread picking up a frame set to its sample being ready: the parts below add up to it. Above 100%% the live path cannot keep up with the cameras and tracks only the newest frame sets.");
+    }
+    std::snprintf(buf, sizeof buf, "Mean over the last %.0f s (%llu frame sets).", r.value("span_s", 0.0), static_cast<unsigned long long>(frames));
+    ui::caption("%s", buf);
+    ImGui::Spacing();
+
+    auto row = [&](const std::string& name, const char* where, const oi::Json& e, int indent, const std::string& tip) {
+      ImGui::TableNextColumn();
+      if (indent > 0) ImGui::Indent(14.0f * static_cast<float>(indent));
+      ImGui::TextUnformatted(name.c_str());
+      if (indent > 0) ImGui::Unindent(14.0f * static_cast<float>(indent));
+      if (!tip.empty() && ImGui::IsItemHovered()) ui::tooltip("%s", tip.c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", where);
+      ImGui::PushFont(ui::fonts().mono);
+      char ms[32], pct[32];
+      shown(number(e, "mean_ms"), "%.3f", ms, sizeof ms);
+      const double sh = number(e, "share");
+      shown(std::isnan(sh) ? sh : sh * 100, "%.1f%%", pct, sizeof pct);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(ms);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(pct);
+      ImGui::PopFont();
+    };
+    auto ran_tip = [&](const oi::Json& e, const std::string& what) {
+      const double ran = number(e, "ran");
+      std::string tip = what;
+      if (!std::isnan(ran) && ran < 0.995) {
+        std::snprintf(buf, sizeof buf, " It ran on %.0f%% of the frame sets (an eye not tracked, a sample the thread had no time for): its time is the mean when it ran, its share counts the others as 0.", ran * 100);
+        tip += buf;
+      }
+      return tip;
+    };
+    auto header = [&](const char* first) {
+      ImGui::TableSetupColumn(first, ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 56.0f);
+      ImGui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 74.0f);
+      ImGui::TableSetupColumn("of a frame", ImGuiTableColumnFlags_WidthFixed, 74.0f);
+      ImGui::TableHeadersRow();
+    };
+
+    ui::card_title("On the live path");
+    if (ImGui::BeginTable("##live_timing", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      header("Step");
+      for (const auto& p : live["parts"]) {
+        const std::string kind = p.value("kind", "");
+        const std::string step = p.value("step", "");
+        if (kind == "source") {
+          row("The source's own outputs", "", p, 0, ran_tip(p, "What the source adds to each frame set before the steps run (a headset's head pose)."));
+        } else if (kind == "frame_set") {
+          row(title(step), "", p, 0, ran_tip(p, "A step on the whole frame set, before the eyes."));
+        } else if (kind == "eyes") {
+          row("The eyes", "", p, 0,
+              ran_tip(p, "The left and right eye run at the same time, each on its own thread: the frame waits for the slower one, so this is the mean of the slower eye's steps, listed below for each eye."));
+          for (const auto& e : live["eye_steps"]) {
+            row(title(e.value("step", "")), e.value("eye", "").c_str(), e, 1, ran_tip(e, "One eye step on one eye."));
+          }
+        } else if (kind == "calibration") {
+          row(title(step), "", p, 0, ran_tip(p, "A calibration's step on every frame: the gaze from its model."));
+        } else {
+          row("Everything else", "", p, 0,
+              "The rest of what the live thread does for each frame set: waking the right eye's thread and waiting for it, locks, the views of a camera that sees both eyes. Not a step.");
+        }
+      }
+      ImGui::EndTable();
+    }
+    const oi::Json& off = r["off_path"];
+    bool any_off = false;
+    for (const auto& e : off) any_off = any_off || std::isfinite(number(e, "mean_ms"));  // one that ran
+    if (any_off) {
+      ImGui::Spacing();
+      ui::card_title("Off the live path");
+      ui::caption("On threads of their own: they never delay a frame set, but a slow one misses samples (Frames lost, in Engine).");
+      if (ImGui::BeginTable("##off_timing", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        header("Step");
+        for (const auto& e : off) {
+          if (!std::isfinite(number(e, "mean_ms"))) continue;  // never ran in the window
+          const std::string kind = e.value("kind", "");
+          const std::string step = e.value("step", "");
+          const std::string where = e.value("eye", "");
+          if (kind == "read_ahead") {
+            row(title(step), where.c_str(), e, 0, ran_tip(e, "A step that reads ahead: it runs on the samples after the live path, each a lookahead late."));
+          } else if (kind == "analysis") {
+            row(title(step), "", e, 0, ran_tip(e, "An analysis step: it runs on each sample after the live path published it."));
+          } else {
+            row("A calibration's run", "", e, 0, "What a calibration's procedure does with each sample while it runs (steps, targets, collecting).");
+          }
+        }
+        ImGui::EndTable();
+      }
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Wall-clock time, from a step's start to its end, measured by the engine on every frame set: a step that waits for another thread or for the operating system counts the wait; the figure cannot tell working from waiting.");
+    ImGui::PopTextWrapPos();
   }
 
   void draw_toasts(ImVec2 corner) {
@@ -15937,6 +16224,9 @@ class App {
   Drag drag_;
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
   bool show_details_ = false;
+  bool select_timing_tab_ = false;  // --details: Details opens on its Timing tab
+  oi::Json step_timing_;           // the Details window's Timing tab: pipeline.timing's last reply
+  double step_timing_asked_ = -1e9;  // when it was asked, the engine's clock
   bool show_settings_ = false;
   bool show_help_ = false;
   bool show_about_ = false;
@@ -16163,6 +16453,7 @@ int main(int argc, char** argv) {
   bool step_help = false;  // --step-help
   std::string help_page;  // --help-page: a component ID, "kind:<kind>" or "about"
   bool log_window = false;
+  bool details_window = false;  // --details
   bool about_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -16200,6 +16491,7 @@ int main(int argc, char** argv) {
       help_page = argv[++i];
     }
     else if (a == "--log-window") log_window = true;
+    else if (a == "--details") details_window = true;
     else if (a == "--about") about_window = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
@@ -16325,6 +16617,7 @@ int main(int argc, char** argv) {
     if (!search.empty()) app.search_settings(search);
     if (help_window) app.show_help(help_page);
     if (log_window) app.show_log();
+    if (details_window) app.show_details_timing();
     if (about_window) app.show_about();
     const double t_start = oi::now();
     bool started = false;

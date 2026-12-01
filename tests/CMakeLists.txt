@@ -17,6 +17,7 @@ add_executable(openiris_tests
   test_frame.cpp
   test_trace_time.cpp
   test_set_time.cpp
+  test_fixtures.cpp
   test_frameset_stages.cpp
   test_gaze_regression.cpp
   test_calibration_file.cpp
@@ -29,6 +30,7 @@ add_executable(openiris_tests
   test_parallax.cpp
   test_past.cpp
   test_lookahead.cpp
+  test_step_timing.cpp
   test_playback.cpp
   test_sample_codec.cpp
   test_simulated_subject.cpp
@@ -106,7 +108,9 @@ endif()
 # The plugins' tests share the tests' own headers (rendered_support.hpp, rig_support.hpp).
 target_include_directories(openiris_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-  OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>")  # a test starts it again (test_plugins_on.cpp)
+  OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>"  # a test starts it again (test_plugins_on.cpp)
+  OPENIRIS_OUTPUTS_GEN="$<TARGET_FILE:openiris_outputs_gen>")  # the fixtures' output definition files go through it (test_fixtures.cpp)
+add_dependencies(openiris_tests openiris_outputs_gen)
 
 # The plugin kit (PLUGINS-SPEC 22.2): a plugin outside this build (tests/kit), built with the kit
 # and loaded. Not when the plugins are built in: there's no kit then.
@@ -147,6 +151,26 @@ if(Python3_Interpreter_FOUND)
     endif()
     set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS ${_label})
   endforeach()
+
+  # The other-eyes plugin's profiles are what make_profiles.py writes (#134): it runs into a scratch folder and the result is compared with the
+  # committed profiles. Nothing is written into the source tree; no engine is started.
+  add_test(NAME "other_eyes: make_profiles.py writes the committed profiles"
+           COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/plugins/other_eyes/tests/test_make_profiles.py)
+  set_tests_properties("other_eyes: make_profiles.py writes the committed profiles" PROPERTIES LABELS quick)
+
+  # The live channels' fixtures (tests/fixtures/channels, #138): what each release's engine sent over JSON-RPC, UDP and shared memory,
+  # replayed against an engine of this build (scripts/channel_fixtures.py). Each engine has its own home folder, ports and
+  # shared-memory name, so these run beside the other tests. The calibration transcript runs a calibration (about 12 s): full.
+  add_test(NAME "channels: a stable reply, notification, datagram and the shared memory keep what each release sent"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/channel_fixtures.py check
+                   --serve $<TARGET_FILE:openiris2-serve>)
+  set_tests_properties("channels: a stable reply, notification, datagram and the shared memory keep what each release sent"
+                       PROPERTIES TIMEOUT 300 LABELS quick)
+  add_test(NAME "channels: the replies of a calibration run keep what each release sent"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/channel_fixtures.py check --full
+                   --serve $<TARGET_FILE:openiris2-serve>)
+  set_tests_properties("channels: the replies of a calibration run keep what each release sent"
+                       PROPERTIES TIMEOUT 600 LABELS full)
 
   # The MATLAB client's tests (clients/matlab/test_*.m), against an engine of their own. Where MATLAB is not installed
   # the script says so and exits 77, which ctest reports as skipped: a test MATLAB did not run is never one it passed.

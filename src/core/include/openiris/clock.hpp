@@ -41,6 +41,7 @@ class ClockFit {
   void add(double time, double arrival) {
     if (!std::isfinite(time) || !std::isfinite(arrival)) return;
     std::lock_guard lock(m_);
+    if (fixed_) return;
     if (!points_.empty() && time < points_.back().time - 1.0) points_.clear();  // a source that started over, or a seek
     const double d = arrival - time;
     const double second = std::floor(time);
@@ -60,6 +61,16 @@ class ClockFit {
     std::lock_guard lock(m_);
     points_.clear();
     line_ = {};
+    fixed_ = false;
+  }
+
+  /// The set time is on the engine's clock already, from `offset` (D560: the cameras' clocks mapped onto it): the line is that
+  /// offset at the engine's own rate, exactly, and arrivals no longer move it. Until reset().
+  void fix(double offset) {
+    std::lock_guard lock(m_);
+    points_.clear();
+    line_ = {true, offset, 0.0};
+    fixed_ = true;
   }
 
   [[nodiscard]] Line line() const {
@@ -115,6 +126,106 @@ class ClockFit {
 
   mutable std::mutex m_;
   std::deque<Point> points_;
+  Line line_;
+  bool fixed_ = false;
+};
+
+/// One camera's clock mapped onto the engine's (D560, SPEC 9.5): a frame's time on the engine's clock from its own `hw_timestamp`,
+/// so it has the camera clock's precision (microseconds) at the engine's pace (the camera's crystal runs some parts per million
+/// off it). The line is fitted on clock latches when the camera gives them (its clock read at a known moment of the engine's: no
+/// transfer delay), else on the frames' earliest arrivals (ClockFit's lower envelope, which stays late by the shortest transfer).
+/// The mapping is a line made of pieces that meet: once a second it turns toward the newest fit, closing the gap over about
+/// kSlewSeconds and never faster than kMaxSlew, so a frame's time never jumps and never goes back. The engine's sync thread feeds
+/// and asks it; line() is safe from any thread.
+class CameraClockMap {
+ public:
+  /// The piece in use: the line through (`hw`, `host`) at `rate` (engine seconds per camera second), and what it was fitted on.
+  struct Line {
+    std::string method;  ///< "latch", "arrivals", or empty before the first frame
+    double hw = std::numeric_limits<double>::quiet_NaN();
+    double host = std::numeric_limits<double>::quiet_NaN();
+    double rate = std::numeric_limits<double>::quiet_NaN();
+  };
+
+  static constexpr double kUpdateSeconds = 1.0;  // how often the mapping turns toward the fit (camera seconds)
+  static constexpr double kSlewSeconds = 10.0;   // over how long it closes the gap to the fit
+  static constexpr double kMaxSlew = 1e-3;       // the most it turns to close it (1000 ppm: 1 ms a second)
+  static constexpr double kMaxGap = 0.25;        // a gap this large is not drift (a clock reset): start over from the fit
+  static constexpr double kLatchRoundTrip = 2e-3;  // a latch that took longer to ask is too uncertain to use
+
+  /// Forgets everything: another run.
+  void reset() {
+    arrivals_.reset();
+    latches_.reset();
+    have_ref_ = false;
+    have_piece_ = false;
+    std::lock_guard lock(m_);
+    line_ = {};
+  }
+  /// A frame the camera timed `hw` (its clock, s) reached the engine at `host` (now()'s clock).
+  void add_arrival(double hw, double host) {
+    if (!std::isfinite(hw) || !std::isfinite(host) || host <= 0) return;
+    if (!have_ref_) set_ref(hw);
+    arrivals_.add(hw - hw0_, host);
+  }
+  /// The camera's clock read `hw` between `host_before` and `host_after` (ClockLatch).
+  void add_latch(double hw, double host_before, double host_after) {
+    if (!std::isfinite(hw) || !(host_after >= host_before) || host_after - host_before > kLatchRoundTrip) return;
+    if (!have_ref_) set_ref(hw);
+    latches_.add(hw - hw0_, 0.5 * (host_before + host_after));
+  }
+  /// `hw` on the engine's clock (NaN before anything was added). Call with the frames' times in order.
+  double map(double hw) {
+    if (!have_ref_ || !std::isfinite(hw)) return std::numeric_limits<double>::quiet_NaN();
+    const double x = hw - hw0_;
+    const bool by_latch = latches_.line().known;
+    const ClockFit::Line l = (by_latch ? latches_ : arrivals_).line();
+    if (!l.known) return std::numeric_limits<double>::quiet_NaN();
+    const double target = x + l.offset + l.rate * x;
+    const double fit_rate = 1.0 + l.rate;
+    if (!have_piece_ || x < piece_x_ - kMaxGap) {
+      start_piece(x, target, fit_rate);
+    } else if (x >= next_update_) {
+      const double here = value(x);
+      const double gap = target - here;
+      if (std::abs(gap) > kMaxGap) {
+        start_piece(x, target, fit_rate);
+      } else {
+        start_piece(x, here, fit_rate + std::clamp(gap / kSlewSeconds, -kMaxSlew, kMaxSlew));
+      }
+    }
+    {
+      std::lock_guard lock(m_);
+      line_ = {by_latch ? "latch" : "arrivals", piece_x_ + hw0_, piece_host_, piece_rate_};
+    }
+    return value(x);
+  }
+  [[nodiscard]] Line line() const {
+    std::lock_guard lock(m_);
+    return line_;
+  }
+
+ private:
+  void set_ref(double hw) {
+    hw0_ = hw;
+    have_ref_ = true;
+  }
+  void start_piece(double x, double host, double rate) {
+    piece_x_ = x;
+    piece_host_ = host;
+    piece_rate_ = rate;
+    have_piece_ = true;
+    next_update_ = x + kUpdateSeconds;
+  }
+  [[nodiscard]] double value(double x) const { return piece_host_ + piece_rate_ * (x - piece_x_); }
+
+  ClockFit arrivals_;  // camera time from hw0_ against arrival
+  ClockFit latches_;   // camera time from hw0_ against the latch's moment
+  bool have_ref_ = false;
+  double hw0_ = 0;  // the first camera time seen: what x counts from, so the fits work on small numbers
+  bool have_piece_ = false;
+  double piece_x_ = 0, piece_host_ = 0, piece_rate_ = 1, next_update_ = 0;
+  mutable std::mutex m_;
   Line line_;
 };
 

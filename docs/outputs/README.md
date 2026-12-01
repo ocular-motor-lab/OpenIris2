@@ -49,16 +49,17 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) *(stable)* |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
-| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
-| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |
-| [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(draft)* |
-| [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
+| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw: the camera's, deg, clockwise as the subject sees): its one field *(stable)* |
+| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(stable)* |
+| [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(stable)* |
+| [`oi/head/position`](oi/head/position.json) | Head position | position (vector) *(stable)* |
 | [`oi/eye/angles`](oi/eye/angles.json) | Eye angles | h, v, t (Fick, deg), listing_torsion (deg): the eye in the head *(stable)* |
 | [`oi/eye/orientation`](oi/eye/orientation.json) | Eye orientation | quaternion: the eye in the head *(stable)* |
 | [`oi/eye/model_angles`](oi/eye/model_angles.json) | Eye model's own angles | h, v (Fick, deg): the eye model's gaze before its optional second stage, D547 *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm from the screen's center, x right, y up *(stable)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(stable)* |
+| [`oi/torsion/rings`](oi/torsion/rings.json) | Torsion's iris rings | inner, outer (polygons: the ring of iris `oi.torsion.iris` read), wedges (polygon) and wedge_size (vector): the 12 wedges the torsion was fitted from and their weights; this one method's, apart from the angle, D548 *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/eye/model`](oi/eye/model.json) | Eye model (model) | the eye in 3D, per eye: where it is in the head, its shape, how far the line of sight is from the pupil's axis, and the camera that sees it *(draft)* |
 | [`oi/head/model`](oi/head/model.json) | Head model (model) | where this subject's eyes are in the head, as a calibration found them, and where the head was then *(draft)* |
@@ -117,7 +118,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 
 | ID | Name | Produced by |
 |---|---|---|
-| [`oi/image/eye`](oi/image/eye.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
+| [`oi/image/eye`](oi/image/eye.json) | Eye image | a camera that sees an eye; or the core, from eye regions. One eye's luminance image, its depth what its source gives (8 bits from every source today, which is said and not promised, D548) *(stable)* |
 | [`oi/image/face`](oi/image/face.json) | Whole frame (face) | a camera that sees the face |
 | [`oi/image/scene`](oi/image/scene.json), [`oi/image/retina`](oi/image/retina.json) | Whole frame | a camera that sees the scene, the retina |
 | [`oi/image/color`](oi/image/color.json) | Color | a camera that gives color (video files, webcams), kept when a step reads it |
@@ -146,7 +147,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `name` | Display name, for people; can be reworded freely. |
 | `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image` (pixels for one frame, never in the sample: a camera's frame, an eye's image, its colors), `region` (where each eye's image is in a whole frame, for one frame). Every kind becomes a C++ type, declared, provided and connected alike (`oi::out::PupilCenter`, `oi::out::EyeModel`, `oi::out::ImageEye`, `oi::out::EyesRegions`: the ID after its library, in camel case); only measures have fields and a scope. The kind is said here and nowhere else: nothing reads it from the ID. |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
-| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
+| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids) or its frame (raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |

@@ -203,25 +203,21 @@ Json EyePopulation::to_json() const {
 
 namespace {
 constexpr int kDatabaseVersion = 2;
-/// The populations of one database file (`{"openiris2_eye_models": 1, "populations": [...]}`); false, saying why, when it isn't one.
-bool read_database(const std::filesystem::path& file, std::vector<EyePopulation>& out, std::string& why) {
-  try {
-    std::ifstream in(file);
-    const Json j = Json::parse(in);
-    if (!j.is_object() || j.value("openiris2_eye_models", 0) != kDatabaseVersion || !j.contains("populations") || !j["populations"].is_array()) {
-      why = "not an eye model database of this version (\"openiris2_eye_models\": " + std::to_string(kDatabaseVersion) +
-            " and a list of \"populations\"; version 2 has the pupil's offset behind the limbus's plane in place of the pupil's distance, and its "
-            "scale is the globe's radius, not half the axial length)";
-      return false;
-    }
-    for (const auto& entry : j["populations"]) out.push_back(EyePopulation::from_json(entry));
-    return true;
-  } catch (const std::exception& e) {
-    why = e.what();
-    return false;
-  }
-}
 }  // namespace
+
+std::vector<EyePopulation> read_eye_model_database(const std::filesystem::path& file) {
+  std::ifstream in(file);
+  if (!in) throw std::runtime_error("can't read " + file.string());
+  const Json j = Json::parse(in);
+  if (!j.is_object() || j.value("openiris2_eye_models", 0) != kDatabaseVersion || !j.contains("populations") || !j["populations"].is_array()) {
+    throw std::runtime_error("not an eye model database of this version (\"openiris2_eye_models\": " + std::to_string(kDatabaseVersion) +
+                             " and a list of \"populations\"; version 2 has the pupil's offset behind the limbus's plane in place of the pupil's "
+                             "distance, and its scale is the globe's radius, not half the axial length)");
+  }
+  std::vector<EyePopulation> out;
+  for (const auto& entry : j["populations"]) out.push_back(EyePopulation::from_json(entry));
+  return out;
+}
 
 EyePopulations::EyePopulations() {
   namespace fs = std::filesystem;
@@ -237,9 +233,10 @@ EyePopulations::EyePopulations() {
     std::sort(files.begin(), files.end());
     for (const fs::path& file : files) {
       std::vector<EyePopulation> found;
-      std::string why;
-      if (!read_database(file, found, why)) {
-        log_warning("populations", file.string() + " is left out: " + why);
+      try {
+        found = read_eye_model_database(file);
+      } catch (const std::exception& e) {
+        log_warning("populations", file.string() + " is left out: " + e.what());
         continue;
       }
       for (auto& p : found) {

@@ -1,0 +1,2 @@
+# The fixtures of a release are kept byte for byte (tests/fixtures/README.md): no line-ending or other conversion, whatever a checkout's settings say.
+tests/fixtures/** -text

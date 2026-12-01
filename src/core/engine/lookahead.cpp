@@ -3,11 +3,16 @@
 #include <algorithm>
 #include <cmath>
 
+#include "openiris/clock.hpp"
+
 namespace oi {
 
 void Lookaheads::configure(std::vector<AheadStep> steps, std::size_t capacity, double period) {
   steps_ = std::move(steps);
   next_.assign(steps_.size(), 0);
+  std::size_t views = 1;
+  for (const auto& s : steps_) views = std::max(views, s.views.size());
+  timing_.assign(views, kNaN);
   ring_.reserve(steps_.empty() ? 0 : std::max<std::size_t>(capacity, 2));
   period_ = period;
   seq_.store(0, std::memory_order_relaxed);
@@ -131,6 +136,7 @@ void Lookaheads::run(AheadStep& step, std::size_t place, bool ended, const Setti
   const SampleLayout& layout = b.layout();
   const double now = b.info.time;
   const int views = std::min(layout.view_count(), static_cast<int>(step.views.size()));
+  if (step.timing) std::fill(timing_.begin(), timing_.end(), kNaN);
   for (int v = 0; v < views; ++v) {
     Stage* stage = step.views[static_cast<std::size_t>(v)];
     if (!stage) continue;
@@ -145,8 +151,11 @@ void Lookaheads::run(AheadStep& step, std::size_t place, bool ended, const Setti
     context.period = period_;
     context.past = step.past > 0 ? Past(&ring_, step.past, now, period_, place + 1) : Past{};
     context.ahead = Ahead(&ring_, step.lookahead, now, period_, place, ended);
+    const double began = step.timing ? oi::now() : 0.0;
     stage->process(context);
+    if (step.timing) timing_[static_cast<std::size_t>(v)] = oi::now() - began;
   }
+  if (step.timing) step.timing->push(oi::now(), timing_.data());
   b.mark_ahead_done(step.ahead);
 }
 

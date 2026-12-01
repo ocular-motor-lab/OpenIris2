@@ -1,0 +1,2708 @@
+{
+  "analysis": [
+    {
+      "inputs": {
+        "oi/gaze/conjugate_angles": "oi.gaze.eye_model"
+      },
+      "step": "events.saccades.velocity"
+    },
+    {
+      "inputs": {
+        "oi/pupil/center": "oi.pupil.centroid"
+      },
+      "step": "events.blinks.status"
+    }
+  ],
+  "calibration_record": {
+    "file": "session_calibration.json",
+    "sha256": "79f134ff6860d29a7b9f19a5afe7feb43752c834793fa9bf69672e2a7f77489b"
+  },
+  "column_names": "eye, output ID without oi/, field path; a field named like its facet or family left out; list items from 1 (PLUGINS-SPEC 3.10)",
+  "columns": [
+    {
+      "description": "The frame set's number, from 0 at the recording's first set: the camera frames whose `set` in `_frames.tsv` is `frame_number` are its frames. A set the live path skipped, or the recorder dropped, leaves a gap.",
+      "name": "frame_number",
+      "signs": "none",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "The set's time, in seconds from the source's first set: the mean of its frames' `time` in `_frames.tsv`. Live cameras with clocks of their own have them mapped onto the engine's (the sidecar's source.cameras[].clock_map), so it runs at the computer's pace with the cameras' precision; other cameras give their own time less its value at the first set (source.cameras[].hw_timestamp_zero). The real time of the measurement; the sidecar's time_zero is the time of day at 0.",
+      "name": "time",
+      "signs": "none",
+      "units": "s"
+    },
+    {
+      "decimals": 6,
+      "description": "From the frames' arrival to the sample being published.",
+      "name": "latency",
+      "signs": "none",
+      "units": "s"
+    },
+    {
+      "description": "Approximate pupil center: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_approx_center_status",
+      "output": "oi/pupil_approx/center",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil center: Approximate center (x)",
+      "eye": "left",
+      "field": "center.x",
+      "name": "left_pupil_approx_center_x",
+      "output": "oi/pupil_approx/center",
+      "signs": "+ right",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil center: Approximate center (y)",
+      "eye": "left",
+      "field": "center.y",
+      "name": "left_pupil_approx_center_y",
+      "output": "oi/pupil_approx/center",
+      "signs": "+ down",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "description": "Approximate pupil center: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_approx_center_status",
+      "output": "oi/pupil_approx/center",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil center: Approximate center (x)",
+      "eye": "right",
+      "field": "center.x",
+      "name": "right_pupil_approx_center_x",
+      "output": "oi/pupil_approx/center",
+      "signs": "+ right",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil center: Approximate center (y)",
+      "eye": "right",
+      "field": "center.y",
+      "name": "right_pupil_approx_center_y",
+      "output": "oi/pupil_approx/center",
+      "signs": "+ down",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "description": "Approximate pupil size: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_approx_size_status",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": ""
+    },
+    {
+      "decimals": 2,
+      "description": "Approximate pupil size: Approximate area, px²",
+      "eye": "left",
+      "field": "area",
+      "name": "left_pupil_approx_size_area",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": "px²"
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil size: Approximate diameter, px",
+      "eye": "left",
+      "field": "diameter",
+      "name": "left_pupil_approx_size_diameter",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "description": "Approximate pupil size: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_approx_size_status",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": ""
+    },
+    {
+      "decimals": 2,
+      "description": "Approximate pupil size: Approximate area, px²",
+      "eye": "right",
+      "field": "area",
+      "name": "right_pupil_approx_size_area",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": "px²"
+    },
+    {
+      "decimals": 4,
+      "description": "Approximate pupil size: Approximate diameter, px",
+      "eye": "right",
+      "field": "diameter",
+      "name": "right_pupil_approx_size_diameter",
+      "output": "oi/pupil_approx/size",
+      "signs": "none",
+      "step": "oi.pupil_approx.blob",
+      "units": "px"
+    },
+    {
+      "description": "Glints: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_glints_status",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (x), item 1",
+      "eye": "left",
+      "field": "glints[0].position.x",
+      "name": "left_glints_1_position_x",
+      "output": "oi/glints",
+      "signs": "+ right",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (y), item 1",
+      "eye": "left",
+      "field": "glints[0].position.y",
+      "name": "left_glints_1_position_y",
+      "output": "oi/glints",
+      "signs": "+ down",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 2,
+      "description": "Glints: Size, item 1, px²",
+      "eye": "left",
+      "field": "glints[0].size",
+      "name": "left_glints_1_size",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": "px²"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (x), item 2",
+      "eye": "left",
+      "field": "glints[1].position.x",
+      "name": "left_glints_2_position_x",
+      "output": "oi/glints",
+      "signs": "+ right",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (y), item 2",
+      "eye": "left",
+      "field": "glints[1].position.y",
+      "name": "left_glints_2_position_y",
+      "output": "oi/glints",
+      "signs": "+ down",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 2,
+      "description": "Glints: Size, item 2, px²",
+      "eye": "left",
+      "field": "glints[1].size",
+      "name": "left_glints_2_size",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": "px²"
+    },
+    {
+      "description": "Glints: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_glints_status",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (x), item 1",
+      "eye": "right",
+      "field": "glints[0].position.x",
+      "name": "right_glints_1_position_x",
+      "output": "oi/glints",
+      "signs": "+ right",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (y), item 1",
+      "eye": "right",
+      "field": "glints[0].position.y",
+      "name": "right_glints_1_position_y",
+      "output": "oi/glints",
+      "signs": "+ down",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 2,
+      "description": "Glints: Size, item 1, px²",
+      "eye": "right",
+      "field": "glints[0].size",
+      "name": "right_glints_1_size",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": "px²"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (x), item 2",
+      "eye": "right",
+      "field": "glints[1].position.x",
+      "name": "right_glints_2_position_x",
+      "output": "oi/glints",
+      "signs": "+ right",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Glints: Position (y), item 2",
+      "eye": "right",
+      "field": "glints[1].position.y",
+      "name": "right_glints_2_position_y",
+      "output": "oi/glints",
+      "signs": "+ down",
+      "step": "oi.glints.blob",
+      "units": "px"
+    },
+    {
+      "decimals": 2,
+      "description": "Glints: Size, item 2, px²",
+      "eye": "right",
+      "field": "glints[1].size",
+      "name": "right_glints_2_size",
+      "output": "oi/glints",
+      "signs": "none",
+      "step": "oi.glints.blob",
+      "units": "px²"
+    },
+    {
+      "description": "Pupil center: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_center_status",
+      "output": "oi/pupil/center",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Pupil center: quality. The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
+      "eye": "left",
+      "field": "quality",
+      "name": "left_pupil_center_quality",
+      "output": "oi/pupil/center",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil center: Pupil center (x)",
+      "eye": "left",
+      "field": "center.x",
+      "name": "left_pupil_center_x",
+      "output": "oi/pupil/center",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil center: Pupil center (y)",
+      "eye": "left",
+      "field": "center.y",
+      "name": "left_pupil_center_y",
+      "output": "oi/pupil/center",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil center: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_center_status",
+      "output": "oi/pupil/center",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Pupil center: quality. The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
+      "eye": "right",
+      "field": "quality",
+      "name": "right_pupil_center_quality",
+      "output": "oi/pupil/center",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil center: Pupil center (x)",
+      "eye": "right",
+      "field": "center.x",
+      "name": "right_pupil_center_x",
+      "output": "oi/pupil/center",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil center: Pupil center (y)",
+      "eye": "right",
+      "field": "center.y",
+      "name": "right_pupil_center_y",
+      "output": "oi/pupil/center",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil size: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_size_status",
+      "output": "oi/pupil/size",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 2,
+      "description": "Pupil size: Pupil area, px²",
+      "eye": "left",
+      "field": "area",
+      "name": "left_pupil_size_area",
+      "output": "oi/pupil/size",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px²"
+    },
+    {
+      "description": "Pupil size: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_size_status",
+      "output": "oi/pupil/size",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 2,
+      "description": "Pupil size: Pupil area, px²",
+      "eye": "right",
+      "field": "area",
+      "name": "right_pupil_size_area",
+      "output": "oi/pupil/size",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px²"
+    },
+    {
+      "description": "Pupil ellipse: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_ellipse_status",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (x)",
+      "eye": "left",
+      "field": "ellipse.center.x",
+      "name": "left_pupil_ellipse_center_x",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (y)",
+      "eye": "left",
+      "field": "ellipse.center.y",
+      "name": "left_pupil_ellipse_center_y",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (major)",
+      "eye": "left",
+      "field": "ellipse.major",
+      "name": "left_pupil_ellipse_major",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (minor)",
+      "eye": "left",
+      "field": "ellipse.minor",
+      "name": "left_pupil_ellipse_minor",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (angle)",
+      "eye": "left",
+      "field": "ellipse.angle",
+      "name": "left_pupil_ellipse_angle",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ clockwise",
+      "step": "oi.pupil.centroid",
+      "units": "deg"
+    },
+    {
+      "description": "Pupil ellipse: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_ellipse_status",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (x)",
+      "eye": "right",
+      "field": "ellipse.center.x",
+      "name": "right_pupil_ellipse_center_x",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (y)",
+      "eye": "right",
+      "field": "ellipse.center.y",
+      "name": "right_pupil_ellipse_center_y",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (major)",
+      "eye": "right",
+      "field": "ellipse.major",
+      "name": "right_pupil_ellipse_major",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (minor)",
+      "eye": "right",
+      "field": "ellipse.minor",
+      "name": "right_pupil_ellipse_minor",
+      "output": "oi/pupil/ellipse",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil ellipse: Pupil ellipse (angle)",
+      "eye": "right",
+      "field": "ellipse.angle",
+      "name": "right_pupil_ellipse_angle",
+      "output": "oi/pupil/ellipse",
+      "signs": "+ clockwise",
+      "step": "oi.pupil.centroid",
+      "units": "deg"
+    },
+    {
+      "description": "Pupil contour: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_contour_status",
+      "output": "oi/pupil/contour",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "description": "Pupil contour: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_contour_status",
+      "output": "oi/pupil/contour",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "description": "Pupil shape: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_pupil_shape_status",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Pupil shape: quality. The fraction of the pupil's edge that was seen, 0 to 1: the rest is filled by the fit.",
+      "eye": "left",
+      "field": "quality",
+      "name": "left_pupil_shape_quality",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Shape center (x)",
+      "eye": "left",
+      "field": "center.x",
+      "name": "left_pupil_shape_center_x",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Shape center (y)",
+      "eye": "left",
+      "field": "center.y",
+      "name": "left_pupil_shape_center_y",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Mean radius, px",
+      "eye": "left",
+      "field": "radius",
+      "name": "left_pupil_shape_radius",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil shape: Cosine terms (count)",
+      "eye": "left",
+      "field": "cosines.count",
+      "name": "left_pupil_shape_cosines_count",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 1, px",
+      "eye": "left",
+      "field": "cosines[0]",
+      "name": "left_pupil_shape_cosines_1",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 2, px",
+      "eye": "left",
+      "field": "cosines[1]",
+      "name": "left_pupil_shape_cosines_2",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 3, px",
+      "eye": "left",
+      "field": "cosines[2]",
+      "name": "left_pupil_shape_cosines_3",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil shape: Sine terms (count)",
+      "eye": "left",
+      "field": "sines.count",
+      "name": "left_pupil_shape_sines_count",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 1, px",
+      "eye": "left",
+      "field": "sines[0]",
+      "name": "left_pupil_shape_sines_1",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 2, px",
+      "eye": "left",
+      "field": "sines[1]",
+      "name": "left_pupil_shape_sines_2",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 3, px",
+      "eye": "left",
+      "field": "sines[2]",
+      "name": "left_pupil_shape_sines_3",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Longest gap, deg",
+      "eye": "left",
+      "field": "gap",
+      "name": "left_pupil_shape_gap",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "deg"
+    },
+    {
+      "description": "Pupil shape: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_pupil_shape_status",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Pupil shape: quality. The fraction of the pupil's edge that was seen, 0 to 1: the rest is filled by the fit.",
+      "eye": "right",
+      "field": "quality",
+      "name": "right_pupil_shape_quality",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Shape center (x)",
+      "eye": "right",
+      "field": "center.x",
+      "name": "right_pupil_shape_center_x",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Shape center (y)",
+      "eye": "right",
+      "field": "center.y",
+      "name": "right_pupil_shape_center_y",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Mean radius, px",
+      "eye": "right",
+      "field": "radius",
+      "name": "right_pupil_shape_radius",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil shape: Cosine terms (count)",
+      "eye": "right",
+      "field": "cosines.count",
+      "name": "right_pupil_shape_cosines_count",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 1, px",
+      "eye": "right",
+      "field": "cosines[0]",
+      "name": "right_pupil_shape_cosines_1",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 2, px",
+      "eye": "right",
+      "field": "cosines[1]",
+      "name": "right_pupil_shape_cosines_2",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Cosine terms, value 3, px",
+      "eye": "right",
+      "field": "cosines[2]",
+      "name": "right_pupil_shape_cosines_3",
+      "output": "oi/pupil/shape",
+      "signs": "+ right",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "description": "Pupil shape: Sine terms (count)",
+      "eye": "right",
+      "field": "sines.count",
+      "name": "right_pupil_shape_sines_count",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 1, px",
+      "eye": "right",
+      "field": "sines[0]",
+      "name": "right_pupil_shape_sines_1",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 2, px",
+      "eye": "right",
+      "field": "sines[1]",
+      "name": "right_pupil_shape_sines_2",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Sine terms, value 3, px",
+      "eye": "right",
+      "field": "sines[2]",
+      "name": "right_pupil_shape_sines_3",
+      "output": "oi/pupil/shape",
+      "signs": "+ down",
+      "step": "oi.pupil.centroid",
+      "units": "px"
+    },
+    {
+      "decimals": 4,
+      "description": "Pupil shape: Longest gap, deg",
+      "eye": "right",
+      "field": "gap",
+      "name": "right_pupil_shape_gap",
+      "output": "oi/pupil/shape",
+      "signs": "none",
+      "step": "oi.pupil.centroid",
+      "units": "deg"
+    },
+    {
+      "description": "Eye angles: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_eye_angles_status",
+      "output": "oi/eye/angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye horizontal, deg",
+      "eye": "left",
+      "field": "h",
+      "name": "left_eye_angles_h",
+      "output": "oi/eye/angles",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye vertical, deg",
+      "eye": "left",
+      "field": "v",
+      "name": "left_eye_angles_v",
+      "output": "oi/eye/angles",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye torsion, deg",
+      "eye": "left",
+      "field": "t",
+      "name": "left_eye_angles_t",
+      "output": "oi/eye/angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Listing torsion, deg",
+      "eye": "left",
+      "field": "listing_torsion",
+      "name": "left_eye_angles_listing_torsion",
+      "output": "oi/eye/angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Eye angles: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_eye_angles_status",
+      "output": "oi/eye/angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye horizontal, deg",
+      "eye": "right",
+      "field": "h",
+      "name": "right_eye_angles_h",
+      "output": "oi/eye/angles",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye vertical, deg",
+      "eye": "right",
+      "field": "v",
+      "name": "right_eye_angles_v",
+      "output": "oi/eye/angles",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Eye torsion, deg",
+      "eye": "right",
+      "field": "t",
+      "name": "right_eye_angles_t",
+      "output": "oi/eye/angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye angles: Listing torsion, deg",
+      "eye": "right",
+      "field": "listing_torsion",
+      "name": "right_eye_angles_listing_torsion",
+      "output": "oi/eye/angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Eye model's own angles: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_eye_model_angles_status",
+      "output": "oi/eye/model_angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Eye model's own angles: Model horizontal, deg",
+      "eye": "left",
+      "field": "h",
+      "name": "left_eye_model_angles_h",
+      "output": "oi/eye/model_angles",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye model's own angles: Model vertical, deg",
+      "eye": "left",
+      "field": "v",
+      "name": "left_eye_model_angles_v",
+      "output": "oi/eye/model_angles",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Eye model's own angles: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_eye_model_angles_status",
+      "output": "oi/eye/model_angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Eye model's own angles: Model horizontal, deg",
+      "eye": "right",
+      "field": "h",
+      "name": "right_eye_model_angles_h",
+      "output": "oi/eye/model_angles",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Eye model's own angles: Model vertical, deg",
+      "eye": "right",
+      "field": "v",
+      "name": "right_eye_model_angles_v",
+      "output": "oi/eye/model_angles",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Eye orientation: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_eye_orientation_status",
+      "output": "oi/eye/orientation",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (w)",
+      "eye": "left",
+      "field": "quaternion.w",
+      "name": "left_eye_orientation_quaternion_w",
+      "output": "oi/eye/orientation",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (x)",
+      "eye": "left",
+      "field": "quaternion.x",
+      "name": "left_eye_orientation_quaternion_x",
+      "output": "oi/eye/orientation",
+      "signs": "+ clockwise (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (y)",
+      "eye": "left",
+      "field": "quaternion.y",
+      "name": "left_eye_orientation_quaternion_y",
+      "output": "oi/eye/orientation",
+      "signs": "+ up (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (z)",
+      "eye": "left",
+      "field": "quaternion.z",
+      "name": "left_eye_orientation_quaternion_z",
+      "output": "oi/eye/orientation",
+      "signs": "+ right (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "description": "Eye orientation: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_eye_orientation_status",
+      "output": "oi/eye/orientation",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (w)",
+      "eye": "right",
+      "field": "quaternion.w",
+      "name": "right_eye_orientation_quaternion_w",
+      "output": "oi/eye/orientation",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (x)",
+      "eye": "right",
+      "field": "quaternion.x",
+      "name": "right_eye_orientation_quaternion_x",
+      "output": "oi/eye/orientation",
+      "signs": "+ clockwise (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (y)",
+      "eye": "right",
+      "field": "quaternion.y",
+      "name": "right_eye_orientation_quaternion_y",
+      "output": "oi/eye/orientation",
+      "signs": "+ up (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 6,
+      "description": "Eye orientation: Eye orientation (z)",
+      "eye": "right",
+      "field": "quaternion.z",
+      "name": "right_eye_orientation_quaternion_z",
+      "output": "oi/eye/orientation",
+      "signs": "+ right (w > 0)",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "description": "Gaze on the screen: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "left",
+      "field": "status",
+      "name": "left_gaze_screen_point_status",
+      "output": "oi/gaze/screen_point",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Gaze on the screen: Gaze on the screen (x)",
+      "eye": "left",
+      "field": "point.x",
+      "name": "left_gaze_screen_point_point_x",
+      "output": "oi/gaze/screen_point",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    },
+    {
+      "decimals": 3,
+      "description": "Gaze on the screen: Gaze on the screen (y)",
+      "eye": "left",
+      "field": "point.y",
+      "name": "left_gaze_screen_point_point_y",
+      "output": "oi/gaze/screen_point",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    },
+    {
+      "description": "Gaze on the screen: status (good, no_pupil, blink, not_tracked…)",
+      "eye": "right",
+      "field": "status",
+      "name": "right_gaze_screen_point_status",
+      "output": "oi/gaze/screen_point",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Gaze on the screen: Gaze on the screen (x)",
+      "eye": "right",
+      "field": "point.x",
+      "name": "right_gaze_screen_point_point_x",
+      "output": "oi/gaze/screen_point",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    },
+    {
+      "decimals": 3,
+      "description": "Gaze on the screen: Gaze on the screen (y)",
+      "eye": "right",
+      "field": "point.y",
+      "name": "right_gaze_screen_point_point_y",
+      "output": "oi/gaze/screen_point",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    },
+    {
+      "description": "Conjugate angles: status (good, no_pupil, blink, not_tracked…)",
+      "field": "status",
+      "name": "gaze_conjugate_angles_status",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Conjugate angles: quality. 1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
+      "field": "quality",
+      "name": "gaze_conjugate_angles_quality",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Conjugate angles: Conjugate horizontal, deg",
+      "field": "h",
+      "name": "gaze_conjugate_angles_h",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Conjugate angles: Conjugate vertical, deg",
+      "field": "v",
+      "name": "gaze_conjugate_angles_v",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Conjugate angles: Conjugate torsion, deg",
+      "field": "t",
+      "name": "gaze_conjugate_angles_t",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Conjugate angles: Conjugate Listing torsion, deg",
+      "field": "listing_torsion",
+      "name": "gaze_conjugate_angles_listing_torsion",
+      "output": "oi/gaze/conjugate_angles",
+      "signs": "+ clockwise",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Vergence: status (good, no_pupil, blink, not_tracked…)",
+      "field": "status",
+      "name": "gaze_vergence_status",
+      "output": "oi/gaze/vergence",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 4,
+      "description": "Vergence: Horizontal vergence, deg",
+      "field": "h",
+      "name": "gaze_vergence_h",
+      "output": "oi/gaze/vergence",
+      "signs": "+ converge",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Vergence: Vertical vergence, deg",
+      "field": "v",
+      "name": "gaze_vergence_v",
+      "output": "oi/gaze/vergence",
+      "signs": "+ left higher",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Vergence: Torsional vergence, deg",
+      "field": "t",
+      "name": "gaze_vergence_t",
+      "output": "oi/gaze/vergence",
+      "signs": "+ incyclovergence",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "decimals": 4,
+      "description": "Vergence: Listing vergence, deg",
+      "field": "listing_torsion",
+      "name": "gaze_vergence_listing_torsion",
+      "output": "oi/gaze/vergence",
+      "signs": "+ incyclovergence",
+      "step": "oi.gaze.eye_model",
+      "units": "deg"
+    },
+    {
+      "description": "Conjugate gaze on the screen: status (good, no_pupil, blink, not_tracked…)",
+      "field": "status",
+      "name": "gaze_conjugate_screen_point_status",
+      "output": "oi/gaze/conjugate_screen_point",
+      "signs": "none",
+      "step": "oi.gaze.eye_model",
+      "units": ""
+    },
+    {
+      "decimals": 3,
+      "description": "Conjugate gaze on the screen: Conjugate gaze on the screen (x)",
+      "field": "point.x",
+      "name": "gaze_conjugate_screen_point_point_x",
+      "output": "oi/gaze/conjugate_screen_point",
+      "signs": "+ right",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    },
+    {
+      "decimals": 3,
+      "description": "Conjugate gaze on the screen: Conjugate gaze on the screen (y)",
+      "field": "point.y",
+      "name": "gaze_conjugate_screen_point_point_y",
+      "output": "oi/gaze/conjugate_screen_point",
+      "signs": "+ up",
+      "step": "oi.gaze.eye_model",
+      "units": "mm"
+    }
+  ],
+  "conventions": {
+    "angles_in_image": "degrees from +x toward +y (clockwise as displayed)",
+    "clocks": "host_time: the engine's own clock, in seconds since the program started (not since the recording began, not the time of day): the time of day is host_time_zero plus host_time. hw_timestamp: each camera's own clock, in seconds; source.cameras[].clock says what it measures. frame_number: the camera's own count of its frames (a hardware counter where it has one); source_position: where the frame is in the file that plays, -1 live",
+    "euler_angles": "the plain conversion of the quaternion, about z, then y, then x (intrinsic ZYX), degrees: the right-hand rule is the subject's: yaw and horizontal + rightward, pitch and vertical + upward, roll and torsion + clockwise (right ear down)",
+    "head_frame": "right-handed; x forward, y to the subject's right, z down; mm",
+    "image_coordinates": "pixels of the frame the pipeline saw, which is the camera's turned clockwise by source.cameras[].rotation and then flipped left to right when its mirror is true (undo both to get to the sensor); x right, y down; the top-left pixel's center is (0, 0), so integers are pixel centers (OpenCV)",
+    "missing_values": "NaN",
+    "quaternion_order": "w, x, y, z (w first), in the head frame",
+    "radial_shape": "pupil radius r(theta) at N equally spaced angles from the area centroid, theta from +x toward +y; NaN where the edge wasn't seen",
+    "units_and_signs": "each column's units and signs are in columns[]: signs is \"+ <the direction the value grows toward>\" (+ right, + up, + clockwise as the subject sees, + clockwise as displayed for an angle in an image) or \"none\" (a size, a count, a time, no direction)"
+  },
+  "files": {
+    "events": "session_events.tsv",
+    "frames": "session_frames.tsv",
+    "log": "session_log.jsonl",
+    "raw_video_format": "Uncompressed 8-bit gray AVI (.avi, OpenDML): one file per camera, lossless; frame i of a camera's video is that camera's i-th row in _frames.tsv, see docs/file-formats.md",
+    "samples": "session_samples.tsv"
+  },
+  "finished": "2026-12-01T00:31:45.677-08:00",
+  "host_time_zero": "2026-12-01T00:31:35.894-08:00",
+  "model_files": [],
+  "openiris2_recording": 1,
+  "outputs": [
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil_approx/center\",\n  \"name\": \"Approximate pupil center\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"proposed\",\n  \"user\": \"A rough first estimate of where the pupil is, used by the stages that follow.\",\n  \"developer\": \"Coarse center from the first pupil pass (oi.pupil_approx.blob), image coordinates. Later stages use it to limit their search; it is not the measured pupil position. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).\",\n  \"fields\": [\n    {\n      \"id\": \"center\",\n      \"name\": \"Approximate center\",\n      \"type\": \"point\",\n      \"units\": \"px\",\n      \"signs\": {\n        \"x\": \"+ right\",\n        \"y\": \"+ down\"\n      },\n      \"help\": \"Image coordinates; pixel centers are at integers (SPEC 9.1).\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "center",
+          "name": "Approximate center",
+          "offset": 0,
+          "signs": {
+            "x": "+ right",
+            "y": "+ down"
+          },
+          "type": "point",
+          "units": "px"
+        }
+      ],
+      "hash": "43da891780d4ebff",
+      "id": "oi/pupil_approx/center",
+      "name": "Approximate pupil center",
+      "quality": "",
+      "scope": "view",
+      "size": 16
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil_approx/size\",\n  \"name\": \"Approximate pupil size\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"proposed\",\n  \"user\": \"A rough size of the pupil, from the first quick look.\",\n  \"developer\": \"Area and equivalent diameter from the first pupil pass (oi.pupil_approx.blob), like oi/pupil/size but coarse. Later stages use it to size their search (the glints' search radius); it is not the measured pupil size.\",\n  \"fields\": [\n    {\n      \"id\": \"area\",\n      \"name\": \"Approximate area\",\n      \"type\": \"number\",\n      \"units\": \"px²\",\n      \"signs\": \"none\"\n    },\n    {\n      \"id\": \"diameter\",\n      \"name\": \"Approximate diameter\",\n      \"type\": \"number\",\n      \"units\": \"px\",\n      \"signs\": \"none\",\n      \"help\": \"Diameter of a circle with the same area.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "area",
+          "name": "Approximate area",
+          "offset": 0,
+          "signs": {
+            "": "none"
+          },
+          "type": "number",
+          "units": "px²"
+        },
+        {
+          "capacity": 1,
+          "id": "diameter",
+          "name": "Approximate diameter",
+          "offset": 8,
+          "signs": {
+            "": "none"
+          },
+          "type": "number",
+          "units": "px"
+        }
+      ],
+      "hash": "7287f4dde4abc56b",
+      "id": "oi/pupil_approx/size",
+      "name": "Approximate pupil size",
+      "quality": "",
+      "scope": "view",
+      "size": 16
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/glints\",\n  \"name\": \"Glints\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"stable\",\n  \"user\": \"The bright reflections of the lights on the eye.\",\n  \"developer\": \"Reflections found in the image: position and size. They are all the cornea's reflections of the lights (P1, SPEC 10.3); the dim ones inside the pupil are `dpi/p4`'s. **An eye has a glint for each light of the rig that reaches it**, and no other: a light reaches an eye when the eye is within its beam, the angle about its axis where its intensity is half (`rig.lights`: its axis and beam; the eye where the rig expects it, the center of the typical head's eye, SPEC 9.2). A light that does not reach the eye is neither looked for nor recorded, and the number of glints is that number of lights, however many (the rig has at most 32). **Slot k is light k** when the eye model's arrangement is laid on the bright spots (oi.glints.blob with search = model, PLUGINS-SPEC 8.5.3): the lights' glints are found together, and a light whose glint isn't found leaves its slot NaN (the slots are not packed). The columns keep the light's own number, counted from 1 as the rig's lights are: the first column of an eye is the first light that reaches it, which may be light 3. Where the model cannot place the lights in a frame, or none of the arrangement fits a bright spot, the bright spots by nearness to the pupil stand in the columns of that frame, from the first, one for each light that reaches the eye, and claim no light. **With no light known** (a blob search around the pupil, no eye model, or a rig with no light that reaches the eye) the slots are the bright spots by nearness to the pupil, the nearest first, as many as the step's `max_count` says, and carry no light number: the columns are numbered 1, 2, 3 by that order. Which of the two a recording has is its glint step's `search` setting (in the sidecar's settings). The pattern's center, which a step that wants one point reads (`glints_center`, glint_pattern.hpp), is the mean of the glints' positions: the lights', or, with one glint (one light that reaches the eye, or `max_count` 1, as DPI sets it), that glint's. With one light it is that one reflection's center. **Position** is in pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0). **Size** is the area of the reflection in px² of the sensor's frame after that rotation and flip (the same unit and meaning as `oi/pupil/size`'s `area`): the area of the ellipse with the same second moments as the reflection's light above the glint threshold, π/4 times its major axis times its minor (a uniform disk's own area), so a disk of diameter d is π/4 d². It is measured in the pixels of the frame itself. A step that measures a resampled image (every pixel of it n original pixels wide) multiplies the area it measured by n², so the number is always in original pixels, whatever resolution the glint was measured at.\",\n  \"fields\": [\n    {\n      \"id\": \"glints\",\n      \"name\": \"Glints\",\n      \"type\": \"list\",\n      \"help\": \"One item for each light of the rig that reaches the eye; unused entries are NaN. With the lights known, item k is light k (see the definition); with none known, the glints by nearness to the pupil, as many as the step's max_count.\",\n      \"max\": {\n        \"setting\": \"max_count\",\n        \"default\": 2,\n        \"capacity\": \"lights\"\n      },\n      \"by_light\": {\n        \"setting\": \"search\",\n        \"value\": \"model\"\n      },\n      \"item\": [\n        {\n          \"id\": \"position\",\n          \"name\": \"Position\",\n          \"type\": \"point\",\n          \"units\": \"px\",\n          \"signs\": {\n            \"x\": \"+ right\",\n            \"y\": \"+ down\"\n          }\n        },\n        {\n          \"id\": \"size\",\n          \"name\": \"Size\",\n          \"type\": \"number\",\n          \"units\": \"px²\",\n          \"signs\": \"none\",\n          \"help\": \"Area of the reflection, in px² of the sensor's frame (after the camera's rotation and flip): π/4 × major × minor of the ellipse with the reflection's second moments. Measured in a resampled image, multiplied by the square of the resampling factor (original pixels per measured pixel).\"\n        }\n      ]\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "by_light": {
+            "setting": "search",
+            "value": "model"
+          },
+          "capacity": 32,
+          "count_offset": 0,
+          "data_offset": 8,
+          "id": "glints",
+          "item_size": 24,
+          "items": [
+            {
+              "capacity": 1,
+              "id": "position",
+              "name": "Position",
+              "offset": 0,
+              "signs": {
+                "x": "+ right",
+                "y": "+ down"
+              },
+              "type": "point",
+              "units": "px"
+            },
+            {
+              "capacity": 1,
+              "id": "size",
+              "name": "Size",
+              "offset": 16,
+              "signs": {
+                "": "none"
+              },
+              "type": "number",
+              "units": "px²"
+            }
+          ],
+          "name": "Glints",
+          "offset": 0,
+          "size_default": 2,
+          "size_setting": "max_count",
+          "type": "list",
+          "units": ""
+        }
+      ],
+      "hash": "833e95449ce4feb2",
+      "id": "oi/glints",
+      "name": "Glints",
+      "quality": "",
+      "scope": "view",
+      "size": 776
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil/center\",\n  \"name\": \"Pupil center\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"stable\",\n  \"user\": \"Where the center of the pupil is in the image.\",\n  \"developer\": \"Area centroid of the pupil region, defined for any shape (SPEC 10.2), image coordinates (SPEC 9.1). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).\",\n  \"quality\": \"The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.\",\n  \"fields\": [\n    {\n      \"id\": \"center\",\n      \"name\": \"Pupil center\",\n      \"type\": \"point\",\n      \"units\": \"px\",\n      \"signs\": {\n        \"x\": \"+ right\",\n        \"y\": \"+ down\"\n      }\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "center",
+          "name": "Pupil center",
+          "offset": 0,
+          "signs": {
+            "x": "+ right",
+            "y": "+ down"
+          },
+          "type": "point",
+          "units": "px"
+        }
+      ],
+      "hash": "2d36421b2782956f",
+      "id": "oi/pupil/center",
+      "name": "Pupil center",
+      "quality": "The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
+      "scope": "view",
+      "size": 16
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil/size\",\n  \"name\": \"Pupil size\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"stable\",\n  \"user\": \"How big the pupil is: the area it covers in the image.\",\n  \"developer\": \"Area of the pupil region (SPEC 10.2), in px² of the original image: a step that measures a resampled image gives the area in the original's pixels (numbers rescaled). Only the area: the diameter of a circle with the same area is arithmetic on it, 2·√(area/π), and no step needs it recorded. In mm² only through the rig's pixel size at the eye.\",\n  \"fields\": [\n    {\n      \"id\": \"area\",\n      \"name\": \"Pupil area\",\n      \"type\": \"number\",\n      \"units\": \"px²\",\n      \"signs\": \"none\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "area",
+          "name": "Pupil area",
+          "offset": 0,
+          "signs": {
+            "": "none"
+          },
+          "type": "number",
+          "units": "px²"
+        }
+      ],
+      "hash": "59ad13c019a4ba7f",
+      "id": "oi/pupil/size",
+      "name": "Pupil size",
+      "quality": "",
+      "scope": "view",
+      "size": 8
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil/ellipse\",\n  \"name\": \"Pupil ellipse\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"proposed\",\n  \"user\": \"An ellipse fitted to the pupil, for analyses that expect one.\",\n  \"developer\": \"Ellipse in image coordinates. Axes are full lengths, not half-axes. The angle is from +x toward +y. From the pupil step (oi.pupil.centroid): the ellipse with the pupil area's first and second moments (axes 4√λ of their covariance), as measured, never derived from another output (PLUGINS-SPEC 3.5). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).\",\n  \"fields\": [\n    {\n      \"id\": \"ellipse\",\n      \"name\": \"Pupil ellipse\",\n      \"type\": \"ellipse\",\n      \"units\": {\n        \"center\": \"px\",\n        \"major\": \"px\",\n        \"minor\": \"px\",\n        \"angle\": \"deg\"\n      },\n      \"signs\": {\n        \"center.x\": \"+ right\",\n        \"center.y\": \"+ down\",\n        \"major\": \"none\",\n        \"minor\": \"none\",\n        \"angle\": \"+ clockwise\"\n      },\n      \"help\": \"Center, major and minor axes (full lengths) in px, angle in deg.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "ellipse",
+          "name": "Pupil ellipse",
+          "offset": 0,
+          "part_units": {
+            "angle": "deg",
+            "center": "px",
+            "major": "px",
+            "minor": "px"
+          },
+          "signs": {
+            "angle": "+ clockwise",
+            "center.x": "+ right",
+            "center.y": "+ down",
+            "major": "none",
+            "minor": "none"
+          },
+          "type": "ellipse",
+          "units": ""
+        }
+      ],
+      "hash": "567e1c52453f0619",
+      "id": "oi/pupil/ellipse",
+      "name": "Pupil ellipse",
+      "quality": "",
+      "scope": "view",
+      "size": 40
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil/contour\",\n  \"name\": \"Pupil contour\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"proposed\",\n  \"user\": \"The outline of the pupil, with gaps where it was hidden.\",\n  \"developer\": \"Radial function r(θ) around the area centroid at N equally spaced angles, θ from +x toward +y; NaN where the edge wasn't seen (eyelid, glint, image border). Harmonics are computed by reader libraries, not stored (SPEC 10.2). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).\",\n  \"fields\": [\n    {\n      \"id\": \"contour\",\n      \"name\": \"Pupil contour\",\n      \"type\": \"radial\",\n      \"units\": {\n        \"origin\": \"px\",\n        \"radii\": \"px\"\n      },\n      \"signs\": {\n        \"origin.x\": \"+ right\",\n        \"origin.y\": \"+ down\",\n        \"radii\": \"none\"\n      },\n      \"help\": \"Origin and radii; NaN where not seen.\",\n      \"length\": {\n        \"setting\": \"angles\",\n        \"default\": 32,\n        \"capacity\": 128\n      }\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 128,
+          "count_offset": 16,
+          "data_offset": 20,
+          "id": "contour",
+          "name": "Pupil contour",
+          "offset": 0,
+          "part_units": {
+            "origin": "px",
+            "radii": "px"
+          },
+          "signs": {
+            "origin.x": "+ right",
+            "origin.y": "+ down",
+            "radii": "none"
+          },
+          "size_default": 32,
+          "size_setting": "angles",
+          "type": "radial",
+          "units": ""
+        }
+      ],
+      "hash": "c414a0d580caba4f",
+      "id": "oi/pupil/contour",
+      "name": "Pupil contour",
+      "quality": "",
+      "scope": "view",
+      "size": 536
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/pupil/shape\",\n  \"name\": \"Pupil shape\",\n  \"kind\": \"measure\",\n  \"scope\": \"view\",\n  \"status\": \"proposed\",\n  \"user\": \"The pupil's outline as a smooth closed curve: its center, its size, and how far it is from round (an ellipse, an egg, …).\",\n  \"developer\": \"The pupil's edge as the radius r(θ) = radius + Σ (cosines_k cos(kθ) + sines_k sin(kθ)) about a fitted center, for the orders k = 2 to harmonics + 1 (pipeline.pupil.centroid.harmonics): order 2 is the ellipse (amplitude about half the difference of its axes, long axis at atan2(sines_2, cosines_2) / 2), 3 an egg shape, and so on. Order 1 is a shifted circle, so it is not stored: the center is the point where order 1 vanishes. Fitted to the radii the pupil step measured (oi/pupil/contour) by least squares with the center free, a penalty on orders 2 and up that grows with k² (round where the data say nothing), and robust weights (a few rays far from the rest count less). It fills where the edge was not seen: that part is the fit's, not a measurement; gap says how long the longest such stretch is, and the quality how much of the edge was seen, 0 to 1. Not measured when fewer than 6 rays saw the edge. Angles go from +x toward +y. Positions and radii are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0). Fitted in the image: the cornea and the viewing angle are in it.\",\n  \"quality\": \"The fraction of the pupil's edge that was seen, 0 to 1: the rest is filled by the fit.\",\n  \"fields\": [\n    {\n      \"id\": \"center\",\n      \"name\": \"Shape center\",\n      \"type\": \"point\",\n      \"units\": \"px\",\n      \"signs\": {\n        \"x\": \"+ right\",\n        \"y\": \"+ down\"\n      },\n      \"help\": \"Where order 1 vanishes: the center of the fitted curve.\"\n    },\n    {\n      \"id\": \"radius\",\n      \"name\": \"Mean radius\",\n      \"type\": \"number\",\n      \"units\": \"px\",\n      \"signs\": \"none\",\n      \"help\": \"Order 0: the radius of the circle the curve is closest to.\"\n    },\n    {\n      \"id\": \"cosines\",\n      \"name\": \"Cosine terms\",\n      \"type\": \"vector\",\n      \"units\": \"px\",\n      \"signs\": {\n        \"values\": \"+ right\"\n      },\n      \"help\": \"Orders 2, 3, … : how much longer the radius is toward +x (right) at each order.\",\n      \"small\": true,\n      \"length\": {\n        \"setting\": \"harmonics\",\n        \"default\": 3,\n        \"capacity\": 7\n      }\n    },\n    {\n      \"id\": \"sines\",\n      \"name\": \"Sine terms\",\n      \"type\": \"vector\",\n      \"units\": \"px\",\n      \"signs\": {\n        \"values\": \"+ down\"\n      },\n      \"help\": \"Orders 2, 3, … : how much longer the radius is toward +y (down) at each order.\",\n      \"small\": true,\n      \"length\": {\n        \"setting\": \"harmonics\",\n        \"default\": 3,\n        \"capacity\": 7\n      }\n    },\n    {\n      \"id\": \"gap\",\n      \"name\": \"Longest gap\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"none\",\n      \"help\": \"The longest stretch of the edge no ray saw (an eyelid, a glint): 0 when the whole edge was seen.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "center",
+          "name": "Shape center",
+          "offset": 0,
+          "signs": {
+            "x": "+ right",
+            "y": "+ down"
+          },
+          "type": "point",
+          "units": "px"
+        },
+        {
+          "capacity": 1,
+          "id": "radius",
+          "name": "Mean radius",
+          "offset": 16,
+          "signs": {
+            "": "none"
+          },
+          "type": "number",
+          "units": "px"
+        },
+        {
+          "capacity": 7,
+          "count_offset": 0,
+          "data_offset": 4,
+          "id": "cosines",
+          "name": "Cosine terms",
+          "offset": 24,
+          "signs": {
+            "values": "+ right"
+          },
+          "size_default": 3,
+          "size_setting": "harmonics",
+          "small": true,
+          "type": "vector",
+          "units": "px"
+        },
+        {
+          "capacity": 7,
+          "count_offset": 0,
+          "data_offset": 4,
+          "id": "sines",
+          "name": "Sine terms",
+          "offset": 56,
+          "signs": {
+            "values": "+ down"
+          },
+          "size_default": 3,
+          "size_setting": "harmonics",
+          "small": true,
+          "type": "vector",
+          "units": "px"
+        },
+        {
+          "capacity": 1,
+          "id": "gap",
+          "name": "Longest gap",
+          "offset": 88,
+          "signs": {
+            "": "none"
+          },
+          "type": "number",
+          "units": "deg"
+        }
+      ],
+      "hash": "b4396efaf4587799",
+      "id": "oi/pupil/shape",
+      "name": "Pupil shape",
+      "quality": "The fraction of the pupil's edge that was seen, 0 to 1: the rest is filled by the fit.",
+      "scope": "view",
+      "size": 96
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/eye/angles\",\n  \"name\": \"Eye angles\",\n  \"kind\": \"measure\",\n  \"scope\": \"eye\",\n  \"status\": \"stable\",\n  \"user\": \"How the eye is turned in the head, in degrees from straight ahead along the head's forward axis: horizontal (right positive) and vertical (up positive), and, when torsion is measured, torsion (clockwise as the subject sees) and the torsion Listing's law doesn't explain. The head's own turn is not in it.\",\n  \"developer\": \"The eye's orientation in the head frame (SPEC 9.2) as the Fick angles of SPEC 9.3, the plain Euler conversion of `oi/eye/orientation`'s quaternion (about z, then y, then x: horizontal H, vertical V, torsion T; positive = rightward, upward, clockwise as the subject sees; no negation), and `listing_torsion`: the deviation about the line of sight from Listing's law's orientation there (primary position: straight ahead along the head's forward axis), clockwise as the subject sees, what a tilt of Listing's plane or a measured torsion adds. `t` contains the false torsion Listing's law has at oblique gaze, `listing_torsion` does not. **`t` and `listing_torsion` are there only when torsion is measured** (the torsion step's `oi/torsion/angle`, turned into the head's frame by the 3D eye model's calibration); without a measurement they are NaN, for a regression (oi.gaze.regression, dpi.gaze.eye_model, sam.gaze.iris: it has no torsion) and for the 3D eye model alike: the eye model's orientation is then Listing's law's, an assumption and not a measure, and stays in `oi/eye/orientation`'s quaternion (PLUGINS-SPEC 8.5). Each eye's own line of sight, so a near target is nasal for each eye (about 3° at 600 mm, PLUGINS-SPEC 8.12). From a gaze calibration's model, fitted on each eye's own direction to the targets (turned into the head's axes). A 3D one (oi.gaze.eye_model) gives h and v from the eye's orientation, with the torsion when it is measured, a regression directly. Where the eye looks in the room is the head's pose (`oi/head/orientation`) and these angles composed; no output says it. How it was made is not in the samples. Its provenance (basis) is once per calibration, in the calibration record, on each eye's model: fitted (a grid's model), taught (fitted to another tracker's gaze, not to targets), average (an average eye placed by one target), by_hand (an eye model placed by hand on a frame), by_the_iris (placed from the eyes' own movements); none of the last three has been checked by a grid. Outside the targets the model was fitted on is worked out from the angles, the eye's range (`range_deg` of its model, the lowest and highest h and v of the targets) and 1°: h or v more than 1° beyond it, the model extrapolates (a fitted or taught model only: average, by_hand and by_the_iris have no range to be outside of).\",\n  \"fields\": [\n    {\n      \"id\": \"h\",\n      \"name\": \"Eye horizontal\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ right\"\n    },\n    {\n      \"id\": \"v\",\n      \"name\": \"Eye vertical\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ up\"\n    },\n    {\n      \"id\": \"t\",\n      \"name\": \"Eye torsion\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ clockwise\",\n      \"help\": \"The third Fick angle: about the line of sight, clockwise as the subject sees. NaN unless torsion is measured.\"\n    },\n    {\n      \"id\": \"listing_torsion\",\n      \"name\": \"Listing torsion\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ clockwise\",\n      \"help\": \"The eye's torsion as a deviation from Listing's law, clockwise as the subject sees, zero straight ahead along the head's forward axis. NaN unless torsion is measured.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "h",
+          "name": "Eye horizontal",
+          "offset": 0,
+          "signs": {
+            "": "+ right"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "v",
+          "name": "Eye vertical",
+          "offset": 8,
+          "signs": {
+            "": "+ up"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "t",
+          "name": "Eye torsion",
+          "offset": 16,
+          "signs": {
+            "": "+ clockwise"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "listing_torsion",
+          "name": "Listing torsion",
+          "offset": 24,
+          "signs": {
+            "": "+ clockwise"
+          },
+          "type": "number",
+          "units": "deg"
+        }
+      ],
+      "hash": "8aa92f014b5f6c79",
+      "id": "oi/eye/angles",
+      "name": "Eye angles",
+      "quality": "",
+      "scope": "eye",
+      "size": 32
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/eye/model_angles\",\n  \"name\": \"Eye model's own angles\",\n  \"kind\": \"measure\",\n  \"scope\": \"eye\",\n  \"status\": \"draft\",\n  \"user\": \"Where the eye model alone says the eye looks, in degrees from straight ahead along the head's forward axis: horizontal (right positive) and vertical (up positive). It is the eye's angles (`oi/eye/angles`) before the optional second stage moved them toward what the calibration's targets showed; without that stage the two are the same. The difference between them is what the second stage added.\",\n  \"developer\": \"PLUGINS-SPEC 8.5.3, D547. The Fick angles h and v of the eye model's own orientation in the head frame (SPEC 9.2, 9.3), the plain conversion as `oi/eye/angles`' are, before oi.gaze.eye_model's second stage (a ridge on what the model leaves at the targets of a grid, the calibration's `second_stage` setting and the eye's `second_stage` in the calibration record) is added. Always given by the eye model calibrations (oi.gaze.eye_model, dpi.gaze.eye_model): with the stage off, or for an eye it was not fitted or not kept for, h and v are `oi/eye/angles`'. Only the line of sight is corrected by the stage; torsion is not, and is not repeated here: the eye's `listing_torsion` is the same before and after, so the model's own orientation is `oi/eye/angles`' with these h and v. A regression (oi.gaze.regression, webcam.gaze.embedding) has no model of its own and does not give it. Whether a frame is beyond the range the second stage was fitted on is worked out as for `oi/eye/angles` (the eye's `range_deg` and 1 degree); the stage holds its value at the range's edge there, so it never steps and never extrapolates.\",\n  \"fields\": [\n    {\n      \"id\": \"h\",\n      \"name\": \"Model horizontal\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ right\"\n    },\n    {\n      \"id\": \"v\",\n      \"name\": \"Model vertical\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ up\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "h",
+          "name": "Model horizontal",
+          "offset": 0,
+          "signs": {
+            "": "+ right"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "v",
+          "name": "Model vertical",
+          "offset": 8,
+          "signs": {
+            "": "+ up"
+          },
+          "type": "number",
+          "units": "deg"
+        }
+      ],
+      "hash": "359ec4c5235b4418",
+      "id": "oi/eye/model_angles",
+      "name": "Eye model's own angles",
+      "quality": "",
+      "scope": "eye",
+      "size": 16
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/eye/orientation\",\n  \"name\": \"Eye orientation\",\n  \"kind\": \"measure\",\n  \"scope\": \"eye\",\n  \"status\": \"stable\",\n  \"user\": \"How the eye is turned in the head, as one rotation: a quaternion. Its angles are in `oi/eye/angles`.\",\n  \"developer\": \"The eye's orientation in the head's own frame (SPEC 9.2: x forward, y right, z down, the frame that moves with the head), as a unit quaternion (w, x, y, z): the identity is the eye looking straight ahead along the head's forward axis, with no twist. The head's pose in the world is `oi/head/orientation`. From the eye model: the eye turned as Listing's law says for its line of sight and by its measured torsion (oi/torsion/angle); without the torsion, Listing's law's alone (PLUGINS-SPEC 8.5): an assumption, which the quaternion keeps while the torsion angles of `oi/eye/angles` are NaN. Its Fick angles and its Listing torsion are `oi/eye/angles`.\",\n  \"fields\": [\n    {\n      \"id\": \"quaternion\",\n      \"name\": \"Eye orientation\",\n      \"type\": \"quaternion\",\n      \"signs\": {\n        \"w\": \"none\",\n        \"x\": \"+ clockwise (w > 0)\",\n        \"y\": \"+ up (w > 0)\",\n        \"z\": \"+ right (w > 0)\"\n      }\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "quaternion",
+          "name": "Eye orientation",
+          "offset": 0,
+          "signs": {
+            "w": "none",
+            "x": "+ clockwise (w > 0)",
+            "y": "+ up (w > 0)",
+            "z": "+ right (w > 0)"
+          },
+          "type": "quaternion",
+          "units": ""
+        }
+      ],
+      "hash": "d10d4a3bd592e6e2",
+      "id": "oi/eye/orientation",
+      "name": "Eye orientation",
+      "quality": "",
+      "scope": "eye",
+      "size": 32
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/gaze/screen_point\",\n  \"name\": \"Gaze on the screen\",\n  \"kind\": \"measure\",\n  \"scope\": \"eye\",\n  \"status\": \"stable\",\n  \"user\": \"Where on the screen the eye is looking.\",\n  \"developer\": \"Where each eye's line of sight meets the screen, in screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From a calibration that gives the eye's angles: the eye model (oi.gaze.eye_model, and dpi.gaze.eye_model by the same code; PLUGINS-SPEC 8.5) and the regression (oi.gaze.regression, PLUGINS-SPEC 8.6), worked out in one place for all of them. It is where the eye's line of sight in the world (the head's orientation and the eye's Fick angles in the head composed, worked out inside: no output is gaze in the world) from the eye's place meets a screen square to straight ahead at rig.screen.distance (x = d·tan H, y = d·tan V / cos H from that place, PLUGINS-SPEC 8.3). The head's orientation is a head step's when the profile has one; with none, the eye model's is the head its calibration found and the regression's is level. The eye's place is the head model's (oi/head/model), else a typical head's (half of 63 mm to each side), moved with the head this frame when the eye's camera is on the world, and by the slip (oi/head/slip; PLUGINS-SPEC 8.12, 8.14). Not measured when a head step's head isn't measured this frame, or when the line of sight doesn't reach the screen's plane.\",\n  \"fields\": [\n    {\n      \"id\": \"point\",\n      \"name\": \"Gaze on the screen\",\n      \"type\": \"point\",\n      \"units\": \"mm\",\n      \"signs\": {\n        \"x\": \"+ right\",\n        \"y\": \"+ up\"\n      }\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "point",
+          "name": "Gaze on the screen",
+          "offset": 0,
+          "signs": {
+            "x": "+ right",
+            "y": "+ up"
+          },
+          "type": "point",
+          "units": "mm"
+        }
+      ],
+      "hash": "bed40c84556ea41f",
+      "id": "oi/gaze/screen_point",
+      "name": "Gaze on the screen",
+      "quality": "",
+      "scope": "eye",
+      "size": 16
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/gaze/conjugate_angles\",\n  \"name\": \"Conjugate angles\",\n  \"kind\": \"measure\",\n  \"scope\": \"frame\",\n  \"status\": \"stable\",\n  \"quality\": \"1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).\",\n  \"user\": \"How the two eyes are turned together in the head, in degrees: horizontal (right positive), vertical (up positive), torsion (clockwise as the subject sees) and the torsion Listing's law doesn't explain. The half-way rotation of the two eyes when both are measured (none on a frame that lost one: a blink in one eye, its pupil not found), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network). The head's own turn is not in it.\",\n  \"developer\": \"PLUGINS-SPEC 20. The exact half-way rotation of the two eyes' orientations in the head (the normalized sum of their quaternions, the spherical mean, not the mean of their angles), in head axes (SPEC 9.2), not the world frame, as Fick angles H, V and T (SPEC 9.3, the plain Euler conversion about z, then y, then x), and `listing_torsion`: that of the half-way rotation itself (its deviation about its own line of sight from Listing's law's orientation there), not the mean of the eyes' Listing torsions. T and `listing_torsion` are NaN unless torsion is measured in every eye used (a regression has none). From the calibration that gives each eye's angles: the eyes it gives angles for, on a frame that has them all; not measured, with the lost eye's status, when one of two is missing (the other alone would jump by half the vergence); the one eye's with a monocular rig or one eye calibrated. webcam.gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye angles: h and v only. Quality: the lowest of the eyes used. How it was made is not in the samples: its provenance is once per calibration in the calibration record (oi/eye/angles), and whether it is outside the targets follows from the angles and the models' range (`range_deg` in the calibration record, and 1°), as for each eye's (oi/eye/angles). A fallback shows in the quality.\",\n  \"fields\": [\n    {\n      \"id\": \"h\",\n      \"name\": \"Conjugate horizontal\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ right\"\n    },\n    {\n      \"id\": \"v\",\n      \"name\": \"Conjugate vertical\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ up\"\n    },\n    {\n      \"id\": \"t\",\n      \"name\": \"Conjugate torsion\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ clockwise\",\n      \"help\": \"The third Fick angle of the half-way rotation. NaN unless torsion is measured in every eye used.\"\n    },\n    {\n      \"id\": \"listing_torsion\",\n      \"name\": \"Conjugate Listing torsion\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ clockwise\",\n      \"help\": \"The Listing torsion of the half-way rotation. NaN unless torsion is measured in every eye used.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "h",
+          "name": "Conjugate horizontal",
+          "offset": 0,
+          "signs": {
+            "": "+ right"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "v",
+          "name": "Conjugate vertical",
+          "offset": 8,
+          "signs": {
+            "": "+ up"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "t",
+          "name": "Conjugate torsion",
+          "offset": 16,
+          "signs": {
+            "": "+ clockwise"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "listing_torsion",
+          "name": "Conjugate Listing torsion",
+          "offset": 24,
+          "signs": {
+            "": "+ clockwise"
+          },
+          "type": "number",
+          "units": "deg"
+        }
+      ],
+      "hash": "f58c310190fdd3b8",
+      "id": "oi/gaze/conjugate_angles",
+      "name": "Conjugate angles",
+      "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
+      "scope": "frame",
+      "size": 32
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/gaze/vergence\",\n  \"name\": \"Vergence\",\n  \"kind\": \"measure\",\n  \"scope\": \"frame\",\n  \"status\": \"stable\",\n  \"user\": \"How differently the two eyes point in the head: the left eye against the right, in degrees. Horizontal: positive when the eyes converge. Vertical: positive when the left eye is higher. Torsional: positive when the tops of the eyes turn toward each other (incyclovergence), when torsion is measured in both eyes; and the Listing torsion's difference. Only when both eyes are measured.\",\n  \"developer\": \"PLUGINS-SPEC 20.2. The exact relative rotation of the eyes in the head, q_left · q_right⁻¹ (head axes), as Fick angles (SPEC 9.3, the plain Euler conversion about z, then y, then x): h and v from the eyes' orientations (oi/eye/orientation's quaternions; a regression's, Listing's law's from its angles), t the third angle (T, clockwise as seen by the subject, so the left eye's incyclotorsion and the right eye's are opposite and add), NaN unless torsion is measured in both eyes. `listing_torsion` is the left eye's Listing torsion minus the right eye's (oi/eye/angles): each is a deviation about its own line of sight from Listing's law, so the difference is the cyclovergence beyond Listing's law; NaN unless torsion is measured in both eyes. For small angles h, v and t are each eye's H, V, T from oi/eye/angles, left minus right. Status: not good when either eye isn't measured. Each eye's angles are toward the targets from where that eye is: the head model's (oi/head/model, found by the eye model's calibration with a typical head as its prior), else a typical head's (63 mm apart). Without a head model (oi.gaze.regression alone) the horizontal vergence at the calibration's distance is that typical head's by construction, not measured; only its change from there is.\",\n  \"fields\": [\n    {\n      \"id\": \"h\",\n      \"name\": \"Horizontal vergence\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ converge\"\n    },\n    {\n      \"id\": \"v\",\n      \"name\": \"Vertical vergence\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ left higher\"\n    },\n    {\n      \"id\": \"t\",\n      \"name\": \"Torsional vergence\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ incyclovergence\"\n    },\n    {\n      \"id\": \"listing_torsion\",\n      \"name\": \"Listing vergence\",\n      \"type\": \"number\",\n      \"units\": \"deg\",\n      \"signs\": \"+ incyclovergence\",\n      \"help\": \"The left eye's Listing torsion minus the right's: the cyclovergence beyond Listing's law. NaN unless torsion is measured in both eyes.\"\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "h",
+          "name": "Horizontal vergence",
+          "offset": 0,
+          "signs": {
+            "": "+ converge"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "v",
+          "name": "Vertical vergence",
+          "offset": 8,
+          "signs": {
+            "": "+ left higher"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "t",
+          "name": "Torsional vergence",
+          "offset": 16,
+          "signs": {
+            "": "+ incyclovergence"
+          },
+          "type": "number",
+          "units": "deg"
+        },
+        {
+          "capacity": 1,
+          "id": "listing_torsion",
+          "name": "Listing vergence",
+          "offset": 24,
+          "signs": {
+            "": "+ incyclovergence"
+          },
+          "type": "number",
+          "units": "deg"
+        }
+      ],
+      "hash": "04322cadbca5a371",
+      "id": "oi/gaze/vergence",
+      "name": "Vergence",
+      "quality": "",
+      "scope": "frame",
+      "size": 32
+    },
+    {
+      "align": 8,
+      "definition": "{\n  \"id\": \"oi/gaze/conjugate_screen_point\",\n  \"name\": \"Conjugate gaze on the screen\",\n  \"kind\": \"measure\",\n  \"scope\": \"frame\",\n  \"status\": \"stable\",\n  \"user\": \"Where on the screen the subject looks, both eyes together, in mm from the screen's center (x right, y up): the mean of the two eyes' points when both are measured (none on a frame that lost one), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).\",\n  \"developer\": \"PLUGINS-SPEC 20. Screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From the calibration that gives each eye's point on the screen (oi/gaze/screen_point): their mean when every eye it gives angles for is measured, the one eye's with one calibrated. webcam.gaze.embedding fits it directly (its Fick angles' line of sight on the screen at rig.screen.distance, PLUGINS-SPEC 8.3): no eye model, valid for the screen and head position of the calibration.\",\n  \"fields\": [\n    {\n      \"id\": \"point\",\n      \"name\": \"Conjugate gaze on the screen\",\n      \"type\": \"point\",\n      \"units\": \"mm\",\n      \"signs\": {\n        \"x\": \"+ right\",\n        \"y\": \"+ up\"\n      }\n    }\n  ]\n}\n",
+      "fields": [
+        {
+          "capacity": 1,
+          "id": "point",
+          "name": "Conjugate gaze on the screen",
+          "offset": 0,
+          "signs": {
+            "x": "+ right",
+            "y": "+ up"
+          },
+          "type": "point",
+          "units": "mm"
+        }
+      ],
+      "hash": "1404a4fa32bd51d9",
+      "id": "oi/gaze/conjugate_screen_point",
+      "name": "Conjugate gaze on the screen",
+      "quality": "",
+      "scope": "frame",
+      "size": 16
+    }
+  ],
+  "pacing": "real_time",
+  "plugins": [
+    {
+      "built_with": "0.1.0+ca985c6",
+      "file": "openiris-events.dylib",
+      "name": "events",
+      "version": "0.1.0"
+    },
+    {
+      "built_with": "0.1.0+ca985c6",
+      "file": "openiris-omlab.dylib",
+      "name": "omlab",
+      "version": "0.1.0"
+    },
+    {
+      "built_with": "0.1.0+ca985c6",
+      "file": "openiris-spinnaker.dylib",
+      "name": "spinnaker",
+      "version": "0.1.0"
+    },
+    {
+      "built_with": "0.1.0+ca985c6",
+      "file": "openiris-webcam.dylib",
+      "name": "webcam",
+      "version": "0.1.0"
+    }
+  ],
+  "profile": "Basic synthetic eyes, 1000 Hz",
+  "record": {
+    "outputs": [
+      "*"
+    ]
+  },
+  "session": "session",
+  "settings": {
+    "analysis.events.blinks.status.max_duration": 1.0,
+    "analysis.events.blinks.status.min_duration": 0.02,
+    "analysis.events.saccades.velocity.min_duration": 0.006,
+    "analysis.events.saccades.velocity.threshold": 30.0,
+    "analysis.events.saccades.velocity.window": 0.003,
+    "calibration.background": 0.5,
+    "calibration.background_max": 1.0,
+    "calibration.background_min": 0.0,
+    "calibration.background_period": 8.0,
+    "calibration.background_steps": 3,
+    "calibration.background_variation": "off",
+    "calibration.first_settle": 1.0,
+    "calibration.gaze.eye_model.amplitude": 10.0,
+    "calibration.gaze.eye_model.aspect": "4:3",
+    "calibration.gaze.eye_model.collect": 0.2,
+    "calibration.gaze.eye_model.follow_head": true,
+    "calibration.gaze.eye_model.second_stage": "off",
+    "calibration.gaze.eye_model.second_stage_lambda": 0.0,
+    "calibration.gaze.eye_model.second_stage_large": 1.0,
+    "calibration.gaze.eye_model.settle": 0.4,
+    "calibration.gaze.eye_model.targets": "9",
+    "calibration.gaze.eye_model.torsion_with_one_target": false,
+    "calibration.gaze.eye_model.use_glints": false,
+    "calibration.target_eyes": "binocular",
+    "debug.enabled": false,
+    "engine.buffer_seconds": 1.0,
+    "engine.live_spin": 2.0,
+    "eyes.left.height": 0,
+    "eyes.left.width": 0,
+    "eyes.left.x": 0,
+    "eyes.left.y": 0,
+    "eyes.right.height": 0,
+    "eyes.right.width": 0,
+    "eyes.right.x": 0,
+    "eyes.right.y": 0,
+    "pipeline.glints.blob.blur": 0,
+    "pipeline.glints.blob.max_count": 2,
+    "pipeline.glints.blob.max_diameter.left": 1.7880000000000003,
+    "pipeline.glints.blob.max_diameter.right": 1.7880000000000003,
+    "pipeline.glints.blob.min_diameter.left": 0.06705,
+    "pipeline.glints.blob.min_diameter.right": 0.06705,
+    "pipeline.glints.blob.pick": "nearest",
+    "pipeline.glints.blob.search": "pupil",
+    "pipeline.glints.blob.search_radius.left": 3.0,
+    "pipeline.glints.blob.search_radius.right": 3.0,
+    "pipeline.glints.threshold.left": 230.0,
+    "pipeline.glints.threshold.right": 230.0,
+    "pipeline.pupil.blur.left": 0,
+    "pipeline.pupil.blur.right": 0,
+    "pipeline.pupil.centroid.angles": 32,
+    "pipeline.pupil.centroid.edge_tolerance.left": 1.0,
+    "pipeline.pupil.centroid.edge_tolerance.right": 1.0,
+    "pipeline.pupil.centroid.glint_level": 230.0,
+    "pipeline.pupil.centroid.harmonics": 3,
+    "pipeline.pupil.centroid.harmonics_decay": 4.0,
+    "pipeline.pupil.centroid.harmonics_spread": 0.05,
+    "pipeline.pupil.centroid.lid_margin": 0.1,
+    "pipeline.pupil.centroid.use_lids": false,
+    "pipeline.pupil.min_radius.left": 0.17880000000000001,
+    "pipeline.pupil.min_radius.right": 0.17880000000000001,
+    "pipeline.pupil.threshold.left": 60.0,
+    "pipeline.pupil.threshold.right": 60.0,
+    "pipeline.pupil_approx.blob.step": 4,
+    "profiles.folder": "/tmp/openiris2-fixture/profiles",
+    "recording.compression_level": 1,
+    "recording.folder": "/tmp/openiris2-fixture/data",
+    "recording.keep_free_mb": 1000,
+    "recording.participant": "P01",
+    "recording.raw_video": true,
+    "recording.session_name": "",
+    "recording.video_format": "avi",
+    "remote.bind": "127.0.0.1",
+    "remote.enabled": true,
+    "remote.port": 9010,
+    "remote.shm": true,
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.fixed_to": "head",
+    "rig.camera0.focal_px": 571.1538461538462,
+    "rig.camera0.k1": 0.0,
+    "rig.camera0.k2": 0.0,
+    "rig.camera0.k3": 0.0,
+    "rig.camera0.mirror": true,
+    "rig.camera0.p1": 0.0,
+    "rig.camera0.p2": 0.0,
+    "rig.camera0.pitch": 0.0,
+    "rig.camera0.principal_x": 0.0,
+    "rig.camera0.principal_y": 0.0,
+    "rig.camera0.roll": 0.0,
+    "rig.camera0.rotation": "0",
+    "rig.camera0.sees": "left eye",
+    "rig.camera0.sensor_height": 240,
+    "rig.camera0.sensor_width": 320,
+    "rig.camera0.x": 50.0,
+    "rig.camera0.y": -31.5,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 0.0,
+    "rig.camera1.calibration": "typed",
+    "rig.camera1.fixed_to": "head",
+    "rig.camera1.focal_px": 571.1538461538462,
+    "rig.camera1.k1": 0.0,
+    "rig.camera1.k2": 0.0,
+    "rig.camera1.k3": 0.0,
+    "rig.camera1.mirror": true,
+    "rig.camera1.p1": 0.0,
+    "rig.camera1.p2": 0.0,
+    "rig.camera1.pitch": 0.0,
+    "rig.camera1.principal_x": 0.0,
+    "rig.camera1.principal_y": 0.0,
+    "rig.camera1.roll": 0.0,
+    "rig.camera1.rotation": "0",
+    "rig.camera1.sees": "right eye",
+    "rig.camera1.sensor_height": 240,
+    "rig.camera1.sensor_width": 320,
+    "rig.camera1.x": 50.0,
+    "rig.camera1.y": 31.5,
+    "rig.camera1.yaw": 180.0,
+    "rig.camera1.z": 0.0,
+    "rig.camera2.calibration": "none",
+    "rig.camera2.fixed_to": "head",
+    "rig.camera2.focal_px": 2318.840579710145,
+    "rig.camera2.k1": 0.0,
+    "rig.camera2.k2": 0.0,
+    "rig.camera2.k3": 0.0,
+    "rig.camera2.mirror": true,
+    "rig.camera2.p1": 0.0,
+    "rig.camera2.p2": 0.0,
+    "rig.camera2.pitch": 0.0,
+    "rig.camera2.principal_x": 0.0,
+    "rig.camera2.principal_y": 0.0,
+    "rig.camera2.roll": 0.0,
+    "rig.camera2.rotation": "0",
+    "rig.camera2.sees": "nothing",
+    "rig.camera2.sensor_height": 0,
+    "rig.camera2.sensor_width": 0,
+    "rig.camera2.x": 50.0,
+    "rig.camera2.y": 0.0,
+    "rig.camera2.yaw": 180.0,
+    "rig.camera2.z": 0.0,
+    "rig.camera3.calibration": "none",
+    "rig.camera3.fixed_to": "head",
+    "rig.camera3.focal_px": 2318.840579710145,
+    "rig.camera3.k1": 0.0,
+    "rig.camera3.k2": 0.0,
+    "rig.camera3.k3": 0.0,
+    "rig.camera3.mirror": true,
+    "rig.camera3.p1": 0.0,
+    "rig.camera3.p2": 0.0,
+    "rig.camera3.pitch": 0.0,
+    "rig.camera3.principal_x": 0.0,
+    "rig.camera3.principal_y": 0.0,
+    "rig.camera3.roll": 0.0,
+    "rig.camera3.rotation": "0",
+    "rig.camera3.sees": "nothing",
+    "rig.camera3.sensor_height": 0,
+    "rig.camera3.sensor_width": 0,
+    "rig.camera3.x": 50.0,
+    "rig.camera3.y": 0.0,
+    "rig.camera3.yaw": 180.0,
+    "rig.camera3.z": 0.0,
+    "rig.camera4.calibration": "none",
+    "rig.camera4.fixed_to": "head",
+    "rig.camera4.focal_px": 2318.840579710145,
+    "rig.camera4.k1": 0.0,
+    "rig.camera4.k2": 0.0,
+    "rig.camera4.k3": 0.0,
+    "rig.camera4.mirror": true,
+    "rig.camera4.p1": 0.0,
+    "rig.camera4.p2": 0.0,
+    "rig.camera4.pitch": 0.0,
+    "rig.camera4.principal_x": 0.0,
+    "rig.camera4.principal_y": 0.0,
+    "rig.camera4.roll": 0.0,
+    "rig.camera4.rotation": "0",
+    "rig.camera4.sees": "nothing",
+    "rig.camera4.sensor_height": 0,
+    "rig.camera4.sensor_width": 0,
+    "rig.camera4.x": 50.0,
+    "rig.camera4.y": 0.0,
+    "rig.camera4.yaw": 180.0,
+    "rig.camera4.z": 0.0,
+    "rig.camera5.calibration": "none",
+    "rig.camera5.fixed_to": "head",
+    "rig.camera5.focal_px": 2318.840579710145,
+    "rig.camera5.k1": 0.0,
+    "rig.camera5.k2": 0.0,
+    "rig.camera5.k3": 0.0,
+    "rig.camera5.mirror": true,
+    "rig.camera5.p1": 0.0,
+    "rig.camera5.p2": 0.0,
+    "rig.camera5.pitch": 0.0,
+    "rig.camera5.principal_x": 0.0,
+    "rig.camera5.principal_y": 0.0,
+    "rig.camera5.roll": 0.0,
+    "rig.camera5.rotation": "0",
+    "rig.camera5.sees": "nothing",
+    "rig.camera5.sensor_height": 0,
+    "rig.camera5.sensor_width": 0,
+    "rig.camera5.x": 50.0,
+    "rig.camera5.y": 0.0,
+    "rig.camera5.yaw": 180.0,
+    "rig.camera5.z": 0.0,
+    "rig.camera6.calibration": "none",
+    "rig.camera6.fixed_to": "head",
+    "rig.camera6.focal_px": 2318.840579710145,
+    "rig.camera6.k1": 0.0,
+    "rig.camera6.k2": 0.0,
+    "rig.camera6.k3": 0.0,
+    "rig.camera6.mirror": true,
+    "rig.camera6.p1": 0.0,
+    "rig.camera6.p2": 0.0,
+    "rig.camera6.pitch": 0.0,
+    "rig.camera6.principal_x": 0.0,
+    "rig.camera6.principal_y": 0.0,
+    "rig.camera6.roll": 0.0,
+    "rig.camera6.rotation": "0",
+    "rig.camera6.sees": "nothing",
+    "rig.camera6.sensor_height": 0,
+    "rig.camera6.sensor_width": 0,
+    "rig.camera6.x": 50.0,
+    "rig.camera6.y": 0.0,
+    "rig.camera6.yaw": 180.0,
+    "rig.camera6.z": 0.0,
+    "rig.camera7.calibration": "none",
+    "rig.camera7.fixed_to": "head",
+    "rig.camera7.focal_px": 2318.840579710145,
+    "rig.camera7.k1": 0.0,
+    "rig.camera7.k2": 0.0,
+    "rig.camera7.k3": 0.0,
+    "rig.camera7.mirror": true,
+    "rig.camera7.p1": 0.0,
+    "rig.camera7.p2": 0.0,
+    "rig.camera7.pitch": 0.0,
+    "rig.camera7.principal_x": 0.0,
+    "rig.camera7.principal_y": 0.0,
+    "rig.camera7.roll": 0.0,
+    "rig.camera7.rotation": "0",
+    "rig.camera7.sees": "nothing",
+    "rig.camera7.sensor_height": 0,
+    "rig.camera7.sensor_width": 0,
+    "rig.camera7.x": 50.0,
+    "rig.camera7.y": 0.0,
+    "rig.camera7.yaw": 180.0,
+    "rig.camera7.z": 0.0,
+    "rig.cameras": 2,
+    "rig.head_tolerance.pitch": 0.0,
+    "rig.head_tolerance.roll": 5.0,
+    "rig.head_tolerance.x": 10.0,
+    "rig.head_tolerance.y": 10.0,
+    "rig.head_tolerance.yaw": 0.0,
+    "rig.head_tolerance.z": 10.0,
+    "rig.light1.beam": 37.0,
+    "rig.light1.pitch": 0.0,
+    "rig.light1.x": 40.0,
+    "rig.light1.y": 0.0,
+    "rig.light1.yaw": 180.0,
+    "rig.light1.z": 0.0,
+    "rig.light10.beam": 37.0,
+    "rig.light10.pitch": 0.0,
+    "rig.light10.x": 40.0,
+    "rig.light10.y": 0.0,
+    "rig.light10.yaw": 180.0,
+    "rig.light10.z": 0.0,
+    "rig.light11.beam": 37.0,
+    "rig.light11.pitch": 0.0,
+    "rig.light11.x": 40.0,
+    "rig.light11.y": 0.0,
+    "rig.light11.yaw": 180.0,
+    "rig.light11.z": 0.0,
+    "rig.light12.beam": 37.0,
+    "rig.light12.pitch": 0.0,
+    "rig.light12.x": 40.0,
+    "rig.light12.y": 0.0,
+    "rig.light12.yaw": 180.0,
+    "rig.light12.z": 0.0,
+    "rig.light13.beam": 37.0,
+    "rig.light13.pitch": 0.0,
+    "rig.light13.x": 40.0,
+    "rig.light13.y": 0.0,
+    "rig.light13.yaw": 180.0,
+    "rig.light13.z": 0.0,
+    "rig.light14.beam": 37.0,
+    "rig.light14.pitch": 0.0,
+    "rig.light14.x": 40.0,
+    "rig.light14.y": 0.0,
+    "rig.light14.yaw": 180.0,
+    "rig.light14.z": 0.0,
+    "rig.light15.beam": 37.0,
+    "rig.light15.pitch": 0.0,
+    "rig.light15.x": 40.0,
+    "rig.light15.y": 0.0,
+    "rig.light15.yaw": 180.0,
+    "rig.light15.z": 0.0,
+    "rig.light16.beam": 37.0,
+    "rig.light16.pitch": 0.0,
+    "rig.light16.x": 40.0,
+    "rig.light16.y": 0.0,
+    "rig.light16.yaw": 180.0,
+    "rig.light16.z": 0.0,
+    "rig.light17.beam": 37.0,
+    "rig.light17.pitch": 0.0,
+    "rig.light17.x": 40.0,
+    "rig.light17.y": 0.0,
+    "rig.light17.yaw": 180.0,
+    "rig.light17.z": 0.0,
+    "rig.light18.beam": 37.0,
+    "rig.light18.pitch": 0.0,
+    "rig.light18.x": 40.0,
+    "rig.light18.y": 0.0,
+    "rig.light18.yaw": 180.0,
+    "rig.light18.z": 0.0,
+    "rig.light19.beam": 37.0,
+    "rig.light19.pitch": 0.0,
+    "rig.light19.x": 40.0,
+    "rig.light19.y": 0.0,
+    "rig.light19.yaw": 180.0,
+    "rig.light19.z": 0.0,
+    "rig.light2.beam": 37.0,
+    "rig.light2.pitch": 0.0,
+    "rig.light2.x": 40.0,
+    "rig.light2.y": 0.0,
+    "rig.light2.yaw": 180.0,
+    "rig.light2.z": 0.0,
+    "rig.light20.beam": 37.0,
+    "rig.light20.pitch": 0.0,
+    "rig.light20.x": 40.0,
+    "rig.light20.y": 0.0,
+    "rig.light20.yaw": 180.0,
+    "rig.light20.z": 0.0,
+    "rig.light21.beam": 37.0,
+    "rig.light21.pitch": 0.0,
+    "rig.light21.x": 40.0,
+    "rig.light21.y": 0.0,
+    "rig.light21.yaw": 180.0,
+    "rig.light21.z": 0.0,
+    "rig.light22.beam": 37.0,
+    "rig.light22.pitch": 0.0,
+    "rig.light22.x": 40.0,
+    "rig.light22.y": 0.0,
+    "rig.light22.yaw": 180.0,
+    "rig.light22.z": 0.0,
+    "rig.light23.beam": 37.0,
+    "rig.light23.pitch": 0.0,
+    "rig.light23.x": 40.0,
+    "rig.light23.y": 0.0,
+    "rig.light23.yaw": 180.0,
+    "rig.light23.z": 0.0,
+    "rig.light24.beam": 37.0,
+    "rig.light24.pitch": 0.0,
+    "rig.light24.x": 40.0,
+    "rig.light24.y": 0.0,
+    "rig.light24.yaw": 180.0,
+    "rig.light24.z": 0.0,
+    "rig.light25.beam": 37.0,
+    "rig.light25.pitch": 0.0,
+    "rig.light25.x": 40.0,
+    "rig.light25.y": 0.0,
+    "rig.light25.yaw": 180.0,
+    "rig.light25.z": 0.0,
+    "rig.light26.beam": 37.0,
+    "rig.light26.pitch": 0.0,
+    "rig.light26.x": 40.0,
+    "rig.light26.y": 0.0,
+    "rig.light26.yaw": 180.0,
+    "rig.light26.z": 0.0,
+    "rig.light27.beam": 37.0,
+    "rig.light27.pitch": 0.0,
+    "rig.light27.x": 40.0,
+    "rig.light27.y": 0.0,
+    "rig.light27.yaw": 180.0,
+    "rig.light27.z": 0.0,
+    "rig.light28.beam": 37.0,
+    "rig.light28.pitch": 0.0,
+    "rig.light28.x": 40.0,
+    "rig.light28.y": 0.0,
+    "rig.light28.yaw": 180.0,
+    "rig.light28.z": 0.0,
+    "rig.light29.beam": 37.0,
+    "rig.light29.pitch": 0.0,
+    "rig.light29.x": 40.0,
+    "rig.light29.y": 0.0,
+    "rig.light29.yaw": 180.0,
+    "rig.light29.z": 0.0,
+    "rig.light3.beam": 37.0,
+    "rig.light3.pitch": 0.0,
+    "rig.light3.x": 40.0,
+    "rig.light3.y": 0.0,
+    "rig.light3.yaw": 180.0,
+    "rig.light3.z": 0.0,
+    "rig.light30.beam": 37.0,
+    "rig.light30.pitch": 0.0,
+    "rig.light30.x": 40.0,
+    "rig.light30.y": 0.0,
+    "rig.light30.yaw": 180.0,
+    "rig.light30.z": 0.0,
+    "rig.light31.beam": 37.0,
+    "rig.light31.pitch": 0.0,
+    "rig.light31.x": 40.0,
+    "rig.light31.y": 0.0,
+    "rig.light31.yaw": 180.0,
+    "rig.light31.z": 0.0,
+    "rig.light32.beam": 37.0,
+    "rig.light32.pitch": 0.0,
+    "rig.light32.x": 40.0,
+    "rig.light32.y": 0.0,
+    "rig.light32.yaw": 180.0,
+    "rig.light32.z": 0.0,
+    "rig.light4.beam": 37.0,
+    "rig.light4.pitch": 0.0,
+    "rig.light4.x": 40.0,
+    "rig.light4.y": 0.0,
+    "rig.light4.yaw": 180.0,
+    "rig.light4.z": 0.0,
+    "rig.light5.beam": 37.0,
+    "rig.light5.pitch": 0.0,
+    "rig.light5.x": 40.0,
+    "rig.light5.y": 0.0,
+    "rig.light5.yaw": 180.0,
+    "rig.light5.z": 0.0,
+    "rig.light6.beam": 37.0,
+    "rig.light6.pitch": 0.0,
+    "rig.light6.x": 40.0,
+    "rig.light6.y": 0.0,
+    "rig.light6.yaw": 180.0,
+    "rig.light6.z": 0.0,
+    "rig.light7.beam": 37.0,
+    "rig.light7.pitch": 0.0,
+    "rig.light7.x": 40.0,
+    "rig.light7.y": 0.0,
+    "rig.light7.yaw": 180.0,
+    "rig.light7.z": 0.0,
+    "rig.light8.beam": 37.0,
+    "rig.light8.pitch": 0.0,
+    "rig.light8.x": 40.0,
+    "rig.light8.y": 0.0,
+    "rig.light8.yaw": 180.0,
+    "rig.light8.z": 0.0,
+    "rig.light9.beam": 37.0,
+    "rig.light9.pitch": 0.0,
+    "rig.light9.x": 40.0,
+    "rig.light9.y": 0.0,
+    "rig.light9.yaw": 180.0,
+    "rig.light9.z": 0.0,
+    "rig.lights": 0,
+    "rig.lights_fixed_to": "head",
+    "rig.screen.distance": 613.5,
+    "rig.screen.monitor": 0,
+    "rig.screen.width": 0.0,
+    "source.cameras.synthetic.camera0.exposure": 0.8,
+    "source.cameras.synthetic.camera0.gain": 0.0,
+    "source.cameras.synthetic.camera0.roi.height": 0,
+    "source.cameras.synthetic.camera0.roi.width": 0,
+    "source.cameras.synthetic.camera0.roi.x": 0,
+    "source.cameras.synthetic.camera0.roi.y": 0,
+    "source.cameras.synthetic.camera1.exposure": 0.8,
+    "source.cameras.synthetic.camera1.gain": 0.0,
+    "source.cameras.synthetic.camera1.roi.height": 0,
+    "source.cameras.synthetic.camera1.roi.width": 0,
+    "source.cameras.synthetic.camera1.roi.x": 0,
+    "source.cameras.synthetic.camera1.roi.y": 0,
+    "source.cameras.synthetic.frame_rate": 100.0,
+    "source.cameras.synthetic.glint": true,
+    "source.cameras.synthetic.irregularity": 1.0,
+    "source.cameras.synthetic.motion": 1.0,
+    "source.cameras.synthetic.noise": 2.0,
+    "source.cameras.synthetic.p4": false,
+    "source.cameras.synthetic.pupil_radius": 28.0,
+    "subject.population": "le-grand",
+    "subject.population_edited": ""
+  },
+  "software": {
+    "build": "0.1.0+ca985c6",
+    "commit": "ca985c6",
+    "dirty": false,
+    "name": "OpenIris 2",
+    "version": "0.1.0"
+  },
+  "source": {
+    "cameras": [
+      {
+        "clock": "simulated",
+        "clock_map": null,
+        "frame_rate": 100.0,
+        "height": 240,
+        "hw_timestamp_zero": 0.0,
+        "index": 0,
+        "mirror": true,
+        "name": "synthetic left",
+        "role": "eye",
+        "rotation": 0,
+        "width": 320
+      },
+      {
+        "clock": "simulated",
+        "clock_map": null,
+        "frame_rate": 100.0,
+        "height": 240,
+        "hw_timestamp_zero": 0.0,
+        "index": 1,
+        "mirror": true,
+        "name": "synthetic right",
+        "role": "eye",
+        "rotation": 0,
+        "width": 320
+      }
+    ],
+    "capabilities": {
+      "hardware_timestamps": true,
+      "seekable": false
+    },
+    "eyes": {
+      "left": {
+        "camera": 0,
+        "region": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "right": {
+        "camera": 1,
+        "region": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "name": "oi.cameras.synthetic",
+    "set_time_zero_host": null,
+    "views": [
+      {
+        "camera": 0,
+        "eye": "left",
+        "region": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "camera": 1,
+        "eye": "right",
+        "region": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "started": "2026-12-01T00:31:45.362-08:00",
+  "summary": {
+    "compression_ratio": 0.9026725365847567,
+    "data_items_dropped": 0,
+    "events": 1,
+    "frames_lost": {
+      "camera": 0,
+      "no_free_frame": 0,
+      "not_recorded": 0,
+      "recording_behind": 0,
+      "unpaired": 0
+    },
+    "framesets_dropped_by_recording": 0,
+    "framesets_recorded": 32,
+    "log_lines": 7,
+    "raw_bytes": 4915200,
+    "recording_queue_peak": 1,
+    "samples": 31,
+    "step_timing": {
+      "frames": 32,
+      "live": {
+        "eye_steps": [
+          {
+            "eye": "left",
+            "kind": "eye",
+            "mean_ms": 0.04671999999983356,
+            "ran": 1.0,
+            "share": 0.04671999999983356,
+            "step": "oi.pupil_approx.blob",
+            "view": 0
+          },
+          {
+            "eye": "left",
+            "kind": "eye",
+            "mean_ms": 0.1799024062502097,
+            "ran": 1.0,
+            "share": 0.1799024062502097,
+            "step": "oi.glints.blob",
+            "view": 0
+          },
+          {
+            "eye": "left",
+            "kind": "eye",
+            "mean_ms": 0.35835946874984703,
+            "ran": 1.0,
+            "share": 0.35835946874984703,
+            "step": "oi.pupil.centroid",
+            "view": 0
+          },
+          {
+            "eye": "right",
+            "kind": "eye",
+            "mean_ms": 0.04020187500003436,
+            "ran": 1.0,
+            "share": 0.04020187500003436,
+            "step": "oi.pupil_approx.blob",
+            "view": 1
+          },
+          {
+            "eye": "right",
+            "kind": "eye",
+            "mean_ms": 0.2034896562498334,
+            "ran": 1.0,
+            "share": 0.2034896562498334,
+            "step": "oi.glints.blob",
+            "view": 1
+          },
+          {
+            "eye": "right",
+            "kind": "eye",
+            "mean_ms": 0.36938278125014934,
+            "ran": 1.0,
+            "share": 0.36938278125014934,
+            "step": "oi.pupil.centroid",
+            "view": 1
+          }
+        ],
+        "parts": [
+          {
+            "kind": "eyes",
+            "mean_ms": 0.66474881250006,
+            "ran": 1.0,
+            "share": 0.66474881250006
+          },
+          {
+            "kind": "calibration",
+            "mean_ms": 0.01665496875019601,
+            "ran": 1.0,
+            "share": 0.01665496875019601,
+            "step": "oi.gaze.eye_model"
+          },
+          {
+            "kind": "other",
+            "mean_ms": 0.12304409374974679,
+            "ran": 1.0,
+            "share": 0.12304409374974679
+          }
+        ],
+        "process_ms": 0.8044478750000028,
+        "share": 0.8044478750000028
+      },
+      "off_path": [
+        {
+          "kind": "analysis",
+          "mean_ms": 0.002768187500112873,
+          "ran": 1.0,
+          "share": 0.002768187500112873,
+          "step": "events.saccades.velocity",
+          "thread": "analysis"
+        },
+        {
+          "kind": "analysis",
+          "mean_ms": 0.0008945000000148973,
+          "ran": 1.0,
+          "share": 0.0008945000000148973,
+          "step": "events.blinks.status",
+          "thread": "analysis"
+        },
+        {
+          "kind": "procedure",
+          "mean_ms": null,
+          "ran": 0.0,
+          "share": 0.0,
+          "thread": "analysis"
+        }
+      ],
+      "period_ms": 1.0
+    },
+    "stored_bytes": 5445164,
+    "video_failed": false
+  },
+  "time_zero": "2026-12-01T00:31:36.802-08:00"
+}

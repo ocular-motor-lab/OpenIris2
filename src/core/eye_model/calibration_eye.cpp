@@ -197,6 +197,8 @@ class EyeModelCalibration : public Calibration {
     targets_path_ = grid.targets_path;
     amplitude_path_ = grid.amplitude_path;
     aspect_path_ = grid.aspect_path;
+    repeats_path_ = grid.repeats_path;
+    repeats_ = grid.repeats;
     targets_ = grid.targets;
     amplitude_ = grid.amplitude;
     aspect_ = grid.aspect;
@@ -305,6 +307,15 @@ class EyeModelCalibration : public Calibration {
                                                : "Its frame, the iris read on it through the eye model fitted."});
       d.procedure(std::move(p));
     }
+    // Promised (D546), the core's own alone: the component (its ID, the stable outputs it gives, never to require more than
+    // the pupil's center) and, each by a mark of its own, its two procedures by targets. By hand and from eye movements stay
+    // changing. With a plugin's signal it is the plugin's component (dpi.gaze.eye_model), which requires what the signal
+    // reads and is the plugin's to promise: none of these marks reaches it.
+    if (!signal_) {
+      d.mark(Mark::Stable);
+      d.mark_procedure("grid", Mark::Stable);
+      d.mark_procedure("one_point", Mark::Stable);
+    }
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
@@ -329,6 +340,8 @@ class EyeModelCalibration : public Calibration {
     grid.amplitude_setting = amplitude_path_;
     grid.aspect_setting = aspect_path_;
     grid.count_setting = targets_path_;
+    grid.repeats = s.get(repeats_);
+    grid.repeats_setting = repeats_path_;
     grid.settle_seconds = s.get(settle_);
     grid.collect_seconds = s.get(collect_);
     ProcedureInfo hand;
@@ -875,11 +888,10 @@ class EyeModelCalibration : public Calibration {
       b.calibrated = s.layout().view_of(static_cast<Eye>(e)) >= 0;
       // The eye's torsion as the torsion step gives it (PLUGINS-SPEC 8.5.1): its deviation from
       // Listing's law in the camera's frame (the head's as it stood against the camera at the
-      // calibration), clockwise as displayed; clockwise as the subject sees it: the other way, the image being a camera
-      // facing the eye's. NaN: not measured.
+      // calibration), clockwise as the subject sees it. NaN: not measured.
       double torsion = kNaN;
       if (const int view = s.layout().view_of(static_cast<Eye>(e)); view >= 0) {
-        if (const auto t = s.get(torsion_, view); t.good()) torsion = -t->angle;
+        if (const auto t = s.get(torsion_, view); t.good()) torsion = t->angle;
       }
       const bool measured_torsion = std::isfinite(torsion);
       // The eye's orientation in the head's frame: from its pupil's axis there, the camera where the
@@ -1787,7 +1799,8 @@ class EyeModelCalibration : public Calibration {
   }
 
   Param<double> amplitude_, settle_, collect_;
-  std::string amplitude_path_, aspect_path_;
+  Param<int> repeats_;  // how many times the whole grid is shown
+  std::string amplitude_path_, aspect_path_, repeats_path_;
   std::string targets_path_;  // how many targets Start calibration shows
   Param<bool> use_glints_;
   Param<std::string> targets_, aspect_;

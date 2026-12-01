@@ -735,7 +735,7 @@ For running the experiment. The traces are large; the cameras are small.
   | Vertical position | pupil y, or gaze elevation | pupil stage |
   | Pupil size | pupil area | pupil stage |
   | Velocity | eye speed, with the saccade threshold drawn | saccade component |
-  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the image | the 3D eye model; the torsion stage |
+  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the camera's frame, with the same sign | the 3D eye model; the torsion stage |
   | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
   | Glints | number found, positions | glint stage |
   | Vergence | difference between the eyes | calibration |
@@ -749,7 +749,7 @@ For running the experiment. The traces are large; the cameras are small.
   calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
   Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, there when torsion is measured
   (a gap without), as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
-  turned in the image against the reference), vergence and anything else are *Any measure*
+  turned against the reference, in the camera's frame and with the same sign), vergence and anything else are *Any measure*
   (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),
   [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md)
@@ -869,7 +869,10 @@ For running the experiment. The traces are large; the cameras are small.
   The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
   app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
-  each with a colored dot; *Details* opens the engine statistics and the event log. When an error
+  each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
+  time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
+  under *The eyes*; the steps off the live path apart; asked of `pipeline.timing` twice a second while the tab is open,
+  [SPEC 17.3](SPEC.md#173-how-long-each-step-takes)), the connections and the event log. When an error
   has been logged since the Log window was last open, a red **Error · see the log** item (the
   error on hover) opens it. The bars stay part of the main window (they never become windows of
   their own when several viewports are on). **As built,** it also shows the source, frames lost
@@ -1166,8 +1169,11 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   what it needs; the ones few people need (Calibrate by hand) under **Other ways**, closed. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting) and, when one eye alone sees the target,
-  that eye ("Target 3 of 9 · collecting · left eye"), with **Stop**; the result (error,
-  or why it wasn't fitted) stays below it. A procedure with a switch shows it as a checkbox above
+  that eye ("Target 3 of 9 · collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"), with **Stop**; the result stays
+  below it: **the estimate** of the error on frames the calibration was not fitted on, the headline, in degrees per eye and the largest, with how it was made
+  ("left out each of the 3 passes in turn…", "left out each target in turn…: 4 targets are outside the others' places, so scored by extrapolation, and it reads high"),
+  and under it, in a caption, the fit's own error on its targets; or, when it could not be estimated (one target, a fit that cannot be made without a target), *Not estimated:* and why; or
+  why it wasn't fitted ([PLUGINS-SPEC 8.8.6](PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)). Nothing is held or refused by the estimate: the models are in effect as the fit ends. A procedure with a switch shows it as a checkbox above
   **Run** ([PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs)): the 3D eye
   model's one target, *Calibrate, 1 target* while no model is in effect and *Drift correction* once
   one is (below), has **Also set the torsion reference**
@@ -1177,8 +1183,8 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   reference ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)), so there is no
   procedure of its own for it. [D244](../decisions/244-the-torsion-reference-from-the-3d.md), [D209](../decisions/209-which-eye-sees-each-target.md)
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
-  (the error on left-out targets, the drift one target found after a grid, or "an average eye,
-  placed by one target"; for the 3D eye model with a second stage, its error on left-out targets beside the model's
+  (the estimate of the error on frames it was not fitted on and the fit's own error, the drift one target found after a grid, or "an average eye,
+  placed by one target"; **Estimated error**, open, under the model that carries it: how it was made, a row per target as shown from between the eyes (each eye's error there, *extrapolated* where it was scored by extrapolation), the rms and the largest, and with passes each pass's, a pass in which something moved standing out; or *Error not estimated:* and why; the same in the web client; for the 3D eye model with a second stage, its error on left-out targets beside the model's
   own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
   typical iris, the one assumed, is a constant of the typical eye, with no setting and no row
   ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
@@ -1214,7 +1220,8 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   top and bottom targets at the farthest over it, 4:3 by default) and **Targets** (its `count_setting`, how many in all:
   3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles: the same layouts for
   every calibration, `calibration_targets`; a regression offers only 9 and 13, fewer can't fit its
-  map), **Eyes that see the
+  map), **Passes of the grid** (its `repeats_setting`: the whole grid again in the same order, 1 to 10, 1 by default;
+  the error is then estimated by leaving each pass out, [PLUGINS-SPEC 8.8.6](PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), **Eyes that see the
   targets** (`calibration.target_eyes`, the core's, for every procedure that shows targets: Binocular;
   Monocular, both eyes; Monocular, left or right eye only; [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)), the off-the-screen
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
@@ -1247,7 +1254,8 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   each eye's median distance from their targets ("Calibrated 19:29:55, as its fit puts them: 412
   frames at 9 targets; from their targets, at the median, left 0.31°, right 0.27°"). In degrees
   (Fick angles from between the eyes, as the targets are), the screen outlined dashed. Hidden while
-  a procedure runs and once the result's models are replaced. The points come from
+  a procedure runs and once the result's models are replaced. After a calibration, the estimated error is written beside each target (the larger eye's, in degrees; a star
+  where it was scored by extrapolation; the places are the estimate's own), not while a procedure runs. The points come from
   `calibration.points`, fetched once a result (the status is fetched every poll). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why. [D412](../decisions/412-the-gaze-field-one-view.md)

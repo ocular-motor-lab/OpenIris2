@@ -133,7 +133,7 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
       for (const auto& i : p.inputs) pin.push_back(item_json(i, true));
       Json pout = Json::array();
       for (const auto& o : p.outputs) pout.push_back(item_json(o, false));
-      procs.push_back({{"id", p.id}, {"name", p.name}, {"user", p.user}, {"inputs", pin}, {"outputs", pout}});
+      procs.push_back({{"id", p.id}, {"name", p.name}, {"user", p.user}, {"mark", to_string(p.mark)}, {"inputs", pin}, {"outputs", pout}});
     }
     j["procedures"] = procs;
   }

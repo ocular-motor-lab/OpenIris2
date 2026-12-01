@@ -95,6 +95,8 @@ void GazeRegression::declare(Declarations& d) {
   targets_path_ = grid.targets_path;
   amplitude_path_ = grid.amplitude_path;
   aspect_path_ = grid.aspect_path;
+  repeats_path_ = grid.repeats_path;
+  repeats_ = grid.repeats;
   targets_ = grid.targets;
   amplitude_ = grid.amplitude;
   aspect_ = grid.aspect;
@@ -167,6 +169,7 @@ void GazeRegression::declare(Declarations& d) {
                  "file, as fast as possible; every frame's target is that gaze. As right as that tracker on average.",
                  taught, {{setup_.model->id, "The map, taught; its agreement with the reference on left-out stretches."}}});
   }
+  declare_promise(d);
 }
 
 std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s) const {
@@ -180,6 +183,8 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   grid.amplitude_setting = amplitude_path_;
   grid.aspect_setting = aspect_path_;
   grid.count_setting = targets_path_;
+  grid.repeats = s.get(repeats_);
+  grid.repeats_setting = repeats_path_;
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
   ProcedureInfo one;
@@ -482,19 +487,17 @@ Json GazeRegression::inputs_json(const SampleLayout& layout, const std::vector<i
   return out;
 }
 
-void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
-  decoded_ = model;
-  valid_ = false;
-  for (auto& g : decoded_groups_) g = {};
-  if (!model) return;
+GazeRegression::Decoding GazeRegression::decode(const Model* model) const {
+  Decoding out;
+  if (!model) return out;
   const Json& v = model->values;
   // The inputs must be the ones fitted on: unchanged definitions, the same networks.
   for (const auto& r : v.value("inputs", Json::array())) {
     const std::string input = r.value("name", "");
     const auto it = std::find_if(setup_.inputs.begin(), setup_.inputs.end(), [&](const auto& in) { return in.name == input; });
     if (it == setup_.inputs.end() || r.value("hash", std::uint64_t{0}) != it->def->hash) {
-      log_warning(id(), "the model's input \"" + input + "\" isn't what this build reads: not applied; calibrate again");
-      return;
+      out.problem = "the model's input \"" + input + "\" isn't what this build reads: not applied; calibrate again";
+      return out;
     }
     if (r.contains("model_files") && r.contains("producer")) {
       const std::string producer = r["producer"].get<std::string>();
@@ -503,18 +506,17 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
         bool found = false;
         for (const auto& f : model_files()) found = found || (f.component == producer && f.sha256 == sha);
         if (!found) {
-          log_warning(id(), "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again");
-          return;
+          out.problem = "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again";
+          return out;
         }
       }
     }
   }
-  std::size_t max_values = 0;
   for (const int g : groups()) {
     const char* key = group_key(g);
     if (!v.contains("groups") || !v["groups"].contains(key)) continue;
     const Json& gj = v["groups"][key];
-    Decoded& d = decoded_groups_[static_cast<std::size_t>(g)];
+    Decoded& d = out.groups[static_cast<std::size_t>(g)];
     for (const auto& vj : gj.value("variants", Json::array())) {
       Variant var;
       var.inputs = vj.value("inputs", std::vector<int>{});
@@ -526,20 +528,30 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
     }
     const auto off = gj.value("offset", std::vector<double>{0, 0});
     if (off.size() == 2) d.offset = {off[0], off[1]};
-    for (const auto& var : d.variants) max_values = std::max(max_values, static_cast<std::size_t>(var.fit.inputs));
+    for (const auto& var : d.variants) out.max_values = std::max(out.max_values, static_cast<std::size_t>(var.fit.inputs));
   }
+  for (const auto& d : out.groups) out.valid = out.valid || !d.variants.empty();
+  return out;
+}
+
+void GazeRegression::keep(const std::shared_ptr<const Model>& model) {
+  Decoding d = decode(model.get());
+  if (!d.problem.empty()) log_warning(id(), d.problem);
+  decoded_ = model;
+  valid_ = d.valid;
+  decoded_groups_ = std::move(d.groups);
+  if (!valid_) return;
   // Buffers sized now, so apply() doesn't allocate.
   values_.assign(setup_.inputs.size(), {});
-  for (auto& b : values_) b.reserve(max_values + 2);
-  x_.reserve(max_values + 2);
+  for (auto& b : values_) b.reserve(d.max_values + 2);
+  x_.reserve(d.max_values + 2);
   constexpr RegressionTerms kAll{.quadratic = true, .cubic = true, .interactions = true};
-  work_.assign(static_cast<std::size_t>(regression_features(static_cast<int>(max_values), kAll)) + max_values + 2, 0.0);
-  for (const auto& d : decoded_groups_) valid_ = valid_ || !d.variants.empty();
+  work_.assign(static_cast<std::size_t>(regression_features(static_cast<int>(d.max_values), kAll)) + d.max_values + 2, 0.0);
 }
 
 void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
   const auto model = models.get(model_);
-  if (model.get() != decoded_.get()) decode(model);
+  if (model.get() != decoded_.get()) keep(model);
   if (!valid_) return;
   // Its angles are directions in the rig, as its targets were: with no head step, the head is level.
   on_screen_.place(s, models.get(head_model_), settings, screen_inputs_, GazeOnScreen::NoHeadStep::Level);
@@ -625,8 +637,10 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
     result.message = "calibrate with a grid first: there's no average map to start from";
     return result;
   }
-  if (current.get() != decoded_.get()) decode(current);
-  if (!valid_ || samples.empty()) {
+  // The fit runs off the live thread, while apply() keeps the model in effect decoded and works in its own buffers: it never touches
+  // them (decoded_, work_), it decodes the model in effect for itself.
+  const Decoding own = decode(current.get());
+  if (!own.valid || samples.empty()) {
     result.message = "the calibration can't be applied to these inputs";
     return result;
   }
@@ -635,8 +649,9 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
   if (!m.quality.is_object()) m.quality = Json::object();
   std::string summary;
   bool checked = false;
+  std::vector<double> work;  // predict()'s buffer: its own
   for (const int g : groups()) {
-    Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
+    const Decoded& dg = own.groups[static_cast<std::size_t>(g)];
     if (dg.variants.empty()) continue;
     if (!saw_any(samples, g)) continue;
     const Variant& full = dg.variants.front();
@@ -655,7 +670,7 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
       }
       if (!ok || static_cast<int>(x.size()) != full.fit.inputs) continue;
       double h = 0, v = 0;
-      full.fit.predict(x.data(), h, v, work_);
+      full.fit.predict(x.data(), h, v, work);
       sh += h;
       sv += v;
       target_h = target_of(t, g).h;
@@ -668,10 +683,10 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
     }
     const double mh = sh / n, mv = sv / n;
     const double error = fick_angle_between(mh + dg.offset[0], mv + dg.offset[1], target_h, target_v);
-    dg.offset = {target_h - mh, target_v - mv};
-    m.values["groups"][group_key(g)]["offset"] = {dg.offset[0], dg.offset[1]};
+    const std::array<double, 2> offset{target_h - mh, target_v - mv};  // in the model it gives; in effect when it is
+    m.values["groups"][group_key(g)]["offset"] = {offset[0], offset[1]};
     m.values["drift"].push_back({{"time", m.wall_time}, {"group", group_key(g)}, {"error_deg", error},
-                                 {"offset_deg", {dg.offset[0], dg.offset[1]}}});
+                                 {"offset_deg", {offset[0], offset[1]}}});
     m.quality["drift_deg"][group_key(g)] = error;
     checked = true;
     char text[96];
@@ -977,6 +992,15 @@ class GazePupil : public GazeRegression {
                "shifts. A fallback fit without the glint is used when it's lost (quality below 1).");
     pupil_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("The first glint, when there is one.");
+  }
+
+  /// Promised (D546), this calibration's alone (SaccadeJS's shares the base class and promises nothing): the component (its
+  /// ID, the stable outputs it gives, never to require more than the pupil's center) and, each by a mark of its own, its two
+  /// procedures by targets.
+  void declare_promise(Declarations& d) override {
+    d.mark(Mark::Stable);
+    d.mark_procedure("grid", Mark::Stable);
+    d.mark_procedure("one_point", Mark::Stable);
   }
 
   bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {

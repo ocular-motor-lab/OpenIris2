@@ -108,6 +108,9 @@ measures, images and models, which other components can read, and events, which 
 - **The cameras' images,** the source's step's outputs: `oi/image/eye` from a camera on an eye,
   `oi/image/face` (`oi/image/scene`, `oi/image/retina`) from one that sees more, and `oi/image/color` beside them
   from a camera that gives it, kept only while a step reads it ([SPEC 8.1](SPEC.md#81-pixels-and-color)).
+  The eye's image is one eye's luminance image, its depth what its source gives: 8 bits from every
+  source today, which its definition says and does not promise
+  ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md), point 5).
   A face step gives the eye regions (`oi/eyes/regions`) and the eye images cut along them (`oi/image/eye`). A step
   requires or can use them as any input (`require<out::ImageEye>()`, `can_use<out::ImageColor>()`),
   connected to what provides them (18.3), and gets them from its context: an eye step its view's
@@ -234,7 +237,7 @@ OpenIris's data to them.
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
-| `oi/torsion` | `angle` (raw, in the image) |
+| `oi/torsion` | `angle` (raw, the camera's, clockwise as the subject sees) |
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
@@ -562,7 +565,9 @@ A calibration is a procedure that runs now and then, not on every frame:
    recording or not, so it can be fitted again offline ([8.7](#87-the-calibration-record)).
 2. **Fit.** Off the live thread, **fit steps** turn tagged samples into models: a **reference**
    (zero), averaging a stretch where the truth is zero (the head at rest, the torsion reference
-   image), or a **model fit**, a regression over targets or geometry (the 3D eye model).
+   image), or a **model fit**, a regression over targets or geometry (the 3D eye model). A fit runs
+   while `apply()` does, so it never writes what `apply()` keeps between frames (the models it
+   decoded, its buffers) and never holds the live loop: it decodes the model in effect for itself.
 3. **Apply.** At the end of the pipeline, every frame, cheap: raw measures plus the models in
    effect give calibrated measures (`oi/gaze/*`).
 
@@ -646,12 +651,14 @@ the status says it:
 
 **What a program follows.** Events of source `calibration` whose `data.event` is:
 
-- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the center
-  comes again last, and monocular shows each place twice), `at` (`[h, v]`, Fick degrees from the
+- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the grid
+  `repeats` times, the center again last once, and monocular shows each place twice), `pass` and `passes` (which pass of the grid
+  this is in, from 0, of how many, [8.8.6](#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), `at` (`[h, v]`, Fick degrees from the
   point between the eyes, below), `seen_by` (`both`, `left` or `right`: draw it for those eyes only; the
   other is still measured). The event's `time` is when the engine showed it, in the set time, and what the settle counts from.
 - `end`, once for every run, whoever shows its targets: `ended` (`done`, `failed`, `stopped` or
-  `disconnected`), `ok`, `message`, `component`, `procedure` and `models` (the IDs it fitted).
+  `disconnected`), `ok`, `message`, `component`, `procedure`, `models` (the IDs it fitted) and `estimate` (the error on frames
+  it was not fitted on, 8.8.6).
 
 The run belongs to the connection that started it: when that closes before every target is
 collected, the run stops, fits nothing and leaves the models as they were (`ended`
@@ -839,8 +846,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   So the eye's rotation, the oblique view and the cornea's bending are undone (the iris's distortion
   a simple cornea predicts, once and twice around, 1.7° at 30° on goggles, isn't left to the
   wedges): the torsion is the eye's own, its deviation from Listing's law about the line of sight
-  (the turn found about the pupil's axis, carried to the line of sight exactly), written in the
-  image's sense as `oi/torsion/angle` is defined, the iris as wide as the model was made with
+  (the turn found about the pupil's axis, carried to the line of sight exactly), written
+  clockwise as the subject sees, as `oi/torsion/angle` is defined, the iris as wide as the model was made with
   (8.13). [D229](../decisions/229-torsion-through-the-cornea-the-eye.md)
 
   **It is the camera's:** the model is there to undo the distortion, not for the eye's pose. The
@@ -891,7 +898,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   [D233](../decisions/233-torsions-rings-on-the-iriss-tissue.md)
 
   It draws nothing on the eye: the eye model's grids turn with the torsion; the ring and the wedges'
-  weights are in the output ([10](#10-what-every-component-can-declare)).
+  weights are in an output of their own, `oi/torsion/rings` ([10](#10-what-every-component-can-declare),
+  [25.8](#258-not-built-and-open)).
   [D235](../decisions/235-the-eye-models-overlay-is-the.md)
 
   Its **debug images** (10, in debug mode): the iris now in gray (each ring's gray levels as read,
@@ -945,8 +953,8 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
 #### 8.5.2 Raw torsion and torsion in 3D
 
 - **Raw torsion** (`oi.torsion.iris`, `oi/torsion/angle`): the iris read on the eye through the eye
-  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame, in
-  the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
+  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame,
+  positive clockwise as the subject sees. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **Torsion in 3D** (`oi.gaze.eye_model`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle (`t`) the torsion, and the part Listing's law
   doesn't explain `listing_torsion`; both are NaN without the torsion step, the quaternion keeping Listing's law's orientation.
@@ -1327,8 +1335,10 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   the calibration's message (*"right: left out the glint at (7.8°, −6.9°), 33 px from the model's (the others 4.0 px)"*); the gaze error the
   calibration reports is still over every target, the dropped one included. **[open]** the same for the one-target fit (one observation: nothing
   to compare with) and for pupils on the wrong blob, which the limit would also catch. [D265](../decisions/265-outlier-groups-left-out-and-reported.md)
-- **Populations.** `EyePopulation`, `EyePopulations` (`eye_population.hpp`): the adult `human` (docs/eye-population.md, default) and the
-  schematic `le-grand` (one center, ρ held at 1: the rendered and synthetic eyes' truth, the tests'); `subject.population` selects one;
+- **Populations.** `EyePopulation`, `EyePopulations` (`eye_population.hpp`): the adult `human` (docs/eye-population.md, default), the
+  schematic `le-grand` (one center, ρ held at 1: the rendered and synthetic eyes' truth, the tests'), and `berkeley-emmetropic` and `berkeley-myopic`
+  (the human with the optics of the Berkeley eye models and the spreads of their individual eyes, `populations/berkeley-eye-models.json`,
+  docs/eye-population.md section 8); `subject.population` selects one;
   a profile says which its eyes are (the rendered and synthetic eyes' profiles say `le-grand`), and no source says it. Fits and placements start from the population's eye (shape, ρ, kappa, iris width).
 - **The head fit, both eyes together** (`fit_eyes`, `fit_jobs`): the head's six dimensions
   (x, y, z, yaw, pitch, roll) each a deviation from where the rig puts it, with the rig's tolerance for a width (0 holds it), and the eyes' distance,
@@ -1519,7 +1529,7 @@ record ([8.7](#87-the-calibration-record)) and the point on the screen
 same whatever their units), with an unpenalized intercept. Linear by default; `quadratic`, `cubic`
 and `interactions` terms are options ([8.10](#810-what-a-calibration-reads)). λ
 is the one that best predicts **targets left out** (leave-one-target-out) unless `lambda` fixes it,
-and that error is the calibration's reported quality. Frames are weighted by their inputs' quality
+and that error is how it chooses λ; the calibration's reported quality is the estimate ([8.8.6](#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), which chooses λ again inside each fit that leaves a pass or a target out. Frames are weighted by their inputs' quality
 (`weighting`); frames far from their target's median (a saccade, a blink) are dropped.
 [D54](../decisions/054-the-regression-model-ridge-per-output.md), [D86](../decisions/086-regression-terms-linear-by-default.md)
 
@@ -1562,7 +1572,7 @@ recording's copy are one format in one place, and a record is matched to the pip
 choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222](../decisions/222-one-kind-of-calibration-file-a.md), [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md)
 
 - **The store holds models and runs.** A procedure's run is kept with the models it fitted
-  (`ModelStore::runs`): the targets, the settings (the component's, the display's, the rig's, the
+  (`ModelStore::runs`): the targets and each one's pass (`target_pass`, the grid shown several times, 8.8.6), the settings (the component's, the display's, the rig's, the
   subject's), the models in effect when it started, each input's definition, and **every collected
   frame** (number, time, target, views, each input's numbers, status and quality), as compact rows
   of only what its calibration declares it reads. A model points to its run (`run`, the run's id: the
@@ -2054,13 +2064,61 @@ fitted when the pupil's size varies enough in the frames a fit uses, held at zer
 *Open:* the iris's floor measured per setup, or a typed setting; the movements' stretch live (how
 long, what to ask the subject).
 
+#### 8.8.6 The grid repeated, and the error estimated on frames it was not fitted on
+
+A gaze calibration reports what it does on frames it was **not** fitted on, by one mechanism for every calibration with targets
+(`estimate_error`, `calibration_estimate.hpp`): its own `fit()` runs again on some of the run's targets and its gaze is scored on the
+rest. A calibration has no code of its own for it; the 3D eye model's second stage and a regression's smoothing are chosen again inside
+each refit. There is no separate validation procedure. [D568](../decisions/568-the-grid-repeats-and-the-error-is-estimated-by-leaving-a-pass-or-a-target-out.md)
+
+- **Repeats.** `calibration.<component>.repeats` (1 to 10, 1 by default; beside the grid's five settings, **changing**, not promised
+  with them): the whole grid shown that many times **in the same order**, each pass a complete set of the places, then the center again
+  last **once**, not at every pass's end (8.12: the first look at it is often late). A 9-target grid with 3 repeats shows 28 targets. The settle and
+  collect times apply to every target shown; the first target of the run has `calibration.first_settle` more. Each target says its
+  pass: `pass` and `passes` in the status and the `target` events ([8.3](#83-targets-and-who-shows-them)), and the run keeps each
+  target's pass (`target_pass`, [8.7](#87-the-calibration-record)). The center's extra look belongs to the last pass. A monocular run
+  shows each place of each pass to the left eye, then the right; a run on a file has no passes.
+- **One pass: leave one target out** (`method: leave_one_target_out`). Each target in turn, with every look at it (the center's two,
+  both eyes' looks in a monocular run), is left out; the calibration is fitted on the others and scored on it. A target outside the
+  convex hull of the others' places (the four corners of a 3 × 3 grid, the tips of a cross, the ends of a row) is scored by
+  **extrapolation**, and says so (`extrapolated`), by a general rule and not by the grid's shape. The estimate reads high: a fit
+  of the other targets is worse than the fit of all, and an edge is not the middle. On the synthetic eyes of the test (a smooth
+  displacement the model has no term for) it is 0.80° against 0.59° for the fit's own error; the corners are not the only targets that
+  read high.
+- **Several passes: leave one pass out** (`method: leave_one_pass_out`). Each pass in turn is left out; the calibration is fitted on
+  the others and scored on that pass: a **new look at every place calibrated**, from a calibration of one pass fewer than the real
+  one. With two passes it is the split-half, each way round. It shows drift, slip and noise between passes (`per_pass`: the pass in
+  which something moved has the largest error); it says nothing of places between targets. On the synthetic eyes of the test it
+  agrees with the error of a calibration of two passes on a pass it was not fitted on (0.582° against 0.584°, 12 runs).
+- **A target's error** is the angle between the direction the target has for that eye (8.12: each eye's own) and the gaze the
+  fit without it gives for the **median** of the frames collected there: the calibration's accuracy, not the scatter of single frames,
+  and not moved by a blink in the frames left out, which the fits themselves are robust to. For a calibration fitted on both eyes at
+  once (`webcam.gaze.embedding`) the keys are `both` and the target is the one shown. A target looked at in every pass counts once: its
+  error is the RMS of the passes'. **The totals** are the RMS over the targets, each counting once, and the largest; the **headline** is
+  the larger of the eyes' RMS.
+- **Where it is.** The calibration's first model (the eye model before the head model; the regression's) carries it in its
+  quality, `estimate`, so it is in the calibration record ([8.7](#87-the-calibration-record)) and in `models.list`; the run's result
+  (`calibration.status`'s `result`), the run's `end` event and `calibration.refit`'s answer carry it too. Always an object that says
+  `estimated`: `method`, `passes`, `folds` (the refits made), `label` and `summary` (in words), `error_deg`, `max_deg` and `targets`
+  per eye, `per_target` (`h`, `v`, `extrapolated`, `<eye>_deg`) and, with passes, `per_pass`. One target (drift correction) has none of
+  its own and keeps the estimate of the model it corrects.
+- **Not estimated, and why**, in the estimate's place, never a missing field: `{"estimated": false, "why": …}`. One target; placed
+  by hand, refined from eye movements or taught by another tracker (no targets to leave out); a fit that cannot be made without a target
+  (`a fit without a target said: …`, the fit's own reason: the eye model needs five looks, so a row of three places cannot be fitted without one); a fit
+  that was not made (`not fitted`). When only some of the fits cannot be made, those targets are not scored and `note` says so.
+- **What it does not do.** It does not hold or refuse a fit: the models take effect as they always did, whatever the estimate.
+  It is no replacement for a check on a held-out task. The fit's own error, on its targets (the eye model's `error_deg`, the second
+  stage's left-out error in its own table, a regression's smoothing choice), is still in the model, beside it, and the second
+  stage's keep rule still decides on its own held-out error. Interfaces show the estimate as the headline: the result line, a table of
+  every target in Models in effect, and beside each target on the gaze field ([UI-SPEC 12](UI-SPEC.md#12-calibrate)).
+
 ### 8.9 The camera calibration
 
 **The pipeline never sees a mirror.** Every image the views, the steps, the recordings and the models see is as if a virtual
 camera saw the eye directly. A camera behind a hot mirror gets its frames flipped left to right before anything sees them, in the same
 pass as its `rotation` (`Frame::correct`: turned, then flipped, one copy; the frame says both in its `FrameInfo`), so no model, step or
 overlay has a mirrored branch: the pupil moves left in the image when the eye turns to the subject's right, the subject's left is the image's
-right, the torsion is clockwise as displayed in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
+right, an eye turning clockwise as the subject sees turns counterclockwise in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
 describe the corrected image: the stored numbers are the plain camera's (its body's right is its image's right); where a mirror puts a
 virtual camera is #97's. [D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)
 
@@ -3419,8 +3477,8 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   clipped to the image. `components.describe` gives each component's
   `overlay`; the interface reads fields by name (`read_output_of_view`, `find_field`) and draws
   nothing of its own about what was found. The pupil, glint, P1 and P4, eye-center, eyelid, face
-  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in its
-  output for debug images. A calibration's every-frame step declares one the same way: the
+  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in an
+  output of their own (`oi/torsion/rings`) for debug images. A calibration's every-frame step declares one the same way: the
   3D eye model (`oi.gaze.eye_model`, `dpi.gaze.eye_model`) its eye mark. A setting's **preview** is the other drawing: from settings,
   while they change. [D11](../decisions/011-each-plugin-provides-an-overlay-as.md), [D235](../decisions/235-the-eye-models-overlay-is-the.md),
   [D230](../decisions/230-the-eye-model-on-the-image.md), [D291](../decisions/291-the-glint-stage-draws-where-the.md), [D177](../decisions/177-torsion-draws-only-its-spoke.md)
@@ -4939,10 +4997,10 @@ ones (moved by hand); the lookahead (24.4).
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
-addresses (25.4), the calibrations' names (25.5), sources as components (25.6) and the check, its
-eight points (25.7). A calibration is one component, as it was (25.5). **Not built:** what a stable
-component promises (25.8). Each
-part below says which it is.
+addresses (25.4), the calibrations' names (25.5), sources as components (25.6), the check, its
+nine points (25.7), and what a stable component promises, with the components and the two
+outputs promoted for 0.2 (25.8). A calibration is one component, as it was (25.5). **Not built:**
+the event types' definitions (25.8). Each part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
 promised ([interfaces.md](../interfaces.md)) holds together.
@@ -5157,14 +5215,21 @@ The engine refuses at registration, and one test holds for every build, that:
 6. no plugin, and no area's own setting, is named like a family;
 7. a family declared twice is one record;
 8. a setting named like a standard of its component's kind is declared from it
-   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)).
+   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft));
+9. a component marked stable requires only stable outputs
+   ([D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md), 25.8):
+   what it can use when it is there is not asked. A procedure marked stable is a stable component's,
+   each input it lists is an output there is, and each it needs is stable.
 
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
 
-*Built:* the eight points (`tests/test_names.cpp`), for the sources as for the steps: a source's
-ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8). When
-something registers, the registry refuses a component whose name or settings do not follow them
+*Built:* the nine points (`tests/test_names.cpp`), for the sources as for the steps: a source's
+ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8); no source is marked
+stable, so point 9 is the steps'. When
+something registers, the registry refuses a component whose name or settings do not follow them,
+and one that is marked stable, or has a procedure marked stable, and does not follow point 9
+(`promise_problems`)
 (`register_component`, `families.hpp`; a source's settings are checked each time they are declared,
 `declare_source_settings`, 25.6), the family registry a family declared as another record
 or named like a plugin, the output catalog an output whose ID has not the form or whose family
@@ -5204,14 +5269,61 @@ before names outputs, components or settings another way and is refused, nothing
 ([interfaces.md](../interfaces.md): its text files' keys and the stable outputs' columns did not
 change; the columns of the renamed outputs, none of them stable, did). A session recorded before
 does not open all the same: its calibration record is of the earlier version.
-*Decided with it, and not built either:* a stable component promises its ID, kind and family, each
-stable output it gives, and that it will never require an input it did not require; it may require
-only stable outputs ([interfaces.md](../interfaces.md),
-[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
-*Decided for the promotions, and not built*
-([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
-`oi/torsion/angle` keeps its angle alone, its rings and wedges in
-`oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
+*Built* ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part):
+**what a stable component promises** ([interfaces.md](../interfaces.md),
+[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)). Its
+ID, kind and family; each stable output it gives, a list that grows as outputs are promoted; and
+that it will never require an input it does not require now. So it may require only stable outputs,
+and the mark is refused otherwise (25.7, point 9). What it reads when it is there is not promised,
+and neither are its settings: a component's mark (`Declarations::mark`) is the component's alone,
+and a setting is promised by its own address. In the promised facts a stable component has
+`provides` for each stable output it gives and `requires` for each input it requires, and the test
+of those facts reads `requires` the other way from every other fact: the engine may come to have
+fewer than are recorded, never more.
+
+**Stable for 0.2** are three stages, `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`,
+and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regression`
+([interfaces.md](../interfaces.md) has the table of what each gives and requires).
+
+- **A calibration promises as a stage does:** what the component requires (`oi/pupil/center`, for
+  both) and what its every-frame part gives that is stable. Its models are drafts and have no fact.
+- **And some of its procedures, each by a mark of its own** (`Declarations::mark_procedure`): the
+  procedure's ID under its calibration, and that it will never need an input it does not need now.
+  Marking a calibration marks no procedure. Stable are `grid` and `one_point` of each of the two;
+  the eye model's `by_hand` and `movements` are changing (*From eye movements* needs
+  `oi/pupil/ellipse`, which is not stable, and would be refused the mark). A procedure names its
+  inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
+  and the outputs registered, and one that is no output is refused.
+- **The marks are each calibration's own.** The eye model's calibration marks itself and its
+  procedures only when it has no plugin's signal: with one it is the plugin's component
+  (`dpi.gaze.eye_model`). The regression's are set by its own class (`GazePupil`, through
+  `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
+  Every plugin's calibration, and each of its procedures, is changing.
+- **The regression gives both eyes' outputs through the code it shares with the eye model's
+  calibration** ([20.3](#203-who-gives-what)): the conjugate angles and point on a frame where
+  every eye it has a fit for is measured, the vergence where both eyes are; their torsion is never
+  measured, a regression having none.
+
+With them, two outputs
+([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
+points 4 and 5):
+
+- **`oi/torsion/angle`** has one field, its angle. The ring of iris `oi.torsion.iris` reads and the
+  wedges it fits (`inner`, `outer`, `wedges`, `wedge_size`) are an output of their own,
+  `oi/torsion/rings`, which that step gives on the frames where it measures the torsion and which
+  stays changing: it is how this one method shows itself, and another torsion method need not give
+  it.
+- **`oi/image/eye`** is one eye's luminance image, its depth what its source gives. It is 8 bits
+  from every source today; the definition says so and does not promise it.
+
+A recording's version did not rise with them: no stable output's column changed. The columns of
+torsion's rings, which a recording has only when its record list names their output by its ID, are
+named from `oi/torsion/rings` (`left_torsion_rings_inner_1_x`; `left_torsion_angle_inner_1_x`
+before), and a recording that keeps everything has a status column for the new output. Neither the
+profile's nor the calibration record's version rose: no ID in them changed. A calibration run made
+before keeps `oi/torsion/angle` as it was defined then, which the engine notes when the record is
+checked, as for any input whose definition changed since
+([8.7](#87-the-calibration-record)). *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
 when they do; when `dpi.eye.center` goes; devices and streams

@@ -72,6 +72,10 @@ class GazeRegression : public Calibration {
  protected:
   /// describe(), and the inputs in setup's order: require<…>() or can_use<…>() (optional ones).
   virtual void declare_inputs(Declarations& d) = 0;
+  /// What this calibration promises (docs/interfaces.md), called when everything is declared: its component's mark and
+  /// its procedures' (Declarations::mark, mark_procedure). Nothing by default: a mark is each calibration's own, never
+  /// this class's, which several register.
+  virtual void declare_promise(Declarations& d) { (void)d; }
   /// Input k for an eye (group 0 left, 1 right) or both (2): appends its numbers to `x`, multiplies
   /// `quality` by its own, and is false when it isn't there or isn't good. No allocation once `x`
   /// has room (the base reserves it).
@@ -97,6 +101,13 @@ class GazeRegression : public Calibration {
     std::vector<Variant> variants;  ///< The full fit first.
     std::array<double, 2> offset{0, 0};
   };
+  /// A model decoded (per group: its fits and its offset).
+  struct Decoding {
+    std::array<Decoded, 3> groups{};
+    std::size_t max_values = 0;  ///< The most numbers one of its fits takes.
+    bool valid = false;          ///< Some group has a fit to apply.
+    std::string problem;         ///< Why it isn't applied, when it isn't; none when it is, or there is no model.
+  };
 
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
@@ -108,7 +119,11 @@ class GazeRegression : public Calibration {
   [[nodiscard]] std::vector<std::vector<double>> shifts_for(const std::vector<int>& set, const std::vector<int>& sizes,
                                                             double r_px) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
-  void decode(const std::shared_ptr<const Model>& model);
+  /// A model's fits and offsets, decoded: it touches nothing of the object, so a fit can hold a decode of its own (fit() and apply()
+  /// run on different threads: see decoded_).
+  [[nodiscard]] Decoding decode(const Model* model) const;
+  /// apply()'s: decodes the model that came into effect and keeps it (decoded_), with the buffers apply() works in.
+  void keep(const std::shared_ptr<const Model>& model);
   void write(SampleBlock& s, int group, Status status, double h, double v, double quality);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
@@ -126,6 +141,7 @@ class GazeRegression : public Calibration {
   Param<bool> quadratic_, cubic_, interactions_;
   Param<std::string> targets_, weighting_, aspect_;
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_;
+  Param<int> repeats_;  // how many times the whole grid is shown
   std::string targets_path_;  // the grid's number of targets
   ModelOut model_;     // what it fits (setup_.model)
   // The points on the screen (GazeOnScreen): what places the eyes against it this frame (PLUGINS-SPEC 8.12 part 4), the head
@@ -133,7 +149,7 @@ class GazeRegression : public Calibration {
   ModelIn head_model_;  // where the eyes are in the head
   GazeOnScreen::Inputs screen_inputs_;
   GazeOnScreen on_screen_;
-  std::string amplitude_path_, aspect_path_;
+  std::string amplitude_path_, aspect_path_, repeats_path_;
   In<out::IrisSize> iris_;
   Out<out::EyeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;
@@ -142,6 +158,9 @@ class GazeRegression : public Calibration {
   // Per eye: both eyes together and the vergence from them (PLUGINS-SPEC 20), this frame's eyes.
   BothEyesGaze both_eyes_;
   std::array<BothEyesGaze::EyeGaze, kEyeCount> eyes_now_{};
+  // What apply() keeps: the model in effect, decoded once, and the buffers it works in. Written and read by apply() alone, on the live
+  // thread (under the engine's apply lock, which a result's points take too). fit() runs on another, under none: it never touches
+  // these (the one-target fit decodes the model in effect for itself and works in its own buffers).
   std::shared_ptr<const Model> decoded_;
   bool valid_ = false;
   std::array<Decoded, 3> decoded_groups_{};

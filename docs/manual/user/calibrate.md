@@ -30,14 +30,40 @@ running the session: you start the calibration, the participant looks at targets
    itself: by default, 0.6 s to settle and 0.8 s to collect, and a little longer on the first one. Nine targets take under
    fifteen seconds.
 3. **Watch the result** on the *Calibrate* tab:
-   - green: *Done* with the time and the **gaze error** in degrees for each eye, and the largest;
+   - green: *Done* with the time and the **estimated error** in degrees for each eye, and the largest, and how it was
+     estimated (see [How good is it?](#how-good-is-it) below); under it, in grey, the fit's own error on the targets it was fitted on;
    - amber: *Not fitted* and the reason: *no pupil for the left eye*, *too few targets seen*, or *the target is out of
      the model's reach (check the camera settings)*. Fix that and run it again.
-   The gaze field on the right shows the targets and, once the model is fitted, where it puts the eyes against them.
+   The gaze field on the right shows the targets and, once the model is fitted, where it puts the eyes against them,
+   with the estimated error written beside each target.
 4. **Esc stops** a calibration that is running (so does the same button, now *Stop calibrating*).
 
 If a target is off the screen the footer says so (*Target k … is off this screen*): stop with Esc and use
 **Fit to the screen** in the tab's *Options*.
+
+## How good is it?
+
+The error the app shows first is not the fit's own error on the targets it was fitted on, which is always flattering. It is an
+**estimate of the error on frames the calibration was not fitted on**: the calibration is made again without some of the data
+and tested on what was left out. Nothing is held back by it: the calibration is in effect as soon as it ends, and if the estimate
+is poor you run it again.
+
+- **One pass** (the default): each target is left out in turn, the calibration is made on the others, and its gaze is compared
+  with where the subject was asked to look. A target at the edge of the others (the four corners of a 3 × 3 grid) is predicted
+  from targets all on one side of it, so its error is larger, and the estimate reads high; the table marks those targets
+  *extrapolated* and the line says how many.
+- **Several passes:** *Options, Passes of the grid* (`repeats`, 1 to 10) shows the whole grid again in the same order, so each target is
+  looked at that many times (the center once more at the very end). Each pass is then left out in turn and the calibration made on the others is
+  tested on it: a **new look at every target calibrated**. With two passes this is the split-half: calibrate on one pass, test on the
+  other, and the other way round. A pass in which something moved (the head, the goggles) has the largest error, and the table says
+  each pass's. Three passes of nine targets take under a minute.
+- **A target's error** is the angle between where the eye should look and where the calibration says it looked, for the middle of the
+  frames at that target, so a blink does not count. The totals are the RMS over the targets and the largest.
+- **Not estimated:** one target (*Drift correction*), a calibration placed by hand, and a calibration that cannot be made without
+  a target (the 3D eye model needs five looks, so a row of three targets has no estimate) say so, and why, in the
+  estimate's place.
+
+The table of every target is under the model in *Models in effect*, *Estimated error*.
 
 ## Again, and later
 

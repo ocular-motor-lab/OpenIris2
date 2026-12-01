@@ -175,8 +175,14 @@ class Pipeline {
   void reset();
   /// Resets every stage (tracking starts).
   void reset_all();
-  /// The live path's stages, in order.
+  /// The live path's stages, in order. Times each (step_seconds()).
   void process(ViewContext& v);
+  /// How long each live stage took on the last frame this pipeline processed (s), in the order they run: from the end of the stage
+  /// before to the end of this one, so what the pipeline does for the stage (its window of the past, its debug images) is in it.
+  /// NaN for a stage that did not run. The thread that ran the frame writes them; the live thread reads them once it is done with
+  /// the eyes, and clears them (clear_step_seconds) for the next frame.
+  [[nodiscard]] const std::vector<double>& step_seconds() const { return step_seconds_; }
+  void clear_step_seconds() { std::fill(step_seconds_.begin(), step_seconds_.end(), kNaN); }
   /// The images its steps gave on the last frame processed (PLUGINS-SPEC 3.2).
   [[nodiscard]] const StepImages& images() const { return images_; }
   /// Where its steps' debug images go (PLUGINS-SPEC 10): each live step's slots in `board`, in
@@ -189,6 +195,7 @@ class Pipeline {
   std::shared_ptr<DebugImages> debug_;
   std::vector<std::vector<int>> debug_slots_;
   std::vector<StagePtr> stages_;
+  std::vector<double> step_seconds_;
   std::vector<double> windows_;
   std::size_t ahead_from_ = static_cast<std::size_t>(-1);
 };

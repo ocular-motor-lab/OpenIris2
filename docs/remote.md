@@ -47,17 +47,18 @@ main ones:
 | `source.set` | `type`: a source's ID (`oi.cameras.synthetic`, `oi.cameras.webcam`, `spinnaker.cameras`; `components.describe` lists them, kind `source`), and what else a profile's `source` object holds for that type (the sample videos, `oi.cameras.samples`: `files`, optional, found automatically, and `frame_rate`, optional; `components.describe` gives each type's keys as `source_object`). A key the type does not hold is refused (a profile that has one loads, and says so). It chooses the profile's cameras, idle only. A source's settings are under `source.<its ID without oi>.` and are set with `settings.set` (a webcam's `source.cameras.webcam.camera0.device` and `.size.width`). A source that plays a person's files is opened with `playback.videos` or `playback.open`, on the engine's computer |
 | `source.devices` | `type`: a source's ID. The devices of that source connected now, `{"devices": [{"title", "detail", …}]}`, with what else the type says (whether its SDK is there); refused for a source that lists none (`components.describe`: `devices` false) |
 | `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)): `available` (each frame-set and eye stage: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `component`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it), `missing` (the steps whose components aren't here, kept and not run: `step`, `component`, `list`, `why`; tracking doesn't start while there are any, [PLUGINS-SPEC 21.4](spec/PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). A source that gives outputs of its own is the step `source`, first, with `list` `"source"` ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)) |
+| `pipeline.timing` | how long each step takes (changing, [SPEC 17.3](spec/SPEC.md#173-how-long-each-step-takes)). `seconds`: the window, 10 by default (the engine keeps about 10 s of frame sets). `frames` and `span_s` (the frame sets averaged and the time they cover), `window_s`, `period_ms` (the cameras' frame period), `tracking`; `live`: `process_ms` (the mean time of a frame set) and `share` (of the frame period), and `parts` that add up to it: the `source`'s own outputs, each `frame_set` step, `eyes` (the slower eye's steps: the eyes run at the same time), each `calibration` step, and `other` (what the live thread does for each frame set besides the steps: waking the right eye's thread and waiting for it); `eye_steps`: each eye step on each view (`step`, `eye`, `view`), inside `eyes`. `off_path`: each step that reads ahead and each analysis step, on their own threads (`thread`), and the calibration run's per-sample work (`procedure`). Each entry has `mean_ms` (when it ran), `ran` (the fraction of frame sets it ran on) and `share` (its mean times `ran`, over the period, so the parts' shares add up to `live.share`). Wall-clock time: a step that waits counts the wait. `{"tracking": false}` before tracking has started. The recording's `summary.step_timing` has the same figures over the whole recording |
 | `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "component": ID, "inputs": {output ID: step ID or null}}` or just a component's ID (`["webcam.face.mediapipe"]` for a webcam), `[]` for none |
 | `pipeline.add` | `component`: a step of it in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`oi.glints.blob-2` for a second copy) |
 | `pipeline.remove` | `step`: what it fed connects to another step that produces it, if one does |
 | `pipeline.connect` | `step`, `input` (an output ID), `from` (the step it comes from, or null for none) |
 | `pipeline.replace` | `step`, `component`: another component of the same kind in the step's place; what read outputs the new component also produces keeps reading them. Returns its `step` ID |
 | `calibration.set`, `analysis.set` | `steps`: that list's steps, as `pipeline.set` takes them; each calibration or analysis once at most |
-| `analysis.list`, `calibration.list` | the analysis components available and running; the calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, the steps) and the models |
+| `analysis.list`, `calibration.list` | the analysis components available and running; the calibrations in use (`calibrations`, each with its procedures and their targets (one pass of the grid; `repeats` and `repeats_setting`: how many times the run shows it); `in_use`, the steps) and the models |
 | `calibration.start` | `component`, `procedure` (`{"component": "oi.gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. `shown_by`: `interface` (the default: the app's or the web client's window) or `program` (the program that sends it draws them: [below](#a-calibration-whose-targets-your-program-draws)). On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
-| `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (`target` from 0, `targets`, `at`, `seen_by`, `phase`, `progress`, `shown_by`: who shows the targets, `interface`, `source` or `program`) and the last `result`. A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them)) |
+| `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (`target` from 0, `targets`, `pass` and `passes` (which pass of the grid, from 0, of how many), `at`, `seen_by`, `phase`, `progress`, `shown_by`: who shows the targets, `interface`, `source` or `program`) and the last `result`, which has `estimate`: the calibration's error on frames it was not fitted on ([below](#the-error-estimate)). A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them)) |
 | `calibration.save`, `calibration.load` | `file` (a path on the engine's computer): write the calibration in effect (its models, the runs behind them with their frames, and the steps) to a calibration record, over what is there; read one and put its models and runs back in effect, with `pipeline` (`use` or `keep`) when it was made with other steps. Not while recording |
-| `calibration.refit` | `run` (a run behind the models in effect), or `file` (a calibration record) and `run` when it holds several; `settings` (`{path: value}`): fit a run's frames again with settings changed; answers the fit, the models in effect don't change |
+| `calibration.refit` | `run` (a run behind the models in effect), or `file` (a calibration record) and `run` when it holds several; `settings` (`{path: value}`): fit a run's frames again with settings changed; answers the fit and its `estimate`, the models in effect don't change |
 | `calibration.check` | `file`: what loading it would do (its models, runs and steps; `problems`, why the steps in use can't use it, and `differences`, a note on how the steps that fed it differ from those in use) |
 | `models.list`, `models.reset` | the models in effect; `id`: forget one, or all without it |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
@@ -184,8 +185,8 @@ Subscribe to events (`remote.subscribe` with `events`) **before** starting the r
 
 | `data.event` | When | `data` |
 |---|---|---|
-| `target` | the engine shows a target | `target` (from 0, as `calibration.status` counts), `targets` (how many the run shows: the center comes again last, and with `calibration.target_eyes` monocular each place twice), `at` (`[h, v]`, the Fick angles of the line of sight to it from the point between the eyes, degrees, h right and v up), `seen_by` (`both`, `left` or `right`) |
-| `end` | once, when the run ends | `ended` (`done`, `failed`, `stopped` or `disconnected`), `ok`, `component`, `procedure`, `message`, `models` (the IDs it fitted, none unless `done`) |
+| `target` | the engine shows a target | `target` (from 0, as `calibration.status` counts), `targets` (how many the run shows: the grid `repeats` times in the same order, the center again last once, and with `calibration.target_eyes` monocular each place twice), `pass` and `passes` (from 0: which pass of the grid this target is in, of how many; the center's extra look is in the last), `at` (`[h, v]`, the Fick angles of the line of sight to it from the point between the eyes, degrees, h right and v up), `seen_by` (`both`, `left` or `right`) |
+| `end` | once, when the run ends | `ended` (`done`, `failed`, `stopped` or `disconnected`), `ok`, `component`, `procedure`, `message`, `models` (the IDs it fitted, none unless `done`), `estimate` (below) |
 
 ```
 → {"jsonrpc": "2.0", "id": 5, "method": "calibration.start", "params": {"component": "oi.gaze.eye_model", "procedure": "grid", "shown_by": "program"}}
@@ -215,6 +216,28 @@ Subscribe to events (`remote.subscribe` with `events`) **before** starting the r
 [The clients](../clients/python/openiris2.py) follow a run for you (`oi.calibrate()` in Python, `oi.startCalibration()` and
 `oi.nextCalibrationEvent()` in MATLAB), and `clients/matlab/psychtoolbox_calibration.m` is a Psychtoolbox example.
 [Script the engine](manual/user/script-the-engine.md#a-calibration-your-program-draws) goes through it.
+
+### The error estimate
+
+Every run that fitted a gaze calibration on targets says how well the calibration does on frames it was not fitted on
+([PLUGINS-SPEC 8.8.6](spec/PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)): in the
+`result` of `calibration.status`, in the `end` event, in `calibration.refit`'s answer and, kept with the model, in `quality.estimate` of
+`models.list` and the calibration record. It is always an object, and it only grows. Its status is **changing**: it is not part of what
+is promised.
+
+| Key | |
+|---|---|
+| `estimated` | `true` when it was estimated; `false`, with `why` (`one target`, `placed by hand: no targets`, `a fit without a target said: …`), when it could not be |
+| `method` | `leave_one_target_out` (one pass: each target left out in turn, every look at it together) or `leave_one_pass_out` (the grid shown `repeats` times: each pass left out in turn) |
+| `passes`, `folds` | the passes the run showed, and the refits made |
+| `error_deg`, `max_deg`, `targets` | per eye (`left`, `right`; `both` for a calibration fitted on both eyes at once): the RMS over the targets, each counting once, the largest, and how many were scored |
+| `per_target` | `[{"h", "v", "extrapolated", "left_deg", "right_deg"}, …]`: where the target is (from between the eyes, degrees) and its error; `extrapolated`: it was outside the others' places, scored by extrapolation (leave one target out only), so it reads high |
+| `per_pass` | with passes: `[{"pass", "left_deg", "right_deg"}, …]`: the error of each pass left out, so the pass in which something moved is seen |
+| `label`, `summary`, `note` | in words: how it was made, the whole line, and (when some of the fits could not be made, and those targets are not scored) what happened |
+
+A target's error is the angle between the direction the target has for that eye and the gaze of the fit without it, for the
+median of the frames collected at the target. The estimate never holds or refuses a fit: the models are in effect when the run ends.
+Set `calibration.gaze.eye_model.repeats` (or `calibration.gaze.regression.repeats`; 1 to 10) to show the grid again.
 
 ## Samples (UDP and notifications)
 

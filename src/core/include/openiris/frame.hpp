@@ -81,6 +81,10 @@ struct FrameInfo {
   std::uint64_t frame_number = 0;  ///< The camera's own count of its frames (a hardware counter where it has one): a gap is frames lost.
   double hw_timestamp = 0.0;     ///< The camera's own clock, in seconds; what it measures differs by source (CameraClock).
   double host_timestamp = 0.0;   ///< The engine's own clock when the frame arrived, in seconds since the program started (now()).
+  /// The frame's time on the data's timeline (SPEC 9.5), in seconds from set time 0: its camera's clock mapped onto the engine's
+  /// (D560), or the camera's own time less its zero; a frame set's time is the mean of its frames'. The engine gives it where it
+  /// makes the frame sets; a source that knows it already gives it (a recording played again: `_frames.tsv`'s `time`). NaN until then.
+  double time = std::numeric_limits<double>::quiet_NaN();
   Rect roi;                      ///< Where this image sits on the sensor.
   int rotation = 0;              ///< Degrees it was turned clockwise at the grab (CameraRig::rotation): 0, 90, 180 or 270.
   bool mirrored = false;         ///< It was then flipped left to right at the grab (CameraRig::mirror): a camera behind a hot mirror.

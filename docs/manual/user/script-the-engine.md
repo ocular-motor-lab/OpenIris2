@@ -77,6 +77,7 @@ state is an error that says so (`recording.start isn't allowed while idle`).
 |---|---|---|---|
 | Check the engine | `version` | | `version`, `commit`, `dirty`, `build` of the program running |
 | See what it is doing | `status` | | `state` (`idle`, `starting`, `tracking`, `recording`, `calibrating`, `stopping`, `error`), `recording`, `recording_folder`, `latency_ms`, `now` (the engine's clock, in seconds: the time every sample and event is on), and more |
+| See how long each step takes | `pipeline.timing` | `seconds`, the window (10 by default) | `process_ms`, the `parts` of a frame set that add up to it (each frame-set step, `eyes`, each calibration step, `other`), the steps of each `eye`, and the steps `off_path`, each with `mean_ms` and its `share` of the frame period; changing: it may still change |
 | Start and stop tracking | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` (default) or `"as_fast_as_possible"` (for files) | nothing |
 | Record | `recording.start`, `recording.stop` | `name` | `recording.start`: `folder` |
 | Mark a moment | `event.add` | `message`; `source`, who says it (a stimulus program's name) | nothing; the mark is in the recording's log |

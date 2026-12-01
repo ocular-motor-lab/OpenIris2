@@ -116,6 +116,53 @@ TEST_CASE("a program shows the targets: an event for each one, one for the end, 
   t.commands().invoke("tracking.stop");
 }
 
+TEST_CASE("a program follows a run that repeats the grid: the events say each target's pass, the center once more at the very end, and the end has the estimate", "[slow]") {
+  Tracker t;
+  ready(t, 0.25, 0.12);
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.repeats"}, {"value", 3}});
+  Json procedure;
+  const Json list = t.commands().invoke("calibration.list");
+  for (const auto& p : list["calibrations"][0]["procedures"]) {
+    if (p["id"] == "grid") procedure = p;
+  }
+  CHECK(procedure["repeats"] == 3);
+  CHECK(procedure["repeats_setting"] == "calibration.gaze.regression.repeats");
+  CHECK(procedure["targets"].size() == 9);  // one pass: what the interfaces draw as rings; the run shows it three times
+
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "grid"},
+                                                                  {"shown_by", "program"}});
+  CHECK(started["targets"] == 28);  // 3 passes of 9, and the center again last, once
+  CHECK(started["passes"] == 3);
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+
+  std::vector<Json> shown;
+  const std::vector<Json> data = calibration_data(t);
+  for (const auto& d : data) {
+    if (d["event"] == "target") shown.push_back(d);
+  }
+  REQUIRE(shown.size() == 28);
+  for (std::size_t k = 0; k < shown.size(); ++k) {
+    INFO("target " << k);
+    CHECK(shown[k]["target"] == static_cast<int>(k));
+    CHECK(shown[k]["targets"] == 28);
+    CHECK(shown[k]["passes"] == 3);
+    CHECK(shown[k]["pass"] == std::min<int>(2, static_cast<int>(k) / 9));  // the center again last is in the last pass
+    // The whole grid again in the same order; the center at the end once, not at every pass's end.
+    CHECK(shown[k]["at"] == (k == 27 ? procedure["targets"][0] : procedure["targets"][k % 9]));
+  }
+  // The end says how well the calibration would do on a look it was not fitted on.
+  REQUIRE(data.back()["event"] == "end");
+  const Json& estimate = data.back()["estimate"];
+  CHECK(estimate["estimated"] == true);
+  CHECK(estimate["method"] == "leave_one_pass_out");
+  CHECK(estimate["passes"] == 3);
+  CHECK(estimate == result["estimate"]);
+  t.commands().invoke("tracking.stop");
+}
+
 TEST_CASE("an interface shows the targets unless the run says a program does; the events are the same", "[slow]") {
   Tracker t;
   ready(t);

@@ -29,6 +29,7 @@
 
 #include "openiris/past.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/step_timing.hpp"
 
 namespace oi {
 
@@ -45,6 +46,8 @@ struct AheadStep {
   /// How far behind the newest sample it runs (s): its lookahead plus the delay of the steps that
   /// read ahead whose outputs it reads.
   double delay = 0.0;
+  /// Where it records how long it takes, a column per view (step_timing.hpp): the thread that runs it writes it. Null: not timed.
+  TimingRing* timing = nullptr;
 };
 
 /// Runs the steps that read ahead over the samples the live path published, each at its delay, and
@@ -98,6 +101,7 @@ class Lookaheads {
 
   std::vector<AheadStep> steps_;
   std::vector<std::uint64_t> next_;  // per step: the sample it processes next
+  std::vector<double> timing_;       // a step's record: its time on each view
   PastSamples ring_;
   double period_ = 0.0;
   std::atomic<std::uint64_t> seq_{0};  // samples pushed: the next one's number

@@ -3,6 +3,8 @@
 `eye-models.json` is the database that ships with OpenIris: the kinds of eye (populations, PLUGINS-SPEC 8.5.4,
 [docs/eye-population.md](../docs/eye-population.md)) that Settings · Profile · **Eye model** chooses from. Every `*.json` file of
 this folder is read (in the installed copy too, and in each plugin's `populations/` folder), the first entry of a name winning.
+`eye-models.json` has the human and Le Grand's eye, `berkeley-eye-models.json` two human eyes with the optics of the Berkeley eye models
+(made by `scripts/berkeley_populations.py`, docs/eye-population.md section 8), `species.json` the animals'.
 
 A file is `{"openiris2_eye_models": 2, "populations": [ entry, ... ]}` (version 1, which had half the axial length for the radius and the
 pupil's distance as a number, is refused with a message in the log). An entry holds the scale in mm and every other part as a fraction of

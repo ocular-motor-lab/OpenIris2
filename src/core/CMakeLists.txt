@@ -58,6 +58,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   engine/pipeline.cpp
   calibration/prior_fit.cpp
   engine/step_image.cpp
+  engine/step_timing.cpp
   engine/debug_image.cpp
   recording/playback.cpp
   plugins/component_catalog.cpp
@@ -104,6 +105,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   stages/stages_head.cpp
   calibration/calibration_regression.cpp
   calibration/calibration_file.cpp
+  calibration/calibration_estimate.cpp
   stages/stages_slip_estimator.cpp
   calibration/fixations.cpp
   engine/state.cpp

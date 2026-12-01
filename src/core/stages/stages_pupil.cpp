@@ -1197,6 +1197,8 @@ class PupilCentroidStage : public Stage {
                "pixels' centroid. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
                "(for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d, h_);
+    // Promised (D546): its ID, the stable outputs it gives, and that it will never require more than it does here.
+    d.mark(Mark::Stable);
     (void)d.require<out::ImageEye>("The eye's image.");
     head_.declare(d, "The pixel size at the eye: the smallest pupil is in mm, and the eye model's, from the iris it measured, gives how wide the largest is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");

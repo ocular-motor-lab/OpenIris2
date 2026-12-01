@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_estimate.hpp"
 #include "openiris/frame.hpp"
 
 namespace oi {
@@ -29,6 +30,8 @@ struct CalibrationRunInfo {
   /// eyes beside `targets` (empty: both saw every one).
   std::string eyes = "binocular";
   std::vector<TargetEyes> target_eyes;
+  /// Which pass of the grid each target is in, beside `targets` (empty: one pass).
+  std::vector<int> target_pass;
   nlohmann::json settings = nlohmann::json::object();  ///< The component's and the display's, as used.
   /// The luminance behind the targets (CalibrationBackground::to_json) and the pupil sizes the run covered, per eye: what the pupil-size term can be told from
   /// (PLUGINS-SPEC 8.5.3); null when the run shows no targets.
@@ -89,6 +92,7 @@ struct Refit {
   std::string eyes = "binocular";
   bool on_fixations = false;  ///< Its targets were typed in on a file's fixations.
   FitResult result;
+  ErrorEstimate estimate;  ///< The error on frames it was not fitted on (calibration_estimate.hpp), of the models it gives.
   std::size_t samples = 0;
 };
 Refit refit_calibration(const RunRecord& run, const nlohmann::json& overrides);
