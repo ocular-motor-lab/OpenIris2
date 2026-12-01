@@ -1,0 +1,2 @@
+host_time	time	frame_number	source	type	message	data
+9.691067	8.778500	22	events.saccades.velocity	saccade_end	saccade_end	{"amplitude_deg":16.623193451286657,"duration_s":0.44149999999999956,"eye":"both","peak_speed_deg_s":201.89317829854477}

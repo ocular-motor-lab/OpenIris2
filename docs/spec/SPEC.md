@@ -223,7 +223,8 @@ time in the [roadmap](../roadmap.md), towards 1.0: the lab running real experime
   number between them, `openiris2_recording` in the sidecar; the `.oivid` frame file; the remote
   protocol, which the app checks), raised only when an older reader couldn't read the new one.
   Readers check them and refuse versions they don't know, naming both numbers; later builds still
-  open the older ones ([15.3](#153-data-files), [docs/interfaces.md](../interfaces.md)).
+  open the older ones ([15.3](#153-data-files), [docs/interfaces.md](../interfaces.md)). A file of each format from each release is
+  kept in `tests/fixtures/<tag>` and every build opens it in its tests ([D567](../decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)).
 - **Releases** get a git tag (`v0.2.0`) and a short note of what changed. Milestones aren't
   releases: a release can come in the middle of one.
 
@@ -1175,7 +1176,8 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
 - **One version integer for the text files** (`_samples.tsv`, the sidecar, `_events.tsv`, `_frames.tsv`, `_log.jsonl`), written once,
   in the sidecar, as `openiris2_recording`: 1 for the format of the 0.2 conventions. A reader checks it first and refuses a number newer
   than it knows, naming both. As long as the format only grows (a column, a key, a file) it stays; a break raises it and later builds
-  still open the older one. The binary files keep their own versions ([docs/interfaces.md](../interfaces.md)).
+  still open the older one: the tests open a recording from each release, kept in `tests/fixtures/<tag>`
+  ([D567](../decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)). The binary files keep their own versions ([docs/interfaces.md](../interfaces.md)).
   [D526](../decisions/526-one-version-integer-for-the-recordings-text-files.md), [docs/file-formats.md](../file-formats.md)
 - **Timing columns,** always: `frame_number` (the frame set's number, from 0: the rows of each camera's `_frames.tsv` whose `set` is it), `time` (the
   set's time, [9.5](#95-clocks)), and `latency` (arrival to published).
