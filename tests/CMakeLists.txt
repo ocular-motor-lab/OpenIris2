@@ -152,6 +152,12 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS ${_label})
   endforeach()
 
+  # The other-eyes plugin's profiles are what make_profiles.py writes (#134): it runs into a scratch folder and the result is compared with the
+  # committed profiles. Nothing is written into the source tree; no engine is started.
+  add_test(NAME "other_eyes: make_profiles.py writes the committed profiles"
+           COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/plugins/other_eyes/tests/test_make_profiles.py)
+  set_tests_properties("other_eyes: make_profiles.py writes the committed profiles" PROPERTIES LABELS quick)
+
   # The MATLAB client's tests (clients/matlab/test_*.m), against an engine of their own. Where MATLAB is not installed
   # the script says so and exits 77, which ctest reports as skipped: a test MATLAB did not run is never one it passed.
   # Real Psychtoolbox is not needed, and not tried (stand-ins in clients/matlab/test/fake_psychtoolbox).

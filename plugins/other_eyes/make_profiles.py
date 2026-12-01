@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the other-eyes plugin's profiles (profiles/realistic_<species>.json) from populations/species.json and the core's realistic profile.
 
-    python3 plugins/other_eyes/make_profiles.py
+    python3 plugins/other_eyes/make_profiles.py [--out FOLDER]
 
 One profile per species: the core's "Realistic synthetic eyes, one camera per eye" with the species' population selected, its kappa and the geometric
 middle of its pupil's range, and the goggles' rig at the eye's scale (the camera 70 s mm away, its LED and the camera's pixels the same, so the image is the
@@ -10,7 +10,9 @@ The rig is the profile's (PLUGINS-SPEC 8.15), written as the rig's values: each 
 each eye, rig.lights, from the geometry of the renderer's goggles (a camera on the eye's temporal side at 10 degrees below, aimed at the entrance pupil);
 the rendered eyes draw what the rig says, at Start.
 Nothing here is typed by hand per species: it is the file's numbers (SPECIES-SPEC 4). Run it again when species.json changes.
+A test (plugins/other_eyes/tests/test_make_profiles.py, in ctest) runs it into a scratch folder with --out and compares what it wrote with the committed profiles.
 """
+import argparse
 import json
 import math
 import pathlib
@@ -31,32 +33,37 @@ TITLES = {
 }
 
 
-def fick_dir(azimuth_deg, elevation_deg):
-    """The subject's right is -y (the renderer's fick_dir)."""
+# The rig's frame, in these two functions only (D516, SPEC 9.2): x forward, y to the subject's right, z down, in mm. The angles are the subject's own:
+# an azimuth or a yaw + to the right, an elevation or a pitch + up (so up is -z). They are the core's direction_of_angles and angles_of_direction.
+def direction_of_angles(azimuth_deg, elevation_deg):
     a, e = math.radians(azimuth_deg), math.radians(elevation_deg)
-    return (math.cos(e) * math.cos(a), -math.cos(e) * math.sin(a), math.sin(e))
+    return (math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), -math.sin(e))
+
+
+def angles_of_direction(d):
+    """The azimuth and elevation (degrees) of the unit vector `d`: the inverse of direction_of_angles."""
+    return math.degrees(math.atan2(d[1], d[0])), math.degrees(math.asin(max(-1.0, min(1.0, -d[2]))))
 
 
 def camera_rig(side, azimuth_deg, distance, entrance_pupil_x):
-    """A goggles camera as the rig has it: from the point between the eyes, `distance` mm from the eye (at `side`) along (azimuth, -10 deg),
+    """A goggles camera as the rig has it: from the point between the eyes, `distance` mm from the eye (at `side`, its y) along (azimuth, -10 deg),
     aimed at the eye's entrance pupil, its image level (roll 0), through a mirror."""
-    d = fick_dir(azimuth_deg, -CAMERA_BELOW_DEG)
+    d = direction_of_angles(azimuth_deg, -CAMERA_BELOW_DEG)
     pos = (distance * d[0], side + distance * d[1], distance * d[2])
     f = (entrance_pupil_x - pos[0], side - pos[1], -pos[2])
     n = math.sqrt(sum(v * v for v in f))
-    f = tuple(v / n for v in f)
-    return {"x": pos[0], "y": pos[1], "z": pos[2], "yaw": math.degrees(math.atan2(-f[1], f[0])), "pitch": math.degrees(math.asin(f[2]))}
+    yaw, pitch = angles_of_direction(tuple(v / n for v in f))
+    return {"x": pos[0], "y": pos[1], "z": pos[2], "yaw": yaw, "pitch": pitch}
 
 
 def light(side, azimuth_deg, distance):
-    """The LED of the eye at `side`, in the rig's frame, to a tenth of a mm (the rig's lights are in mm: forward, left, up), aimed at that eye with
-    the default beam: its yaw and pitch as a camera's (yaw + to the subject's right, pitch + up, 180 and 0 facing the subject)."""
-    d = fick_dir(azimuth_deg, -CAMERA_BELOW_DEG - LED_OFFSET_DEG)
+    """The LED of the eye at `side` (its y), in the rig's frame, to a tenth of a mm, aimed at that eye with the default beam: its yaw and pitch as a
+    camera's (yaw + to the subject's right, pitch + up, 180 and 0 facing the subject)."""
+    d = direction_of_angles(azimuth_deg, -CAMERA_BELOW_DEG - LED_OFFSET_DEG)
     x, y, z = (round(v, 1) for v in (distance * d[0], side + distance * d[1], distance * d[2]))
-    fx, fy, fz = 0.0 - x, side - y, 0.0 - z
-    n = math.sqrt(fx * fx + fy * fy + fz * fz)
-    yaw = math.degrees(math.atan2(-fy, fx))
-    pitch = math.degrees(math.asin(max(-1.0, min(1.0, fz / n))))
+    f = (0.0 - x, side - y, 0.0 - z)
+    n = math.sqrt(sum(v * v for v in f))
+    yaw, pitch = angles_of_direction(tuple(v / n for v in f))
     return (x, y, z, yaw, pitch, BEAM_DEG)
 
 
@@ -69,10 +76,13 @@ def number_text(v):
 
 
 def main():
+    arguments = argparse.ArgumentParser(description="Writes the other-eyes plugin's profiles.")
+    arguments.add_argument("--out", type=pathlib.Path, default=HERE / "profiles", help="the folder to write them to (default: this plugin's profiles/)")
+    out_folder = arguments.parse_args().out
     species = json.load(open(ROOT / "populations" / "species.json"))["populations"]
     base = json.load(open(ROOT / "src" / "core" / "profiles" / "realistic_one_camera_per_eye.json"))
     looks = json.load(open(HERE / "looks.json"))["species"]
-    (HERE / "profiles").mkdir(exist_ok=True)
+    out_folder.mkdir(exist_ok=True)
     for e in species:
         name = e["name"]
         R = e["radius"]["mean_mm"]
@@ -95,11 +105,12 @@ def main():
             "source.cameras.rendered.pupil_diameter": round(pupil, 3),
             "source.cameras.rendered.led_radius": round(1.5 * s, 4),
         })
-        # camera 0 sees the left eye, camera 1 the right; each faces its pupil: the temporal side's azimuth is the pupil's direction
         entrance_pupil_x = R * (math.sqrt(1.0 - e["iris_radius"]["mean"] ** 2) - e["pupil_offset"]["mean"])  # the cornea meets the globe at the limbus
         lights = []
+        # camera 0 sees the left eye, camera 1 the right; each faces its pupil: the temporal side's azimuth is the pupil's direction. The left eye is at
+        # -y and its temporal side is the left, an azimuth -: `temporal` (-1 left, +1 right) is the sign of both
         for cam, temporal in ((0, -1.0), (1, 1.0)):
-            side = (0.5 if cam == 0 else -0.5) * IPD_MM
+            side = temporal * 0.5 * IPD_MM
             pose = camera_rig(side, temporal * kappa, round(70.0 * s, 4), entrance_pupil_x)
             for key, value in pose.items():
                 settings[f"rig.camera{cam}.{key}"] = value
@@ -123,9 +134,9 @@ def main():
         profile = {"openiris2_profile": 6, "name": f"Realistic synthetic eyes, {TITLES[name]}", "description": description,
                    "source": base["source"], "pipeline": base["pipeline"], "calibration": base["calibration"],
                    "settings": dict(sorted(settings.items()))}
-        out = HERE / "profiles" / f"realistic_{name.replace('-', '_')}.json"
+        out = out_folder / f"realistic_{name.replace('-', '_')}.json"
         out.write_text(json.dumps(profile, indent=2) + "\n")
-        print(out.relative_to(ROOT), f"s={s:.3f} kappa={kappa:g} pupil={pupil:.2f} mm")
+        print(out, f"s={s:.3f} kappa={kappa:g} pupil={pupil:.2f} mm")
 
 
 if __name__ == "__main__":
