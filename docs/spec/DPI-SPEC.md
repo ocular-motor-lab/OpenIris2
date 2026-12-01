@@ -77,7 +77,7 @@ they run:
 - **P1 is a glint,** found by the core's `oi.glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
   order decides). It searches around where the rig's light puts it, or around the rough pupil center instead of the fitted one
   (7). It is the first of `oi/glints` (all its glints are P1s), so everything that knows glints works with no change: the app draws it, and
-  a pupil-to-glint calibration can use it. `dpi.p4.blob`, `dpi.eye.center` and `dpi.gaze.model_fit` read it as the center of the glints' pattern
+  a pupil-to-glint calibration can use it. `dpi.p4.blob`, `dpi.eye.center` and `dpi.gaze.eye_model` read it as the center of the glints' pattern
   (`glints_center`; with the one light a DPI rig has, that light's reflection). [D290](../decisions/290-one-glint-detector-p1-is-the.md)
 - **The pupil** is the core's pupil step, with Ryan's idea in it: the pupil is convex, so a ray to
   its edge that stops well inside the convex hull of the others met a reflection over the pupil,
@@ -101,7 +101,7 @@ Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), gener
 plugin (`dpi/outputs.hpp`: `oi::out::dpi::P4`, `P4Predicted` and `P4MinusP1`) and registered when its module
 loads; recordings and calibration records carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
-view, in image pixels. `dpi.gaze.model_fit` gives the eye model's own model, `oi/eye/model` (9).
+view, in image pixels. `dpi.gaze.eye_model` gives the eye model's own model, `oi/eye/model` (9).
 
 | ID | Fields | Status |
 |---|---|---|
@@ -161,7 +161,7 @@ module and are listed with the built-in profiles while it's on
   `dpi.p4.blob`. The slip's steps (`dpi.eye.center`, `oi.head.slip`, the slip estimator) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5). P4's threshold is left at its default (20 above the pupil's average),
   not checked on real images.
-- **Calibration:** `dpi.gaze.model_fit`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
+- **Calibration:** `dpi.gaze.eye_model`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
 - **Monitor:** P4 − P1 (`dpi/p4/minus_p1`) and the pupil.
 
@@ -186,7 +186,7 @@ Search radius 110 px (P1's, without the light). P3 stays as
 bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
 farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
 width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
-`dpi.gaze.model_fit`, as the rig's.
+`dpi.gaze.eye_model`, as the rig's.
 
 ## 7. Differences from Ryan's plugin
 
@@ -266,7 +266,7 @@ Changed, on purpose:
 - **P4 is searched where it should be** (`pipeline.dpi.p4.blob.search_radius`, 1.5 mm, with P1's search: `search` model, pupil or anywhere, the size in mm), not
   anywhere in the pupil: P4 is dim, and anything brighter in the pupil would be taken for it. In a
   typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.4 mm as
-  the pupil turns on its own 10.4 mm (`dpi.gaze.model_fit`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76
+  the pupil turns on its own 10.4 mm (`dpi.gaze.eye_model`'s average eye, PLUGINS-SPEC 8.8), and moves 1.76
   times P1's offset from where the cornea's center shows, the other way: P1 says where the light
   is, so the place (`dpi::p4_predicted`) needs from the rig only where the eye's center of rotation
   shows. The 6.4 mm and the 1.76 are worked out from the subject's eye's cornea and lens (`EyePopulation::purkinje`, PLUGINS-SPEC 8.5.4); a fit on the
@@ -286,7 +286,7 @@ Changed, on purpose:
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
   width, a brightest spot wider than it is set aside and the next brightest tried (up to three
   tries in all, with those reaching outside the pupil: a pupil has two or three bright patches). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable:
-  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it `dpi.gaze.model_fit`'s calibration from P1 and P4 on the
+  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it `dpi.gaze.eye_model`'s calibration from P1 and P4 on the
   realistic profile is 0.12° at the targets (max 0.24°). What could replace it (the spot nearest where
   P4 should be, not the brightest; a narrower search circle) is not decided. [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
 - **P4's position is measured on a resampled image.** Measured on the pixel grid, the centroid of a spot a few pixels across is pulled toward the pixel centers by an amount that depends on where the
@@ -371,7 +371,7 @@ To check on a real rig:
 4. **Failure cases:** P4 near the pupil edge (set aside when its spot reaches outside it, 7),
    P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** the three DPI profiles use `dpi.gaze.model_fit`, this plugin's calibration: the 3D eye
+5. **Calibration:** the three DPI profiles use `dpi.gaze.eye_model`, this plugin's calibration: the 3D eye
    model with P1 and P4 (9). Real
    data will tell whether the linear correction is enough and how far P4 stays visible. Ryan's
    calibrates outside the tracker.
@@ -381,11 +381,11 @@ To check on a real rig:
 
 *Not built.*
 
-- **`dpi.gaze.model_fit` is the 3D eye model with a signal of its own.** The core's eye model
-  (`oi.gaze.model_fit`, the pupil and pupil-CR calibration) has a hook: a signal
+- **`dpi.gaze.eye_model` is the 3D eye model with a signal of its own.** The core's eye model
+  (`oi.gaze.eye_model`, the pupil and pupil-CR calibration) has a hook: a signal
   a plugin adds (its inputs, its fit, gaze from it; `EyeModelSignal`: declare, read, fit, gaze, and
   center for `center_seen_px`; PLUGINS-SPEC 8.8.2).
-  `dpi.gaze.model_fit` is the eye model with the DPI signal, so it has everything the eye model has and will
+  `dpi.gaze.eye_model` is the eye model with the DPI signal, so it has everything the eye model has and will
   have: placing by hand, one target, the grid and its correction, the globe, the head and the slip.
   P1 and P4 stay the plugin's. [D483](../decisions/483-dpi-gaze-from-the-eye-model.md)
 - **The pupil stays required:** it places the globe (its place and scale) and kappa, as in every

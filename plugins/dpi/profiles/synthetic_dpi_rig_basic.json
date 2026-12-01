@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "Synthetic DPI rig (basic)",
   "description": "The DPI pipeline on synthetic eyes that also show P4, at 500 Hz: try dual Purkinje tracking with no DPI camera. The eyes are small, so the settings are smaller than a real rig's; they're drawn, not traced, so P1 is the largest bright region, not where the rig's light puts it, and P4 is searched anywhere in the pupil, not where P1 and the pupil put it.",
   "source": {
@@ -14,7 +14,7 @@
     ]
   },
   "calibration": [
-    "dpi.gaze.model_fit"
+    "dpi.gaze.eye_model"
   ],
   "record": {
     "outputs": [
@@ -24,7 +24,7 @@
     ]
   },
   "settings": {
-    "calibration.dpi.gaze.model_fit.amplitude": 8.0,
+    "calibration.dpi.gaze.eye_model.amplitude": 8.0,
     "pipeline.dpi.p4.blob.blur": 1,
     "pipeline.dpi.p4.blob.p1_exclusion": 0.55,
     "pipeline.dpi.p4.blob.search": "anywhere",

@@ -430,7 +430,7 @@ class DpiCenterStage : public Stage {
                "the center of rotation against P4 − P1's sphere, the eye model's shape (the default eye's before a "
                "calibration): in a typical eye P1 moves 5.7 mm × sin θ as the eye turns and P4 12.2 mm, k = 5.7 / "
                "6.5, so this mix doesn't move. The center's image up to a constant (the light's geometry), as "
-               "dpi.gaze.model_fit keeps where it saw it (center_seen_px). Steady: the median over the window. Not measured "
+               "dpi.gaze.eye_model keeps where it saw it (center_seen_px). Steady: the median over the window. Not measured "
                "without P1 or P4.");
     const std::string window = d.prefix() + "window";
     (void)d.settings().declare_double(

@@ -269,7 +269,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   REQUIRE(set.set("recording.folder", data.string()).empty());
   REQUIRE(set.set("source.cameras.rendered.motion", 0.0).empty());  // still, looking where it's shown
   REQUIRE(set.set("source.cameras.rendered.torsion", 0.0).empty());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
@@ -295,7 +295,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   // then the eyes looking around: the worst error over both eyes.
   auto place_and_look = [&](double dx, double size) {
     look_at(0, 0);
-    t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
     const Json w = t.commands().invoke("calibration.placing");
     REQUIRE(w["images"].size() == 2);
     Json placed = {{"zero", true}};
@@ -351,7 +351,7 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_until([&] { return t.stats().live_processed > 60; }, 30.0));  // the steps settled
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
   const Json w = t.commands().invoke("calibration.placing");
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
@@ -422,11 +422,11 @@ TEST_CASE("Calibrate by hand: the globe's size is its radius, the cornea's cente
   // edge once did) draws the globe as wide as before, its iris at the width set; a shape with another globe radius draws it that much wider.
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.pupil.centroid"}}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_until([&] { return t.stats().live_processed > 100; }, 10.0));
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
   const Json w = t.commands().invoke("calibration.placing");
   const Json& start = w["placing"]["eyes"]["left"]["start"];
   const double mm_per_px = start["mm_per_px"].get<double>();

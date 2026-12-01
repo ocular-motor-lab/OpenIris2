@@ -3,12 +3,12 @@
 // plugins bring (PLUGINS-SPEC 22.4); users save their own copies, stored as JSON files:
 //
 //   {
-//     "openiris2_profile": 5,
+//     "openiris2_profile": 6,
 //     "name": "My rig",
 //     "description": "...",
 //     "source": {"type": "oi.cameras.synthetic"},
 //     "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"]},
-//     "calibration": ["oi.gaze.model_fit"],
+//     "calibration": ["oi.gaze.eye_model"],
 //     "settings": {"pipeline.pupil.threshold": 55, ...}
 //   }
 //
@@ -27,12 +27,14 @@
 namespace oi {
 
 /// `openiris2_profile` of a profile file: the version of its format (docs/interfaces.md). A profile
-/// of another version is refused (validate_profile). 5: a source is a component, its type its ID
+/// of another version is refused (validate_profile). 6: a gaze calibration is named by its method
+/// (`oi.gaze.eye_model`, `oi.gaze.regression`, a plugin's `dpi.gaze.eye_model`; D553, PLUGINS-SPEC 25.5) and its
+/// settings follow its ID; 5: a source is a component, its type its ID
 /// (`oi.cameras.webcam`) and its settings under `source.<its ID without oi>.` (PLUGINS-SPEC 25.6);
 /// 4: an output's ID is `<library>/<family>/<what>`
 /// (PLUGINS-SPEC 25, D545), in the steps' `inputs` and the record list; 3: a component's ID is
 /// `<who>.<family>.<method>` and its settings follow it; 2: the rig in the frame x forward, y right, z down.
-inline constexpr int kProfileVersion = 5;
+inline constexpr int kProfileVersion = 6;
 
 struct ProfileInfo {
   std::string name;

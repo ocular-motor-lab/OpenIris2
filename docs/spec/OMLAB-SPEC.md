@@ -132,7 +132,7 @@ demo's targets serve where there are some (5.2).
 ### 5.1 ARKit as the teacher
 
 - **SaccadeJS's numbers are fitted to ARKit's own eye angles,** frame by frame, over the recording:
-  no targets. The same ridge regression as `webcam.gaze.model_fit`'s (SaccadeJS's), with ARKit's angles of
+  no targets. The same ridge regression as `webcam.gaze.embedding`'s (SaccadeJS's), with ARKit's angles of
   both eyes together (the mean of the two eyes, eye in head) as the targets: every frame one
   example, weighted by the network's rating. [D471](../decisions/471-arkit-teaches-the-webcam-regression.md)
 - **What it gives:** gaze in degrees, eye in head
@@ -151,7 +151,7 @@ demo's targets serve where there are some (5.2).
 - **The teacher is an output:** `oi/eye/reference` (the core's), another tracker's gaze given
   with the frames: here ARKit's, from the OMLab source (section 4). Later, Varjo's own gaze or a
   reference tracker could teach the same way.
-- **The procedure:** *Calibrate on the reference tracker*, a third procedure of `webcam.gaze.model_fit`,
+- **The procedure:** *Calibrate on the reference tracker*, a third procedure of `webcam.gaze.embedding`,
   offered when something gives `oi/eye/reference`. It runs through the whole file (question 7)
   from start to end as fast as possible, writing nothing, fits, and leaves the file where it was,
   with the model in effect. Then **Reprocess** (SPEC 16.9).
@@ -214,7 +214,7 @@ screen (or an iPad).
 ### As built: the teacher
 
 - **The procedure** `reference`, *Calibrate on the reference tracker*, of the regressions whose
-  setup says `teachable` (`webcam.gaze.model_fit` only, for now). `calibration.list` gives it `reference`
+  setup says `teachable` (`webcam.gaze.embedding` only, for now). `calibration.list` gives it `reference`
   (`oi/eye/reference`), no targets, and `ready` only on a file that gives that output.
   `calibration.start` runs it **tracking or not**: the tracker stops, plays the file open from its
   first frame to its last as fast as possible (as reprocessing, `recorded_timing`), records
@@ -224,7 +224,7 @@ screen (or an iPad).
   frames"; at the end a notice with the result and "Reprocess to apply it to every frame").
 - **The fit:** SaccadeJS's (no intercept, λ 3, weighted by the network's rating), every kept frame a
   row whose target is the reference's gaze (both eyes; each eye's for a per-eye regression). Left
-  out: no reference; the head turned more than `calibration.webcam.gaze.model_fit.reference_head` (20°)
+  out: no reference; the head turned more than `calibration.webcam.gaze.embedding.reference_head` (20°)
   from facing the camera, from `oi/head/orientation` (the angle its forward axis is turned); the
   reference's gaze faster than `reference_speed` (30°/s) to either neighbouring frame. **The
   left-out error is frame by frame** (an option of the regression, `loo_by_row`: the RMS over

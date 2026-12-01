@@ -125,8 +125,8 @@ Head calibration with the headset is mostly setting a reference. It's the core's
 
 - **Varjo headset:** the source `varjo.cameras` (headset), which gives the head and Varjo's gaze; no
   frame-set step `oi.head.sensor` (reading the head from the source); eye steps `oi.pupil_approx.blob`,
-  `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.model_fit` and `oi.head.reference_fit`. The glints are
-  tracked but not calibrated on: `oi.gaze.model_fit`'s `oi/glints` is left
+  `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.eye_model` and `oi.head.reference_fit`. The glints are
+  tracked but not calibrated on: `oi.gaze.eye_model`'s `oi/glints` is left
   unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
   as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
   them (even with `use_glints` off) as if from one light at the camera.

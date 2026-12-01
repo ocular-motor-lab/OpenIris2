@@ -3,7 +3,7 @@
 // the globe, the head and the slip), the pupil placing the globe as always.
 //
 //   class DpiSignal : public EyeModelSignal { ... };              // the plugin's
-//   CalibrationRegistry::instance().add({"gaze", "model_fit", "...",                  // dpi.gaze.model_fit
+//   CalibrationRegistry::instance().add({"gaze", "eye_model", "...",                  // dpi.gaze.eye_model
 //       [] { return make_eye_model_calibration(std::make_unique<DpiSignal>()); }});
 #pragma once
 

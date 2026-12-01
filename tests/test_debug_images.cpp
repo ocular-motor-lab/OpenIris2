@@ -219,7 +219,7 @@ TEST_CASE("debug images: torsion's iris on the rendered eyes", "[rendered]") {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("oi.gaze.model_fit", "one_point");  // the eye model, and with it the torsion reference (none yet)
+  run("oi.gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
   std::shared_ptr<const DebugImage> gray, pattern, reference;
   REQUIRE(wait_for(
       [&] {

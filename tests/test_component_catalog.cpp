@@ -171,30 +171,30 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   };
   CHECK(required("oi.pupil.centroid", "oi/eye/model") == false);  // else the settings' pixel size
   CHECK(required("oi.head.sensor", "oi/head/reference") == false);  // else the tracker as it reads
-  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/eye/model").has_value());  // the head model has the places
+  CHECK_FALSE(required("oi.gaze.regression", "oi/eye/model").has_value());  // the head model has the places
   CHECK(required("oi.head.fixed", "oi/head/model") == false);     // else level at the origin
   CHECK(required("oi.head.slip", "oi/head/model") == true);       // where the calibration found the eyes
   CHECK(required("oi.head.slip", "oi/eye/model") == true);        // where each eye's center was then
   CHECK(required("oi.head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
   CHECK(required("oi.head.slip", "oi/glints") == true);
   CHECK(required("oi.head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
-  CHECK(required("oi.gaze.pupil_fit", "oi/head/model") == false);     // else a typical head's places
+  CHECK(required("oi.gaze.regression", "oi/head/model") == false);     // else a typical head's places
   CHECK(required("oi.torsion.iris", "oi/torsion/reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.
-  CHECK(fits("oi.gaze.pupil_fit", "oi/gaze/pupil_model"));
-  CHECK_FALSE(required("oi.gaze.pupil_fit", "oi/gaze/pupil_model").has_value());
-  CHECK(fits("oi.gaze.model_fit", "oi/eye/model"));
+  CHECK(fits("oi.gaze.regression", "oi/gaze/regression_model"));
+  CHECK_FALSE(required("oi.gaze.regression", "oi/gaze/regression_model").has_value());
+  CHECK(fits("oi.gaze.eye_model", "oi/eye/model"));
   CHECK(fits("oi.head.reference_fit", "oi/head/reference"));
-  CHECK(fits("oi.gaze.model_fit", "oi/head/model"));
-  CHECK(fits("oi.gaze.model_fit", "oi/torsion/reference"));
+  CHECK(fits("oi.gaze.eye_model", "oi/head/model"));
+  CHECK(fits("oi.gaze.eye_model", "oi/torsion/reference"));
 }
 
 TEST_CASE("models: a step that reads one is connected to the step that fits it, which runs later") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   const Json steps = t.pipeline_list()["steps"];
-  CHECK(steps["oi.pupil.centroid"]["inputs"]["oi/eye/model"]["from"] == "oi.gaze.model_fit");
-  CHECK(steps["oi.torsion.iris"]["inputs"]["oi/torsion/reference"]["from"] == "oi.gaze.model_fit");
+  CHECK(steps["oi.pupil.centroid"]["inputs"]["oi/eye/model"]["from"] == "oi.gaze.eye_model");
+  CHECK(steps["oi.torsion.iris"]["inputs"]["oi/torsion/reference"]["from"] == "oi.gaze.eye_model");
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {
@@ -386,7 +386,7 @@ TEST_CASE("a component says what its settings in a folder of their own are") {
     }
   }
   // The eye model's priors are no settings of its own: the subject's population and the rig's head tolerance give them.
-  const auto eye = describe_components("oi.gaze.model_fit");
+  const auto eye = describe_components("oi.gaze.eye_model");
   REQUIRE(eye.size() == 1);
   for (const auto& s : eye[0]["settings"]) REQUIRE(s["path"].get<std::string>().find(".prior.") == std::string::npos);
 }

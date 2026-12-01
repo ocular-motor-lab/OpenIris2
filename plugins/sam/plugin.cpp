@@ -1,6 +1,6 @@
 // The sam plugin: the iris in videos of eyes in visible light with SAM 2.1 (Meta's Segment Anything
 // 2.1, run by ONNX Runtime), sam.iris.segment; sam.head.skin, the head's movement from the skin around each eye
-// (close-ups, with no face); and sam.gaze.model_fit, rough eye angles from the iris alone.
+// (close-ups, with no face); and sam.gaze.iris, rough eye angles from the iris alone.
 #include "openiris/plugin.hpp"
 
 #include <onnxruntime_c_api.h>

@@ -652,7 +652,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/target` | Where a file says the subject's target was | — |
 
 Models are outputs too, each in the family it serves (`oi/eye/model`, `oi/head/model`,
-`oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`: the eye, the head and its
+`oi/head/reference`, `oi/torsion/reference`, `oi/gaze/regression_model`: the eye, the head and its
 reference, the torsion reference, the gaze maps; [PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
 What an output is is its definition's kind, never its ID
 ([PLUGINS-SPEC 25.2](PLUGINS-SPEC.md#252-the-form-of-an-id)).
@@ -914,8 +914,8 @@ Calibration targets driven by another program go through presenters
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
   (`oi.pupil.centroid` and its first pass, `oi.glints.blob`, `oi.torsion.iris`)
-  and calibrations (`oi.gaze.model_fit`, with *Calibrate by hand* and *From eye movements*, which also
-  sets torsion's reference, `oi.gaze.pupil_fit`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
+  and calibrations (`oi.gaze.eye_model`, with *Calibrate by hand* and *From eye movements*, which also
+  sets torsion's reference, `oi.gaze.regression`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
@@ -1036,7 +1036,7 @@ Each setting has one path (for example `pipeline.pupil.threshold`) used by the U
 remote API and the logs; a step's own settings are at its address, its ID without the core's `oi`
 (`pipeline.pupil.centroid.` for the step `oi.pupil.centroid`,
 [PLUGINS-SPEC 25.4](PLUGINS-SPEC.md#254-settings-addresses)). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 5`). Until OpenIris 2 is in use, a renamed setting
+with a schema version (`"openiris2_profile": 6`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1302,8 +1302,8 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibrations (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("oi.gaze.pupil_fit makes oi/eye/angles, which this recording's calibration
-  made (oi/eye/model, by oi.gaze.model_fit): use oi.gaze.model_fit, or take oi.gaze.pupil_fit out to reprocess
+  problem names what would work ("oi.gaze.regression makes oi/eye/angles, which this recording's calibration
+  made (oi/eye/model, by oi.gaze.eye_model): use oi.gaze.eye_model, or take oi.gaze.regression out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other

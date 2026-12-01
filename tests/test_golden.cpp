@@ -283,7 +283,7 @@ fs::path write_fixed_session(const fs::path& data) {
   Model model;
   model.id = "oi/eye/model";
   model.source = "loaded";
-  model.by = "oi.gaze.model_fit";
+  model.by = "oi.gaze.eye_model";
   model.values = eye;
   // Its calibration record, named in the sidecar with its hash (PLUGINS-SPEC 8.7).
   const std::string record = calibration_record_text(Json::object(), Json::array(), StoreContents{{model}, {}});

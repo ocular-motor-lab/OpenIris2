@@ -441,7 +441,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 10.0));
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -489,12 +489,12 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   // eye images follows the eyes in the head, not the head.
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.model_fit.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 10.0));
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 30.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);

@@ -7086,7 +7086,7 @@ void Tracker::register_commands() {
                    return Json{{"in_use", calibration_config()}};
                  }});
   commands_.add({"calibration.start",
-                 "Start a procedure: {\"component\": \"oi.gaze.model_fit\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "Start a procedure: {\"component\": \"oi.gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
                  "after another (events \"calibration target k at (h, v) deg\"), to the eyes calibration.target_eyes says when "
                  "it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or "
                  "one eye only, keeping the other's model); at the end the component fits its models. One "
@@ -7206,7 +7206,7 @@ void Tracker::register_commands() {
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
   commands_.add({"models.reset",
-                 "Forget a model: {\"id\": \"oi/gaze/pupil_model\"}, or all of them without an id. Not while recording.",
+                 "Forget a model: {\"id\": \"oi/gaze/regression_model\"}, or all of them without an id. Not while recording.",
                  not_recording, [this](const Json& p) {
                    forget_models(p.contains("id") ? p["id"].get<std::string>() : std::string(), "");
                    return calibration_list()["models"];

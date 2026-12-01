@@ -181,7 +181,7 @@ TEST_CASE("names: components.describe gives the families, and for each component
     }
   }
   // A component gives outputs of any family (its own is its function): the gaze fit gives the eye's angles and gaze.
-  const Json gives = components.at("oi.gaze.model_fit").at("gives_families");
+  const Json gives = components.at("oi.gaze.eye_model").at("gives_families");
   CHECK(std::find(gives.begin(), gives.end(), Json("eye")) != gives.end());
   CHECK(std::find(gives.begin(), gives.end(), Json("gaze")) != gives.end());
   CHECK(components.at("oi.pupil.centroid").at("gives_families") == Json::array({"pupil"}));
@@ -207,10 +207,9 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
     // A plugin has one at most with two parts in a family: two would be one ID, which names 3 refuses.
   }
   CHECK(seen >= 11);  // the core's alone
-  // The IDs as D545 lists them, for the core's own (a calibration is one component until it is a fit and an estimator, and
-  // the regression has an interim ID until it moves to the webcam plugin, #116).
+  // The IDs as D545 lists them, for the core's own (a calibration is one component, named by its method: D553).
   for (const char* id : {"oi.pupil.centroid", "oi.pupil_approx.blob", "oi.glints.blob", "oi.torsion.iris", "oi.eyelids.edges", "oi.head.fixed",
-                         "oi.head.sensor", "oi.head.slip", "oi.head.reference_fit", "oi.gaze.model_fit", "oi.gaze.pupil_fit"}) {
+                         "oi.head.sensor", "oi.head.slip", "oi.head.reference_fit", "oi.gaze.eye_model", "oi.gaze.regression"}) {
     INFO(id);
     CHECK(describe_components(id).size() == 1);
   }
@@ -228,9 +227,9 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
   // And the plugins' (every shipped plugin is on in the tests; one that is not built here has none). A plugin's only source
   // has two parts: `spinnaker.cameras`, `varjo.cameras`, and `omlab.cameras`, a file reader and the source it opens.
   const std::map<std::string, std::vector<std::string>> of_plugins = {
-      {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.model_fit"}},
+      {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.eye_model"}},
       {"events", {"events.saccades.velocity", "events.blinks.status"}},
-      {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.model_fit"}},
+      {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.iris"}},
       {"smoothing", {"smoothing.gaze.smooth"}},
       {"webcam", {"webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"}},
       {"spinnaker", {"spinnaker.cameras"}},
@@ -427,7 +426,7 @@ TEST_CASE("names 2: an output's ID is <library>/<family> or <library>/<family>/<
   CHECK(kind_of("oi/head/model") == OutputKind::Model);
   CHECK(kind_of("oi/head/reference") == OutputKind::Model);
   CHECK(kind_of("oi/torsion/reference") == OutputKind::Model);
-  CHECK(kind_of("oi/gaze/pupil_model") == OutputKind::Model);
+  CHECK(kind_of("oi/gaze/regression_model") == OutputKind::Model);
   CHECK(kind_of("oi/gaze/embedding_model") == OutputKind::Model);
   CHECK(kind_of("oi/image/eye") == OutputKind::Image);
   CHECK(kind_of("oi/image/color") == OutputKind::Image);
@@ -576,7 +575,7 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
   CHECK(settings_address("pipeline", "oi.pupil.centroid") == "pipeline.pupil.centroid.");
   CHECK(settings_address("pipeline", "dpi.p4.blob") == "pipeline.dpi.p4.blob.");
   CHECK(settings_address("pipeline", "oi.glints.blob-2") == "pipeline.glints.blob-2.");
-  CHECK(settings_address("calibration", "oi.gaze.model_fit") == "calibration.gaze.model_fit.");
+  CHECK(settings_address("calibration", "oi.gaze.eye_model") == "calibration.gaze.eye_model.");
   CHECK(settings_address("source", "spinnaker.cameras") == "source.spinnaker.cameras.");
   // What moved with D545: the eight only the pupil's centroid declares are its own; the first pass reads the family's three.
   const Json centroid = describe_components("oi.pupil.centroid")[0];

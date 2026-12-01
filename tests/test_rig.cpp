@@ -475,7 +475,7 @@ TEST_CASE("rig: the settings' snapshot holds the rig, decoded again only when a 
 
 TEST_CASE("rig: the calibrations that show targets declare that they read the rig, and wait for the cameras to be known") {
   Tracker t;
-  for (const char* id : {"oi.gaze.model_fit", "oi.gaze.pupil_fit"}) {
+  for (const char* id : {"oi.gaze.eye_model", "oi.gaze.regression"}) {
     const Json p = describe_components(id);
     REQUIRE(p.size() == 1);
     INFO(id);

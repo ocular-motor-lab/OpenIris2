@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "FLIR cameras, five on a bar",
   "description": "Five Teledyne (FLIR) cameras at 500 Hz on a bar 50 cm away and 15° below the eyes, as the realistic synthetic eyes' five-camera rig: camera 0 in the middle sees both eyes, cameras 1 and 2 zoom in on the left and right pupil (for dual Purkinje imaging), cameras 3 and 4, 10° temporal of the left and right eye, see the whole eye. Camera 0 triggers the other four (docs/hardware.md). At 720 × 450 each camera sends 162 MB/s: at most two cameras on each USB 3 controller. The smallest pupil sizes are for the rig's magnifications (about 5, 53 and 19 px/mm). Six views, each tracked on its own: infrared pupil and glints, gaze from the eye model, saccades and blinks.",
   "source": {
@@ -13,7 +13,7 @@
     ]
   },
   "calibration": [
-    "oi.gaze.model_fit"
+    "oi.gaze.eye_model"
   ],
   "analysis": [
     "events.saccades.velocity",

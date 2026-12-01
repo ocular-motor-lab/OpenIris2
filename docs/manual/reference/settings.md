@@ -6,11 +6,11 @@ These 32 settings are **stable**: a later version keeps their name, type and uni
 
 | Setting | Type | Units | Default | Can change | What it does |
 |---|---|---|---|---|---|
-| `calibration.gaze.model_fit.amplitude` | double | deg | `10.0` | at any time | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). Range 1 to 40. |
-| `calibration.gaze.model_fit.aspect` | choice | – | `4:3` | at any time | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance, as most screens are wider than tall. |
-| `calibration.gaze.model_fit.collect` | double | s | `0.8` | at any time | Collected per target. Range 0.05 to 10. |
-| `calibration.gaze.model_fit.settle` | double | s | `0.6` | at any time | After a target appears, time for the eye to get there before collecting. Range 0.05 to 5. |
-| `calibration.gaze.model_fit.targets` | choice | – | `9` | at any time | How many targets: 3 in a row, 5 in a cross, 9 in a 3 x 3 grid, or 13, the 9 and one in the middle of each quadrant. |
+| `calibration.gaze.eye_model.amplitude` | double | deg | `10.0` | at any time | How far the outer targets are from the center, horizontally (vertically, that over the aspect ratio). Range 1 to 40. |
+| `calibration.gaze.eye_model.aspect` | choice | – | `4:3` | at any time | The targets' width to their height: 4:3 puts the top and bottom ones at three quarters of the sides' distance, as most screens are wider than tall. |
+| `calibration.gaze.eye_model.collect` | double | s | `0.8` | at any time | Collected per target. Range 0.05 to 10. |
+| `calibration.gaze.eye_model.settle` | double | s | `0.6` | at any time | After a target appears, time for the eye to get there before collecting. Range 0.05 to 5. |
+| `calibration.gaze.eye_model.targets` | choice | – | `9` | at any time | How many targets: 3 in a row, 5 in a cross, 9 in a 3 x 3 grid, or 13, the 9 and one in the middle of each quadrant. |
 | `pipeline.glints.threshold.left` | double | gray level | `230.0` | at any time | Pixels at least this bright can be glints. Range 1 to 255. |
 | `pipeline.glints.threshold.right` | double | gray level | `230.0` | at any time | Pixels at least this bright can be glints. Range 1 to 255. |
 | `pipeline.pupil.threshold.left` | double | gray level | `60.0` | at any time | Pixels darker than this are pupil. Range 0 to 255. |

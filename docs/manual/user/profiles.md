@@ -5,7 +5,7 @@ steps, and the settings of each. The person who runs sessions only picks one ([r
 this guide is for the person who makes it: a technician building a rig, a researcher preparing an experiment.
 
 > **What is promised.** The app's screens are not promised: the words below are this version's. The profile *file* is
-> versioned (`openiris2_profile`, now 5; a file of another version is refused) and marked **changing** until the
+> versioned (`openiris2_profile`, now 6; a file of another version is refused) and marked **changing** until the
 > interfaces freeze, so keep the profiles you make where you can re-make them. [What is promised](../../interfaces.md)
 > says what is stable.
 
@@ -73,7 +73,7 @@ is hidden; one of yours that needs it says *(needs …)*.
 
 ## Share a profile
 
-Copy `<name>.json` into the other computer's `profiles.folder`: it is listed there if it is of version 5 and has a name,
+Copy `<name>.json` into the other computer's `profiles.folder`: it is listed there if it is of version 6 and has a name,
 and it loads even if a plugin or a camera is missing (the missing step is marked). A real camera's serial number is one
 of the profile's settings, so a profile made for one rig names that rig's cameras.
 
