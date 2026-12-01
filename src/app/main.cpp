@@ -526,6 +526,15 @@ class App {
     refresh_plugins();
     const bool was_recording = stats_.recording;
     stats_ = client_->status();
+    // A run that failed (a camera, a step) waits in the error state with the cameras still held: say why, and stop it, so
+    // the cameras are released and the rig and settings can be edited and Start pressed again.
+    if (stats_.state != oi::State::Error) {
+      failed_run_handled_ = false;
+    } else if (!failed_run_handled_ && !busy_) {
+      failed_run_handled_ = true;
+      notify("Tracking stopped: " + stats_.error + ". " + kAfterFailure, true);
+      in_background("Releasing the cameras…", [this] { run("tracking.stop"); });
+    }
     // A recording the engine stopped by itself, the disk nearly full: say so, not only in the log.
     if (was_recording && !stats_.recording) {
       for (const auto& ev : client_->recent_events()) {
@@ -1633,8 +1642,13 @@ class App {
   /// may ask for access the first time); the window shows "Starting…" with a spinner meanwhile.
   void start_tracking() {
     if (busy_) return;
-    in_background(starting_text(), [this] { run("tracking.start"); });
+    in_background(starting_text(), [this] {
+      if (!run("tracking.start")) notify(kAfterFailure, true);  // the engine let the cameras go already
+    });
   }
+
+  static constexpr const char* kAfterFailure =
+      "The cameras are released. Change the rig (which camera is which, each camera's device) or the settings, then press Start again.";
 
   /// What Start is doing while the first frames don't show yet.
   std::string starting_text() const {
@@ -16172,6 +16186,7 @@ class App {
   std::mutex error_mutex_;
   std::thread worker_;
   std::atomic<bool> busy_{false};
+  bool failed_run_handled_ = false;  // the failed run now in the error state has been said and stopped
   std::mutex busy_mutex_;
   std::string busy_text_;
   std::string last_source_;
