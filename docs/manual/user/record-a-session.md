@@ -4,10 +4,6 @@ This page is for the person who runs sessions with the app: a participant sits d
 you record. The profile (the cameras, the eye model, the tracking steps) was set up before, by you or by
 someone in your lab: [set up a profile](profiles.md) says how. Here, the profile is a given.
 
-> **What is promised.** The app's screens are **not promised**: a later version may move a button or
-> rename a tab, so the words below are the ones of this version. What a session *writes* is promised and
-> described in [the recording folder](recording-folder.md).
-
 ## What you need
 
 - OpenIris 2 on the computer the cameras are plugged into. There is no release yet: installing and

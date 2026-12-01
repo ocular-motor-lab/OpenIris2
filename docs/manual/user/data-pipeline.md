@@ -3,9 +3,6 @@
 The third view of a profile ([set up a profile](profiles.md)) is **what tracks the eyes**: the source, the steps and
 where the results go. This page also says what the other two tabs of *Settings*, **Plugins** and **System**, are for.
 
-> **What is promised.** Which steps and settings exist is declared by the engine itself; the stable ones are
-> listed in [the reference](../reference/settings.md) and the rest are marked **changing**. The app's screens are not promised.
-
 ## The diagram
 
 *Settings, Profile, Data pipeline.* The picture runs from the **source** on the left through the **steps**, one box each, in

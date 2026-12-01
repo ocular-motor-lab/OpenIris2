@@ -33,7 +33,6 @@ exclude_docs: |
   /*
   !/assets/
   !/index.md
-  !/interfaces.md
   !/remote.md
   !/file-formats.md
   !/manual/
@@ -63,7 +62,6 @@ nav:
   - SDK manual:
       - manual/sdk/README.md
   - Reference:
-      - What is promised: interfaces.md
       - Commands: manual/reference/commands.md
       - Settings: manual/reference/settings.md
       - The remote protocol: remote.md

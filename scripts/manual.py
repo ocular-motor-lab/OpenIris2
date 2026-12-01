@@ -177,11 +177,8 @@ def cell(text):
 def reference_commands(oi):
     commands = sorted((c for c in oi.commands() if c["mark"] == "stable"), key=lambda c: c["name"])
     out = [GENERATED, "", "# The commands of the scripts' API", "",
-           f"These {len(commands)} commands are **stable**: a later version only adds to them (a new parameter, a "
-           "new field in a reply, a new state to run in), and a break gets a new `api` number "
-           "([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the "
-           "app-to-engine protocol, marked `changing`: scripts should not use them. "
-           "[Script the engine](../user/script-the-engine.md) says how to call these.", "",
+           f"These {len(commands)} commands are the scripts' API. The app uses others, which `remote.commands` lists "
+           "too. [Script the engine](../user/script-the-engine.md) says how to call these.", "",
            "Each entry is what the engine says about the command (`remote.commands`): where it is allowed, whether "
            "it is a query (asked without parameters it changes nothing), and its help. "
            "A command refused in the wrong state answers with error `-32000` and says why.", ""]
@@ -205,13 +202,10 @@ def reference_settings(oi, home):
             v = "~" + v[len(str(home)):]  # this computer's home folder, as the person would see theirs
         return "`" + json.dumps(v) + "`" if not isinstance(v, str) else (f'`"{v}"`' if v == "" else f"`{v}`")
 
-    out = [GENERATED, "", "# The stable settings", "",
-           f"These {len(entries)} settings are **stable**: a later version keeps their name, type and units "
-           "([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the "
-           "release notes say when. Every other setting is `changing`: a profile that sets one may need an update "
-           "after an upgrade. Set and read them with `settings.set` and `settings.get` "
-           "([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with "
-           "its mark.", "",
+    out = [GENERATED, "", "# Settings", "",
+           f"These {len(entries)} settings are the ones to put in a profile or a script. Set and read them with "
+           "`settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); "
+           "`settings.describe` lists every setting the engine has.", "",
            "| Setting | Type | Units | Default | Can change | What it does |",
            "|---|---|---|---|---|---|"]
     for e in entries:

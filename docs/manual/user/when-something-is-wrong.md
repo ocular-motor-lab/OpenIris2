@@ -3,8 +3,6 @@
 What the app shows when a session does not go as planned, what it means and what to do. A message that stays in the
 status bar is also in the log: ☰ menu, *Log…*.
 
-> **What is promised.** The app's screens and messages are not promised: the texts below are this version's.
-
 ## Before tracking
 
 | You see | It means | You do |

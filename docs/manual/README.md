@@ -103,8 +103,8 @@ scripts/manual.py      generate, check, examples, media
 3. Every code block says its language: `python`, `bash`, `matlab`, `c`, `cpp`, `cmake`, `json`, `text`…
 4. Every image has alt text, and is in `media/`.
 5. A link to another page is relative and ends in `.md` with an anchor where it points into the page. `check` follows each one.
-6. A page about an interface opens with a **What is promised** box (the mark from the ledger, in words), and says
-   which facts are stable and which changing, never both under one word.
+6. A page does not talk about promises: what the reference lists is what scripts and recordings can rely on, and
+   that is not said on the page (the ledger, [interfaces.md](../interfaces.md), is not on the website).
 7. Titles and the first paragraph say what the page is for in the reader's words. The page does not retell the specs: it links.
 
 ## How a page is checked against the code

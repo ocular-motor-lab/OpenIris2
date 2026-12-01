@@ -5,10 +5,6 @@ a recording has the pupil's position in pixels; with it, it also has gaze angles
 running the session: you start the calibration, the participant looks at targets, the app fits the eye. Choosing
 *which* calibration a profile uses is [profile setup](data-pipeline.md).
 
-> **What is promised.** The app's screens are not promised (the words below are this version's). The calibration a
-> recording was made with is promised: it is saved with the recording as `<session>_calibration.json`
-> ([the recording folder](recording-folder.md)), so it can be applied again later.
-
 ## Before you start
 
 - Tracking must be running (press **Start**), and the pupil found in both eyes (the *Eyes* tab).

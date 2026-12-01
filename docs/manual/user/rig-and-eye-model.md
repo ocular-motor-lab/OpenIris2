@@ -4,9 +4,6 @@ Two of the profile's three views ([set up a profile](profiles.md)). The **rig** 
 and the screen are; the **eye model** says what an eye is like. The tracker uses both to turn a picture into
 an eye position, and a calibration refines them.
 
-> **What is promised.** The `rig.*` settings and the eye model's are **changing**. The app's screens are not
-> promised.
-
 ## The rig
 
 *Settings, Profile, Rig.* On the left, a 3D drawing of the rig (drag to turn, Ctrl or Cmd and the wheel to zoom,

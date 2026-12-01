@@ -4,13 +4,6 @@ Everything the app does, a program can do too: start tracking, record, change a 
 mark the moment a stimulus came on. The app is a client of an engine, and so is your script. This page
 takes you from nothing to a recording made from a script, and says what you can rely on.
 
-> **What is promised.** The commands on this page are the *scripts' API*: **stable**. A later version
-> only adds to them (a parameter, a field in a reply), and a change that would break a script gets a new
-> number, `api` (it is 1 now). The other commands, the ones only the app uses, are **changing**: do not
-> script them. [The 28 stable commands](../reference/commands.md) and
-> [the stable settings](../reference/settings.md) are listed from the engine itself, so they cannot
-> be out of date.
-
 ## What you need
 
 An engine that is running. The app starts one when it opens; without a screen, `openiris2-serve` is the
@@ -116,8 +109,8 @@ with OpenIris() as oi:
 ['pipeline.pupil.threshold.left', 'pipeline.pupil.threshold.right']
 ```
 
-(The pupil threshold is not one of the stable settings: it is here to show the form. `settings.reset`
-puts back what the profile says, or the default, and answers with what it set.)
+(Any setting works the same way; the pupil threshold is only an example. `settings.reset` puts back what the
+profile says, or the default, and answers with what it set.)
 
 ### Calibrate
 
@@ -234,22 +227,17 @@ with OpenIris() as oi:
 -32000 recording.start isn't allowed while idle…
 ```
 
-## What is stable, and what to do about the rest
+## The reference, and the rest
 
-- **Stable, so it only grows:** the commands in [the reference](../reference/commands.md), the nine
-  settings in [the settings list](../reference/settings.md), the framing above, `remote.hello`,
-  `remote.subscribe`, `remote.udp` and `remote.commands`, the `event`, `sample`, `settings` and `status`
-  notifications, and the shared-memory layout (version 2). Every item is in [what is promised](../../interfaces.md).
+- **Build your scripts on the reference:** the commands in [the reference](../reference/commands.md), the settings in
+  [the settings list](../reference/settings.md), the framing above, `remote.hello`, `remote.subscribe`, `remote.udp` and
+  `remote.commands`, the `event`, `sample`, `settings` and `status` notifications, and the shared-memory layout (version 2).
 - **A new field may appear** in a reply or a notification: read what you need by name and ignore the rest.
-- **Changing:** every other command, every other setting, the columns the samples have (they follow
-  the steps in use), the names of the output IDs. A script that uses a setting that is not stable keeps
-  working until the setting changes: check `mark` in `settings.describe`, and read the release notes
-  when you upgrade.
-- **A way to see it:** `remote.commands` lists every command with its `mark`, and `settings.describe` every
-  setting with its `mark`.
+- **The rest** works the same way: the commands only the app uses, the other settings, the columns the samples have (they
+  follow the steps in use) and the names of the output IDs. A version may change them, so after an upgrade check them
+  with `remote.commands` and `settings.describe`, which list everything the engine has, and read the release notes.
 
 ## More
 
-[remote.md](../../remote.md) is the complete reference of the channels, including the commands of the app
-that are not promised, the eye images, and what `remote.subscribe` takes. It is a reference, not a
-tutorial, and parts of it describe what is still changing.
+[remote.md](../../remote.md) is the complete reference of the channels, including the commands only the app
+uses, the eye images, and what `remote.subscribe` takes. It is a reference, not a tutorial.

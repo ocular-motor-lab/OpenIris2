@@ -4,11 +4,6 @@ A **profile** is everything the app needs to track one setup: which cameras, whe
 steps, and the settings of each. The person who runs sessions only picks one ([record a session](record-a-session.md));
 this guide is for the person who makes it: a technician building a rig, a researcher preparing an experiment.
 
-> **What is promised.** The app's screens are not promised: the words below are this version's. The profile *file* is
-> versioned (`openiris2_profile`, now 6; a file of another version is refused) and marked **changing** until the
-> interfaces freeze, so keep the profiles you make where you can re-make them. [What is promised](../../interfaces.md)
-> says what is stable.
-
 ## What a profile holds
 
 - **The camera type**, and the cameras of that type: how many, where each is, which eye it sees (the *rig*:

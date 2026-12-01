@@ -2,7 +2,7 @@
 
 # The commands of the scripts' API
 
-These 28 commands are **stable**: a later version only adds to them (a new parameter, a new field in a reply, a new state to run in), and a break gets a new `api` number ([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the app-to-engine protocol, marked `changing`: scripts should not use them. [Script the engine](../user/script-the-engine.md) says how to call these.
+These 28 commands are the scripts' API. The app uses others, which `remote.commands` lists too. [Script the engine](../user/script-the-engine.md) says how to call these.
 
 Each entry is what the engine says about the command (`remote.commands`): where it is allowed, whether it is a query (asked without parameters it changes nothing), and its help. A command refused in the wrong state answers with error `-32000` and says why.
 

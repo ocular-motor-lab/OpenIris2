@@ -5,9 +5,6 @@ with a window (the *app*) and an engine that can run without one, for scripts. I
 [Ocular Motor Lab](https://omlab.berkeley.edu/) at UC Berkeley, as a redesign of
 [OpenIris](https://omlab.berkeley.edu/OpenIris/). This page installs it and takes you through a first run with no camera.
 
-> **What is promised.** The app's screens are not promised (the words below are this version's). The files it writes
-> and the commands scripts use are: [what is promised](../../interfaces.md).
-
 ## Install
 
 There is **no release yet**: OpenIris 2 is at version 0.1, in development. The packages below are what the first release
