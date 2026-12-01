@@ -465,8 +465,31 @@ TEST_CASE("an eye's step that throws: tracking goes to its error state once the 
   CHECK(st.error == "live: the left eye's step failed");
   CHECK_FALSE(st.finished);
   CHECK_FALSE(t.wait_until_finished(0.1));
-  t.stop();
+  // The failed run waits for a stop (the cameras are still held); Start is not offered until then, and works after.
+  CHECK_FALSE(t.commands().available("tracking.start"));
+  CHECK(t.commands().available("tracking.stop"));
+  t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
+  REQUIRE(t.commands().available("tracking.start"));
+  t.remove_step("oi.test.throws_on_left");
+  t.commands().invoke("tracking.start");
+  CHECK(t.state() == State::Tracking);
+  t.commands().invoke("tracking.stop");
+  CHECK(t.state() == State::Idle);
+}
+
+TEST_CASE("a start that fails leaves the engine idle, the source closed and the rig editable, and Start works again once fixed") {
+  Tracker t;
+  // The rig says one camera and the source was made with two: Start refuses (the source is opened, then let go).
+  REQUIRE(t.settings().set("rig.cameras", std::int64_t{1}, ChangeOrigin::Code).empty());
+  CHECK_THROWS_WITH(t.commands().invoke("tracking.start"), Catch::Matchers::ContainsSubstring("the rig has 1 camera and the source 2"));
+  CHECK(t.state() == State::Idle);
+  CHECK(t.commands().available("tracking.start"));
+  CHECK(t.settings().set("rig.cameras", std::int64_t{2}, ChangeOrigin::Code).empty());
+  t.commands().invoke("tracking.start");
+  CHECK(t.state() == State::Tracking);
+  t.commands().invoke("tracking.stop");
+  CHECK(t.state() == State::Idle);
 }
 
 TEST_CASE("processing a recording tracks every frame set into a new session and finishes") {
