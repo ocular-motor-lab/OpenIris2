@@ -101,6 +101,13 @@ class GazeRegression : public Calibration {
     std::vector<Variant> variants;  ///< The full fit first.
     std::array<double, 2> offset{0, 0};
   };
+  /// A model decoded (per group: its fits and its offset).
+  struct Decoding {
+    std::array<Decoded, 3> groups{};
+    std::size_t max_values = 0;  ///< The most numbers one of its fits takes.
+    bool valid = false;          ///< Some group has a fit to apply.
+    std::string problem;         ///< Why it isn't applied, when it isn't; none when it is, or there is no model.
+  };
 
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
@@ -112,7 +119,11 @@ class GazeRegression : public Calibration {
   [[nodiscard]] std::vector<std::vector<double>> shifts_for(const std::vector<int>& set, const std::vector<int>& sizes,
                                                             double r_px) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
-  void decode(const std::shared_ptr<const Model>& model);
+  /// A model's fits and offsets, decoded: it touches nothing of the object, so a fit can hold a decode of its own (fit() and apply()
+  /// run on different threads: see decoded_).
+  [[nodiscard]] Decoding decode(const Model* model) const;
+  /// apply()'s: decodes the model that came into effect and keeps it (decoded_), with the buffers apply() works in.
+  void keep(const std::shared_ptr<const Model>& model);
   void write(SampleBlock& s, int group, Status status, double h, double v, double quality);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
@@ -146,6 +157,9 @@ class GazeRegression : public Calibration {
   // Per eye: both eyes together and the vergence from them (PLUGINS-SPEC 20), this frame's eyes.
   BothEyesGaze both_eyes_;
   std::array<BothEyesGaze::EyeGaze, kEyeCount> eyes_now_{};
+  // What apply() keeps: the model in effect, decoded once, and the buffers it works in. Written and read by apply() alone, on the live
+  // thread (under the engine's apply lock, which a result's points take too). fit() runs on another, under none: it never touches
+  // these (the one-target fit decodes the model in effect for itself and works in its own buffers).
   std::shared_ptr<const Model> decoded_;
   bool valid_ = false;
   std::array<Decoded, 3> decoded_groups_{};
