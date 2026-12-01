@@ -1,11 +1,12 @@
-# makes: app-setup.png, app-cameras.png, app-eyes.png, app-monitor-synthetic.png, app-calibrate.png, app-recording.png, app-rig.png, app-eye-model.png, app-pipeline.png
+# makes: app-cameras.png, app-eyes.png, app-monitor-synthetic.png, app-calibrate.png, app-recording.png
 # runs: app
 # depends: src/app, src/core/profiles/realistic_one_camera_per_eye.json
-"""The app's screens, one still each, for the user's guides, on the rendered eyes (no one's face is in them).
+"""The app's screens while it tracks, one still each, for the user's guides, on the rendered eyes (no one's face is in them).
+The screens it shows when it is not tracking are app-not-tracking.py.
 
 Recipe (docs/manual/README.md, Media): `python3 scripts/manual.py media app-screens` runs this with the app's
 program and the media folder. Each still is a run of the app on the profile "Realistic synthetic eyes, one camera per
-eye" with the flags that open the screen (`--view`, `--settings`, `--idle`), which writes the last frame drawn
+eye" with the flags that open the screen (`--view`, `--then`), which writes the last frame drawn
 (`--screenshot`); ffmpeg makes it a PNG 1280 pixels wide. The app runs in a home folder of its own, so it reads
 nothing of the person's: no profile, no plugin switches. Needs ffmpeg.
 """
@@ -22,15 +23,11 @@ WIDTH = 1280  # the window is drawn at twice that on a Retina screen; this wide,
 
 # name: (seconds the app runs before the picture, flags that open the screen)
 SCREENS = {
-    "app-setup": (3, ["--idle"]),
     "app-cameras": (6, ["--view", "1"]),
     "app-eyes": (6, ["--view", "0"]),
     "app-monitor-synthetic": (8, ["--view", "2"]),
     "app-calibrate": (6, ["--view", "3"]),
     "app-recording": (8, ["--view", "2", "--then", "recording.start", "{}"]),
-    "app-rig": (4, ["--idle", "--settings", "6"]),
-    "app-eye-model": (4, ["--idle", "--settings", "7"]),
-    "app-pipeline": (4, ["--idle", "--settings", "2"]),
 }
 
 TRIES = 12     # a picture of a run that lost frames or ran slow shows warnings: the run is made again

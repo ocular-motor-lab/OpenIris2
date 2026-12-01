@@ -1,13 +1,17 @@
 name	file	recipe	made_at	depends	people
 app-calibrate	app-calibrate.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
 app-cameras	app-cameras.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
-app-eye-model	app-eye-model.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
+app-eye-model	app-eye-model.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
 app-eyes	app-eyes.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
 app-monitor	app-monitor.mp4	app-monitor.py	ea32b9d9	src/app, src/core/profiles/demo_video.json, src/core/stages, sample-videos	the demo video, a person's eyes (sample-videos, CC BY 4.0, D554); shown on the home page at the PI's request, 2026-11-30
 app-monitor-synthetic	app-monitor-synthetic.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
-app-pipeline	app-pipeline.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
+app-pipeline	app-pipeline.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
 app-recording	app-recording.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
-app-rig	app-rig.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
-app-setup	app-setup.png	app-screens.py	ea32b9d9	src/app, src/core/profiles/realistic_one_camera_per_eye.json	synthetic eyes
+app-rig	app-rig.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
+app-setup	app-setup.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
 eye-tracking	eye-tracking.gif	eye-tracking.py	ba66c9e	clients/python/openiris2.py, src/core/sources	synthetic eyes
+home-eyes	home-eyes.mp4	home-eyes.py	8e6e71ed	src/app, src/core/profiles/demo_video.json, src/core/stages, sample-videos	the demo video, a person's eyes (sample-videos, CC BY 4.0, D554); shown on the home page at the PI's request, 2026-11-30
+home-plugins	home-plugins.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
+home-profiles	home-profiles.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
+home-start	home-start.png	app-not-tracking.py	8e6e71ed	src/app, src/core/profiles/realistic_one_camera_per_eye.json, src/core/profiles/realistic_five_cameras.json	synthetic eyes
 samples-and-events	samples-and-events.png	samples-and-events.py	ba66c9e	clients/python/openiris2.py, src/core/recording	synthetic eyes
