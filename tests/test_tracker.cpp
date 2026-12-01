@@ -1857,3 +1857,71 @@ TEST_CASE("the steps change while tracking offline: no frame set is missing from
     }
   }
 }
+
+namespace {
+// Two cameras taking every frame together, the second's clock running `rate` times the first's (real cameras: a few parts per
+// million apart); from frame `jump_at` on, the second's frames are `jump` seconds late besides (a follower a trigger out of step).
+class DriftingClocksSource : public FrameSource {
+ public:
+  DriftingClocksSource(double rate, std::uint64_t jump_at, double jump) : rate_(rate), jump_at_(jump_at), jump_(jump) {}
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera A", FrameRole::Eye, 64, 48, 1000.0}, {"camera B", FrameRole::Eye, 64, 48, 1000.0}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    EyeRegion left{0, Rect{0, 0, 64, 48}, {}};
+    EyeRegion right{1, Rect{0, 0, 64, 48}, {}};
+    right.eye = Eye::Right;
+    return {left, right};
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+    next_ = {0, 0};
+  }
+  void stop() override { stopped_ = true; }
+  bool grab(int camera, Frame& frame) override {
+    if (stopped_) return false;
+    auto& n = next_[static_cast<std::size_t>(camera)];
+    frame.resize(64, 48);
+    std::fill(frame.mutable_data(), frame.mutable_data() + 64 * 48, std::uint8_t{128});
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.frame_number = n;
+    const double taken = static_cast<double>(n) * 0.001;  // the moment both took it
+    // Each camera's own clock, with an epoch of its own: the second's runs at `rate` times the first's.
+    info.hw_timestamp = camera == 0 ? 100.0 + taken : 5000.0 + taken * rate_ + (n >= jump_at_ ? jump_ : 0.0);
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    ++n;
+    return !stopped_;
+  }
+
+ private:
+  double rate_;
+  std::uint64_t jump_at_;
+  double jump_;
+  std::atomic<bool> stopped_{false};
+  std::array<std::uint64_t, 2> next_{0, 0};
+};
+
+// Runs `source` offline until it has made `sets` frame sets and at least `seconds` have passed (the check is said once a second).
+bool said_not_in_step(std::unique_ptr<FrameSource> source, std::uint64_t sets, double seconds) {
+  Tracker t;
+  t.use_source(std::move(source));
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  const double began = now();
+  REQUIRE(wait_for([&] { return t.stats().framesets >= sets && now() - began >= seconds; }, 60.0));
+  t.commands().invoke("tracking.stop");
+  return has_event(t, "not in step");
+}
+}  // namespace
+
+TEST_CASE("cameras whose clocks drift apart slowly are in step; a frame a few periods off its partner is not (D544)") {
+  // 300 ppm: 9 ms apart over the 30 000 sets, past a period (1 ms) after 3 s of the cameras' time; real cameras drift 7 ppm.
+  SECTION("drifting clocks") {
+    CHECK_FALSE(said_not_in_step(test_source("drifting", std::make_unique<DriftingClocksSource>(1.0003, ~std::uint64_t{0}, 0.0)), 30000, 2.5));
+  }
+  SECTION("drifting clocks, and then the second camera 5 ms late") {
+    CHECK(said_not_in_step(test_source("drifting_jump", std::make_unique<DriftingClocksSource>(1.0003, 15000, 0.005)), 30000, 2.5));
+  }
+}

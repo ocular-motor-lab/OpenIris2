@@ -22,7 +22,11 @@ the cameras' clocks have epochs of their own.
 3. **Each camera keeps its raw times** (`hw_timestamp`, `host_time`), per frame in `_frames.tsv` and the frame headers, as before.
 4. **A requirement on sources, checked by the engine:** the frames of a set taken within one frame interval of each other. When the spread passes
    the longest camera period the engine says so (a `cameras` entry in the log, at most once a second, with the count and the worst spread) and
-   corrects nothing. There is no `time_spread` column.
+   corrects nothing. There is no `time_spread` column. *2026-11-30, the PI:* the cameras' clocks run at rates of their own, so frames taken
+   together drift apart on them (7 ppm on two Blackfly S: past a 2 ms period after five minutes, 9 ms after twenty, warned every second). The
+   spread is now each camera's lag behind the first camera's clock less where that lag has drifted to (followed over about a second, and not
+   by frames out of step; drift up to a period per second is allowed, 1000 ppm at 1 kHz): slow drift is not out of step, a frame a period
+   off its partners is.
 5. **`_samples.tsv`'s timing columns** are `frame_number` (the frame set's number from the recording's first set: row *k* of each camera's `_frames.tsv`; a
    set the live path skipped leaves a gap), `time` and `latency`. Gone: `hw_timestamp` (it is `time`), `host_time` (arrival: debugging, in
    `_frames.tsv` and the log), `source_position` (in `_frames.tsv`) and `settings_version` (the PI: "why would we need it in every row?"; a settings change
