@@ -4,7 +4,7 @@
 // input lines; then, per camera, whether its triggers arrived. It uses the spinnaker plugin as the
 // app does, through the engine's commands.
 //
-//   openiris2-spinnaker [--cameras N] [--leader N] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]
+//   openiris2-spinnaker [--cameras N] [--leader N] [--free] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -35,18 +35,21 @@ int main(int argc, char** argv) {
   oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   start_log(default_log_folder(), "openiris2-spinnaker");
   int cameras = 0, leader = -1;
+  bool free = false;
   double rate = 0, seconds = 5;
   int width = 0, height = 0;
   std::string record;
   const std::string most = std::to_string(spinnaker::kMaxSpinCameras);
   const std::string usage =
-      "usage: openiris2-spinnaker [--cameras N] [--leader N] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]\n"
+      "usage: openiris2-spinnaker [--cameras N] [--leader N] [--free] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]\n"
       "  --cameras  how many cameras (1 to " + most + "; default: every camera connected, at most " + most + ")\n"
-      "  --leader   the camera that triggers the others (default: the setting, camera 0 at first)\n";
+      "  --leader   the camera that triggers the others (default: the setting, camera 0 at first)\n"
+      "  --free     each camera on its own clock, not triggered (their frames paired by time; D556)\n";
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--cameras" && i + 1 < argc) cameras = std::atoi(argv[++i]);
     else if (a == "--leader" && i + 1 < argc) leader = std::atoi(argv[++i]);
+    else if (a == "--free") free = true;
     else if (a == "--rate" && i + 1 < argc) rate = std::atof(argv[++i]);
     else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
     else if (a == "--width" && i + 1 < argc) width = std::atoi(argv[++i]);
@@ -80,6 +83,8 @@ int main(int argc, char** argv) {
     set("rig.cameras", n);
     if (leader >= 0) set("source.spinnaker.cameras.leader", "camera " + std::to_string(leader));
     if (rate > 0) set("source.spinnaker.cameras.frame_rate", rate);
+    // Triggered unless --free: the setting is saved, so it is said every time.
+    set("source.spinnaker.cameras.trigger", !free);
     for (int c = 0; c < n; ++c) {
       const std::string p = "source.spinnaker.cameras.camera" + std::to_string(c) + ".roi.";
       if (width > 0) set(p + "width", width);
@@ -93,7 +98,7 @@ int main(int argc, char** argv) {
     const auto cams = t.source()->cameras();
     for (std::size_t c = 0; c < cams.size(); ++c) {
       std::printf("camera %zu: %s, sensor %dx%d, %.1f Hz%s\n", c, cams[c].name.c_str(), cams[c].width, cams[c].height,
-                  cams[c].frame_rate, n == 1 ? "" : static_cast<int>(c) == lead ? ", leads" : ", follows");
+                  cams[c].frame_rate, n == 1 ? "" : free ? ", on its own clock" : static_cast<int>(c) == lead ? ", leads" : ", follows");
     }
     const double t0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for (double el = 0; el < seconds;) {
@@ -129,21 +134,26 @@ int main(int argc, char** argv) {
     // after is unpaired.
     const auto st = t.stats();
     // Frames without partners are a trigger problem unless a camera was waiting for a free frame then (the disk behind).
-    bool trouble = st.frames_lost.unpaired > 0;
+    bool trouble = !free && st.frames_lost.unpaired > 0;  // on their own clocks, unpaired frames are expected
     for (std::size_t c = 0; c < st.grabbed.size(); ++c) {
       const auto got = st.grabbed[c];
       const auto gaps = c < st.camera_gaps.size() ? st.camera_gaps[c] : 0;
-      const bool leads = n == 1 || static_cast<int>(c) == lead;
+      const bool leads = n == 1 || free || static_cast<int>(c) == lead;
       std::string verdict;
       if (got == 0) {
         verdict = leads ? ": no frames: check its cable and that no other program (SpinView) uses it"
                         : ": no frames: its trigger isn't arriving (its red wire, the grounds)";
         trouble = true;
       }
-      std::printf("camera %zu%s: %llu frames, %llu lost%s\n", c, n > 1 && leads ? " (leads)" : "",
+      std::printf("camera %zu%s: %llu frames, %llu lost%s\n", c, n > 1 && !free && leads ? " (leads)" : "",
                   static_cast<unsigned long long>(got), static_cast<unsigned long long>(gaps), verdict.c_str());
     }
-    if (n > 1) {
+    if (n > 1 && free) {
+      // Not triggered: frames are paired by time, and the faster camera's extra frame every few minutes has no partner.
+      std::printf("%llu frames without a partner: on their own clocks, the cameras' first frames and the faster one's extra frames "
+                  "(every few minutes) have none\n",
+                  static_cast<unsigned long long>(st.unpaired));
+    } else if (n > 1) {
       if (!trouble && st.unpaired == 0) {
         std::printf("every frame had its partners from all %d cameras: the triggers arrive\n", n);
       } else if (!trouble) {

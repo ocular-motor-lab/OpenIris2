@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <random>
@@ -14,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "openiris/camera_video.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 #include "test_family.hpp"
@@ -32,11 +34,15 @@ TEST_CASE("the zero of a camera's time: given, else by its clock, else its first
 
 namespace {
 // Two cameras at 200 Hz on clocks of their own epochs (1000 s and 52 s), the second taking each frame `skew(k)` after the first.
+// Their clocks are `arkit`'s: epochs of their own that the engine doesn't map onto its clock (D556 maps live `hardware` and
+// `varjo` clocks), so the set time is D544's, each camera's own time less its zero, exactly.
 class EpochSource : public FrameSource {
  public:
   explicit EpochSource(double skew_constant, double skew_jitter) : skew_constant_(skew_constant), skew_jitter_(skew_jitter) {}
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
-    return {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
+    std::vector<CameraInfo> out = {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
+    for (auto& c : out) c.clock = CameraClock::ARKit;
+    return out;
   }
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
     return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
@@ -251,4 +257,214 @@ TEST_CASE("the engine's clock against the set time is in status, and a set's tim
     ++checked;
   }
   CHECK(checked > 50);
+}
+
+TEST_CASE("a camera's clock mapped onto the engine's: the camera's precision at the engine's pace, never jumping (D556)") {
+  // A camera clock 50 ppm fast on an epoch of its own; frames at 500 Hz for two minutes, each reaching the engine 2 ms after it was
+  // taken (readout and transfer) and up to 10 ms more in bursts. With latches (the clock read once a second, asked 0.2 ms before
+  // the moment and answered 0.3 ms after) the mapping is the moment the frame was taken (to the latch's midpoint, 0.05 ms late);
+  // without, the earliest arrivals', late by the shortest transfer.
+  constexpr double kFast = 50e-6, kPeriod = 0.002, kEpoch = 5000.0, kStart = 100.0, kTransfer = 0.002;
+  auto camera_clock = [&](double host) { return kEpoch + (host - kStart) * (1.0 + kFast); };
+  for (const bool latches : {false, true}) {
+    CameraClockMap map;
+    std::mt19937 rng(7);
+    double held = 0, last = std::nan(""), worst_off = 0, worst_step = 0, latched_at = -1e9;
+    for (std::int64_t k = 0; static_cast<double>(k) * kPeriod < 120.0; ++k) {
+      const double taken = kStart + static_cast<double>(k) * kPeriod;
+      const double hw = camera_clock(taken);
+      if (k % 50 == 0) held = std::uniform_real_distribution<double>(0.0, 0.010)(rng);
+      else held = std::max(0.0, held - kPeriod);
+      if (latches && taken - latched_at >= 1.0) {
+        latched_at = taken;
+        map.add_latch(hw, taken - 0.0002, taken + 0.0003);
+      }
+      map.add_arrival(hw, taken + kTransfer + held);
+      const double mapped = map.map(hw);
+      REQUIRE(std::isfinite(mapped));
+      if (k > 0) worst_step = std::max(worst_step, std::abs(mapped - last - kPeriod));
+      last = mapped;
+      // A minute in, the mapping has closed the first frames' gap (it turns toward the fit, never jumps to it).
+      if (taken - kStart >= 60.0) worst_off = std::max(worst_off, std::abs(mapped - (taken + (latches ? 0.00005 : kTransfer))));
+    }
+    INFO((latches ? "latches" : "arrivals") << ": worst " << worst_off * 1e6 << " us off, frames' spacing off by " << worst_step * 1e6
+                                            << " us at worst");
+    CHECK(worst_step < 2.5e-6);  // each frame 2 ms after the one before, to 2.5 us (the most the mapping turns: 1000 ppm)
+    CHECK(worst_off < 1e-4);
+    CHECK(map.line().method == (latches ? "latch" : "arrivals"));
+    CHECK(map.line().rate == Catch::Approx(1.0 / (1.0 + kFast)).margin(2e-6));  // engine seconds per camera second
+  }
+  // Nothing added: nothing to map.
+  CameraClockMap none;
+  CHECK(std::isnan(none.map(1.0)));
+  CHECK(none.line().method.empty());
+}
+
+namespace {
+// Live cameras on hardware clocks of their own, mapped onto the engine's (D556). Camera c takes frame k at start + offset_c +
+// k / rate_c on the engine's clock; its clock reads epoch_c + (1 + drift_c) times the time since start, and it gives a clock latch
+// read exactly when asked. Triggered together unless `free` (then each runs at its own rate).
+class LiveClocksSource : public FrameSource {
+ public:
+  struct Camera {
+    double rate, offset, epoch, drift;
+  };
+  LiveClocksSource(std::array<Camera, 2> cams, bool free) : cams_(cams), free_(free) {}
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera 0", FrameRole::Eye, 64, 48, cams_[0].rate}, {"camera 1", FrameRole::Eye, 64, 48, cams_[1].rate}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    EyeRegion right{1, Rect{0, 0, 64, 48}, {}};
+    right.eye = Eye::Right;
+    return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, right};
+  }
+  [[nodiscard]] bool cameras_triggered_together() const override { return !free_; }
+  [[nodiscard]] std::optional<ClockLatch> clock_latch(int camera) const override {
+    const double t = now();
+    return ClockLatch{clock(camera, t), t, t, ++latches_};
+  }
+  /// Camera `camera`'s clock at a moment of the engine's, and back.
+  [[nodiscard]] double clock(int camera, double host) const {
+    const Camera& c = cams_[static_cast<std::size_t>(camera)];
+    return c.epoch + (host - start_) * (1.0 + c.drift);
+  }
+  [[nodiscard]] double taken(int camera, double hw) const {
+    const Camera& c = cams_[static_cast<std::size_t>(camera)];
+    return start_ + (hw - c.epoch) / (1.0 + c.drift);
+  }
+  bool grab(int camera, Frame& frame) override {
+    const Camera& c = cams_[static_cast<std::size_t>(camera)];
+    const std::uint64_t k = ++given_[static_cast<std::size_t>(camera)];
+    const double at = start_ + c.offset + static_cast<double>(k) / c.rate;
+    sleep_until(at);
+    if (stopped_) return false;
+    frame.resize(64, 48);
+    for (int y = 0; y < 48; ++y) std::memset(frame.mutable_row(y), 128, 64);
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.frame_number = k;
+    info.hw_timestamp = clock(camera, at);
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    return true;
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+    start_ = now();
+  }
+  void stop() override { stopped_ = true; }
+
+ private:
+  std::array<Camera, 2> cams_;
+  bool free_;
+  std::atomic<bool> stopped_{false};
+  std::atomic<double> start_{0.0};
+  std::array<std::atomic<std::uint64_t>, 2> given_{};
+  mutable std::atomic<std::uint64_t> latches_{0};
+};
+}  // namespace
+
+TEST_CASE("live cameras' clocks are mapped onto the engine's: the set time is the moment on the engine's clock less set time 0 (D556)",
+          "[realtime]") {
+  Tracker t;
+  // Triggered together at 200 Hz; their clocks 200 ppm fast and 100 ppm slow, on epochs of 1000 s and 52 s.
+  auto source = test_source("live_clocks", std::make_unique<LiveClocksSource>(
+                                               std::array<LiveClocksSource::Camera, 2>{{{200.0, 0.0, 1000.0, 200e-6}, {200.0, 0.0, 52.0, -100e-6}}},
+                                               false));
+  const LiveClocksSource* src = source.get();
+  t.use_source(std::move(source));
+  std::mutex m;
+  std::vector<std::pair<double, double>> seen;  // each sample's time, and when its first camera took its frame
+  t.on_sample([&](const SampleRef& s) {
+    const ViewInfo* v = s->view_info(Eye::Left);
+    if (!v) return;
+    std::lock_guard lock(m);
+    seen.emplace_back(s->info.time, src->taken(0, v->hw_timestamp));
+  });
+  t.start(Pacing::RealTime);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  const TimeZero zero = t.time_zero();
+  const Json clock = t.commands().invoke("status")["clock"];
+  t.stop();
+  REQUIRE(std::isfinite(zero.host));
+  CHECK(zero.map[0].method == "latch");
+  CHECK(zero.map[1].method == "latch");
+  // The conversion for other programs is set time 0's moment, at the engine's own rate.
+  REQUIRE(clock.is_object());
+  CHECK(clock["offset"].get<double>() == Catch::Approx(zero.host).margin(1e-12));
+  CHECK(clock["rate"].get<double>() == 0.0);
+  std::lock_guard lock(m);
+  REQUIRE(seen.size() > 100);
+  for (const auto& [time, taken] : seen) CHECK(time + zero.host == Catch::Approx(taken).margin(1e-4));
+  for (const auto& e : t.recent_events()) CHECK(e.message.find("not in step") == std::string::npos);
+}
+
+TEST_CASE("cameras on their own clocks are paired by time; the faster one's extra frames are recorded in no set (D556)", "[realtime]") {
+  namespace fs = std::filesystem;
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-free-" + std::to_string(std::random_device{}()));
+  fs::create_directories(data);
+  std::string folder;
+  std::uint64_t unpaired = 0;
+  double worst_apart = 0;
+  {
+    Tracker t;
+    // Camera 0 at 200 Hz; camera 1 at 200.8 Hz (4000 ppm faster: a frame more every 1.25 s), starting 1.3 ms after it. Neither
+    // triggers the other.
+    auto source = test_source("free_clocks", std::make_unique<LiveClocksSource>(
+                                                 std::array<LiveClocksSource::Camera, 2>{{{200.0, 0.0, 1000.0, 0.0}, {200.8, 0.0013, 52.0, 0.0}}},
+                                                 true));
+    const LiveClocksSource* src = source.get();
+    t.use_source(std::move(source));
+    t.settings().set("recording.folder", data.string());
+    std::mutex m;
+    std::vector<double> apart;  // how far apart each set's frames were taken
+    t.on_sample([&](const SampleRef& s) {
+      const ViewInfo* l = s->view_info(Eye::Left);
+      const ViewInfo* r = s->view_info(Eye::Right);
+      if (!l || !r) return;
+      std::lock_guard lock(m);
+      apart.push_back(std::abs(src->taken(1, r->hw_timestamp) - src->taken(0, l->hw_timestamp)));
+    });
+    t.start(Pacing::RealTime);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    folder = t.commands().invoke("recording.start", {{"name", "free"}}).at("folder").get<std::string>();
+    std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+    t.commands().invoke("recording.stop");
+    unpaired = t.stats().unpaired;
+    t.stop();
+    std::lock_guard lock(m);
+    REQUIRE(apart.size() > 300);
+    for (double a : apart) worst_apart = std::max(worst_apart, a);
+    // Not in step is expected, not said.
+    for (const auto& e : t.recent_events()) CHECK(e.message.find("not in step") == std::string::npos);
+  }
+  // Each set's frames within half a period (2.5 ms) of each other, by when they were taken; and the extra frames left out.
+  INFO("frames of a set up to " << worst_apart * 1e6 << " us apart");
+  CHECK(worst_apart <= 0.0025 + 0.0002);
+  CHECK(unpaired >= 2);
+  // The videos keep every frame: `_frames.tsv` has the frames in no set with an empty `set`, every frame has its time, and the
+  // frames of a set were taken within half a period.
+  const auto rows = read_frames_tsv(fs::path(folder) / "free_frames.tsv");
+  REQUIRE(rows.count(0) == 1);
+  REQUIRE(rows.count(1) == 1);
+  std::size_t lone = 0;
+  std::map<std::uint64_t, double> first_time;
+  for (const auto& r : rows.at(0)) {
+    CHECK(std::isfinite(r.info.time));
+    if (r.set != RecordedFrameRow::kNoSet) first_time[r.set] = r.info.time;
+  }
+  for (const auto& r : rows.at(1)) {
+    CHECK(std::isfinite(r.info.time));
+    if (r.set == RecordedFrameRow::kNoSet) {
+      ++lone;
+      continue;
+    }
+    REQUIRE(first_time.count(r.set) == 1);
+    CHECK(std::abs(r.info.time - first_time.at(r.set)) < 0.0025 + 0.0002);
+  }
+  CHECK(lone >= 2);
+  CHECK(rows.at(1).size() > rows.at(0).size());
+  std::error_code ec;
+  fs::remove_all(data, ec);
 }

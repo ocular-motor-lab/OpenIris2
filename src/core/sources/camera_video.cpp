@@ -1062,6 +1062,7 @@ std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& fil
   const auto names = split_tabs(line);
   for (std::size_t i = 0; i < names.size(); ++i) col[names[i]] = i;
   for (const char* name : kFrameColumns) {
+    if (std::string(name) == "time") continue;  // added by D556: the recordings before it have none
     if (!col.count(name)) throw std::runtime_error(file.string() + " has no column " + name + ": not a _frames.tsv of this format");
   }
   while (std::getline(in, line)) {
@@ -1092,7 +1093,9 @@ std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const fs::path& fil
     r.info.gain_db = real("gain_db");
     r.width = static_cast<int>(integer("width", 0));
     r.height = static_cast<int>(integer("height", 0));
-    r.set = static_cast<std::uint64_t>(integer("set", 0));
+    const std::string* set = cell("set");
+    r.set = set && !set->empty() ? static_cast<std::uint64_t>(std::strtoull(set->c_str(), nullptr, 10)) : RecordedFrameRow::kNoSet;
+    r.info.time = real("time");  // NaN in a recording from before D556: the set time is then made from hw_timestamp again
     out[r.info.camera].push_back(r);
   }
   return out;

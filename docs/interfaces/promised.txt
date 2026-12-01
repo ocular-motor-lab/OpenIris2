@@ -225,6 +225,7 @@ format  recording.frames  column  10  lines
 format  recording.frames  column  11  exposure_ms
 format  recording.frames  column  12  gain_db
 format  recording.frames  column  13  set
+format  recording.frames  column  14  time
 format  recording.frames  column  2  frame_number
 format  recording.frames  column  3  source_position
 format  recording.frames  column  4  hw_timestamp

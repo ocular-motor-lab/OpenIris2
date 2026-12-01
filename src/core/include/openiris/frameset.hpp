@@ -56,14 +56,28 @@ struct EyeRegion {
 struct TimeZero {
   std::array<double, kMaxCameras> camera;
   std::string wall;
+  /// When the cameras' clocks are mapped onto the engine's (D556): the engine's clock at set time 0; NaN when they aren't.
+  double host = std::numeric_limits<double>::quiet_NaN();
+  /// Each camera's mapping (CameraClockMap::Line) as it is now: the line through (`hw`, `host`) at `rate`, fitted by `method`
+  /// ("latch" or "arrivals"); an empty method when the camera's clock isn't mapped.
+  struct ClockMap {
+    std::string method;
+    double hw = std::numeric_limits<double>::quiet_NaN();
+    double host = std::numeric_limits<double>::quiet_NaN();
+    double rate = std::numeric_limits<double>::quiet_NaN();
+  };
+  std::array<ClockMap, kMaxCameras> map{};
   TimeZero() { camera.fill(std::numeric_limits<double>::quiet_NaN()); }
 };
 
 struct FrameSet {
   std::uint64_t sequence = 0;  ///< Counts FrameSets from the start of tracking.
-  /// The set's time, in seconds from the source's first set (SPEC 9.5): the mean over the cameras of each one's own zeroed
-  /// `hw_timestamp`, so no camera's clock is more right than another's and their epochs cancel. NaN: no camera gave a time.
+  /// The set's time, in seconds from the source's first set (SPEC 9.5): the mean of its frames' `time` (each its camera's clock
+  /// mapped onto the engine's, D556, or the camera's own time less its zero). NaN: no camera gave a time.
   double time = std::numeric_limits<double>::quiet_NaN();
+  /// Not a frame set: one camera's frame that went into none (the cameras run on their own clocks and the faster one took an
+  /// extra frame, or its partner was lost), given to the recording so the videos keep every frame (D556). Nothing tracks it.
+  bool lone = false;
   std::array<FrameRef, kMaxCameras> frames;
   int camera_count = 0;
   /// The views, the left eye's first, each eye's in camera order (PLUGINS-SPEC 19.4): fixed for a

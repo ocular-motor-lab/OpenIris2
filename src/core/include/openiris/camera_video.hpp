@@ -216,8 +216,10 @@ struct RecordedFrameRow {
   int width = 0;
   int height = 0;
   /// The frame set it belongs to: the samples' and events' `frame_number`, counted from the recording's first set. A row's place
-  /// is not its set's number (the recorder can drop a set): the frames of a set are the rows whose `set` is its number.
+  /// is not its set's number (the recorder can drop a set): the frames of a set are the rows whose `set` is its number. kNoSet:
+  /// a frame in no set (D556: a camera's extra frame when the cameras run on their own clocks, or one whose partner was lost).
   std::uint64_t set = 0;
+  static constexpr std::uint64_t kNoSet = ~std::uint64_t{0};
 };
 /// A session's _frames.tsv, per camera, in order (empty if there's none). Columns are read by name.
 std::map<int, std::vector<RecordedFrameRow>> read_frames_tsv(const std::filesystem::path& file);
