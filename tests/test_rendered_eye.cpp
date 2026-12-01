@@ -1626,3 +1626,32 @@ TEST_CASE("rig.preview: the preview is what the app shows later, the mirror's fl
   REQUIRE(behind_mirror.width == 160);
   CHECK(plain.pixels == behind_mirror.pixels);
 }
+
+TEST_CASE("rig.preview: a camera aimed at the left eye, from its side, shows the pupil in the middle of the picture", "[rendered][rig]") {
+  RigPreviewRequest q;
+  q.camera = default_camera_rig(0);
+  q.camera.mirror = false;
+  q.camera.focal_px = 400;
+  q.camera.x = 70, q.camera.y = -60, q.camera.z = 25;
+  q.left = true;
+  q.width = 160;
+  q.height = 120;
+  auto pupil_of = [&](AimAt target) {
+    const AimAngles a = aim_angles({.x = q.camera.x, .y = q.camera.y, .z = q.camera.z}, aim_place(target));
+    q.camera.yaw = a.yaw;
+    q.camera.pitch = a.pitch;
+    const RigPreviewImage img = rendered_rig_preview(q);
+    double sx = 0, sy = 0, n = 0;
+    for (int r = 0; r < img.height; ++r) {
+      for (int c = 0; c < img.width; ++c) {
+        if (img.pixels[static_cast<std::size_t>(r * img.width + c)] < 40) sx += c, sy += r, n += 1;
+      }
+    }
+    return std::array<double, 3>{n > 0 ? sx / n : -1.0, n > 0 ? sy / n : -1.0, n};
+  };
+  const auto at_it = pupil_of(AimAt::LeftEye);
+  INFO(at_it[0] << ", " << at_it[1] << " from " << at_it[2] << " dark pixels");
+  REQUIRE(at_it[2] > 20);
+  CHECK(std::abs(at_it[0] - 80) < 6);
+  CHECK(std::abs(at_it[1] - 60) < 6);
+}
