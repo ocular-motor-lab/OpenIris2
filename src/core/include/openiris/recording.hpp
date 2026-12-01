@@ -293,6 +293,8 @@ struct RecorderConfig {
   /// Where the run's set time starts, asked for whenever the sidecar is written (it is known once the source's first set is):
   /// each camera's `hw_timestamp_zero` and the sidecar's `time_zero`, the time of day at set time 0.
   std::function<TimeZero()> time_zero;
+  /// How long each step took over the recording (step_timing.hpp), asked for when it stops: the sidecar's `summary.step_timing`.
+  std::function<nlohmann::json()> step_timing;
 };
 
 class Recorder {

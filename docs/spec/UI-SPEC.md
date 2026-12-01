@@ -870,7 +870,10 @@ For running the experiment. The traces are large; the cameras are small.
   The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
   app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
-  each with a colored dot; *Details* opens the engine statistics and the event log. When an error
+  each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
+  time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
+  under *The eyes*; the steps off the live path apart; asked of `pipeline.timing` twice a second while the tab is open,
+  [SPEC 17.3](SPEC.md#173-how-long-each-step-takes)), the connections and the event log. When an error
   has been logged since the Log window was last open, a red **Error · see the log** item (the
   error on hover) opens it. The bars stay part of the main window (they never become windows of
   their own when several viewports are on). **As built,** it also shows the source, frames lost

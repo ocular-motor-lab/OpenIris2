@@ -29,6 +29,7 @@ add_executable(openiris_tests
   test_parallax.cpp
   test_past.cpp
   test_lookahead.cpp
+  test_step_timing.cpp
   test_playback.cpp
   test_sample_codec.cpp
   test_simulated_subject.cpp

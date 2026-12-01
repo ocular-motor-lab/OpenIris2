@@ -859,9 +859,10 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
   ellipse, an outline, a square), and the interface draws them from the sample, in the order the
   steps run. The app draws nothing of its own about what was found, and a remote interface draws
   the same ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
-- The core times every step automatically, and the times are saved with each recording. *As
-  built:* the core times the whole frame set (arrival, processing start and end, published), and
-  the samples file has its latency; each step's own time isn't measured yet.
+- The core times every step automatically ([17.3](#173-how-long-each-step-takes)): the mean of each over the last seconds
+  is a command (`pipeline.timing`) and a tab of the app's Details, and over a recording it is in the recording's sidecar. The
+  samples file has each frame set's latency; the steps' own times are not saved per frame
+  ([D564](../decisions/564-each-steps-time-is-a-mean-always-on-from-clock-reads-in-the-threads-that-run-it.md)).
 
 ## 12. Plugins
 
@@ -1564,6 +1565,36 @@ only).
   outside OpenIris (exposure, transfer, rendering, display).
 - The last result is saved with each recording, for methods sections.
 - Docs note: displays emit little infrared, so trackers with an IR filter may need it removed.
+
+### 17.3 How long each step takes
+
+The core times every step, always, with the steady clock the timestamps use: the thread that runs a step reads the clock when the
+step before it ends and when it ends, and writes what each took into a ring of its own, which anyone reads without a lock and
+without stopping it. A frame set's record (the live thread's, written after its sample is published, so it adds nothing to its
+latency) holds the time of each part of the live loop; the threads off the live path write their own. The rings keep about ten
+seconds of frame sets. What is read is a **mean**, over the last ten seconds by default, per step and per eye where a step runs
+per eye: its time when it ran, the fraction of frame sets it ran on, and its **share** of the frame period (the cameras' rate's:
+its time times how often it ran, over the period). [D564](../decisions/564-each-steps-time-is-a-mean-always-on-from-clock-reads-in-the-threads-that-run-it.md)
+
+- **The live path adds up.** A frame set's process time is the sum of the source's own outputs, each frame-set step, the eyes, each
+  calibration's `apply`, and *everything else* (what the live thread does besides the steps: waking the right eye's thread and
+  waiting for it, locks, the views of a camera that sees both eyes). The eyes run at the same time, the left on the live thread
+  and the right on a helper, so the eyes' part is the steps of the **slower eye**, frame by frame; each eye step is listed for each
+  eye. Means add up, medians and percentiles do not: the mean is the figure the parts share, and the only one kept.
+- **Off the live path,** each on its own thread and listed apart, never added to the process time: the steps that read ahead
+  ([PLUGINS-SPEC 23.3](PLUGINS-SPEC.md#233-the-direction)), the analysis steps, and what a calibration's procedure does
+  with each sample while it runs. Their share is of the frame period too (a step that runs on every sample takes its time from each
+  frame); a sample the thread had no time for is a run it did not make.
+- **What it cannot tell.** The time is wall-clock, from a step's start to its end: a step that waits for another thread, a lock or
+  the operating system counts the wait, and the figure cannot say working from waiting; a step descheduled for a millisecond looks a
+  millisecond slower. What a step does for the pipeline (its window of the past, its debug images) is in its time. Fits and other
+  one-off work of a calibration are not steps of a frame and are not timed.
+- **Its own cost** is measured by a test, not assumed (`tests/test_step_timing.cpp`): about 35 ns a step and 30 ns a record, about
+  0.5 µs a frame set for a profile of eight eye steps, against a frame of 1000 µs at 1000 Hz. It is always on.
+- **Where it is.** `pipeline.timing` ([ENGINE-SPEC 5.4](ENGINE-SPEC.md#54-status), [remote.md](../remote.md)); the Timing tab of the
+  app's Details ([UI-SPEC 7](UI-SPEC.md#7-always-visible)); and, over the whole recording, `summary.step_timing`
+  in the sidecar ([file-formats.md](../file-formats.md)). The command and the key are *changing*
+  ([interfaces.md](../interfaces.md)). Per-frame step times are not recorded.
 
 ## 18. User interface
 

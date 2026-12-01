@@ -1415,6 +1415,7 @@ void Recorder::write_sidecar(bool final) {
     for (const auto& w : writers_) {
       if (!w->error().empty()) sidecar_["summary"]["video_errors"].push_back(w->error());
     }
+    if (config_.step_timing) sidecar_["summary"]["step_timing"] = config_.step_timing();
     // Frames that never reached the recording, by cause (the `frames` log entries): zeros when
     // nothing was lost, so a reader can tell "none" from "not counted".
     {

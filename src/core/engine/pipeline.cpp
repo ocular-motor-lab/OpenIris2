@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "openiris/clock.hpp"
 #include "openiris/plugin_loader.hpp"
 
 namespace oi {
@@ -83,6 +84,8 @@ void Pipeline::process(ViewContext& v) {
   v.images = &images_;
   images_.begin_frame();
   const std::size_t live = ahead_from();  // those that read ahead run later, off the live path
+  if (step_seconds_.size() != live) step_seconds_.assign(live, kNaN);  // once, and after a reorder
+  double started = now();  // each stage's time runs to the end of the one before: one clock read per stage, and one to begin
   for (std::size_t i = 0; i < live; ++i) {
     // Each step sees the past only as far back as it declared.
     const double window = i < windows_.size() ? windows_[i] : 0.0;
@@ -96,6 +99,9 @@ void Pipeline::process(ViewContext& v) {
     if (debug) {
       for (const int slot : *debug) debug_->publish(slot, v.info.frame_number);
     }
+    const double ended = now();
+    step_seconds_[i] = ended - started;
+    started = ended;
   }
   v.debug_images = nullptr;
   v.debug_slots = nullptr;
