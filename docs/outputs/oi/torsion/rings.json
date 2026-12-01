@@ -1,0 +1,58 @@
+{
+  "id": "oi/torsion/rings",
+  "name": "Torsion's iris rings",
+  "kind": "measure",
+  "scope": "view",
+  "status": "draft",
+  "user": "Where on the iris the torsion step read its pattern on this frame: the ring between two edges, and the 12 wedges of it that the torsion was fitted from, each with how much it counted. For looking at how the torsion was measured; the torsion itself is the raw torsion's angle.",
+  "developer": "How oi.torsion.iris shows what it read (PLUGINS-SPEC 8.5.1): this method's own, apart from oi/torsion/angle so that another torsion method need not give it, and it may change (D548). Given on the frames where oi/torsion/angle is measured, in the image: the ring of iris read, its inner and outer edges every 10°; and the wedges the torsion is fitted from with their weights in the fit. As numbered columns only when the record list names this output by its ID. Not drawn on the eye: for debug images. Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "fields": [
+    {
+      "id": "inner",
+      "name": "Iris ring, inner edge",
+      "type": "polygon",
+      "units": "px",
+      "signs": {
+        "points.x": "+ right",
+        "points.y": "+ down"
+      },
+      "max": 36,
+      "help": "Where the iris read starts, every 10° around the center."
+    },
+    {
+      "id": "outer",
+      "name": "Iris ring, outer edge",
+      "type": "polygon",
+      "units": "px",
+      "signs": {
+        "points.x": "+ right",
+        "points.y": "+ down"
+      },
+      "max": 36,
+      "help": "Where it ends."
+    },
+    {
+      "id": "wedges",
+      "name": "Wedges",
+      "type": "polygon",
+      "units": "px",
+      "signs": {
+        "points.x": "+ right",
+        "points.y": "+ down"
+      },
+      "max": 12,
+      "help": "The middle of each of the 12 wedges the torsion is fitted from (30° of all the rings each), on the ring; unset where a wedge didn't count (no match of its own)."
+    },
+    {
+      "id": "wedge_size",
+      "name": "Wedges' weight",
+      "type": "vector",
+      "units": "px",
+      "signs": {
+        "values": "none"
+      },
+      "length": 12,
+      "help": "For the overlay: a dot's diameter for each wedge, its area as the wedge's weight in the fit relative to the one that weighed most."
+    }
+  ]
+}

@@ -5010,6 +5010,38 @@ void Tracker::sync_loop() {
   constexpr double kDriftSeconds = 1.0;
   std::array<double, kMaxCameras> clock_lag{};
   clock_lag.fill(std::numeric_limits<double>::quiet_NaN());
+  // D560. Live cameras with clocks of their own have them mapped onto the engine's (CameraClockMap), so the set time runs at the
+  // computer's pace with the cameras' precision; a frame's `time` is the engine's clock until its set takes off the run's zero. A
+  // simulation, a file and a webcam keep their own times (they have no physical clock to map, or are on the engine's already), as
+  // does a recording played again (its frames carry their recorded times). Cameras on their own triggers are paired by time.
+  bool by_number = true;
+  bool map_clocks = false;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    const bool live = source_ && !source_->capabilities().seekable && pacing_ == Pacing::RealTime;
+    bool own_clocks = n > 0;
+    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo);
+    map_clocks = live && own_clocks;
+    by_number = n < 2 || !source_ || source_->cameras_triggered_together();
+  }
+  for (auto& m : clock_maps_) m.reset();
+  clocks_mapped_.store(map_clocks, std::memory_order_relaxed);
+  double zero_host = std::numeric_limits<double>::quiet_NaN();  // the engine's clock at set time 0, when the clocks are mapped
+  std::array<std::uint64_t, kMaxCameras> latch_seen{};          // the newest clock latch each camera's map has
+  std::array<double, kMaxCameras> latch_asked{};                // when the source was last asked for it
+  const double half_period = period / 2;
+  // Where a frame is on the run's timeline, to pair it by time: its mapped time, the time its source gave, or its own.
+  auto pairing_time = [](const FrameRef& f) {
+    const FrameInfo& i = f->info();
+    return std::isfinite(i.time) ? i.time : i.hw_timestamp;
+  };
+  // A frame's time from set time 0 (FrameInfo::time): mapped less the run's zero, as its source gave it, or its own less its zero.
+  auto frame_time = [&](const FrameRef& f, std::size_t k) {
+    const FrameInfo& i = f->info();
+    if (map_clocks) return i.time - zero_host;
+    if (std::isfinite(i.time)) return i.time;
+    return i.hw_timestamp - zero.camera[k];
+  };
   std::uint32_t face_cameras = 0;  // which cameras see the face, for face steps
   auto refresh_regions = [&] {
     const auto fresh = views();
@@ -5049,6 +5081,22 @@ void Tracker::sync_loop() {
       if (last_pool_wait_recording_.load(std::memory_order_relaxed)) unpaired_recording_behind_.fetch_add(1, std::memory_order_relaxed);
     }
   };
+  // The oldest frame of a camera's queue goes into no set: counted, and given to the recording on its own, with its time, so the
+  // videos keep every frame (D560). Before the run's first set it has no time yet, and no recording has begun.
+  auto drop_lone = [&](Ring<FrameRef>& q) {
+    FrameRef f = std::move(q.front());
+    q.pop_front();
+    lose_unpaired();
+    if (!have_zero || !f) return;
+    const int c = f->info().camera;
+    f.writable()->mutable_info().time = frame_time(f, static_cast<std::size_t>(c));
+    std::shared_ptr<Recorder> rec;
+    {
+      std::lock_guard lock(recorder_mutex_);
+      rec = recorder_;
+    }
+    if (rec) rec->push_lone(f, n);
+  };
   try {
     while (auto item = ingest_->pop()) {
       FrameRef f = std::move(*item);
@@ -5060,31 +5108,79 @@ void Tracker::sync_loop() {
         unpaired_.fetch_add(1, std::memory_order_relaxed);
         continue;
       }
+      if (map_clocks) {
+        // Its camera's clock onto the engine's: by the frame's arrival, and by the camera's newest clock latch (a few times a
+        // second, from the source's own copy of it).
+        const auto k = static_cast<std::size_t>(cam);
+        FrameInfo& info = f.writable()->mutable_info();
+        CameraClockMap& m = clock_maps_[k];
+        m.add_arrival(info.hw_timestamp, info.host_timestamp);
+        if (const double t = now(); t - latch_asked[k] >= 0.2) {
+          latch_asked[k] = t;
+          std::optional<FrameSource::ClockLatch> latch;
+          {
+            std::shared_lock source_lock(source_mutex_);
+            if (source_) latch = source_->clock_latch(cam);
+          }
+          if (latch && latch->count != latch_seen[k]) {
+            latch_seen[k] = latch->count;
+            m.add_latch(latch->camera_time, latch->host_before, latch->host_after);
+          }
+        }
+        info.time = m.map(info.hw_timestamp);
+      }
       pending[static_cast<std::size_t>(cam)].push_back(std::move(f));
 
-      // Emit every complete set: all cameras' oldest frames share a frame number.
+      // Emit every complete set: all cameras' oldest frames share a frame number, or (cameras on their own triggers) each of the
+      // first camera's frames with each other camera's nearest in time.
       while (true) {
-        bool all = true;
-        std::uint64_t target = 0;
-        for (int c = 0; c < n; ++c) {
-          auto& q = pending[static_cast<std::size_t>(c)];
-          if (q.empty()) {
-            all = false;
-            break;
+        if (!by_number) {
+          bool wait = false;
+          for (int c = 0; c < n && !wait; ++c) wait = pending[static_cast<std::size_t>(c)].empty();
+          if (wait) break;
+          const double first = pairing_time(pending[0].front());
+          bool first_alone = false;
+          for (int c = 1; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            // Too early for this frame of the first camera, so for any later one too.
+            while (!q.empty() && pairing_time(q.front()) < first - half_period) drop_lone(q);
+            // Of two within reach, the nearer.
+            while (q.size() > 1 && std::abs(pairing_time(q[1]) - first) < std::abs(pairing_time(q.front()) - first)) drop_lone(q);
+            if (q.empty()) {
+              wait = true;
+              break;
+            }
+            if (pairing_time(q.front()) > first + half_period) {
+              first_alone = true;  // this camera has no frame for it, and later ones are later still
+              break;
+            }
           }
-          target = std::max(target, q.front()->info().frame_number);
-        }
-        if (!all) break;
-        bool aligned = true;
-        for (int c = 0; c < n; ++c) {
-          auto& q = pending[static_cast<std::size_t>(c)];
-          while (!q.empty() && q.front()->info().frame_number < target) {
-            q.pop_front();  // its partner was dropped by the other camera
-            lose_unpaired();
+          if (wait) break;
+          if (first_alone) {
+            drop_lone(pending[0]);
+            continue;
           }
-          if (q.empty() || q.front()->info().frame_number != target) aligned = false;
         }
-        if (!aligned) continue;
+        if (by_number) {
+          bool all = true;
+          std::uint64_t target = 0;
+          for (int c = 0; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            if (q.empty()) {
+              all = false;
+              break;
+            }
+            target = std::max(target, q.front()->info().frame_number);
+          }
+          if (!all) break;
+          bool aligned = true;
+          for (int c = 0; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            while (!q.empty() && q.front()->info().frame_number < target) drop_lone(q);  // its partner was dropped by the other camera
+            if (q.empty() || q.front()->info().frame_number != target) aligned = false;
+          }
+          if (!aligned) continue;
+        }
 
         if (views_changed_.exchange(false, std::memory_order_acquire)) {  // the steps changed: the run's views again
           {
@@ -5112,6 +5208,21 @@ void Tracker::sync_loop() {
             const auto k = static_cast<std::size_t>(c);
             zero.camera[k] = camera_time_zero(infos[k].clock, infos[k].clock_zero, set.frames[k]->info().hw_timestamp);
           }
+          if (map_clocks) {
+            // Set time 0 is this set's moment on the engine's clock (the mean of its frames' mapped times), and the conversion for
+            // other programs is that offset, exactly: the set time runs at the engine's pace.
+            double sum = 0;
+            int given = 0;
+            for (int c = 0; c < n; ++c) {
+              const double t = set.frames[static_cast<std::size_t>(c)]->info().time;
+              if (!std::isfinite(t)) continue;
+              sum += t;
+              ++given;
+            }
+            zero_host = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
+            zero.host = zero_host;
+            if (std::isfinite(zero_host)) clock_fit_.fix(zero_host);
+          }
           std::lock_guard lock(data_mutex_);
           time_zero_ = zero;
         }
@@ -5120,7 +5231,8 @@ void Tracker::sync_loop() {
           int given = 0;
           for (int c = 0; c < n; ++c) {
             const auto k = static_cast<std::size_t>(c);
-            const double t = set.frames[k]->info().hw_timestamp - zero.camera[k];
+            const double t = frame_time(set.frames[k], k);
+            set.frames[k].writable()->mutable_info().time = t;  // what the recording writes in `_frames.tsv`
             if (!std::isfinite(t)) continue;
             sum += t;
             ++given;
@@ -5128,8 +5240,9 @@ void Tracker::sync_loop() {
           set.time = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
           clock_fit_.add(set.time, set.arrival_time());  // the engine's clock against the set time (the one conversion for other programs)
           // In step: each camera's frame within a period of where its clock has drifted to against the first camera's (clock_lag).
+          // Cameras on triggers of their own are expected not to be.
           const double first = n > 1 ? set.frames[0]->info().hw_timestamp - zero.camera[0] : std::numeric_limits<double>::quiet_NaN();
-          if (given > 1 && period > 0 && std::isfinite(first)) {
+          if (by_number && given > 1 && period > 0 && std::isfinite(first)) {
             const double follow = std::min(1.0, period / kDriftSeconds);
             double out = 0;
             for (int c = 1; c < n; ++c) {
@@ -5191,10 +5304,7 @@ void Tracker::sync_loop() {
       // A stalled camera mustn't make the others pile up.
       for (int c = 0; c < n; ++c) {
         auto& q = pending[static_cast<std::size_t>(c)];
-        while (q.size() > 64) {
-          q.pop_front();
-          lose_unpaired();
-        }
+        while (q.size() > 64) drop_lone(q);
       }
       (void)rate_t0;
       // Losses, at most once a second; checked here because sync sees every frame.
@@ -5784,7 +5894,15 @@ TimeZero Tracker::time_zero() const {
       if (side.contains("time_zero") && side["time_zero"].is_string()) z.wall = side["time_zero"].get<std::string>();
     }
   }
+  // With the cameras' clocks mapped onto the engine's (D560), set time 0 is a moment of the engine's clock, exactly.
+  if (z.wall.empty() && std::isfinite(z.host)) z.wall = wall_clock_text(z.host);
   if (z.wall.empty() && clock_fit_.line().known) z.wall = wall_clock_text(clock_fit_.host_of(0.0));
+  if (clocks_mapped_.load(std::memory_order_relaxed)) {
+    for (std::size_t k = 0; k < z.map.size(); ++k) {
+      const CameraClockMap::Line l = clock_maps_[k].line();
+      z.map[k] = {l.method, l.hw, l.host, l.rate};
+    }
+  }
   return z;
 }
 

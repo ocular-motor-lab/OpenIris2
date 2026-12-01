@@ -109,6 +109,10 @@ const OutputDef& register_output(OutputDef def);
 nlohmann::json output_def_json(const OutputDef& def);
 OutputDef output_def_from_json(const nlohmann::json& j);
 
+/// What an output's definition promises (docs/interfaces.md): stable when its file's `status` is; a draft, a proposed one and
+/// a definition that carries no file are changing.
+[[nodiscard]] Mark mark_of(const OutputDef& def);
+
 /// A type generated from a definition file (oi::out::PupilCenter…).
 template <class T>
 concept OutputType = requires {
@@ -343,6 +347,10 @@ struct DeclaredProcedure {
   std::string user;  ///< What the subject does.
   std::vector<DeclaredItem> inputs;
   std::vector<DeclaredItem> outputs;
+  /// What it promises (docs/interfaces.md): stable is its ID under its calibration, and that it will never need an input
+  /// it does not need now. A mark of its own: marking the calibration marks no procedure. Set with
+  /// Declarations::mark_procedure.
+  Mark mark = Mark::Changing;
 };
 
 /// Everything one step declared: its contract (PLUGINS-SPEC 2, 3.10).
@@ -350,8 +358,8 @@ struct ComponentDeclaration {
   std::string step;       ///< Its step's ID, "oi.glints.blob-2" (in the catalog, the component's own: "oi.glints.blob")
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
-  /// What its contract promises (docs/interfaces.md): its ID, what it reads, gives and signals, and
-  /// its settings. Set with Declarations::mark.
+  /// What its contract promises (docs/interfaces.md, D546): stable is its ID, kind and family, each stable output it
+  /// gives, and that it will never require an input it does not require now. Set with Declarations::mark.
   Mark mark = Mark::Changing;
   std::string name;       ///< Display name: "Pupil (centroid)"
   /// What it gives, in at most 60 characters, for lists (UI-SPEC 13.4): "Head pose typed in, for a
@@ -482,6 +490,11 @@ class Declarations {
   }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
+  /// Promises a procedure already declared (docs/interfaces.md): its ID under this calibration, and that it will never need
+  /// an input it does not need now. The procedure's own mark, apart from the component's (mark()). It is refused when the
+  /// component registers (promise_problems) for a procedure of a component that is not stable, for one that needs an output
+  /// that is not stable, and for one that names an input no output has. Throws NameRefused when no such procedure was declared.
+  void mark_procedure(const std::string& id, Mark mark);
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
   /// hands them over while it processes a frame (ViewContext::past, FrameSetContext::past). For eye
   /// and frame-set steps.
@@ -526,9 +539,10 @@ class Declarations {
     declaration_.ahead_reprocessing_setting = std::move(path);
   }
 
-  /// Promises this step's contract (docs/interfaces.md): marks the component and every setting
-  /// under prefix(). Settings it declares elsewhere (shared with other steps) are marked by their
-  /// own prefix, with Settings::mark.
+  /// Promises this step's contract (docs/interfaces.md, D546): its ID, kind and family, each stable output it gives,
+  /// and that it will never require an input it does not require now; so it may require only stable outputs, and one
+  /// that requires another is refused when it registers (promise_problems). Its settings are not in it: each is
+  /// promised by its own address, with Settings::mark.
   void mark(Mark mark);
 
   [[nodiscard]] const ComponentDeclaration& declaration() const { return declaration_; }

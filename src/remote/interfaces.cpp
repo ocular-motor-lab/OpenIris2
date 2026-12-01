@@ -137,7 +137,11 @@ std::vector<InterfaceItem> setting_items(const Json& settings) {
   return items;
 }
 
-std::vector<InterfaceItem> component_items(const Json& components) {
+std::vector<InterfaceItem> component_items(const Json& components, const Json& definitions) {
+  std::set<std::string> stable_outputs;
+  for (const auto& d : definitions) {
+    if (d.value("status", "draft") == "stable") stable_outputs.insert(d.at("id").get<std::string>());
+  }
   std::vector<InterfaceItem> items;
   for (const auto& c : components) {
     InterfaceItem item;
@@ -147,16 +151,41 @@ std::vector<InterfaceItem> component_items(const Json& components) {
     item.mark = mark_from(c);
     item.area = kind;
     item.source = c.value("plugin", "core");
-    // What it reads and gives is what a profile's connections and a recording's columns follow from.
+    // What keeps a profile loading and its columns appearing (D546): the stable outputs it gives, a list that grows as outputs are
+    // promoted, and the inputs it requires, a list that may only shrink (compare_facts). What it reads when it is there, and what
+    // it gives that is still changing, are not facts.
     item.facts.push_back(fact("component", item.name));
     item.facts.push_back(fact("component", item.name, {"kind", kind}));
+    if (const std::string family = c.value("family", ""); !family.empty()) item.facts.push_back(fact("component", item.name, {"family", family}));
     const Json none = Json::array();
-    for (const auto& in : c.value("inputs", none)) item.facts.push_back(fact("component", item.name, {"reads", in.at("id").get<std::string>()}));
-    for (const auto& out : c.value("outputs", none)) {
-      item.facts.push_back(fact("component", item.name, {"provides", out.at("id").get<std::string>()}));
+    std::size_t required = 0, stable = 0;
+    for (const auto& in : c.value("inputs", none)) {
+      if (!in.value("required", false)) continue;
+      ++required;
+      item.facts.push_back(fact("component", item.name, {"requires", in.at("id").get<std::string>()}));
     }
-    item.detail = kind + ": reads " + std::to_string(c.value("inputs", none).size()) + ", gives " +
-                  std::to_string(c.value("outputs", none).size()) + ", " + count_of(c.value("settings", none).size(), "setting");
+    for (const auto& out : c.value("outputs", none)) {
+      const std::string id = out.at("id").get<std::string>();
+      if (stable_outputs.count(id) == 0) continue;
+      ++stable;
+      item.facts.push_back(fact("component", item.name, {"provides", id}));
+    }
+    // A procedure with a mark of its own (a calibration's): its ID under its component, and each input it needs, a list that
+    // may only shrink, as the component's.
+    std::size_t promised = 0;
+    for (const auto& p : c.value("procedures", none)) {
+      if (p.value("mark", "changing") != "stable") continue;
+      ++promised;
+      const std::string procedure = p.at("id").get<std::string>();
+      item.facts.push_back(fact("component", item.name, {"procedure", procedure}));
+      for (const auto& in : p.value("inputs", none)) {
+        if (in.value("required", false)) item.facts.push_back(fact("component", item.name, {"procedure", procedure, "requires", in.at("id").get<std::string>()}));
+      }
+    }
+    item.detail = kind + ": requires " + std::to_string(required) + " of " + count_of(c.value("inputs", none).size(), "input") + ", gives " +
+                  std::to_string(c.value("outputs", none).size()) + " (" + std::to_string(stable) + " stable), " +
+                  count_of(c.value("settings", none).size(), "setting");
+    if (const auto n = c.value("procedures", none).size(); n > 0) item.detail += ", " + count_of(n, "procedure") + " (" + std::to_string(promised) + " stable)";
     finish(item);
     items.push_back(std::move(item));
   }
@@ -310,8 +339,9 @@ std::vector<InterfaceItem> describe_interfaces(Engine& engine) {
     for (auto& s : list) s["source"] = c.value("plugin", "core");
     add_new(items, setting_items(list));
   }
-  add_new(items, output_items(output_definitions()));
-  add_new(items, component_items(components));
+  const Json definitions = output_definitions();
+  add_new(items, output_items(definitions));
+  add_new(items, component_items(components, definitions));
   add_new(items, format_items());
   std::stable_sort(items.begin(), items.end(), [](const InterfaceItem& a, const InterfaceItem& b) {
     return a.surface != b.surface ? a.surface < b.surface : a.name < b.name;
@@ -370,12 +400,37 @@ std::string inventory_text(const std::vector<InterfaceItem>& items) {
   return out.str();
 }
 
+namespace {
+
+/// The fact a need is of: "component  <ID>" for "component  <ID>  requires  <output>", and "component  <ID>  procedure  <P>"
+/// for a need of one of its procedures; empty for any other fact.
+std::string needing(const std::string& line) {
+  const auto parts = split(line, "  ");
+  if (parts.size() < 4 || parts[0] != "component" || parts[parts.size() - 2] != "requires") return {};
+  std::string owner = parts[0];
+  for (std::size_t i = 1; i + 2 < parts.size(); ++i) owner += "  " + parts[i];
+  return owner;
+}
+
+}  // namespace
+
 FactsDiff compare_facts(const std::string& recorded, const std::string& current) {
   const auto then = fact_lines(recorded);
   const auto now = fact_lines(current);
   FactsDiff diff;
-  std::set_difference(then.begin(), then.end(), now.begin(), now.end(), std::back_inserter(diff.broken));
-  std::set_difference(now.begin(), now.end(), then.begin(), then.end(), std::back_inserter(diff.added));
+  // Every fact but a need only grows: one recorded that the engine no longer has is broken.
+  for (const auto& line : then) {
+    if (now.count(line) == 0 && needing(line).empty()) diff.broken.push_back(line);
+  }
+  // A need goes the other way (D546): the engine may come to have fewer than were recorded, never more. One the record does not
+  // have is new with what it is of (a component, or a procedure of one), when the record does not promise that yet; else the
+  // component has come to require an input, which is what stops a profile from loading, or the procedure to need one.
+  for (const auto& line : now) {
+    if (then.count(line) != 0) continue;
+    const std::string of = needing(line);
+    const bool promised = !of.empty() && then.count(of) != 0;
+    (promised ? diff.new_needs : diff.added).push_back(line);
+  }
   return diff;
 }
 
@@ -384,9 +439,10 @@ std::string merge_facts(const std::string& recorded, const std::string& current)
   for (const auto& line : split(recorded, "\n")) {
     if (line[0] == '#') out += line + "\n";  // the file's own header stays
   }
+  // What was recorded and what is new: never a need of a component already promised (compare_facts).
   std::set<std::string> lines = fact_lines(recorded);
-  const auto now = fact_lines(current);
-  lines.insert(now.begin(), now.end());
+  const FactsDiff diff = compare_facts(recorded, current);
+  lines.insert(diff.added.begin(), diff.added.end());
   for (const auto& line : lines) out += line + "\n";
   return out;
 }

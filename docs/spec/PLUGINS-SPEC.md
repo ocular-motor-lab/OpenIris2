@@ -108,6 +108,9 @@ measures, images and models, which other components can read, and events, which 
 - **The cameras' images,** the source's step's outputs: `oi/image/eye` from a camera on an eye,
   `oi/image/face` (`oi/image/scene`, `oi/image/retina`) from one that sees more, and `oi/image/color` beside them
   from a camera that gives it, kept only while a step reads it ([SPEC 8.1](SPEC.md#81-pixels-and-color)).
+  The eye's image is one eye's luminance image, its depth what its source gives: 8 bits from every
+  source today, which its definition says and does not promise
+  ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md), point 5).
   A face step gives the eye regions (`oi/eyes/regions`) and the eye images cut along them (`oi/image/eye`). A step
   requires or can use them as any input (`require<out::ImageEye>()`, `can_use<out::ImageColor>()`),
   connected to what provides them (18.3), and gets them from its context: an eye step its view's
@@ -234,7 +237,7 @@ OpenIris's data to them.
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
-| `oi/torsion` | `angle` (raw, in the image) |
+| `oi/torsion` | `angle` (raw, the camera's, clockwise as the subject sees) |
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
@@ -839,8 +842,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   So the eye's rotation, the oblique view and the cornea's bending are undone (the iris's distortion
   a simple cornea predicts, once and twice around, 1.7° at 30° on goggles, isn't left to the
   wedges): the torsion is the eye's own, its deviation from Listing's law about the line of sight
-  (the turn found about the pupil's axis, carried to the line of sight exactly), written in the
-  image's sense as `oi/torsion/angle` is defined, the iris as wide as the model was made with
+  (the turn found about the pupil's axis, carried to the line of sight exactly), written
+  clockwise as the subject sees, as `oi/torsion/angle` is defined, the iris as wide as the model was made with
   (8.13). [D229](../decisions/229-torsion-through-the-cornea-the-eye.md)
 
   **It is the camera's:** the model is there to undo the distortion, not for the eye's pose. The
@@ -891,7 +894,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   [D233](../decisions/233-torsions-rings-on-the-iriss-tissue.md)
 
   It draws nothing on the eye: the eye model's grids turn with the torsion; the ring and the wedges'
-  weights are in the output ([10](#10-what-every-component-can-declare)).
+  weights are in an output of their own, `oi/torsion/rings` ([10](#10-what-every-component-can-declare),
+  [25.8](#258-not-built-and-open)).
   [D235](../decisions/235-the-eye-models-overlay-is-the.md)
 
   Its **debug images** (10, in debug mode): the iris now in gray (each ring's gray levels as read,
@@ -945,8 +949,8 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
 #### 8.5.2 Raw torsion and torsion in 3D
 
 - **Raw torsion** (`oi.torsion.iris`, `oi/torsion/angle`): the iris read on the eye through the eye
-  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame, in
-  the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
+  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame,
+  positive clockwise as the subject sees. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **Torsion in 3D** (`oi.gaze.eye_model`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle (`t`) the torsion, and the part Listing's law
   doesn't explain `listing_torsion`; both are NaN without the torsion step, the quaternion keeping Listing's law's orientation.
@@ -2060,7 +2064,7 @@ long, what to ask the subject).
 camera saw the eye directly. A camera behind a hot mirror gets its frames flipped left to right before anything sees them, in the same
 pass as its `rotation` (`Frame::correct`: turned, then flipped, one copy; the frame says both in its `FrameInfo`), so no model, step or
 overlay has a mirrored branch: the pupil moves left in the image when the eye turns to the subject's right, the subject's left is the image's
-right, the torsion is clockwise as displayed in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
+right, an eye turning clockwise as the subject sees turns counterclockwise in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
 describe the corrected image: the stored numbers are the plain camera's (its body's right is its image's right); where a mirror puts a
 virtual camera is #97's. [D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)
 
@@ -3420,8 +3424,8 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   clipped to the image. `components.describe` gives each component's
   `overlay`; the interface reads fields by name (`read_output_of_view`, `find_field`) and draws
   nothing of its own about what was found. The pupil, glint, P1 and P4, eye-center, eyelid, face
-  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in its
-  output for debug images. A calibration's every-frame step declares one the same way: the
+  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in an
+  output of their own (`oi/torsion/rings`) for debug images. A calibration's every-frame step declares one the same way: the
   3D eye model (`oi.gaze.eye_model`, `dpi.gaze.eye_model`) its eye mark. A setting's **preview** is the other drawing: from settings,
   while they change. [D11](../decisions/011-each-plugin-provides-an-overlay-as.md), [D235](../decisions/235-the-eye-models-overlay-is-the.md),
   [D230](../decisions/230-the-eye-model-on-the-image.md), [D291](../decisions/291-the-glint-stage-draws-where-the.md), [D177](../decisions/177-torsion-draws-only-its-spoke.md)
@@ -4940,10 +4944,10 @@ ones (moved by hand); the lookahead (24.4).
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
-addresses (25.4), the calibrations' names (25.5), sources as components (25.6) and the check, its
-eight points (25.7). A calibration is one component, as it was (25.5). **Not built:** what a stable
-component promises (25.8). Each
-part below says which it is.
+addresses (25.4), the calibrations' names (25.5), sources as components (25.6), the check, its
+nine points (25.7), and what a stable component promises, with the components and the two
+outputs promoted for 0.2 (25.8). A calibration is one component, as it was (25.5). **Not built:**
+the event types' definitions (25.8). Each part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
 promised ([interfaces.md](../interfaces.md)) holds together.
@@ -5158,14 +5162,21 @@ The engine refuses at registration, and one test holds for every build, that:
 6. no plugin, and no area's own setting, is named like a family;
 7. a family declared twice is one record;
 8. a setting named like a standard of its component's kind is declared from it
-   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)).
+   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft));
+9. a component marked stable requires only stable outputs
+   ([D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md), 25.8):
+   what it can use when it is there is not asked. A procedure marked stable is a stable component's,
+   each input it lists is an output there is, and each it needs is stable.
 
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
 
-*Built:* the eight points (`tests/test_names.cpp`), for the sources as for the steps: a source's
-ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8). When
-something registers, the registry refuses a component whose name or settings do not follow them
+*Built:* the nine points (`tests/test_names.cpp`), for the sources as for the steps: a source's
+ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8); no source is marked
+stable, so point 9 is the steps'. When
+something registers, the registry refuses a component whose name or settings do not follow them,
+and one that is marked stable, or has a procedure marked stable, and does not follow point 9
+(`promise_problems`)
 (`register_component`, `families.hpp`; a source's settings are checked each time they are declared,
 `declare_source_settings`, 25.6), the family registry a family declared as another record
 or named like a plugin, the output catalog an output whose ID has not the form or whose family
@@ -5205,14 +5216,61 @@ before names outputs, components or settings another way and is refused, nothing
 ([interfaces.md](../interfaces.md): its text files' keys and the stable outputs' columns did not
 change; the columns of the renamed outputs, none of them stable, did). A session recorded before
 does not open all the same: its calibration record is of the earlier version.
-*Decided with it, and not built either:* a stable component promises its ID, kind and family, each
-stable output it gives, and that it will never require an input it did not require; it may require
-only stable outputs ([interfaces.md](../interfaces.md),
-[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
-*Decided for the promotions, and not built*
-([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
-`oi/torsion/angle` keeps its angle alone, its rings and wedges in
-`oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
+*Built* ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part):
+**what a stable component promises** ([interfaces.md](../interfaces.md),
+[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)). Its
+ID, kind and family; each stable output it gives, a list that grows as outputs are promoted; and
+that it will never require an input it does not require now. So it may require only stable outputs,
+and the mark is refused otherwise (25.7, point 9). What it reads when it is there is not promised,
+and neither are its settings: a component's mark (`Declarations::mark`) is the component's alone,
+and a setting is promised by its own address. In the promised facts a stable component has
+`provides` for each stable output it gives and `requires` for each input it requires, and the test
+of those facts reads `requires` the other way from every other fact: the engine may come to have
+fewer than are recorded, never more.
+
+**Stable for 0.2** are three stages, `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`,
+and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regression`
+([interfaces.md](../interfaces.md) has the table of what each gives and requires).
+
+- **A calibration promises as a stage does:** what the component requires (`oi/pupil/center`, for
+  both) and what its every-frame part gives that is stable. Its models are drafts and have no fact.
+- **And some of its procedures, each by a mark of its own** (`Declarations::mark_procedure`): the
+  procedure's ID under its calibration, and that it will never need an input it does not need now.
+  Marking a calibration marks no procedure. Stable are `grid` and `one_point` of each of the two;
+  the eye model's `by_hand` and `movements` are changing (*From eye movements* needs
+  `oi/pupil/ellipse`, which is not stable, and would be refused the mark). A procedure names its
+  inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
+  and the outputs registered, and one that is no output is refused.
+- **The marks are each calibration's own.** The eye model's calibration marks itself and its
+  procedures only when it has no plugin's signal: with one it is the plugin's component
+  (`dpi.gaze.eye_model`). The regression's are set by its own class (`GazePupil`, through
+  `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
+  Every plugin's calibration, and each of its procedures, is changing.
+- **The regression gives both eyes' outputs through the code it shares with the eye model's
+  calibration** ([20.3](#203-who-gives-what)): the conjugate angles and point on a frame where
+  every eye it has a fit for is measured, the vergence where both eyes are; their torsion is never
+  measured, a regression having none.
+
+With them, two outputs
+([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
+points 4 and 5):
+
+- **`oi/torsion/angle`** has one field, its angle. The ring of iris `oi.torsion.iris` reads and the
+  wedges it fits (`inner`, `outer`, `wedges`, `wedge_size`) are an output of their own,
+  `oi/torsion/rings`, which that step gives on the frames where it measures the torsion and which
+  stays changing: it is how this one method shows itself, and another torsion method need not give
+  it.
+- **`oi/image/eye`** is one eye's luminance image, its depth what its source gives. It is 8 bits
+  from every source today; the definition says so and does not promise it.
+
+A recording's version did not rise with them: no stable output's column changed. The columns of
+torsion's rings, which a recording has only when its record list names their output by its ID, are
+named from `oi/torsion/rings` (`left_torsion_rings_inner_1_x`; `left_torsion_angle_inner_1_x`
+before), and a recording that keeps everything has a status column for the new output. Neither the
+profile's nor the calibration record's version rose: no ID in them changed. A calibration run made
+before keeps `oi/torsion/angle` as it was defined then, which the engine notes when the record is
+checked, as for any input whose definition changed since
+([8.7](#87-the-calibration-record)). *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
 when they do; when `dpi.eye.center` goes; devices and streams

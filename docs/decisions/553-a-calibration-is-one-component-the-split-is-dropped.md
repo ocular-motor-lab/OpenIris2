@@ -5,7 +5,7 @@
 - **Spec:** [PLUGINS-SPEC 8.4](../spec/PLUGINS-SPEC.md#84-component-roles), [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-one-component), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Revises:** [D545](545-every-id-has-three-parts-who-family-what.md) (rule 8), [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md) (point 1), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md) (point 5: one component, not a pair)
 - **Follows:** [D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
-- **Build:** nothing to build for the decision itself: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names, chosen the same day (below), were a rename to build: built on 2026-11-30 (`7761b882`, on the branch `claude/quirky-yalow-4049e0`), with a profile at version 6 and a calibration record at version 9.
+- **Build:** nothing to build for the decision itself: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names, chosen the same day (below), were a rename to build: built on 2026-11-30 (`7761b882`, merged into `main` as `400fe574`), with a profile at version 6 and a calibration record at version 9.
 
 ## As it is
 
@@ -35,13 +35,13 @@ Nothing a user sees depends on the split, and nothing in 0.2 does. Sized by read
 - **The engine's own place for calibrations,** after the eyes: it stays, as one rule.
 - **The app's `<step>#fit` box** in the pipeline's drawing: it stays. It draws the two things one calibration does, and names no component.
 - **The fit and the every-frame part share one object,** which is how the regression's one-target fit came to write what `apply()` reads ([#125](https://github.com/ocular-motor-lab/OpenIris2/issues/125)): fixed there, by the lock or a decode of the fit's own.
-- **A calibration has no `reset()`,** so what its every-frame part keeps between frames (`sam`'s smoothing) is not cleared on a jump in a file. Read from the code when the split was sized, not run: to be checked, and fixed by giving a calibration a reset.
+- **A calibration has no `reset()`,** so what its every-frame part keeps between frames (`sam`'s smoothing) is not cleared on a jump in a file. Checked the same day, by reading and not by running: only `sam`'s smoothing of the head's place keeps anything from one frame to the next (the eye model's globe is placed anew every frame, and the regressions keep only the decoded model). Filed as [#131](https://github.com/ocular-motor-lab/OpenIris2/issues/131) and closed as not planned: the PI counts `sam` as an experiment.
 - **A step that needs both eyes' results** and is not a calibration still has no place to run ([PLUGINS-SPEC 18.12](../spec/PLUGINS-SPEC.md#1812-not-built-yet-open), item 1). D548's point 1 would have given it one; it is open as it was before.
 
 ## What it changes
 
 - **D545:** rule 8 is taken back, and its lists name one component for each calibration. `follow_head` stays under `calibration.`.
-- **D546, point 5:** it is the gaze calibration, one component, that is promoted when `oi/eye/model` is ready; it would promise the stable outputs its every-frame part gives.
+- **D546, point 5:** it is the gaze calibration, one component, that is promoted when `oi/eye/model` is ready; it would promise the stable outputs its every-frame part gives. *The PI then promoted it for 0.2, with the regression ([D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md), point 5 as revised): as one component it requires only the pupil's center.*
 - **D552:** the regression has one name to choose, not a pair's.
 - **The sizing's three questions** (what the record's load check asks after a split, which inputs a run keeps, how a fit finds its estimator's gaze) fall away.
 

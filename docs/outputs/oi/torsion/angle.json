@@ -3,9 +3,9 @@
   "name": "Raw torsion",
   "kind": "measure",
   "scope": "view",
-  "status": "proposed",
+  "status": "stable",
   "user": "How much the eye has twisted about its line of sight beyond what Listing's law gives, against the reference, read on the iris through the 3D eye model, in the camera's frame: the torsion as measured. The Torsion panel's is the eye's in the head. Not measured without an eye model.",
-  "developer": "Rotation of the iris pattern relative to the reference (a model, PLUGINS-SPEC 3.3), in the image's sense: positive = clockwise as displayed. The eye's own torsion, its deviation from Listing's law about the line of sight; the camera's: the iris is read in the eye's own frame through the eye model to undo the image's distortion (the model placed where the eye is now), its Fick angles in the camera's frame, the head's as it stood against the camera at the calibration, so a head turning before a camera on the world, or goggles slipping, shows in it (PLUGINS-SPEC 8.5.1). The eye's torsion in the head, with the calibrated sign, is oi/eye/angles' `t` (the third Fick angle of oi/eye/orientation) and its `listing_torsion` (SPEC 10.6): the calibration's every-frame step turns the eye's orientation into the head's, in 3D. With it, as numbered columns only when the record list names this output by its ID: the ring of iris read, its inner and outer edges every 10° in the image; and the wedges the torsion is fitted from with their weights in the fit (not drawn: for debug images). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "developer": "Rotation of the iris pattern relative to the reference (a model, PLUGINS-SPEC 3.3), about the line of sight: positive = clockwise as the subject sees (the top of the eye toward the subject's right shoulder, the right-hand rule about the forward axis), the sense of oi/eye/angles' `t` and `listing_torsion`, whichever way a camera's image shows the turn. The eye's own torsion, its deviation from Listing's law about the line of sight; the camera's: the iris is read in the eye's own frame through the eye model to undo the image's distortion (the model placed where the eye is now), its Fick angles in the camera's frame, the head's as it stood against the camera at the calibration, so a head turning before a camera on the world, or goggles slipping, shows in it (PLUGINS-SPEC 8.5.1). The eye's torsion in the head is oi/eye/angles' `t` (the third Fick angle of oi/eye/orientation) and its `listing_torsion` (SPEC 10.6): the calibration's every-frame step turns the eye's orientation into the head's, in 3D.",
   "fields": [
     {
       "id": "angle",
@@ -13,54 +13,7 @@
       "type": "number",
       "units": "deg",
       "signs": "+ clockwise",
-      "help": "Positive = clockwise as displayed."
-    },
-    {
-      "id": "inner",
-      "name": "Iris ring, inner edge",
-      "type": "polygon",
-      "units": "px",
-      "signs": {
-        "points.x": "+ right",
-        "points.y": "+ down"
-      },
-      "max": 36,
-      "help": "Where the iris read starts, every 10° around the center."
-    },
-    {
-      "id": "outer",
-      "name": "Iris ring, outer edge",
-      "type": "polygon",
-      "units": "px",
-      "signs": {
-        "points.x": "+ right",
-        "points.y": "+ down"
-      },
-      "max": 36,
-      "help": "Where it ends."
-    },
-    {
-      "id": "wedges",
-      "name": "Wedges",
-      "type": "polygon",
-      "units": "px",
-      "signs": {
-        "points.x": "+ right",
-        "points.y": "+ down"
-      },
-      "max": 12,
-      "help": "The middle of each of the 12 wedges the torsion is fitted from (30° of all the rings each), on the ring; unset where a wedge didn't count (no match of its own)."
-    },
-    {
-      "id": "wedge_size",
-      "name": "Wedges' weight",
-      "type": "vector",
-      "units": "px",
-      "signs": {
-        "values": "none"
-      },
-      "length": 12,
-      "help": "For the overlay: a dot's diameter for each wedge, its area as the wedge's weight in the fit relative to the one that weighed most."
+      "help": "About the line of sight, clockwise as the subject sees."
     }
   ]
 }

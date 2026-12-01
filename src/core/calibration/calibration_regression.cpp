@@ -167,6 +167,7 @@ void GazeRegression::declare(Declarations& d) {
                  "file, as fast as possible; every frame's target is that gaze. As right as that tracker on average.",
                  taught, {{setup_.model->id, "The map, taught; its agreement with the reference on left-out stretches."}}});
   }
+  declare_promise(d);
 }
 
 std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s) const {
@@ -977,6 +978,15 @@ class GazePupil : public GazeRegression {
                "shifts. A fallback fit without the glint is used when it's lost (quality below 1).");
     pupil_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("The first glint, when there is one.");
+  }
+
+  /// Promised (D546), this calibration's alone (SaccadeJS's shares the base class and promises nothing): the component (its
+  /// ID, the stable outputs it gives, never to require more than the pupil's center) and, each by a mark of its own, its two
+  /// procedures by targets.
+  void declare_promise(Declarations& d) override {
+    d.mark(Mark::Stable);
+    d.mark_procedure("grid", Mark::Stable);
+    d.mark_procedure("one_point", Mark::Stable);
   }
 
   bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {

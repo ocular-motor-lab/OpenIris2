@@ -103,10 +103,13 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
       r.status[e] = z.status();
       r.angle[e] = z.good() ? z->angle : kNaN;
       r.quality[e] = z.header ? z.header->quality : kNaN;
-      if (z.good()) {
-        for (int w = 0; w < z->wedges.count; ++w) {
+      // Its rings and wedges, an output of their own, on the frames where the torsion is measured.
+      const auto rings = s->read<out::TorsionRings>(view);
+      CHECK(rings.good() == z.good());
+      if (rings.good()) {
+        for (int w = 0; w < rings->wedges.count; ++w) {
           const auto wi = static_cast<std::size_t>(w);
-          r.wedges[e] += std::isfinite(z->wedges.points[wi].x) && z->wedge_size.values[wi] > 0 ? 1 : 0;
+          r.wedges[e] += std::isfinite(rings->wedges.points[wi].x) && rings->wedge_size.values[wi] > 0 ? 1 : 0;
         }
       }
     }
