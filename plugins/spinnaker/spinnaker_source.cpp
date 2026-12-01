@@ -223,6 +223,8 @@ class SpinnakerSource : public FrameSource {
                                std::to_string(found) + (serials.empty() ? "" : " (" + serials + ")") +
                                ". Check the cables and that no other program (SpinView) is using them.");
     }
+    // What a failure says besides why: the cameras Spinnaker lists, and the ones the rig took.
+    std::string context = "Spinnaker lists " + std::to_string(found) + (found == 1 ? " camera: " : " cameras: ") + describe_list();
     try {
       // The cameras by serial number when given, else in the order Spinnaker lists them.
       std::vector<std::string> wanted, connected;
@@ -236,6 +238,11 @@ class SpinnakerSource : public FrameSource {
       }
       const auto assigned = spinnaker::assign_cameras(wanted, numbers, connected);
       for (const auto& note : assigned.notes) log_warning("spinnaker", note);
+      context += "; the rig took";
+      for (int c = 0; c < want_; ++c) {
+        context += (c == 0 ? " " : ", ") + std::string("camera ") + std::to_string(c + 1) + " = " +
+                   connected[static_cast<std::size_t>(assigned.connected[static_cast<std::size_t>(c)])];
+      }
       for (int c = 0; c < want_; ++c) {
         const int i = assigned.connected[static_cast<std::size_t>(c)];
         cams_[static_cast<std::size_t>(c)] = list_.GetByIndex(static_cast<unsigned>(i));
@@ -255,10 +262,10 @@ class SpinnakerSource : public FrameSource {
       report_links();
     } catch (const Spinnaker::Exception& e) {
       release_cameras();
-      throw std::runtime_error(std::string("Spinnaker: ") + e.what());
-    } catch (...) {
+      throw std::runtime_error(std::string("Spinnaker: ") + e.what() + " (" + context + ")");
+    } catch (const std::exception& e) {
       release_cameras();
-      throw;
+      throw std::runtime_error(std::string(e.what()) + " (" + context + ")");
     }
   }
 

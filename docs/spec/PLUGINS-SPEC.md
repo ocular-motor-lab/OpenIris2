@@ -3465,11 +3465,10 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
   ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). **Lights** is the other
-  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye and, when the
-  search is by the model, a circle of the search radius round it (`radius`: the per-eye setting in mm, `mode`: the choice
-  setting, `model`: the eye model), from the rough pupil's center, the models and the head and slip by name
-  (`GlintPlacesOnImage`), whether or not a glint was found; the glint stage's, as P4's predicted place and search circle
-  are drawn from `dpi/p4/predicted`, the same marks in the same alphas in the stage's own color. Each has an output, a field by
+  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye (`model`: the eye
+  model), from the rough pupil's center, the models and the head and slip by name (`GlintPlacesOnImage`), whether or not a glint was
+  found; the glint stage's, as P4's predicted place is drawn from `dpi/p4/predicted`, in the stage's own color. The search round it is not part of the mark:
+  it is the search radius setting's own preview. Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
   "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
   a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's

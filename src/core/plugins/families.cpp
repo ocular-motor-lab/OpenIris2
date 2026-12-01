@@ -73,8 +73,7 @@ FamilySetting eye_setting(const char* name, const char* label, ParamType type, V
 
 std::vector<Family> core_families() {
   // The pupil's: what both pupil steps read (the one that finds it and the one that measures it). The previews (UI-SPEC 8.2):
-  // the pixels the threshold selects, on the image smoothed as the steps smooth it, and the smallest pupil accepted, around
-  // the pupil. The two thresholds are promised (#62, docs/interfaces.md): their names, types and units only grow.
+  // the pixels the threshold selects, on the image smoothed as the steps smooth it. The two thresholds are promised (#62, docs/interfaces.md): their names, types and units only grow.
   std::vector<FamilySetting> pupil = {
       eye_setting("threshold", "Pupil threshold", ParamType::Double, 60.0, 0, 255, "gray level", "Pixels darker than this are pupil.",
                   Preview::tint_below().smoothed_by("pipeline.pupil.blur"), Mark::Stable),
@@ -83,7 +82,7 @@ std::vector<Family> core_families() {
                   "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
                   "calibration's and the slip's). The largest is the iris's: the subject's iris width "
                   "(set in Calibrate) over the pixel size at the eye.",
-                  Preview::circle_of(Preview::Size::Radius, "oi/pupil/center", Preview::kBlue)),
+                  Preview{}),  // no preview: not a subject parameter, not on every eye all the time (the PI, 2026-11-30)
       eye_setting("blur", "Pupil smoothing", ParamType::Int, std::int64_t{0}, 0, kMaxBlur, "px",
                   "Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a "
                   "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.",

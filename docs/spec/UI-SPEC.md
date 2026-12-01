@@ -71,7 +71,7 @@ A typical session has three moments, with different needs:
   not mean going back through a guided flow. [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 - In **debug mode** (a system setting) a fifth tab, **Debug**, comes after Monitor
   ([14](#14-debug)).
-- Starting tracking opens the first tab, **Cameras**. Starting or stopping a recording **does not
+- Starting tracking opens **Eyes** (the cameras' view, the first tab, is rarely needed). Starting or stopping a recording **does not
   switch tabs**. [D299](../decisions/299-tabs-switch-freely-at-any-time.md)
 - Tabs and views switch by clicking; there are no keyboard shortcuts for them.
 - The Setup screen and the tabs share the [always-visible](#7-always-visible) top bar and status
@@ -505,7 +505,6 @@ something to draw on the eye while they change; nothing else. Profiles don't cho
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
 | Pupil smoothing | `pipeline.pupil.blur` | How grainy the eye's image is: the light on it, the camera's gain, how dark the pupil is against the iris [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md) |
-| Smallest pupil | `pipeline.pupil.min_radius` (the largest is the iris: the iris width over the pixel size, PLUGINS-SPEC 8.13) [D175](../decisions/175-the-largest-pupil-is-the-iris.md) | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 
 How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
@@ -1466,7 +1465,6 @@ pipeline is built. Each setting appears in one place only.
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
   Pupil smoothing             − ●━━━━━━━ +  0 px         − ●━━━━━━━ +  0 px
-  Smallest pupil radius       − ━●━━━━━━ +  4 px         − ━●━━━━━━ +  4 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 

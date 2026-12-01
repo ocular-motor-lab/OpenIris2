@@ -314,6 +314,8 @@ Tracker::Tracker() {
           remount_camera(camera, camera_rotation(camera), std::get<bool>(value), by_person);
         }
       }
+      // What a camera sees changes the views, and each view's eye: while tracking the live side is made again from them (remake_views).
+      if (is_camera_rig_path(path) && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0) remake_views(path);
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
       if ((path == kRigLights || is_light_rig_path(path) || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
@@ -1334,6 +1336,19 @@ void Tracker::remount_camera(int camera, int degrees, bool mirror, bool by_perso
   } else {
     apply();
   }
+}
+
+void Tracker::remake_views(const std::string& path) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  if (states_.state() != State::Tracking) return;  // not tracking: the views are made when it starts
+  with_live_side_paused([&] {
+    // The views, the eye of each (one pipeline per view of an eye) and the layout the samples are read by. What was fitted to what
+    // the camera showed of an eye is forgotten, as when a camera is remounted: it shows another eye now, or the same from elsewhere.
+    make_pipelines();
+    declare_plugins();
+    for (const auto& p : plugin_problems()) add_event("core", "the steps don't fit the views after " + path + " changed: " + p);
+    forget_models("", path + " changed");
+  });
 }
 
 void Tracker::sync_mounting() {
@@ -7134,6 +7149,20 @@ std::vector<std::string> Tracker::adjust_parameters() const {
     if (d.preview.empty() || std::find(out.begin(), out.end(), path) != out.end()) continue;
     out.push_back(path);
   }
+  // By what they are about, not by which step declared them: the settings of one family together ("pipeline.pupil", "pipeline.glints"), the families and the
+  // settings in each in the order they were first declared.
+  auto family = [](const std::string& path) {
+    const std::size_t first = path.find('.');
+    const std::size_t second = first == std::string::npos ? first : path.find('.', first + 1);
+    return path.substr(0, second);
+  };
+  std::vector<std::string> families;
+  for (const auto& path : out) {
+    if (std::find(families.begin(), families.end(), family(path)) == families.end()) families.push_back(family(path));
+  }
+  std::stable_sort(out.begin(), out.end(), [&](const std::string& a, const std::string& b) {
+    return std::find(families.begin(), families.end(), family(a)) < std::find(families.begin(), families.end(), family(b));
+  });
   return out;
 }
 

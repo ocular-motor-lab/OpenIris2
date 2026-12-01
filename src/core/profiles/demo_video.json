@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 6,
   "name": "Demo video",
-  "description": "Real eyes: the demo videos from the OpenIris repository, one per eye, looping like live cameras (100 Hz). Torsion from the iris too, its reference loaded with the profile (from the videos' steadiest look), and the lids.",
+  "description": "Real eyes: the demo videos from the OpenIris repository, one per eye, looping like live cameras (100 Hz), with the two lights the videos were taken with, and the glints searched where the eye model puts them. Torsion from the iris too, its reference loaded with the profile (from the videos' steadiest look), and the lids.",
   "source": {
     "type": "oi.cameras.samples"
   },
@@ -19,7 +19,9 @@
   ],
   "calibration_files": ["JorgeEyeModels.json", "JorgeOneTarget.json"],
   "settings": {
-    "rig.camera0.calibration": "iris",
+    "pipeline.glints.blob.max_count": 1,
+    "pipeline.glints.blob.search": "model",
+    "rig.camera0.calibration": "typed",
     "rig.camera0.focal_px": 577.6360076708522,
     "rig.camera0.pitch": -0.7833607426113527,
     "rig.camera0.roll": -0.008678426321557046,
@@ -34,7 +36,14 @@
     "rig.camera1.sensor_height": 240,
     "rig.camera1.sensor_width": 320,
     "rig.camera1.y": 31.5,
-    "rig.camera1.yaw": 176.1685607018264
+    "rig.camera1.yaw": 176.1685607018264,
+    "rig.light1.x": 53.5,
+    "rig.light1.y": -37.0,
+    "rig.light1.yaw": 172.7277781469569,
+    "rig.light2.x": 53.5,
+    "rig.light2.y": 37.0,
+    "rig.light2.yaw": -172.7277781469569,
+    "rig.lights": 2
   },
   "monitor": {
     "panels": [

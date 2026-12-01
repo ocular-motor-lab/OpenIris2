@@ -87,6 +87,7 @@ class GlobeOf {
   std::shared_ptr<const Rig> rig_;
   std::shared_ptr<const Model> model_, head_model_;
   int camera_ = -2;
+  int eye_ = -1;  ///< The eye the setup is for: a view's eye can change while it runs (what its camera sees was changed), and the setup is the eye's.
   /// The subject's kind of eye as of the last call by a step's view (`subject.population`, and its edited text): the default eye is its typical one.
   std::string population_key_;
   Eye3D default_eye_;

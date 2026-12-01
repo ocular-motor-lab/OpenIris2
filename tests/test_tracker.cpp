@@ -465,8 +465,31 @@ TEST_CASE("an eye's step that throws: tracking goes to its error state once the 
   CHECK(st.error == "live: the left eye's step failed");
   CHECK_FALSE(st.finished);
   CHECK_FALSE(t.wait_until_finished(0.1));
-  t.stop();
+  // The failed run waits for a stop (the cameras are still held); Start is not offered until then, and works after.
+  CHECK_FALSE(t.commands().available("tracking.start"));
+  CHECK(t.commands().available("tracking.stop"));
+  t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
+  REQUIRE(t.commands().available("tracking.start"));
+  t.remove_step("oi.test.throws_on_left");
+  t.commands().invoke("tracking.start");
+  CHECK(t.state() == State::Tracking);
+  t.commands().invoke("tracking.stop");
+  CHECK(t.state() == State::Idle);
+}
+
+TEST_CASE("a start that fails leaves the engine idle, the source closed and the rig editable, and Start works again once fixed") {
+  Tracker t;
+  // The rig says one camera and the source was made with two: Start refuses (the source is opened, then let go).
+  REQUIRE(t.settings().set("rig.cameras", std::int64_t{1}, ChangeOrigin::Code).empty());
+  CHECK_THROWS_WITH(t.commands().invoke("tracking.start"), Catch::Matchers::ContainsSubstring("the rig has 1 camera and the source 2"));
+  CHECK(t.state() == State::Idle);
+  CHECK(t.commands().available("tracking.start"));
+  CHECK(t.settings().set("rig.cameras", std::int64_t{2}, ChangeOrigin::Code).empty());
+  t.commands().invoke("tracking.start");
+  CHECK(t.state() == State::Tracking);
+  t.commands().invoke("tracking.stop");
+  CHECK(t.state() == State::Idle);
 }
 
 TEST_CASE("processing a recording tracks every frame set into a new session and finishes") {
@@ -1924,4 +1947,34 @@ TEST_CASE("cameras whose clocks drift apart slowly are in step; a frame a few pe
   SECTION("drifting clocks, and then the second camera 5 ms late") {
     CHECK(said_not_in_step(test_source("drifting_jump", std::make_unique<DriftingClocksSource>(1.0003, 15000, 0.005)), 30000, 2.5));
   }
+}
+
+TEST_CASE("swapping which eye each camera sees while tracking: the views, their eyes and what is found follow") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  REQUIRE(t.settings().to_json()["rig.camera0.sees"] == "left eye");
+  REQUIRE(t.settings().to_json()["rig.camera1.sees"] == "right eye");
+  t.commands().invoke("tracking.start");
+  auto camera_of = [&](Eye e) {
+    const auto s = t.latest_sample();
+    if (!s) return -2;
+    const int v = s->layout().view_of(e);
+    return v < 0 ? -1 : s->layout().view_eye(v) == e ? v : -3;
+  };
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 10.0));
+  const int left_view = camera_of(Eye::Left);
+  const int right_view = camera_of(Eye::Right);
+  REQUIRE(left_view >= 0);
+  REQUIRE(right_view >= 0);
+  // The frames of camera 0 (the first view) carry the view's pupil center in its own half.
+  t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
+  t.commands().invoke("settings.set", {{"path", "rig.camera1.sees"}, {"value", "left eye"}});
+  // The views are made again: each eye's view is its new camera's, and both are found.
+  REQUIRE(wait_for([&] {
+    const auto s = t.latest_sample();
+    const auto* l = s ? s->view_info(Eye::Left) : nullptr;
+    const auto* r = s ? s->view_info(Eye::Right) : nullptr;
+    return l && r && l->camera == 1 && r->camera == 0 && s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good();
+  }, 10.0));
+  t.commands().invoke("tracking.stop");
 }
