@@ -565,7 +565,9 @@ A calibration is a procedure that runs now and then, not on every frame:
    recording or not, so it can be fitted again offline ([8.7](#87-the-calibration-record)).
 2. **Fit.** Off the live thread, **fit steps** turn tagged samples into models: a **reference**
    (zero), averaging a stretch where the truth is zero (the head at rest, the torsion reference
-   image), or a **model fit**, a regression over targets or geometry (the 3D eye model).
+   image), or a **model fit**, a regression over targets or geometry (the 3D eye model). A fit runs
+   while `apply()` does, so it never writes what `apply()` keeps between frames (the models it
+   decoded, its buffers) and never holds the live loop: it decodes the model in effect for itself.
 3. **Apply.** At the end of the pipeline, every frame, cheap: raw measures plus the models in
    effect give calibrated measures (`oi/gaze/*`).
 

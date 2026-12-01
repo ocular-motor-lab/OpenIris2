@@ -1,13 +1,16 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): oi.gaze.regression on synthetic eyes in the
 // tracker, with a drift check; and oi.gaze.regression with stand-in producers: a camera slip isn't gaze (the
 // declared invariance), a lost glint uses the fit without it, and a profile without glints fits the
-// pupil alone. (dpi.gaze.eye_model's test is with the dpi plugin, plugins/dpi/tests/test_dpi_gaze.cpp.)
+// pupil alone; and a one-target fit on its own thread beside apply() on the live ones (a fit writes nothing apply() reads).
+// (dpi.gaze.eye_model's test is with the dpi plugin, plugins/dpi/tests/test_dpi_gaze.cpp.)
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <mutex>
 #include <thread>
 
 #include "rig_support.hpp"
@@ -216,4 +219,114 @@ TEST_CASE("oi.gaze.regression: a camera slip isn't gaze, a lost glint falls back
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.1));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.1));
   CHECK(gaze.header->quality == 1.0f);
+}
+
+// The fit runs off the live thread while apply() runs on it (PLUGINS-SPEC 8.1; the engine holds its apply lock around apply() and
+// not around fit()): a one-target fit has to leave what apply() keeps of the model in effect as it was. Under ThreadSanitizer
+// (a build with -fsanitize=thread) a write that reaches it is reported as a race; without, it shows as a gaze the model in effect
+// doesn't give, or a drift the fit doesn't find.
+TEST_CASE("oi.gaze.regression: a one-target fit touches nothing apply() keeps, on this thread or another") {
+  register_builtin_calibrations();
+  Settings settings;
+  Declarations net(settings, "pipeline.test.", "oi.test.eye", 0);
+  const auto pupil = net.provide<out::PupilCenter>();
+  auto plugin = CalibrationRegistry::instance().create("oi.gaze.regression");
+  REQUIRE(plugin);
+  Declarations cd(settings, "calibration.gaze.regression.", "oi.gaze.regression", 1);
+  plugin->declare(cd);
+  const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
+  const auto snap = settings.snapshot();
+
+  // The pupil moves 12 px per degree: a grid of frames, then the probe's frame, and a look at the center with the pupil 24 px off
+  // (2° of drift).
+  auto frame = [&](double h, double v, double px_off) {
+    auto s = SampleBlock::make(layout);
+    for (int view = 0; view < 2; ++view) {
+      s->info.views[static_cast<std::size_t>(view)].tracked = true;
+      s->set(pupil, view, {.center = {320 + 12 * h + px_off, 240 - 12 * v}}, Status::Good, 1.0);
+    }
+    return s;
+  };
+  auto procs = plugin->procedures(*snap);
+  std::erase_if(procs, [](const ProcedureInfo& p) { return p.id != "grid"; });
+  REQUIRE(procs.size() == 1);
+  std::vector<TaggedSample> grid;
+  for (std::size_t k = 0; k < procs[0].targets.size(); ++k) {
+    for (int f = 0; f < 10; ++f) {
+      grid.push_back({static_cast<int>(k), procs[0].targets[k], std::shared_ptr<const SampleBlock>(frame(procs[0].targets[k].h, procs[0].targets[k].v, 0))});
+      grid.back().eyes = {procs[0].targets[k], procs[0].targets[k]};
+    }
+  }
+  std::vector<TaggedSample> center;
+  for (int f = 0; f < 10; ++f) {
+    center.push_back({0, Target{0, 0}, std::shared_ptr<const SampleBlock>(frame(0, 0, 24))});
+    center.back().eyes = {Target{0, 0}, Target{0, 0}};
+  }
+  ModelStore store;
+  const FitResult grid_fit = plugin->fit("grid", grid, Models(&store), *snap);
+  REQUIRE(grid_fit.ok);
+  store.set(grid_fit.models[0]);
+  ModelStore other;  // an equal model that isn't the one in effect: what a result's points apply (fit_collected)
+  other.set(grid_fit.models[0]);
+
+  // The gaze the model in effect gives the probe, on the same thread.
+  auto probe = frame(4, -3, 0);
+  auto gaze_of = [&](SampleBlock& s, ModelStore& models, Eye eye) {
+    plugin->apply(s, Models(&models), *snap);
+    const auto g = s.read<out::EyeAngles>(eye);
+    REQUIRE(g.good());
+    return std::array<double, 2>{g->h, g->v};
+  };
+  const auto before = gaze_of(*probe, store, Eye::Left);
+  CHECK_THAT(before[0], WithinAbs(4.0, 0.1));
+  CHECK_THAT(before[1], WithinAbs(-3.0, 0.1));
+
+  // A fit that isn't put in effect (a run stopped while fitting drops it) leaves the gaze as it was.
+  const FitResult one = plugin->fit("one_point", center, Models(&store), *snap);
+  REQUIRE(one.ok);
+  REQUIRE(one.models.size() == 1);
+  CHECK_THAT(one.models[0].values["groups"]["left"]["offset"][0].get<double>(), WithinAbs(-2.0, 0.05));
+  CHECK_THAT(one.models[0].values["drift"][0]["error_deg"].get<double>(), WithinAbs(2.0, 0.05));
+  const auto unchanged = gaze_of(*probe, store, Eye::Left);
+  CHECK(unchanged == before);
+  // Put in effect, it moves it by the drift.
+  ModelStore corrected;
+  corrected.set(one.models[0]);
+  const auto moved = gaze_of(*probe, corrected, Eye::Left);
+  CHECK_THAT(moved[0], WithinAbs(before[0] - 2.0, 0.05));
+  CHECK_THAT(moved[1], WithinAbs(before[1], 0.05));
+
+  // On two threads: the live loop and a result's points take turns at apply() under one lock, as the engine does (Tracker's
+  // apply_mutex_), and the fit runs under none, on a model in effect or one that isn't.
+  std::mutex apply_mutex;
+  std::atomic<bool> done{false};
+  std::atomic<int> applied{0}, wrong_gaze{0}, wrong_fit{0};
+  auto applier = [&](ModelStore& models) {
+    auto s = frame(4, -3, 0);
+    while (!done) {
+      {
+        std::lock_guard lock(apply_mutex);
+        plugin->apply(*s, Models(&models), *snap);
+      }
+      for (const Eye eye : kEyes) {
+        const auto g = s->read<out::EyeAngles>(eye);
+        if (!g.good() || g->h != before[0] || g->v != before[1]) ++wrong_gaze;
+      }
+      ++applied;
+    }
+  };
+  std::thread live(applier, std::ref(store)), points(applier, std::ref(other));
+  std::thread fitter([&] {
+    for (int round = 0; round < 20000 && (round < 300 || applied < 4000); ++round) {
+      const FitResult r = plugin->fit("one_point", center, Models(round % 2 ? &other : &store), *snap);
+      if (!r.ok || r.models.size() != 1 || std::abs(r.models[0].values["drift"][0]["error_deg"].get<double>() - 2.0) > 0.05) ++wrong_fit;
+    }
+    done = true;
+  });
+  fitter.join();
+  live.join();
+  points.join();
+  CHECK(applied >= 300);
+  CHECK(wrong_gaze == 0);
+  CHECK(wrong_fit == 0);
 }

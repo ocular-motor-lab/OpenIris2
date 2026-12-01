@@ -358,7 +358,9 @@ class Calibration : public Component {
   /// The procedures it offers (their targets may depend on its settings).
   [[nodiscard]] virtual std::vector<ProcedureInfo> procedures(const SettingsSnapshot& settings) const = 0;
   /// Fits models from the samples a procedure collected (read through the component's handles). Off
-  /// the live thread. The models it returns are ones it provides (ModelOut::id()).
+  /// the live thread, while apply() runs on it: it never writes what apply() keeps between frames (the
+  /// models it decoded, its buffers), and never waits for the live loop; what it needs of the models in
+  /// effect it reads for itself. The models it returns are ones it provides (ModelOut::id()).
   virtual FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                         const Models& models, const SettingsSnapshot& settings) = 0;
   /// A procedure placed by hand (ProcedureInfo::by_hand): what to draw on the frame held for it, and
