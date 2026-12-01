@@ -49,7 +49,7 @@ release's recording gives them again. Everything is synthetic: no person's data,
 | | |
 |---|---|
 | Made | 2026-12-01 |
-| Commit | `ca985c622d26990b21611c732d2e79482deebd5e`, built clean (`0.1.0+ca985c6`: the version is 0.1.0 until the tag is made) |
+| Commit | `ca985c622d26990b21611c732d2e79482deebd5e`, built clean (`0.1.0+ca985c6`: made before the version went to 0.2.0, so the files say 0.1.0) |
 | Command | `python3 scripts/make-fixtures.py --serve <that build>/bin/openiris2-serve --out tests/fixtures/0.2` |
 | Size | 6.4 MB, of which 5.4 MB are the two videos (320 × 240, 32 frame sets at 100 Hz, uncompressed); 2.7 MB compressed in git (the sensor noise of the synthetic frames does not compress: the videos are 45 %) |
 | Holds | 32 frame sets and 31 samples (the first frame set was still being processed when recording started, so it has a frame and no sample), a mark, one saccade event, a log of 7 lines, two calibration records of one grid run each |
