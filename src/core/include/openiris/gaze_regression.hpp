@@ -141,6 +141,7 @@ class GazeRegression : public Calibration {
   Param<bool> quadratic_, cubic_, interactions_;
   Param<std::string> targets_, weighting_, aspect_;
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_;
+  Param<int> repeats_;  // how many times the whole grid is shown
   std::string targets_path_;  // the grid's number of targets
   ModelOut model_;     // what it fits (setup_.model)
   // The points on the screen (GazeOnScreen): what places the eyes against it this frame (PLUGINS-SPEC 8.12 part 4), the head
@@ -148,7 +149,7 @@ class GazeRegression : public Calibration {
   ModelIn head_model_;  // where the eyes are in the head
   GazeOnScreen::Inputs screen_inputs_;
   GazeOnScreen on_screen_;
-  std::string amplitude_path_, aspect_path_;
+  std::string amplitude_path_, aspect_path_, repeats_path_;
   In<out::IrisSize> iris_;
   Out<out::EyeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;

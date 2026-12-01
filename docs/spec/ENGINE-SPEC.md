@@ -431,8 +431,8 @@ order and their timing, and says what it shows. The targets need a screen the su
 | **A program** (`program`) | A stimulus program (PsychoPy, Psychtoolbox, a VR application) starts the run with `calibration.start {"shown_by": "program"}` and draws each target the events say | Experiments that calibrate inside their own display |
 
 - **The program follows, the engine leads.** It learns each target from an event of source `calibration` whose `data.event` is `target`
-  (`target`, `targets`, `at` in Fick degrees, `seen_by`, and the moment the engine showed it as the event's `time`) and the
-  end of the run from one whose `data.event` is `end` (`ended`, `ok`, `message`, `models`). It draws where `at` says, for the eyes
+  (`target`, `targets`, `pass` and `passes` when the grid is repeated ([PLUGINS-SPEC 8.8.6](PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), `at` in Fick degrees, `seen_by`, and the moment the engine showed it as the event's `time`) and the
+  end of the run from one whose `data.event` is `end` (`ended`, `ok`, `message`, `models`, `estimate`). It draws where `at` says, for the eyes
   `seen_by` names, until the next target comes. It registers nothing, leads nothing and says nothing back: the engine counts a target's
   settling and collecting from when it announces it, and a display adds at most a frame.
 - **The run belongs to the connection that started it.** When that connection closes before every target is collected, the engine stops

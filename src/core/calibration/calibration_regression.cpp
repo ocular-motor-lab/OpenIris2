@@ -95,6 +95,8 @@ void GazeRegression::declare(Declarations& d) {
   targets_path_ = grid.targets_path;
   amplitude_path_ = grid.amplitude_path;
   aspect_path_ = grid.aspect_path;
+  repeats_path_ = grid.repeats_path;
+  repeats_ = grid.repeats;
   targets_ = grid.targets;
   amplitude_ = grid.amplitude;
   aspect_ = grid.aspect;
@@ -181,6 +183,8 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   grid.amplitude_setting = amplitude_path_;
   grid.aspect_setting = aspect_path_;
   grid.count_setting = targets_path_;
+  grid.repeats = s.get(repeats_);
+  grid.repeats_setting = repeats_path_;
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
   ProcedureInfo one;

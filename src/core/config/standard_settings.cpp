@@ -254,6 +254,13 @@ TargetGridSettings declare_target_grid(Settings& settings, const std::string& pr
   g.settle = Param<double>{number(prefix + "settle", "calibration.settle", limits.settle, 0.05, 5, "s",
                                   "After a target appears, time for the eye to get there before collecting.")};
   g.collect = Param<double>{number(prefix + "collect", "calibration.collect", limits.collect, 0.05, 10, "s", "Collected per target.")};
+  // Not a standard's (no `standard`: changing): added after the five were promised.
+  g.repeats_path = prefix + "repeats";
+  g.repeats = Param<int>{settings.declare_int(
+      g.repeats_path, 1, 1, kMaxGridRepeats, "",
+      "How many times the whole grid is shown, in the same order. 1: one pass, and the calibration's error is estimated by leaving each "
+      "target out in turn. 2 or more: the error is estimated by leaving each pass out in turn (fitted on the others, scored on it), "
+      "which also shows what moved between passes.")};
   return g;
 }
 

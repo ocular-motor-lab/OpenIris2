@@ -150,6 +150,22 @@ TEST_CASE("the calibrations' target grid is the core's declaration, with each co
     }
   }
   CHECK(seen >= 10);  // oi.gaze.eye_model and oi.gaze.regression: five each
+  // The sixth, `repeats`, came after the five were promised: it is declared beside them with no standard, so it is changing (D546).
+  int repeats = 0;
+  for (const auto& c : all) {
+    if (c["kind"] != "calibration") continue;
+    const std::string prefix = settings_address("calibration", c["id"].get<std::string>());
+    for (const auto& s : c["settings"]) {
+      if (s["path"] != prefix + "repeats") continue;
+      ++repeats;
+      INFO(s["path"]);
+      CHECK(s["mark"] == "changing");
+      CHECK(s["default"] == 1);  // one pass: the grid as it was
+      CHECK(s["range"] == Json::array({1, 10}));
+      CHECK_FALSE(s.contains("standard"));
+    }
+  }
+  CHECK(repeats >= 2);
   for (const auto& c : all) {
     if (c["id"] != "oi.gaze.regression") continue;
     const auto targets = std::find_if(c["settings"].begin(), c["settings"].end(), [](const auto& x) { return x["path"] == "calibration.gaze.regression.targets"; });

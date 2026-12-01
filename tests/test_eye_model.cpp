@@ -18,6 +18,7 @@
 
 #include "rig_support.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_estimate.hpp"
 #include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
@@ -31,6 +32,7 @@
 #include "openiris/component_catalog.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/simulated_subject.hpp"
+#include "openiris/stats.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
 
@@ -2365,4 +2367,301 @@ TEST_CASE(
   CHECK(eye->quality["targets"]["left"] == 10);
   CHECK(eye->quality["targets"]["right"] == 10);
   b.look(6, -4, 0.3);
+}
+
+// ---- The error estimate (PLUGINS-SPEC 8.8.6, D568): the calibration refitted without a target or a pass and scored on it ----
+
+namespace {
+
+/// Eyes seen through something the model has no term for (a smooth displacement of the pupil across the field, px), the pupil's
+/// center jittering from frame to frame (px): a calibration that leaves a systematic error, with noise to repeat. Every look at a
+/// target is `frames` frames; a run is a grid shown `repeats` times in the same order, the center again last once.
+struct Wobbly {
+  Bench bench;
+  Subject subject = Subject::typical(bench);
+  double misfit_px = 1.0;
+  double jitter_px = 0.1;
+  int shifted_pass = -1;     // a pass in which both pupils sit this much to the right (the head moved, a goggle slipped), px
+  double shift_px = 0.0;
+
+  std::shared_ptr<SampleBlock> frame(const std::array<Target, 2>& lines, std::mt19937& rng, double shift) const {
+    std::normal_distribution<double> noise(0.0, jitter_px);
+    std::array<std::array<double, 2>, 2> p{};
+    for (std::size_t e = 0; e < 2; ++e) {
+      REQUIRE(eye_project(subject.eyes[e], fick_direction(lines[e].h, lines[e].v), 0.0, p[e][0], p[e][1]));
+      p[e][0] += misfit_px * lines[e].h * lines[e].v / 100.0 + (jitter_px > 0 ? noise(rng) : 0.0) + shift;
+      p[e][1] += misfit_px * (lines[e].h * lines[e].h - lines[e].v * lines[e].v) / 100.0 + (jitter_px > 0 ? noise(rng) : 0.0);
+    }
+    return bench.sample(p);
+  }
+
+  /// What a run collects: `grid` shown `repeats` times, then (with more than one target) its first target again; each look's frames
+  /// tagged with the target as shown (its index among those shown), its pass and each eye's direction to it.
+  std::vector<TaggedSample> run(const std::vector<Target>& grid, int repeats, unsigned seed, int frames = 5) const {
+    std::mt19937 rng(seed);
+    std::vector<std::pair<Target, int>> shown;
+    for (int pass = 0; pass < repeats; ++pass) {
+      for (const Target& t : grid) shown.push_back({t, pass});
+    }
+    if (grid.size() > 1) shown.push_back({grid.front(), repeats - 1});
+    std::vector<TaggedSample> out;
+    const double distance = target_distance(*bench.settings.snapshot());
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+      const std::array<Target, 2> lines = {eye_target(shown[k].first, subject.eyes[0].rest_center, distance),
+                                           eye_target(shown[k].first, subject.eyes[1].rest_center, distance)};
+      for (int i = 0; i < frames; ++i) {
+        out.push_back({static_cast<int>(k), shown[k].first, frame(lines, rng, shown[k].second == shifted_pass ? shift_px : 0.0)});
+        out.back().eyes = lines;
+        out.back().pass = shown[k].second;
+      }
+    }
+    return out;
+  }
+};
+
+/// The error of a fit's gaze on `samples`, as the estimate scores a place: each eye's median gaze of the frames at a target against its
+/// direction to it; the RMS over the places, each once, the larger eye's. `passes`: only the frames of these passes (none: all).
+double scored(Bench& fitted, const std::vector<TaggedSample>& samples, const std::vector<int>& passes = {}) {
+  using Key = std::pair<long long, long long>;
+  std::map<Key, std::array<std::vector<double>, 4>> by_place;  // per place: the left eye's h and v, the right eye's
+  std::map<Key, std::array<Target, 2>> aimed;
+  for (const TaggedSample& t : samples) {
+    if (!passes.empty() && std::find(passes.begin(), passes.end(), t.pass) == passes.end()) continue;
+    auto b = SampleBlock::copy_of(*t.sample);
+    fitted.plugin->apply(*b, Models(&fitted.models), *fitted.settings.snapshot());
+    const Key key{std::llround(t.at.h * 1e5), std::llround(t.at.v * 1e5)};
+    aimed[key] = t.eyes;
+    for (std::size_t e = 0; e < 2; ++e) {
+      const auto g = b->read<out::EyeAngles>(kEyes[e]);
+      REQUIRE(g.good());
+      by_place[key][2 * e].push_back(g->h);
+      by_place[key][2 * e + 1].push_back(g->v);
+    }
+  }
+  double worst = 0;
+  for (std::size_t e = 0; e < 2; ++e) {
+    double sum = 0;
+    for (auto& [key, g] : by_place) {
+      const double err = fick_angle_between(aimed[key][e].h, aimed[key][e].v, median(g[2 * e]), median(g[2 * e + 1]));
+      sum += err * err;
+    }
+    worst = std::max(worst, std::sqrt(sum / static_cast<double>(by_place.size())));
+  }
+  return worst;
+}
+
+ErrorEstimate estimated(const Wobbly& w, const std::string& procedure, const std::vector<TaggedSample>& samples) {
+  ModelStore before;  // none in effect when the run started
+  return estimate_error(*w.bench.plugin, procedure, samples, before, *w.bench.settings.snapshot());
+}
+
+}  // namespace
+
+TEST_CASE("the error estimate with one pass: each target left out in turn, the center's two looks together, and the corners said to be extrapolated") {
+  const Wobbly w;
+  const auto grid = calibration_targets(9, 12, 1.0);
+  const auto samples = w.run(grid, 1, 11);
+  REQUIRE(samples.size() == 10 * 5);  // the 9, and the center again last
+  const ErrorEstimate est = estimated(w, "grid", samples);
+  INFO(est.summary());
+  REQUIRE(est.estimated);
+  CHECK(est.method == "leave_one_target_out");
+  CHECK(est.passes == 1);
+  CHECK(est.folds == 9);  // the center, shown twice, is one target: both looks leave together
+  REQUIRE(est.places.size() == 9);
+  int beyond = 0;
+  for (const auto& p : est.places) {
+    const bool corner = std::abs(p.at.h) > 1 && std::abs(p.at.v) > 1;
+    INFO("place " << p.at.h << ", " << p.at.v);
+    CHECK(p.extrapolated == corner);  // a general rule: outside the others' places; the edges' middles are between their corners
+    beyond += p.extrapolated ? 1 : 0;
+    for (int k : {ErrorEstimate::kLeft, ErrorEstimate::kRight}) CHECK(std::isfinite(p.error_deg[static_cast<std::size_t>(k)]));
+    CHECK_FALSE(std::isfinite(p.error_deg[ErrorEstimate::kBoth]));  // a per-eye calibration: no joint fit to score
+  }
+  CHECK(beyond == 4);
+  CHECK(est.total[ErrorEstimate::kLeft].targets == 9);
+  CHECK(est.total[ErrorEstimate::kRight].targets == 9);
+  CHECK(est.total[ErrorEstimate::kBoth].targets == 0);
+  CHECK(est.total[ErrorEstimate::kLeft].max_deg >= est.total[ErrorEstimate::kLeft].rms_deg);
+  CHECK(est.per_pass.empty());
+  CHECK(est.label().find("4 targets are outside the others' places") != std::string::npos);
+  const Json j = est.to_json();
+  CHECK(j["estimated"] == true);
+  CHECK(j["method"] == "leave_one_target_out");
+  CHECK(j["per_target"].size() == 9);
+  CHECK(j["error_deg"].contains("left"));
+  CHECK_FALSE(j["error_deg"].contains("both"));
+  CHECK(j["summary"].get<std::string>().find("estimated error") == 0);
+  // It reads high, as said: a fit of eight targets, where the fit's own error is of the nine. Measured on these eyes: 0.80° against 0.59°.
+  Wobbly all;
+  REQUIRE(all.bench.fit("grid", samples).ok);
+  const double own = scored(all.bench, samples);
+  CHECK(own > 0.3);
+  CHECK(est.headline_deg() > own);
+  CHECK(est.headline_deg() < 2.0 * own);
+}
+
+TEST_CASE("the error estimate with several passes: each pass left out in turn, a new look at the places calibrated, and the split-half at two") {
+  const Wobbly w;
+  const auto grid = calibration_targets(9, 12, 1.0);
+  SECTION("three passes: fitted on two, scored on the third, in turn") {
+    const auto samples = w.run(grid, 3, 5);
+    REQUIRE(samples.size() == 28 * 5);  // 3 passes of 9, and the center again last once
+    const ErrorEstimate est = estimated(w, "grid", samples);
+    INFO(est.summary());
+    REQUIRE(est.estimated);
+    CHECK(est.method == "leave_one_pass_out");
+    CHECK(est.passes == 3);
+    CHECK(est.folds == 3);
+    CHECK(est.places.size() == 9);
+    for (const auto& p : est.places) CHECK_FALSE(p.extrapolated);  // every place was in the fit
+    REQUIRE(est.per_pass.size() == 3);
+    CHECK(est.label().find("3 passes") != std::string::npos);
+    CHECK(est.to_json()["per_pass"].size() == 3);
+    CHECK(est.to_json()["folds"] == 3);
+  }
+  SECTION("two passes are the split-half: fitted on one, scored on the other, each way round") {
+    const auto samples = w.run(grid, 2, 9);
+    const ErrorEstimate est = estimated(w, "grid", samples);
+    REQUIRE(est.estimated);
+    REQUIRE(est.per_pass.size() == 2);
+    // Done by hand: a calibration of its own on one pass's frames, scored on the other's.
+    for (int left_out = 0; left_out < 2; ++left_out) {
+      std::vector<TaggedSample> train;
+      for (const TaggedSample& t : samples) {
+        if (t.pass != left_out) train.push_back(t);
+      }
+      Wobbly fresh;
+      REQUIRE(fresh.bench.fit("grid", train).ok);
+      const double by_hand = scored(fresh.bench, samples, {left_out});
+      INFO("pass " << left_out << " left out");
+      const auto& row = est.per_pass[static_cast<std::size_t>(left_out)];
+      CHECK(std::max(row.rms_deg[ErrorEstimate::kLeft], row.rms_deg[ErrorEstimate::kRight]) == Catch::Approx(by_hand).margin(1e-9));
+    }
+  }
+  SECTION("a pass in which something moved is the pass with the largest error") {
+    Wobbly moved;
+    moved.shifted_pass = 1;
+    moved.shift_px = 3.0;
+    const ErrorEstimate est = estimated(moved, "grid", moved.run(grid, 3, 21));
+    REQUIRE(est.estimated);
+    REQUIRE(est.per_pass.size() == 3);
+    auto worst = [](const ErrorEstimate::Pass& p) { return std::max(p.rms_deg[ErrorEstimate::kLeft], p.rms_deg[ErrorEstimate::kRight]); };
+    INFO(est.summary());
+    CHECK(worst(est.per_pass[1]) > 1.5 * worst(est.per_pass[0]));
+    CHECK(worst(est.per_pass[1]) > 1.5 * worst(est.per_pass[2]));
+    CHECK(est.headline_deg() > 1.5 * estimated(w, "grid", w.run(grid, 3, 21)).headline_deg());  // and the estimate says the calibration is not to be trusted
+  }
+}
+
+TEST_CASE("the error estimate tracks the error of a calibration on frames it was not fitted on") {
+  // The truth: a calibration fitted on two passes, scored on a third that was never in any fit; the estimate from three passes
+  // leaves each out in turn. Averaged over runs (the noise differs from look to look), they agree.
+  const auto grid = calibration_targets(9, 12, 1.0);
+  double estimate = 0, truth = 0;
+  const int runs = 12;
+  for (int r = 0; r < runs; ++r) {
+    const Wobbly w;
+    const ErrorEstimate est = estimated(w, "grid", w.run(grid, 3, 100 + static_cast<unsigned>(r)));
+    REQUIRE(est.estimated);
+    estimate += est.headline_deg() / runs;
+    // A calibration of two other passes, and a fresh pass (new noise) scored on it.
+    Wobbly fitted;
+    REQUIRE(fitted.bench.fit("grid", w.run(grid, 2, 300 + static_cast<unsigned>(r))).ok);
+    truth += scored(fitted.bench, w.run(grid, 1, 500 + static_cast<unsigned>(r))) / runs;
+  }
+  INFO("the estimate " << estimate << "°, the error on fresh frames " << truth << "°");
+  CHECK(truth > 0.05);  // an error there is to estimate
+  CHECK(estimate == Catch::Approx(truth).epsilon(0.1));  // measured on these eyes: 0.582° against 0.584°
+}
+
+TEST_CASE("a run that cannot be estimated says why, in the estimate's place") {
+  const Wobbly w;
+  SECTION("one target") {
+    const ErrorEstimate est = estimated(w, "one_point", w.run({Target{0, 0}}, 1, 3));
+    CHECK_FALSE(est.estimated);
+    CHECK(est.why == "one target");
+    CHECK(est.to_json() == Json({{"estimated", false}, {"why", "one target"}}));
+    CHECK(est.summary() == "not estimated: one target");
+  }
+  SECTION("a procedure placed by hand has no targets") {
+    const ErrorEstimate est = estimated(w, "by_hand", w.run(calibration_targets(9, 12, 1.0), 1, 3));
+    CHECK_FALSE(est.estimated);
+    CHECK(est.why == "placed by hand: no targets");
+  }
+  SECTION("a fit that cannot be made without a target: the eye model needs five looks, and a row has three places and a fourth look") {
+    const ErrorEstimate est = estimated(w, "grid", w.run(calibration_targets(3, 12, 1.0), 1, 3));
+    INFO(est.why);
+    CHECK_FALSE(est.estimated);
+    CHECK(est.why.find("a fit without a target said") == 0);
+    CHECK(est.why.find("too few targets") != std::string::npos);  // the fit's own reason, not ours
+    CHECK(est.to_json()["why"] == est.why);
+  }
+  SECTION("some of the fits cannot be made: those targets are not scored, and it says so") {
+    // A cross: five places and the center again, six looks. Without a tip five looks are left; without the center, only the four tips.
+    const ErrorEstimate est = estimated(w, "grid", w.run(calibration_targets(5, 12, 1.0), 1, 3));
+    INFO(est.summary());
+    REQUIRE(est.estimated);
+    CHECK(est.folds == 5);
+    CHECK(est.total[ErrorEstimate::kLeft].targets == 4);
+    CHECK(est.note.find("1 of 5 fits could not be made") == 0);
+    CHECK(est.to_json()["note"] == est.note);
+    for (const auto& p : est.places) CHECK(std::isfinite(p.error_deg[ErrorEstimate::kLeft]) == (std::abs(p.at.h) > 1 || std::abs(p.at.v) > 1));
+  }
+  SECTION("with passes, a cross can be estimated: each pass keeps all five places") {
+    const ErrorEstimate est = estimated(w, "grid", w.run(calibration_targets(5, 12, 1.0), 2, 3));
+    CHECK(est.estimated);
+    CHECK(est.method == "leave_one_pass_out");
+  }
+}
+
+TEST_CASE("one pass of the grid: the estimate leaves each target out, is in the result and the model, and one target keeps the grid's", "[slow]") {
+  EyesBench b;
+  const auto [result, file] = b.run("binocular", "grid", 10);  // the 9, and the center again last
+  CHECK(file["target_pass"] == Json(std::vector<int>(10, 0)));
+  const Json& estimate = result["estimate"];
+  INFO(estimate.dump());
+  REQUIRE(estimate["estimated"] == true);
+  CHECK(estimate["method"] == "leave_one_target_out");
+  CHECK(estimate["folds"] == 9);
+  CHECK(estimate["per_target"].size() == 9);
+  CHECK(estimate["error_deg"]["left"].get<double>() < 1.0);  // synthetic eyes the model fits
+  // In the model in effect (and so the record), where the interfaces read it from, beside the fit's own error.
+  const auto eye = b.t.models().get("oi/eye/model");
+  REQUIRE(eye);
+  CHECK(eye->quality["estimate"] == estimate);
+  CHECK(eye->quality.contains("error_deg"));
+  // Drift correction has no targets to leave out: its result says so, and the model keeps the grid's estimate.
+  const auto [correction, correction_file] = b.run("binocular", "one_point", 1);
+  CHECK(correction["estimate"] == Json({{"estimated", false}, {"why", "one target"}}));
+  CHECK(b.t.models().get("oi/eye/model")->quality["estimate"] == estimate);
+}
+
+TEST_CASE("repeats: the grid shown again in the same order, each pass whole; the estimate leaves each pass out, and a refit gives it back", "[slow]") {
+  EyesBench b;
+  b.set("calibration.gaze.eye_model.repeats", 2);
+  const auto [result, file] = b.run("binocular", "grid", 19);  // 2 passes of 9, and the center again last, once
+  const Json targets = file["targets"];
+  REQUIRE(targets.size() == 19);
+  for (std::size_t k = 0; k < 9; ++k) CHECK(targets[k] == targets[k + 9]);  // the same order
+  CHECK(targets[18] == targets[0]);                                          // the center again last
+  std::vector<int> passes(9, 0);
+  passes.insert(passes.end(), 10, 1);
+  CHECK(file["target_pass"] == Json(passes));
+  const Json& estimate = result["estimate"];
+  INFO(estimate.dump());
+  REQUIRE(estimate["estimated"] == true);
+  CHECK(estimate["method"] == "leave_one_pass_out");
+  CHECK(estimate["passes"] == 2);
+  CHECK(estimate["folds"] == 2);
+  CHECK(estimate["per_pass"].size() == 2);
+  CHECK(estimate["per_target"].size() == 9);
+  CHECK(b.t.models().get("oi/eye/model")->quality["estimate"] == estimate);
+  b.look(6, -4, 0.3);  // a calibration on two passes gives gaze as a calibration does
+  // Fitting the run again from its frames (calibration.refit) estimates it the same way: the passes are in the record.
+  const Json refit = b.t.commands().invoke("calibration.refit", {{"run", result["run"]}});
+  REQUIRE(refit["ok"] == true);
+  CHECK(refit["estimate"]["method"] == "leave_one_pass_out");
+  CHECK(refit["estimate"]["passes"] == 2);
+  CHECK(refit["estimate"]["folds"] == 2);
 }
