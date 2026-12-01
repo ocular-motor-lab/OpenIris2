@@ -15,7 +15,7 @@ copyright: Ocular Motor Lab, UC Berkeley. The documentation is licensed under CC
 
 # The repository is private for now, so the site links to nothing in it: a link in a page to a file
 # that is not on the site becomes plain text (scripts/site_hooks.py). When the repository is public,
-# set repository_public to true (those links then point into it) and add to this file
+# set repository_public to true (those links then point into it, and the home page's Report a bug button appears) and add to this file
 #   repo_url: https://github.com/ocular-motor-lab/OpenIris2
 #   repo_name: ocular-motor-lab/OpenIris2
 #   edit_uri: edit/main/docs/
@@ -45,18 +45,23 @@ exclude_docs: |
 
 nav:
   - Home: index.md
-  - Recording guide:
-      - Record a session: manual/user/record-a-session.md
-      - Calibrate: manual/user/calibrate.md
-      - When something goes wrong: manual/user/when-something-is-wrong.md
-  - Profile guide:
-      - Set up a profile: manual/user/profiles.md
-      - The rig and the eye model: manual/user/rig-and-eye-model.md
-      - The data pipeline: manual/user/data-pipeline.md
-  - Scripts and data:
-      - Read the data: manual/user/recording-folder.md
-      - Script the engine: manual/user/script-the-engine.md
-      - The clients: manual/user/clients.md
+  - User manual:
+      - manual/user/README.md
+      - Get started: manual/user/get-started.md
+      - Recording guide:
+          - Record a session: manual/user/record-a-session.md
+          - Calibrate: manual/user/calibrate.md
+          - When something goes wrong: manual/user/when-something-is-wrong.md
+      - Profile guide:
+          - Set up a profile: manual/user/profiles.md
+          - The rig and the eye model: manual/user/rig-and-eye-model.md
+          - The data pipeline: manual/user/data-pipeline.md
+      - Scripts and data:
+          - Read the data: manual/user/recording-folder.md
+          - Script the engine: manual/user/script-the-engine.md
+          - The clients: manual/user/clients.md
+  - SDK manual:
+      - manual/sdk/README.md
   - Reference:
       - What is promised: interfaces.md
       - Commands: manual/reference/commands.md
@@ -72,6 +77,7 @@ theme:
   font: false
   features:
     - navigation.tabs
+    - navigation.indexes
     - navigation.top
     - navigation.footer
     - search.suggest

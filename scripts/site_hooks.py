@@ -4,7 +4,11 @@ for the manual's tests, need when they are made into the site. The files themsel
 1. A code block's marks. A block opens with its language and, for the tests, words after it
    (`python run`, `text output`, `bash run in=recording`). The site keeps the language only.
 
-2. A link whose page is on the site and whose target is not. The pages are written for GitHub as
+2. A button into the repository (a line that is only a link to it followed by `{ .md-button }`, such as the home page's
+   *Report a bug*) is left out while the repository is private: nothing is there for a reader. It appears when
+   `repository_public` is true.
+
+3. A link whose page is on the site and whose target is not. The pages are written for GitHub as
    well: a link is a relative path to a file of the repository. The site publishes only the files
    `exclude_docs` lists, so a link to a spec, a decision, a source file or an issue has nothing to
    lead to there. Each such link is changed as the page is built:
@@ -28,6 +32,7 @@ log = logging.getLogger("mkdocs.hooks.site")
 LINK = re.compile(r"(?<!!)\[((?:[^\]\[]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 CODE_SPAN = re.compile(r"(`+).+?\1")
 FENCE = re.compile(r"^\s*(```|~~~)")
+BUTTON = re.compile(r"^\s*\[[^\]]*\]\((\S+?)\)\{[^}]*\.md-button[^}]*\}\s*$")
 # ```python run in=recording: the words after the language are the manual's own marks for the tests
 # (scripts/manual.py); the site's highlighter does not read them and would show the fence as text.
 FENCE_WORDS = re.compile(r"^(\s*(?:```|~~~)[\w+-]+)[ \t]+\S.*$")
@@ -92,6 +97,8 @@ def on_page_markdown(markdown, page, config, files):
             out.append(line)
         elif fence:
             out.append(line)
+        elif not public and repo_url and (b := BUTTON.match(line)) and b.group(1).startswith(repo_url + "/"):
+            _count += 1                               # a button into the private repository: left out
         else:
             spans = [(s.start(), s.end()) for s in CODE_SPAN.finditer(line)]
             out.append(LINK.sub(

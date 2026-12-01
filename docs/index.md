@@ -14,10 +14,10 @@ hide:
 <a href="https://omlab.berkeley.edu/">Ocular Motor Lab</a> at UC Berkeley: any camera, any eye model,
 any tracking and calibration pipeline.</p>
 
-[Record a session](manual/user/record-a-session.md){ .md-button .md-button--primary }
-[Set up a profile](manual/user/profiles.md){ .md-button }
-[Read the data](manual/user/recording-folder.md){ .md-button }
-[Script the engine](manual/user/script-the-engine.md){ .md-button }
+[Get started](manual/user/get-started.md){ .md-button .md-button--primary }
+[User manual](manual/user/README.md){ .md-button }
+[Write a plugin](manual/sdk/README.md){ .md-button }
+[Report a bug](https://github.com/ocular-motor-lab/OpenIris2/issues){ .md-button }
 
 </div>
 
@@ -31,11 +31,11 @@ torsion trace oscillates like a sine wave under the horizontal and vertical trac
 </div>
 
 OpenIris 2 is a redesign of [OpenIris](https://omlab.berkeley.edu/OpenIris/) in C++. It is in
-development (version 0.1) and has not had its first release. These pages are two guides for the people who use the
-app, one for [recording sessions](manual/user/record-a-session.md) and one for
-[setting up profiles](manual/user/profiles.md), and what a lab writes against and can rely on: the files of a
-recording, the engine's commands, the clients, and which of them are promised not to change. Installing and the
-plugin guide come with the release.
+development (version 0.1) and has not had its first release. These pages are the
+[user manual](manual/user/README.md): how to install it, a guide to
+[recording sessions](manual/user/record-a-session.md), one to
+[setting up profiles](manual/user/profiles.md), and what a lab writes against and can rely on (the files of a recording,
+the engine's commands, the clients), and the start of the [SDK manual](manual/sdk/README.md).
 
 <div class="grid cards" markdown>
 
