@@ -5,7 +5,7 @@
 - **Spec:** [interfaces.md](../interfaces.md#the-rules), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md)
 - **Revised by:** [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) (point 5 and the table: the gaze calibration is one component)
-- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part; not built.
+- **Build:** [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part: **built** 2026-11-30 (`2ff3a3ef`, on the branch `claude/nifty-visvesvaraya-e8516c`). Points 1 to 4 and 6; point 5, the gaze calibration, waits for `oi/eye/model` as decided. See *Settled when it was built*, below.
 
 ## The question
 
@@ -45,3 +45,12 @@ The other core components stay `changing`: what they give is (`oi.head.*`, `oi.e
 - *Promoting now and renaming before the tag:* the promised list edited by hand twice.
 - *No component stable in 0.2.*
 - *Removing `oi/eye/center` and the slip's input now:* not yet.
+
+## Settled when it was built
+
+2026-11-30 ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part). [interfaces.md](../interfaces.md) and [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open) state them as the design.
+
+1. **The table above was read from the engine before the marks, and it matches:** what each of the three gives that is stable, and what each requires. The pupil's step reads the eyelids of the frame before, which is an input it can use, not one it requires.
+2. **The refusal is made when a component registers,** with the other refusals of the check ([PLUGINS-SPEC 25.7](../spec/PLUGINS-SPEC.md#257-the-check), now its point 9): a component marked stable that requires an output whose definition is not stable is not registered, and the reason names both. One test holds it for every component of a build.
+3. **A new need is a break of its own kind.** The comparison of `docs/interfaces/promised.txt` with the engine gives three lists: what is promised and gone, what is new, and an input that a component already in the file has come to require. A `requires` line that the engine no longer has is no break, and stays in the file. The update run records a component's needs with the component, when the file does not have it yet, and never after.
+4. **A component's mark is the component's alone.** Until this build `Declarations::mark` also marked every setting under the component's address, which would have promised 19 settings with the three components (8 of `pipeline.pupil.centroid.*`, 7 of `pipeline.glints.blob.*`, 4 of `pipeline.torsion.iris.*`), none of them reviewed and none in point 1's list. A choice of the build, put to the session that briefed it and not answered when this was written: the mark no longer reaches the settings, which stay changing until each is promoted by its own address (`Settings::mark`). The other reading, the 19 promised with their components, is one line of code and an update run away.
