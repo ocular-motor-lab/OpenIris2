@@ -49,8 +49,8 @@ struct Family {
 };
 
 /// A name that is refused: a family declared again as another record, a component whose ID does not follow the model, a
-/// setting declared outside its component's address, a component marked stable that requires an output that is not. What
-/// it says names what is wrong and who did it.
+/// setting declared outside its component's address, a component or a procedure marked stable that requires an output
+/// that is not. What it says names what is wrong and who did it.
 class NameRefused : public std::runtime_error {
  public:
   explicit NameRefused(const std::string& what);
@@ -156,7 +156,9 @@ std::string register_component(const char* kind, const char* area, const std::st
 /// Why a component may not be marked stable as it declares itself (D546, PLUGINS-SPEC 25.7), one line each; empty when it
 /// may, and for one that is not marked. A stable component promises that it will never require an input it does not
 /// require now, so each output it requires is stable too: the IDs a profile's connections name cannot change under it.
-/// What it reads when it is there is not asked.
+/// What it reads when it is there is not asked. A procedure with a mark of its own (a calibration's) is asked the same:
+/// its component is stable, each input it lists names an output there is (the component's own, or a registered one), and
+/// each it needs is stable.
 [[nodiscard]] std::vector<std::string> promise_problems(const std::string& id, const ComponentDeclaration& declared);
 
 }  // namespace oi

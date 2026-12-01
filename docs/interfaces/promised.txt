@@ -1,8 +1,8 @@
 # What the engine promises, one fact per line: the facts of the items marked stable (docs/interfaces.md).
 # Checked by tests/test_interfaces.cpp: a line the engine no longer has is a break (#80); a stable fact
 # not listed here is new. OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*" adds lines, never removes one.
-# A `component  <ID>  requires  <output>` line is read the other way (D546): the engine may come to have fewer of those
-# than are here, never more, and the update adds none to a component already listed.
+# A line that ends `requires  <output>` (a component's, or one of its procedures') is read the other way (D546): the engine
+# may come to have fewer of those than are here, never more, and the update adds none to what is already listed.
 command  calibration.load
 command  calibration.load  state  calibrating
 command  calibration.load  state  error
@@ -213,6 +213,10 @@ command  version  state  tracking
 component  oi.gaze.eye_model
 component  oi.gaze.eye_model  family  gaze
 component  oi.gaze.eye_model  kind  calibration
+component  oi.gaze.eye_model  procedure  grid
+component  oi.gaze.eye_model  procedure  grid  requires  oi/pupil/center
+component  oi.gaze.eye_model  procedure  one_point
+component  oi.gaze.eye_model  procedure  one_point  requires  oi/pupil/center
 component  oi.gaze.eye_model  provides  oi/eye/angles
 component  oi.gaze.eye_model  provides  oi/eye/orientation
 component  oi.gaze.eye_model  provides  oi/gaze/conjugate_angles
@@ -220,6 +224,19 @@ component  oi.gaze.eye_model  provides  oi/gaze/conjugate_screen_point
 component  oi.gaze.eye_model  provides  oi/gaze/screen_point
 component  oi.gaze.eye_model  provides  oi/gaze/vergence
 component  oi.gaze.eye_model  requires  oi/pupil/center
+component  oi.gaze.regression
+component  oi.gaze.regression  family  gaze
+component  oi.gaze.regression  kind  calibration
+component  oi.gaze.regression  procedure  grid
+component  oi.gaze.regression  procedure  grid  requires  oi/pupil/center
+component  oi.gaze.regression  procedure  one_point
+component  oi.gaze.regression  procedure  one_point  requires  oi/pupil/center
+component  oi.gaze.regression  provides  oi/eye/angles
+component  oi.gaze.regression  provides  oi/gaze/conjugate_angles
+component  oi.gaze.regression  provides  oi/gaze/conjugate_screen_point
+component  oi.gaze.regression  provides  oi/gaze/screen_point
+component  oi.gaze.regression  provides  oi/gaze/vergence
+component  oi.gaze.regression  requires  oi/pupil/center
 component  oi.glints.blob
 component  oi.glints.blob  family  glints
 component  oi.glints.blob  kind  eye_stage

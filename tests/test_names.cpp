@@ -709,6 +709,32 @@ TEST_CASE("names 9: a component marked stable that requires an output that is no
                                       [requires_the_ellipse] { return std::make_unique<DeclaresCalibration>(requires_the_ellipse); }}),
                     ContainsSubstring("the calibration oi.test.calibration_needs_changing") && ContainsSubstring("requires oi/pupil/ellipse"));
   CHECK(calibrations.create("oi.test.calibration_needs_changing") == nullptr);
+  // A procedure has a mark of its own, refused the same way: for a procedure of a calibration that is not stable,
+  auto with_procedure = [](Mark component, std::vector<DeclaredItem> reads) {
+    return [component, reads](Declarations& d) {
+      d.mark(component);
+      (void)d.require<out::PupilCenter>("For a test.");
+      d.procedure({"grid", "For a test", "For a test.", reads, {}});
+      d.mark_procedure("grid", Mark::Stable);
+    };
+  };
+  auto calibration = [](std::string method, std::function<void(Declarations&)> declare) {
+    return CalibrationInfo{"test", std::move(method), "For the names' tests.", [declare] { return std::make_unique<DeclaresCalibration>(declare); }};
+  };
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_of_changing", with_procedure(Mark::Changing, {{"oi/pupil/center", "For a test."}}))),
+                    ContainsSubstring("oi.test.procedure_of_changing's procedure grid") && ContainsSubstring("is not: a procedure is promised under a stable component"));
+  // for one that needs an output that is not stable (what keeps "From eye movements" out: it needs the pupil's ellipse),
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_needs_changing",
+                                                 with_procedure(Mark::Stable, {{"oi/pupil/center", "For a test."}, {"oi/pupil/ellipse", "For a test."}}))),
+                    ContainsSubstring("procedure grid is marked stable and needs oi/pupil/ellipse"));
+  // and for one that lists an input no output has: a procedure names its inputs by ID, and a wrong one does not pass.
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_names_none",
+                                                 with_procedure(Mark::Stable, {{"oi/pupil/center", "For a test."}, {"oi/pupil/centre", "For a test.", false}}))),
+                    ContainsSubstring("lists oi/pupil/centre, which is no output"));
+  for (const char* id : {"oi.test.procedure_of_changing", "oi.test.procedure_needs_changing", "oi.test.procedure_names_none"}) CHECK(calibrations.create(id) == nullptr);
+  // A procedure that was not declared can't be marked.
+  CHECK_THROWS_WITH(calibrations.add(calibration("marks_no_procedure", [](Declarations& d) { d.mark_procedure("grid", Mark::Stable); })),
+                    ContainsSubstring("marks the procedure \"grid\", which it has not declared"));
   // A changing component requires what it likes.
   r.add(stage("test", "changing_needs", [](Declarations& d) { (void)d.require<out::PupilEllipse>("For a test."); }));
   CHECK(r.create("oi.test.changing_needs") != nullptr);
@@ -730,6 +756,16 @@ TEST_CASE("names 9: a component marked stable that requires an output that is no
   (void)fine.require<out::PupilCenter>("For a test.");
   (void)fine.require<out::ImageEye>("For a test.");
   CHECK(promise_problems("oi.test.y", fine.declaration()).empty());
+  // Nor is what a stable procedure can do without; and marking the component marks no procedure.
+  fine.procedure({"grid", "For a test", "For a test.", {{"oi/pupil/center", "For a test."}, {"oi/pupil/ellipse", "For a test.", false}}, {}});
+  fine.procedure({"movements", "For a test", "For a test.", {{"oi/pupil/ellipse", "For a test."}}, {}});
+  CHECK(fine.declaration().procedures[0].mark == Mark::Changing);
+  fine.mark_procedure("grid", Mark::Stable);
+  CHECK(fine.declaration().procedures[0].mark == Mark::Stable);
+  CHECK(fine.declaration().procedures[1].mark == Mark::Changing);
+  CHECK(promise_problems("oi.test.y", fine.declaration()).empty());
+  fine.mark_procedure("movements", Mark::Stable);
+  CHECK(promise_problems("oi.test.y", fine.declaration()).size() == 1);
 }
 
 TEST_CASE("names 5: no setting's address is the start of another's, the eye's suffix apart") {

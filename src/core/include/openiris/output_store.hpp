@@ -347,6 +347,10 @@ struct DeclaredProcedure {
   std::string user;  ///< What the subject does.
   std::vector<DeclaredItem> inputs;
   std::vector<DeclaredItem> outputs;
+  /// What it promises (docs/interfaces.md): stable is its ID under its calibration, and that it will never need an input
+  /// it does not need now. A mark of its own: marking the calibration marks no procedure. Set with
+  /// Declarations::mark_procedure.
+  Mark mark = Mark::Changing;
 };
 
 /// Everything one step declared: its contract (PLUGINS-SPEC 2, 3.10).
@@ -486,6 +490,11 @@ class Declarations {
   }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
+  /// Promises a procedure already declared (docs/interfaces.md): its ID under this calibration, and that it will never need
+  /// an input it does not need now. The procedure's own mark, apart from the component's (mark()). It is refused when the
+  /// component registers (promise_problems) for a procedure of a component that is not stable, for one that needs an output
+  /// that is not stable, and for one that names an input no output has. Throws NameRefused when no such procedure was declared.
+  void mark_procedure(const std::string& id, Mark mark);
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
   /// hands them over while it processes a frame (ViewContext::past, FrameSetContext::past). For eye
   /// and frame-set steps.

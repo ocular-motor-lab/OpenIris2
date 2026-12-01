@@ -5152,7 +5152,8 @@ The engine refuses at registration, and one test holds for every build, that:
    ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft));
 9. a component marked stable requires only stable outputs
    ([D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md), 25.8):
-   what it can use when it is there is not asked.
+   what it can use when it is there is not asked. A procedure marked stable is a stable component's,
+   each input it lists is an output there is, and each it needs is stable.
 
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
@@ -5161,7 +5162,8 @@ It does not check that a component's outputs are in its family: they need not be
 ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8); no source is marked
 stable, so point 9 is the steps'. When
 something registers, the registry refuses a component whose name or settings do not follow them,
-and one that is marked stable and requires an output that is not (`promise_problems`)
+and one that is marked stable, or has a procedure marked stable, and does not follow point 9
+(`promise_problems`)
 (`register_component`, `families.hpp`; a source's settings are checked each time they are declared,
 `declare_source_settings`, 25.6), the family registry a family declared as another record
 or named like a plugin, the output catalog an output whose ID has not the form or whose family
@@ -5214,13 +5216,29 @@ of those facts reads `requires` the other way from every other fact: the engine 
 fewer than are recorded, never more.
 
 **Stable for 0.2** are three stages, `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`,
-and the eye model's calibration, `oi.gaze.eye_model`. A calibration promises as a stage does: what
-the component requires (`oi/pupil/center`) and what its every-frame part gives that is stable; its
-models are drafts and have no fact, and what one of its procedures needs is not read (the eye
-model's *From eye movements* needs `oi/pupil/ellipse`, which the component only can use). The mark
-is the core's alone: the same class with a plugin's signal is the plugin's component
-(`dpi.gaze.eye_model`), which stays changing, as every plugin's calibration does. With them, two
-outputs
+and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regression`
+([interfaces.md](../interfaces.md) has the table of what each gives and requires).
+
+- **A calibration promises as a stage does:** what the component requires (`oi/pupil/center`, for
+  both) and what its every-frame part gives that is stable. Its models are drafts and have no fact.
+- **And some of its procedures, each by a mark of its own** (`Declarations::mark_procedure`): the
+  procedure's ID under its calibration, and that it will never need an input it does not need now.
+  Marking a calibration marks no procedure. Stable are `grid` and `one_point` of each of the two;
+  the eye model's `by_hand` and `movements` are changing (*From eye movements* needs
+  `oi/pupil/ellipse`, which is not stable, and would be refused the mark). A procedure names its
+  inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
+  and the outputs registered, and one that is no output is refused.
+- **The marks are each calibration's own.** The eye model's calibration marks itself and its
+  procedures only when it has no plugin's signal: with one it is the plugin's component
+  (`dpi.gaze.eye_model`). The regression's are set by its own class (`GazePupil`, through
+  `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
+  Every plugin's calibration, and each of its procedures, is changing.
+- **The regression gives both eyes' outputs through the code it shares with the eye model's
+  calibration** ([20.3](#203-who-gives-what)): the conjugate angles and point on a frame where
+  every eye it has a fit for is measured, the vergence where both eyes are; their torsion is never
+  measured, a regression having none.
+
+With them, two outputs
 ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
 points 4 and 5):
 

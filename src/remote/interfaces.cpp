@@ -170,9 +170,22 @@ std::vector<InterfaceItem> component_items(const Json& components, const Json& d
       ++stable;
       item.facts.push_back(fact("component", item.name, {"provides", id}));
     }
+    // A procedure with a mark of its own (a calibration's): its ID under its component, and each input it needs, a list that
+    // may only shrink, as the component's.
+    std::size_t promised = 0;
+    for (const auto& p : c.value("procedures", none)) {
+      if (p.value("mark", "changing") != "stable") continue;
+      ++promised;
+      const std::string procedure = p.at("id").get<std::string>();
+      item.facts.push_back(fact("component", item.name, {"procedure", procedure}));
+      for (const auto& in : p.value("inputs", none)) {
+        if (in.value("required", false)) item.facts.push_back(fact("component", item.name, {"procedure", procedure, "requires", in.at("id").get<std::string>()}));
+      }
+    }
     item.detail = kind + ": requires " + std::to_string(required) + " of " + count_of(c.value("inputs", none).size(), "input") + ", gives " +
                   std::to_string(c.value("outputs", none).size()) + " (" + std::to_string(stable) + " stable), " +
                   count_of(c.value("settings", none).size(), "setting");
+    if (const auto n = c.value("procedures", none).size(); n > 0) item.detail += ", " + count_of(n, "procedure") + " (" + std::to_string(promised) + " stable)";
     finish(item);
     items.push_back(std::move(item));
   }
@@ -389,10 +402,14 @@ std::string inventory_text(const std::vector<InterfaceItem>& items) {
 
 namespace {
 
-/// The component a need is of ("component  <ID>  requires  <output>"); empty for any other fact.
+/// The fact a need is of: "component  <ID>" for "component  <ID>  requires  <output>", and "component  <ID>  procedure  <P>"
+/// for a need of one of its procedures; empty for any other fact.
 std::string needing(const std::string& line) {
   const auto parts = split(line, "  ");
-  return parts.size() == 4 && parts[0] == "component" && parts[2] == "requires" ? parts[1] : std::string();
+  if (parts.size() < 4 || parts[0] != "component" || parts[parts.size() - 2] != "requires") return {};
+  std::string owner = parts[0];
+  for (std::size_t i = 1; i + 2 < parts.size(); ++i) owner += "  " + parts[i];
+  return owner;
 }
 
 }  // namespace
@@ -406,12 +423,12 @@ FactsDiff compare_facts(const std::string& recorded, const std::string& current)
     if (now.count(line) == 0 && needing(line).empty()) diff.broken.push_back(line);
   }
   // A need goes the other way (D546): the engine may come to have fewer than were recorded, never more. One the record does not
-  // have is new with its component, when the record does not promise that component yet; else the component has come to
-  // require an input, which is what stops a profile from loading.
+  // have is new with what it is of (a component, or a procedure of one), when the record does not promise that yet; else the
+  // component has come to require an input, which is what stops a profile from loading, or the procedure to need one.
   for (const auto& line : now) {
     if (then.count(line) != 0) continue;
-    const std::string component = needing(line);
-    const bool promised = !component.empty() && then.count(fact("component", component)) != 0;
+    const std::string of = needing(line);
+    const bool promised = !of.empty() && then.count(of) != 0;
     (promised ? diff.new_needs : diff.added).push_back(line);
   }
   return diff;

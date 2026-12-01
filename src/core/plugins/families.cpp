@@ -271,12 +271,29 @@ std::vector<std::string> settings_problems(const std::string& id, const std::str
 }
 
 std::vector<std::string> promise_problems(const std::string& id, const ComponentDeclaration& declared) {
+  static const std::string kRule = ", which is not stable: what is stable requires only stable outputs (docs/interfaces.md)";
   std::vector<std::string> problems;
-  if (declared.mark != Mark::Stable) return problems;
-  for (const auto& in : declared.inputs) {
-    if (!in.required || in.def == nullptr || mark_of(*in.def) == Mark::Stable) continue;
-    problems.push_back(id + " is marked stable and requires " + in.def->id +
-                       ", which is not stable: a stable component requires only stable outputs (docs/interfaces.md)");
+  if (declared.mark == Mark::Stable) {
+    for (const auto& in : declared.inputs) {
+      if (!in.required || in.def == nullptr || mark_of(*in.def) == Mark::Stable) continue;
+      problems.push_back(id + " is marked stable and requires " + in.def->id + kRule);
+    }
+  }
+  // A procedure's own mark (a calibration's): under a stable component, and what it lists read as an input is. It names its
+  // inputs by ID, so each is looked up: among the component's own inputs, then among the outputs registered.
+  for (const auto& p : declared.procedures) {
+    if (p.mark != Mark::Stable) continue;
+    const std::string what = id + "'s procedure " + p.id + " is marked stable and ";
+    if (declared.mark != Mark::Stable) problems.push_back(what + id + " is not: a procedure is promised under a stable component");
+    for (const auto& in : p.inputs) {
+      const auto own = std::find_if(declared.inputs.begin(), declared.inputs.end(), [&](const DeclaredInput& i) { return i.def != nullptr && i.def->id == in.id; });
+      const OutputDef* def = own != declared.inputs.end() ? own->def : OutputCatalog::instance().find(in.id);
+      if (def == nullptr) {
+        problems.push_back(what + "lists " + in.id + ", which is no output: not one the component reads, nor one registered");
+      } else if (in.required && mark_of(*def) != Mark::Stable) {
+        problems.push_back(what + "needs " + in.id + kRule);
+      }
+    }
   }
   return problems;
 }
@@ -302,7 +319,7 @@ std::string register_component(const char* kind, const char* area, const std::st
     if (const auto problems = settings_problems(id, address, scratch.descriptors()); !problems.empty()) {
       throw NameRefused(what + ": " + problems.front());
     }
-    // What its mark promises: a stable component requires only stable outputs.
+    // What its marks promise: a stable component, and a stable procedure of it, require only stable outputs.
     if (const auto problems = promise_problems(id, d.declaration()); !problems.empty()) throw NameRefused(what + ": " + problems.front());
   }
   std::lock_guard lock(names_mutex());

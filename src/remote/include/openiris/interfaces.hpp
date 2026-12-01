@@ -49,8 +49,9 @@ std::vector<InterfaceItem> setting_items(const nlohmann::json& settings);
 
 /// Items from what components.describe gives, and the output definitions (outputs.describe's) that say which outputs are stable.
 /// A component's facts (D546): its ID, kind and family, `provides` for each stable output it gives and `requires` for each input
-/// it requires. What it reads when it is there, and what it gives that is still changing, are not facts. Its `mark`, and `plugin`
-/// as the source. Its settings are items of their own (setting_items).
+/// it requires. What it reads when it is there, and what it gives that is still changing, are not facts. For each of its
+/// procedures marked stable (a calibration's), `procedure <ID>` and `procedure <ID> requires <output>` for each input the
+/// procedure needs. Its `mark`, and `plugin` as the source. Its settings are items of their own (setting_items).
 std::vector<InterfaceItem> component_items(const nlohmann::json& components, const nlohmann::json& definitions);
 
 /// Items from what outputs.describe gives: the definition files as written. The mark is the file's `status`: stable is stable,
@@ -71,8 +72,9 @@ std::string promised_facts(const std::vector<InterfaceItem>& items);
 std::string inventory_text(const std::vector<InterfaceItem>& items);
 
 /// Recorded facts against the engine's. `broken`: promised and gone. `added`: stable now, not recorded. `new_needs`: an input
-/// that a component already recorded has come to require (`component  <ID>  requires  <output>`), which it promised never to
-/// do (D546); a need recorded and gone is no break, and one of a component not recorded yet is `added` with it.
+/// that a component already recorded has come to require (`component  <ID>  requires  <output>`), or a procedure already
+/// recorded to need (`component  <ID>  procedure  <P>  requires  <output>`), which it promised never to do (D546); a need
+/// recorded and gone is no break, and one of a component or a procedure not recorded yet is `added` with it.
 struct FactsDiff {
   std::vector<std::string> broken;
   std::vector<std::string> added;

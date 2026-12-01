@@ -202,10 +202,6 @@ class EyeModelCalibration : public Calibration {
     aspect_ = grid.aspect;
     settle_ = grid.settle;
     collect_ = grid.collect;
-    // Promised (D546), the core's own alone: its ID, the stable outputs it gives, and that it will never require more than
-    // it does here. With a plugin's signal it is the plugin's component (dpi.gaze.eye_model), which requires what the signal
-    // reads and is the plugin's to promise.
-    if (!signal_) d.mark(Mark::Stable);
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>(
@@ -308,6 +304,15 @@ class EyeModelCalibration : public Calibration {
                            p.id == "one_point" ? "Its best frame at the target, when there's none or the setting says so."
                                                : "Its frame, the iris read on it through the eye model fitted."});
       d.procedure(std::move(p));
+    }
+    // Promised (D546), the core's own alone: the component (its ID, the stable outputs it gives, never to require more than
+    // the pupil's center) and, each by a mark of its own, its two procedures by targets. By hand and from eye movements stay
+    // changing. With a plugin's signal it is the plugin's component (dpi.gaze.eye_model), which requires what the signal
+    // reads and is the plugin's to promise: none of these marks reaches it.
+    if (!signal_) {
+      d.mark(Mark::Stable);
+      d.mark_procedure("grid", Mark::Stable);
+      d.mark_procedure("one_point", Mark::Stable);
     }
   }
 

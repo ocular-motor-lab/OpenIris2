@@ -194,6 +194,15 @@ Declarations::Declarations(Settings& settings, std::string prefix, std::string s
 
 void Declarations::mark(Mark mark) { declaration_.mark = mark; }
 
+void Declarations::mark_procedure(const std::string& id, Mark mark) {
+  for (auto& p : declaration_.procedures) {
+    if (p.id != id) continue;
+    p.mark = mark;
+    return;
+  }
+  throw NameRefused(declaration_.step + " marks the procedure \"" + id + "\", which it has not declared");
+}
+
 namespace {
 
 std::string join_lines(const std::vector<std::string>& lines) {
