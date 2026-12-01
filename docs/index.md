@@ -37,44 +37,40 @@ development (version 0.1) and has not had its first release. These pages are the
 [setting up profiles](manual/user/profiles.md), the files of a recording, the engine's commands and the
 clients, and the start of the [SDK manual](manual/sdk/README.md).
 
-<div class="oi-features" markdown>
+<div class="oi-tiles" markdown>
 
-<div class="oi-feature" markdown>
+<div class="oi-tile" markdown>
 
-<p class="oi-feature-title" markdown>[Any camera and light setup](manual/user/rig-and-eye-model.md#the-rig)</p>
+![The Rig view of the settings: the cameras, the lights and the screen in 3D, and each camera's place, angles and lens](manual/media/app-rig.png)
+
+<p class="oi-tile-title" markdown>[Any camera and light setup](manual/user/rig-and-eye-model.md#the-rig)</p>
 
 Describe the rig, each camera's lens, mirror and place and each light, and see what every camera
 would see, reflections included, as you move them.
 
-![The Rig view of the settings: the cameras, the lights and the screen in 3D, and each camera's place, angles and lens](manual/media/app-rig.png)
-
 </div>
 
-<div class="oi-feature" markdown>
+<div class="oi-tile" markdown>
 
-<p class="oi-feature-title" markdown>[Any eye model](manual/user/rig-and-eye-model.md#the-eye-model)</p>
+![The Eye model view of the settings: the eye drawn from above with its axes, and its sizes with how far a calibration may move them](manual/media/app-eye-model.png)
+
+<p class="oi-tile-title" markdown>[Any eye model](manual/user/rig-and-eye-model.md#the-eye-model)</p>
 
 The eye is data: its size, cornea, lens and the rest, with typical values and how far a
 calibration may move them. Le Grand's schematic eye comes with it; a lab's own models can be added.
 
-![The Eye model view of the settings: the eye drawn from above with its axes, and its sizes with how far a calibration may move them](manual/media/app-eye-model.png)
-
 </div>
 
-<div class="oi-feature" markdown>
+<div class="oi-tile" markdown>
 
-<p class="oi-feature-title" markdown>[Any tracking and calibration pipeline](manual/user/data-pipeline.md#the-diagram)</p>
+![The Data pipeline view of the settings: the tracking steps as boxes joined by what each reads and gives, and the settings of the step chosen](manual/media/app-pipeline.png)
+
+<p class="oi-tile-title" markdown>[Any tracking and calibration pipeline](manual/user/data-pipeline.md#the-diagram)</p>
 
 A pipeline is steps connected by what each reads and gives, drawn as a data flow. Choose the
 steps, set them, or add your own as plugins.
 
-![The Data pipeline view of the settings: the tracking steps as boxes joined by what each reads and gives, and the settings of the step chosen](manual/media/app-pipeline.png)
-
 </div>
-
-</div>
-
-<div class="oi-tiles" markdown>
 
 <div class="oi-tile" markdown>
 

@@ -20,9 +20,8 @@
   margin: 0.5rem 0 0;
 }
 
-/* The home page's pictures: three large ones, then smaller ones, each a link to where it is explained. The link is
-   the title's; it is stretched over the whole block (.oi-feature, .oi-tile), so the block is what is clicked. */
-.oi-feature,
+/* The home page's goals: a tile each, a picture over a title and a few lines, in a grid of three. The link is the
+   title's; it is stretched over the whole tile, so the tile is what is clicked. */
 .oi-tile {
   position: relative;
   border: 1px solid var(--md-default-fg-color--lightest);
@@ -32,13 +31,11 @@
   transition: box-shadow 0.15s, transform 0.15s;
 }
 
-.oi-feature:hover,
 .oi-tile:hover {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   transform: translateY(-2px);
 }
 
-.oi-feature-title a::after,
 .oi-tile-title a::after {
   content: "";
   position: absolute;
@@ -46,48 +43,26 @@
   z-index: 1;
 }
 
-.md-typeset .oi-feature-title a,
 .md-typeset .oi-tile-title a {
   position: static;
   color: var(--md-default-fg-color);
   text-decoration: none;
 }
 
-.md-typeset .oi-feature-title,
 .md-typeset .oi-tile-title {
   font-weight: 700;
   margin: 0 0 0.3rem;
-}
-
-.oi-feature-title {
-  font-size: 1.4rem;
-}
-
-.oi-feature img {
-  margin-top: 0.8rem;
 }
 
 .oi-tile-title {
   font-size: 1rem;
 }
 
-.oi-feature p a,
 .oi-tile p a {
   position: relative;
   z-index: 2;
 }
 
-.oi-features {
-  display: grid;
-  gap: 1.4rem;
-  margin: 2rem 0;
-}
-
-.oi-feature {
-  padding: 1rem 1.2rem 1.2rem;
-}
-
-.oi-feature img,
 .oi-tile img {
   display: block;
   width: 100%;
@@ -95,7 +70,6 @@
   margin: 0;
 }
 
-.oi-feature p,
 .oi-tile p {
   margin: 0 0 0.5rem;
 }
