@@ -68,6 +68,10 @@ tracker sees ([remote.md](../../remote.md#eye-images)):
 
 *Made by [eye-tracking.py](../media/eye-tracking.py): `oi.images()` and the pupil's columns of each sample, drawn with Pillow.*
 
+**A calibration your program draws** (PsychoPy and the like): `oi.calibrate(component, procedure)` starts the run with the targets shown
+by your program and follows it, `fick_to_screen` turns each target's angles into millimeters on the screen. [Script the
+engine](script-the-engine.md#a-calibration-your-program-draws) shows it.
+
 **A recording's sidecar,** with its version checked first: `read_sidecar(folder)` returns it as a dict, and raises
 `RecordingFormatError` for a recording of a newer format than this file reads, naming both numbers
 ([the recording folder](recording-folder.md#the-version)). Reading the folder's other files comes after.
@@ -149,8 +153,56 @@ oi.call("tracking.stop");
 ```
 
 A sample is a struct named like the columns (`s.left_pupil_center_x`); `[]` is not measured.
-The Python and C examples on this page are run by OpenIris 2's tests; MATLAB's are not (the test machine has
-no MATLAB). `clients/matlab/test_client.m` does the same against a running engine, by hand:
+
+**A calibration your program draws.** With Psychtoolbox, or anything that draws on a screen the subject looks at, OpenIris 2
+leads and your program draws each target it is told. `startCalibration` starts the run, `nextCalibrationEvent` takes what has come
+(`nextCalibrationEvent(0)` never waits, for the display loop), a `target` event says where (`ev.at`, Fick degrees `[h v]`) and
+for which eye (`ev.seen_by`), an `end` event says it is over, and `OpenIris.fickToScreen` turns the angles into millimeters on the
+screen:
+
+```matlab run
+oi = OpenIris("127.0.0.1", 9010);
+if oi.status().state ~= "idle", oi.call("tracking.stop"); end              % a profile loads while idle
+oi.call("profile.load", struct("name", "Basic synthetic eyes, 1000 Hz"));
+oi.call("settings.set", struct("path", "source.cameras.synthetic.frame_rate", "value", 100));
+oi.call("settings.set", struct("path", "calibration.gaze.eye_model.settle", "value", 0.3));
+oi.call("settings.set", struct("path", "calibration.gaze.eye_model.collect", "value", 0.2));
+oi.call("tracking.start");
+pause(1);
+distance = oi.call("settings.get", struct("path", "rig.screen.distance"));   % mm, from the eyes to the screen
+oi.startCalibration("oi.gaze.eye_model", "grid");
+shown = 0;
+ended = [];
+while isempty(ended)
+    ev = oi.nextCalibrationEvent(0.05);
+    if isempty(ev), continue, end
+    if ev.event == "target"
+        [x, y] = OpenIris.fickToScreen(ev.at(1), ev.at(2), distance);        % mm from the screen's center, y up
+        shown = shown + 1;                                                   % draw a dot at (x, y) here
+    else
+        ended = ev;
+    end
+end
+fprintf("%d targets; %s %d\n", shown, ended.ended, ended.ok);
+oi.call("tracking.stop");
+```
+
+```text output
+10 targets; done 1
+```
+
+[`clients/matlab/psychtoolbox_calibration.m`](../../../clients/matlab/psychtoolbox_calibration.m) is the whole thing with
+Psychtoolbox: it opens the screen, draws a disc and a dot where each target goes, stops on Esc, and returns the end event.
+Where Psychtoolbox is not installed it cannot run; the tests run it against stand-ins that draw nothing, so the protocol is
+tested and the drawing is not.
+
+```matlab
+result = psychtoolbox_calibration("ScreenWidthMm", 520, "DistanceMm", 600);   % this screen's width and its distance from the eyes
+```
+
+The Python and C examples on this page are run by OpenIris 2's tests, and the MATLAB ones too where MATLAB is installed
+(`scripts/manual.py examples` says when it could not run one). `clients/matlab/test_client.m` and
+`test_calibration.m` do the same against a running engine, by hand:
 `matlab -batch "port=19010; cd('clients/matlab'); run('test_client.m')"`.
 
 ## Lab Streaming Layer

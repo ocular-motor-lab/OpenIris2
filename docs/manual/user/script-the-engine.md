@@ -86,7 +86,7 @@ state is an error that says so (`recording.start isn't allowed while idle`).
 | List the settings | `settings.describe` | | `settings`: for each, `path`, `type`, `units`, `default`, `range` (when it has one), `value`, `help`, `mark` and more |
 | Keep and load settings | `settings.save`, `settings.load` | `file`, a path on the engine's computer | `settings.load`: `problems`, a list of texts |
 | Profiles | `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` | `name`; `description`; `new_name` | `profile.list`: each profile's `name`, `description`, `built_in`; `profile.load`: `problems`; `profile.save`: `file` |
-| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "oi.gaze.eye_model", "procedure": "grid"}` | the procedure's state: `active`, `phase`, `target`, `targets`, `progress`, and `result` when it ended |
+| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "oi.gaze.eye_model", "procedure": "grid"}`; `shown_by` `program` when your program draws the targets ([below](#a-calibration-your-program-draws)) | the procedure's state: `active`, `phase`, `target`, `targets`, `at`, `progress`, `shown_by`, and `result` when it ended |
 | Keep a calibration | `calibration.save`, `calibration.load` | `file`, a path on the engine's computer | `calibration.save`: `file`, and the `models` and `runs` it wrote; `calibration.load`: the `models` now in effect |
 | Check the disk | `recording.check` | | `level` (`ok`, `warn`, `bad`), `problems`, `free_bytes`, `bytes_per_second` |
 | What a recording will hold | `recording.columns`, `recording.outputs` | `recording.outputs`: `outputs`, a list of output IDs (`oi/pupil/*`) | `columns`: the samples file's column names; `outputs`: the list as set |
@@ -144,6 +144,49 @@ True True
 
 `calibration.save` writes what is in effect to a file, and `calibration.load` puts it back; every recording
 keeps the one it started with ([the recording folder](recording-folder.md#the-calibration)).
+
+### A calibration your program draws
+
+When the subject looks at your program's screen (Psychtoolbox, PsychoPy, a VR application), your program draws the targets.
+OpenIris 2 still leads: it picks the targets, their order and how long each stays. Your program draws the one it was last told,
+starts the run, and learns when it is over. Start it with `shown_by` `program`: the app and the web client then draw no target
+of their own. The client does the rest: `oi.calibrate()` starts the run and follows its events, `poll()` takes what has come
+(a display loop calls it every frame, and it never waits), `run.target` is the one to draw, `run.ended` and `run.result` say how it
+ended, and `fick_to_screen` turns the target's angles into millimeters on a flat screen at the distance in `rig.screen.distance`.
+
+```python run
+import time
+from openiris2 import OpenIris, fick_to_screen
+
+with OpenIris() as oi:
+    oi.call("profile.load", name="Basic synthetic eyes, 1000 Hz")
+    oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
+    oi.call("settings.set", path="calibration.gaze.eye_model.settle", value=0.3)
+    oi.call("settings.set", path="calibration.gaze.eye_model.collect", value=0.2)
+    oi.call("tracking.start")
+    time.sleep(1)
+    distance = oi.call("settings.get", path="rig.screen.distance")      # mm, from the eyes to the screen
+    shown = 0
+    with oi.calibrate("oi.gaze.eye_model", "grid") as run:
+        while not run.ended:
+            target = run.poll(0.05)
+            if target:
+                x, y = fick_to_screen(target.h, target.v, distance)    # mm from the screen's center, y up
+                shown += 1                                             # draw a dot at (x, y) here
+    print(shown, "targets;", run.result["ended"], run.result["ok"])
+    oi.call("tracking.stop")
+```
+
+```text output
+10 targets; done True
+```
+
+Each target is a Fick angle pair `[h, v]` in degrees, from straight ahead as seen from the point between the eyes, and `seen_by`
+says which eye sees it (`both`, or one while the other is covered: `calibration.target_eyes`). The nine of the grid come with the
+center again last, so ten. The engine times each one from when it announces it; your program sends nothing back. If your program
+closes its connection before the last target, the run stops and nothing is fitted; leaving the `with` block early stops it too.
+`calibration.stop` from anywhere ends it, with `ended` `stopped`. [remote.md](../../remote.md#a-calibration-whose-targets-your-program-draws)
+has the events themselves, for another language.
 
 ## The data, live
 

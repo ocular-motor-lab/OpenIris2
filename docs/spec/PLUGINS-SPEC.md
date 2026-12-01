@@ -547,8 +547,7 @@ program can follow. Calibrated gaze goes to `oi/eye/angles` and both eyes' outpu
 
 The calibrations: in the core `oi.gaze.eye_model` (the 3D eye model, which also sets torsion's
 reference), `oi.gaze.regression` and `oi.head.reference_fit`; `dpi.gaze.eye_model` (the `dpi` plugin), `webcam.gaze.embedding` (`webcam`) and `sam.gaze.iris`
-(`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* presenters other than
-the app's window (8.3), validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
+(`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
 between components (8.1), the viewing model (8.5). Details are still open
 ([15](#15-open-questions)).
 
@@ -628,31 +627,47 @@ display or a scene camera) and its geometry (a model in the family it serves, it
 it is built, [25.2](#252-the-form-of-an-id)); the screen is the settings `rig.screen.*`
 (`monitor`, `distance`, `width`).
 
-### 8.3 Targets and presenters
+### 8.3 Targets and who shows them
 
 Most calibrations are **behavioral, with N targets**. The **protocol** (which targets, in what
-order, how long, when a target is accepted) is separate from the **presenter** that shows them:
+order, how long, when a target is accepted) is the engine's, and the engine leads: it shows one
+target after another, each for a settling time and then a collecting time, and says what it shows
+in `calibration.status` and in the events. Who draws the targets is separate, and `shown_by` in
+the status says it:
 
-- **The tracking computer:** a full-screen OpenIris window on `rig.screen.monitor`.
-- **A remote interface:** the same window, on the computer of an interface connected over the
-  remote API ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
-- **A separate program** (a stimulus program). Either OpenIris leads ("show target k at (x, y)",
-  the client replies when it's on screen, so the tags have the right timing) or the client leads
-  ("target at (x, y) now"), and reports its display geometry (the viewing model).
-- **None:** for references only ("look straight ahead", or a button press).
+- **An interface** (`interface`, the default): a full-screen window of the app on `rig.screen.monitor`, of the
+  computer the app runs on (also when it is connected to an engine elsewhere), or the web client's
+  ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
+- **The source's display** (`source`): a headset draws them itself, for the eyes that see each
+  ([20.4](#204-which-eye-saw-the-target)).
+- **A program** (`program`: Psychtoolbox, PsychoPy, a VR application): it starts the run with
+  `calibration.start {"shown_by": "program"}` and draws each target where the events say. The engine
+  shows none itself: no window of an interface, no display of the source's. [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
 
-The engine times each target itself: settling, then collecting, each a fixed time, and nothing
-comes back from the window. A stimulus program can follow `calibration.status` and the target
-events. *Not built:* presenters registering, a reply when a target is on screen, targets the client
-leads, a client's display geometry, *None* (every procedure shows a target), and a target accepted
-on a stable fixation. The messages are question 1 of [15](#15-open-questions).
+**What a program follows.** Events of source `calibration` whose `data.event` is:
+
+- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the center
+  comes again last, and monocular shows each place twice), `at` (`[h, v]`, Fick degrees from the
+  point between the eyes, below), `seen_by` (`both`, `left` or `right`: draw it for those eyes only; the
+  other is still measured). The event's `time` is when the engine showed it, in the set time, and what the settle counts from.
+- `end`, once for every run, whoever shows its targets: `ended` (`done`, `failed`, `stopped` or
+  `disconnected`), `ok`, `message`, `component`, `procedure` and `models` (the IDs it fitted).
+
+The run belongs to the connection that started it: when that closes before every target is
+collected, the run stops, fits nothing and leaves the models as they were (`ended`
+`disconnected`); once every target is collected the fit goes on. Any client can stop it with
+`calibration.stop`. The program draws and learns when the run is over: it doesn't lead, say when a
+target appeared (the engine counts from its own announcement; a display adds at most a frame) or register its screen
+(the rig's `rig.screen.*` describes it, and a program with another screen sets them).
+
+*Not built:* *None* (every procedure shows a target), and a target accepted on a stable fixation.
 
 **Where a target is drawn:** a target is the Fick angles of the line of sight to it, as gaze is
 ([SPEC 9.3](SPEC.md#93-rotations)). On a flat screen square to straight ahead at distance d, it's
 where that line meets the screen: x = d·tan H, y = d·tan V / cos H (`fick_to_screen`). So a target
 toward a corner sits a little higher or lower than one straight above or below (5.7 mm at (15°, 15°)
 and 600 mm). The regressions' screen point and the gaze shown on the calibration screen use the
-same. [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
+same. The Python and MATLAB clients make it for a program that draws them (`fick_to_screen`, `OpenIris.fickToScreen`). [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
 
 ### 8.4 Component roles
 
@@ -1486,7 +1501,7 @@ lines (`GazePupil`, `calibration_regression.cpp`). [D59](../decisions/059-thin-r
 The core's regression is **the alternative to the eye model**: a profile's gaze calibration is one
 or the other, and all that is not the fit is the same code for both, the target grid's settings
 and targets, the procedures and what shows their targets
-([8.3](#83-targets-and-presenters)), the
+([8.3](#83-targets-and-who-shows-them)), the
 record ([8.7](#87-the-calibration-record)) and the point on the screen
 ([8.5](#85-the-basic-sets)). Which of a target's frames are kept is each one's own.
 [D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
@@ -2400,9 +2415,7 @@ the image (part 5).
   movement simulator) would come in, in place of the sources' own free movement. *Not built*, not
   now. The head's geometry it reads (`eye_target`, `usual_eye_places`, the screen's) is in
   `eye_places.hpp`, with no calibration in it. [D246](../decisions/246-the-simulated-subject-once.md)
-- *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
-  distance in a headset), so a program that leads with its own targets gives each eye's direction
-  too (roadmap, Next 1); a headset's targets at 1 m
+- *Not built:* a headset's targets at 1 m
   ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft),
   [D467](../decisions/467-one-distance-for-every-headset-target.md)).
 
@@ -3547,9 +3560,9 @@ such as `D12` after a rule links to the entry that explains it.
 
 Numbered as other documents cite them; a number is not reused.
 
-1. **Calibration details** ([8](#8-calibration)): the remote presenter's messages, how a
-   target is accepted (a stable fixation, not a fixed time), and how fits report quality to a
-   presenter (the error per target).
+1. **Calibration details** ([8](#8-calibration)): how a target is accepted (a stable fixation,
+   not a fixed time), and how fits report quality to a program that shows the targets (the error
+   per target). *(The presenters' messages are settled, [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md).)*
 2. **Combining an eye's views** when no joint step does it (two cameras per eye, each with a
    one-view pupil step): the calibration's job (eye model, triangulation), or an eye step reading
    its views ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each), not built)?

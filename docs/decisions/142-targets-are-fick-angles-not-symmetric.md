@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-16
 - **Who:** the PI
-- **Spec:** [PLUGINS-SPEC 8.3](../spec/PLUGINS-SPEC.md#83-targets-and-presenters)
+- **Spec:** [PLUGINS-SPEC 8.3](../spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them)
 
 A calibration target is the Fick angles of the line of sight to it, as gaze is ([SPEC 9.3](../spec/SPEC.md#93-rotations)); on a flat screen square to straight ahead at distance d it is drawn where that line meets the screen, x = d·tan H, y = d·tan V / cos H (`fick_to_screen`, `calibration.hpp`; `screen_to_fick` the way back). So a target toward a corner sits a little higher or lower than one straight above or below (5.7 mm at (15°, 15°) and 600 mm), and the corners leave the screen first. The regressions' screen point and the gaze shown on the calibration screen use the same conversion.
 

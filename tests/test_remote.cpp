@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <optional>
 #include <random>
 #include <thread>
@@ -12,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <zstd.h>
 
+#include "rig_support.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/sample_codec.hpp"
@@ -434,6 +436,100 @@ TEST_CASE("remote: clients come and go") {
   REQUIRE(server.clients() == 0);
 }
 
+namespace {
+
+/// The data of the next calibration event of a kind ("target", "end") on a connection, or null after `seconds`.
+Json next_calibration_event(Client& c, const std::string& kind, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    auto m = next_of(c, "event", end - now());
+    if (!m) break;
+    const Json& e = (*m)["params"];
+    if (e["source"] == "calibration" && e["data"].is_object() && e["data"].value("event", "") == kind) return e["data"];
+  }
+  return Json();
+}
+
+bool wait_until(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds * time_scale();
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+}  // namespace
+
+TEST_CASE("remote: a calibration a program shows stops without fitting when that program's connection closes", "[slow]") {
+  Tracker t;
+  test::use_rig_of_source(t);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.settle"}, {"value", 0.5}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.collect"}, {"value", 0.5}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 100; }, 5.0));
+  RemoteServer server(t, any_port());
+  auto active = [&] { return t.calibration_status()["active"].get<bool>(); };
+
+  Client watcher(server.port());  // another program, only listening
+  watcher.call("remote.subscribe", {{"events", true}});
+
+  SECTION("the program showing the targets goes away") {
+    {
+      Client program(server.port());
+      program.call("remote.subscribe", {{"events", true}});
+      const Json started = program.call("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "grid"},
+                                                              {"shown_by", "program"}})["result"];
+      CHECK(started["shown_by"] == "program");
+      const Json first = next_calibration_event(program, "target", 5.0);
+      REQUIRE(first.is_object());
+      CHECK(first["target"] == 0);
+      CHECK(first["at"] == Json::array({0.0, 0.0}));
+      Client other(server.port());  // another connection coming and going doesn't touch the run
+      other.call("status");
+    }
+    REQUIRE(wait_until([&] { return !active(); }, 5.0));
+    const Json result = t.calibration_status()["result"];
+    CHECK(result["ok"] == false);
+    CHECK(result["message"].get<std::string>().find("disconnected") != std::string::npos);
+    CHECK(t.models().all().empty());  // nothing was fitted
+    const Json end = next_calibration_event(watcher, "end", 5.0);
+    REQUIRE(end.is_object());
+    CHECK(end["ended"] == "disconnected");
+    CHECK(end["ok"] == false);
+  }
+
+  SECTION("a run an interface or a script started without shown_by goes on without its starter, as before") {
+    {
+      Client starter(server.port());
+      starter.call("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "grid"}});
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    CHECK(active());
+    CHECK(t.calibration_status()["shown_by"] == "interface");
+    t.commands().invoke("calibration.stop");
+  }
+
+  SECTION("another connection's end doesn't stop the run, and calibration.stop from it does") {
+    Client program(server.port());
+    program.call("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "grid"}, {"shown_by", "program"}});
+    {
+      Client other(server.port());
+      other.call("status");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(active());
+    Client operator_(server.port());
+    operator_.call("calibration.stop");  // the operator stops it from the app
+    CHECK_FALSE(active());
+    const Json end = next_calibration_event(watcher, "end", 5.0);
+    REQUIRE(end.is_object());
+    CHECK(end["ended"] == "stopped");
+  }
+  t.commands().invoke("tracking.stop");
+}
+
 #ifdef OPENIRIS_TEST_PYTHON
 TEST_CASE("remote: the Python client works end to end") {
   Tracker t;
@@ -451,6 +547,29 @@ TEST_CASE("remote: the Python client works end to end") {
 #endif
     REQUIRE(rc == 0);
   }
+}
+#endif
+
+#ifdef OPENIRIS_TEST_PYTHON
+TEST_CASE("remote: a Python program draws the targets of a calibration, follows it to the end and can stop it", "[slow]") {
+  Tracker t;
+  test::use_rig_of_source(t);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.settle"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.collect"}, {"value", 0.15}});
+  t.commands().invoke("settings.set", {{"path", "calibration.first_settle"}, {"value", 0.3}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 100; }, 5.0));
+  RemoteServer server(t, any_port());
+  const std::string cmd = std::string("\"") + OPENIRIS_TEST_PYTHON + "\" \"" + OPENIRIS_PYTHON_CLIENT_DIR +
+                          "/test_calibration.py\" " + std::to_string(server.port());
+#if defined(_WIN32)
+  const int rc = std::system(("\"" + cmd + "\"").c_str());
+#else
+  const int rc = std::system(cmd.c_str());
+#endif
+  REQUIRE(rc == 0);
+  t.commands().invoke("tracking.stop");
 }
 #endif
 

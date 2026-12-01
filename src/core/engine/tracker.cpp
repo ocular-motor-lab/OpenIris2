@@ -2143,9 +2143,10 @@ class Tracker::RunCore : public RunControl {
   double show_target(bool visible, const Target& at, TargetEyes eyes) override {
     std::shared_lock lock(t_.source_mutex_);
     if (!t_.source_) return kNaN;
-    // A display the source draws (a headset): to the eyes that see it (PLUGINS-SPEC 20.4).
+    // A display the source draws (a headset): to the eyes that see it (PLUGINS-SPEC 20.4); not when a program shows the
+    // targets (shown_by), whose display is its own: only a simulated subject, which has no display, still looks at them.
     const double distance = target_distance(*t_.settings_.snapshot());
-    t_.source_->show_target(visible, at.h, at.v, distance, eyes);
+    if (!by_program) t_.source_->show_target(visible, at.h, at.v, distance, eyes);
     SimulatedSubject* subject = t_.source_->subject();
     if (subject == nullptr) return kNaN;  // a real subject sees the target now
     if (!visible) {
@@ -2159,6 +2160,7 @@ class Tracker::RunCore : public RunControl {
     if (t_.source_) t_.source_->show_background(level);
   }
   bool target_shown() override {
+    if (by_program) return true;  // its display is the program's: the engine counts from when it announced the target
     std::shared_lock lock(t_.source_mutex_);
     return !t_.source_ || t_.source_->target_shown();
   }
@@ -2173,7 +2175,15 @@ class Tracker::RunCore : public RunControl {
     if (seconds < 0) t_.clear_run_cameras();
   }
   HeldFrame latest() override { return t_.held_frame(); }
-  void event(const std::string& text, std::uint64_t frame_number) override { t_.add_event("calibration", text, frame_number); }
+  void event(const std::string& text, std::uint64_t frame_number, Json data, double time) override {
+    Event e;
+    e.frame_number = frame_number;
+    e.source = "calibration";
+    e.message = text;
+    e.data = std::move(data);
+    e.time = time;
+    t_.add_event(std::move(e));
+  }
   void changed() override { t_.changed({"calibration"}); }
   [[nodiscard]] SettingsSnapshotPtr settings() const override { return t_.settings_.snapshot(); }
   [[nodiscard]] Models models() const override { return Models(&t_.models_); }
@@ -2237,6 +2247,7 @@ class Tracker::RunCore : public RunControl {
     return p;
   }
 
+  bool by_program = false;  // calibration.start {"shown_by": "program"}: a program shows the targets, not the source's display
   bool plays = false;  // play_file asked: the frames below, played once the run is in place
   std::int64_t first_frame = 0, last_frame = 0;
 
@@ -2270,6 +2281,11 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   }
   if (!info) throw CommandError("\"" + component + "\" has no procedure \"" + procedure + "\"");
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
+  // Who shows the targets: an interface's window (the default), or the program that starts the run, which draws each one where
+  // the events say and whose end stops the run (PLUGINS-SPEC 8.3).
+  const Json shown = options.is_object() ? options.value("shown_by", Json("interface")) : Json("interface");
+  if (!shown.is_string() || (shown != "interface" && shown != "program")) throw CommandError("shown_by is \"interface\" or \"program\"");
+  const bool by_program = shown == "program";
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_reads_cameras_.size(); ++i) {
     if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !rig_known()) {
       throw CommandError(kCamerasNotCalibrated);
@@ -2282,6 +2298,11 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   auto core = std::make_shared<RunCore>(*this, component);
   const bool tracking = st == State::Tracking;
   if (!core->on_file() && !tracking) throw CommandError("start tracking before calibrating");
+  if (by_program) {
+    if (core->on_file()) throw CommandError("a video or recording shows no targets: shown_by \"program\" is for cameras");
+    if (info->targets.empty()) throw CommandError("\"" + info->id + "\" shows no targets for a program to draw");
+    core->by_program = true;
+  }
   auto drop_cameras = [&] {
     run_cameras_every_ = -1.0;
     clear_run_cameras();
@@ -2335,6 +2356,8 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     run_.procedure = info->id;
     run_.name = info->name;
     run_.plays_file = core->plays;
+    run_.by_program = by_program;
+    run_.client = CommandRegistry::caller().client;
     run_.live = live;
     for (const auto& m : models_.all()) run_.models_before.push_back(*m);
     last_result_ = Json();
@@ -2395,14 +2418,23 @@ Json Tracker::fixations(const Json& params) { return run_command("fixations", pa
 Json Tracker::refining() { return run_command("refining", Json::object()); }
 void Tracker::finish_refining() { (void)run_command("finish", Json::object()); }
 
-void Tracker::stop_procedure() {
+void Tracker::stop_procedure() { end_procedure("stopped", "stopped"); }
+
+void Tracker::client_gone(int client) {
+  if (client != 0) end_procedure("disconnected", "the program showing the targets disconnected", client);
+}
+
+void Tracker::end_procedure(const std::string& ended, const std::string& message, int only_client) {
   bool was = false;
   std::shared_ptr<LiveRun> live;
+  std::string component, procedure;
   {
     std::lock_guard lock(procedure_mutex_);
-    was = run_.active;
+    was = run_.active && (only_client < 0 || (run_.by_program && run_.client == only_client && !run_.fitting));
     if (was) {
-      last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", "stopped"}};
+      component = run_.component;
+      procedure = run_.procedure;
+      last_result_ = {{"ok", false}, {"component", component}, {"procedure", procedure}, {"message", message}};
       last_points_ = Json();
       live = std::move(run_.live);
       run_ = ActiveRun{};
@@ -2419,13 +2451,21 @@ void Tracker::stop_procedure() {
     if (source_ && source_->subject()) source_->subject()->look_away();
     if (source_) source_->show_target(false, 0, 0, kFarAway, TargetEyes::Both);
   }
-  add_event("calibration", "stopped");
+  // The end of the run, once: a program that showed its targets learns it here (PLUGINS-SPEC 8.3).
+  Event e;
+  e.frame_number = timeline_frame();
+  e.source = "calibration";
+  e.message = ended == "stopped" ? "stopped" : "stopped: " + message;
+  e.data = {{"event", "end"}, {"ended", ended}, {"ok", false}, {"component", component}, {"procedure", procedure}, {"message", message},
+            {"models", Json::array()}};
+  add_event(std::move(e));
   changed({"calibration"});
 }
 
 Json Tracker::calibration_status() const {
   std::shared_ptr<LiveRun> live;
   Json j;
+  bool by_program = false;
   {
     std::lock_guard lock(procedure_mutex_);
     j = {{"active", run_.active}, {"result", last_result_}};
@@ -2441,6 +2481,7 @@ Json Tracker::calibration_status() const {
       }
     }
     if (!run_.active) return j;
+    by_program = run_.by_program;
     j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
@@ -2450,10 +2491,12 @@ Json Tracker::calibration_status() const {
     }
     live = run_.live;
   }
-  // A headset draws the targets itself (FrameSource::draws_targets): no screen of the app's shows them.
+  // Who shows the targets: an interface's window (the app's, the web client's), the source's display (a headset,
+  // FrameSource::draws_targets), or the program that started the run (calibration.start {"shown_by": "program"}): only the first draws
+  // a window of its own.
   {
     std::shared_lock lock(source_mutex_);
-    j["drawn_by_source"] = source_ && source_->draws_targets();
+    j["shown_by"] = by_program ? "program" : (source_ && source_->draws_targets()) ? "source" : "interface";
   }
   // How the run stands, as it says (the phase and progress are the fit's while fitting).
   if (live) {
@@ -2831,6 +2874,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   std::optional<RunRecord> kept;
   if (!r.models.empty()) kept = make_run(std::move(c.info), r, c.samples, c.images.get());
   std::shared_ptr<LiveRun> ended;
+  Json end_models = Json::array();  // the models it made (their IDs), for the end event
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
     // sees either "active" or the result. Stopped while fitting: the fit is dropped.
@@ -2849,6 +2893,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       fitted_now.models.push_back(std::move(m));
     }
     models_.add(fitted_now);
+    end_models = made;
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->id() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
@@ -2870,7 +2915,21 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     add_event("calibration", "calibrated on the file: these models hold for every frame (a recording's own step aside)",
               frame_number);
   }
-  add_event("calibration", (r.ok ? "done: " : "failed: ") + c.name + ": " + r.message, frame_number);
+  {
+    // The end of the run, once: a program that showed its targets learns it here (PLUGINS-SPEC 8.3).
+    Event e;
+    e.frame_number = frame_number;
+    e.source = "calibration";
+    e.message = (r.ok ? "done: " : "failed: ") + c.name + ": " + r.message;
+    e.data = {{"event", "end"},
+              {"ended", r.ok ? "done" : "failed"},
+              {"ok", r.ok},
+              {"component", c.calibration ? c.calibration->id() : ""},
+              {"procedure", c.procedure},
+              {"message", r.message},
+              {"models", end_models}};
+    add_event(std::move(e));
+  }
   for (auto& m : fitted) {
     Event e;
     e.frame_number = frame_number;
@@ -7096,7 +7155,10 @@ void Tracker::register_commands() {
                  "frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and "
                  "calibration.place {targets}. One target on a file takes the next frame, or with {\"window\": "
                  "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). "
-                 "Not while recording.",
+                 "{\"shown_by\": \"program\"}: the program that sends it draws the targets, no window or headset display of the "
+                 "engine's does; it follows the events of source \"calibration\" whose data.event is \"target\" (target, targets, "
+                 "at [h, v] degrees, seen_by) and \"end\" (ended, ok, message, models), and the run stops without fitting if its "
+                 "connection closes before every target is collected (PLUGINS-SPEC 8.3). Not while recording.",
                  not_recording, [this](const Json& p) {
                    start_procedure(p.at("component").get<std::string>(), p.value("procedure", std::string()), p);
                    return calibration_status();
@@ -7144,7 +7206,7 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status",
                  "The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes "
-                 "that see the target shown) and the last result.",
+                 "that see the target shown; shown_by: who shows the targets, interface, source or program) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "

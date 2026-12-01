@@ -572,8 +572,9 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
 
 The client and reader libraries convert to common other conventions, for example `to_unity()`
 (left-handed, y up), `to_opengl()` (right-handed, y up), and screen coordinates for PsychoPy and
-Psychtoolbox. *Not built:* the clients (Python, MATLAB, C) have no converters yet, and there are
-no reader libraries ([15.3](#153-data-files)).
+Psychtoolbox. *Built:* the Python and MATLAB clients convert a calibration target's Fick angles to a
+flat screen's millimeters (`fick_to_screen`, `OpenIris.fickToScreen`, [PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)).
+*Not built:* the other converters, and there are no reader libraries ([15.3](#153-data-files)).
 
 ### 9.5 Clocks
 
@@ -897,8 +898,8 @@ A short, fixed list:
 
 A source that measures something itself says so by declaring those outputs, not by a capability
 ([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
-Calibration targets driven by another program go through presenters
-([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)). [D473](../decisions/473-stimulus-channel-is-not-a-capability.md)
+Calibration targets a program shows follow the run's events
+([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)). [D473](../decisions/473-stimulus-channel-is-not-a-capability.md)
 
 ### 12.3 Rules
 
@@ -1849,8 +1850,7 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
-  computer rather than in profiles; the presenters' messages
-  (targets shown by another program).
+  computer rather than in profiles.
 - **DPI** ([DPI-SPEC 10](DPI-SPEC.md#10-open-questions)): a monocular DPI profile; drawing P4's
   search regions.
 - **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,

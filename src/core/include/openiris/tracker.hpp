@@ -422,6 +422,10 @@ class Tracker {
   void start_procedure(const std::string& component, const std::string& procedure, const Json& options = Json::object());
   /// Stops the procedure running, without fitting.
   void stop_procedure();
+  /// A connection closed (the remote server's): a procedure it started with its targets shown by the program
+  /// (`start_procedure` options {"shown_by": "program"}) stops without fitting, as the end event and the
+  /// result say; the models stay as they were. Not once every target has been collected: the fit goes on.
+  void client_gone(int client);
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
   /// (gray, base64) with where it sits on the sensor, the views, and what the calibration says to draw
   /// and where to start placing.
@@ -645,6 +649,10 @@ class Tracker {
   void clear_run_cameras();
   /// When `live`'s run has collected: its fit, its file, the end of the run (any thread but the live one).
   void finish_if_collected(const std::shared_ptr<LiveRun>& live);
+  /// The run ends without fitting (stop_procedure, client_gone): `ended` says how ("stopped", "disconnected"), `message` is the
+  /// result's. Does nothing when no run is active. With `only_client` >= 0, only a run that connection started with its targets
+  /// shown by the program, and not one already fitting.
+  void end_procedure(const std::string& ended, const std::string& message, int only_client = -1);
   /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
   /// fitting, until the result is stored.
   struct CollectedRun {
@@ -802,6 +810,8 @@ class Tracker {
     std::string component, procedure, name;
     bool fitting = false;  // collected: the calibration is fitting; still active until the result is stored
     bool plays_file = false;  // it plays a stretch of the file, or all of it
+    bool by_program = false;  // a program shows its targets (calibration.start {"shown_by": "program"})
+    int client = 0;           // the connection that started it (Caller::client), 0 in this process
     std::shared_ptr<LiveRun> live;
     std::vector<Model> models_before;  // in effect when it started: the run records them
   };

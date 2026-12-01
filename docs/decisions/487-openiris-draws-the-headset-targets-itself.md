@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-20
 - **Who:** the PI
-- **Spec:** [VARJO-SPEC 11](../spec/VARJO-SPEC.md#11-targets-in-the-headset-draft), [VARJO-SPEC 11.1](../spec/VARJO-SPEC.md#111-decisions), [PLUGINS-SPEC 20.4](../spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target), [PLUGINS-SPEC 8.3](../spec/PLUGINS-SPEC.md#83-targets-and-presenters)
+- **Spec:** [VARJO-SPEC 11](../spec/VARJO-SPEC.md#11-targets-in-the-headset-draft), [VARJO-SPEC 11.1](../spec/VARJO-SPEC.md#111-decisions), [PLUGINS-SPEC 20.4](../spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target), [PLUGINS-SPEC 8.3](../spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them)
 - **Was cited as:** VARJO-SPEC 11.1 decision 1; VARJO-SPEC 11.1 decision 2 (before the log)
 
 **Decision 1 of 11.1: OpenIris draws the targets itself** (option (b) of VARJO-SPEC 11), replacing decision 1 of 11 ([D466](466-vr-application-draws-the-headset-targets.md)): in the `varjo` plugin, with nothing added to the experiment. *Run* in Calibrate works as on a desktop. The presenter path (a) stays possible later. The same day as the first run on an XR-4 ([D486](486-first-xr4-run-of-the-varjo-plugin.md)); built in commit dffbc26 (2026-11-22). The open check of (b), that a second application can draw over the first (Varjo's compositor combines several applications' layers by priority), is still open: see below.

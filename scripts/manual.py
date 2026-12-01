@@ -6,7 +6,8 @@
     python3 scripts/manual.py check                the pages against the code: the reference is
                                                    current, the names in the text exist, the page
                                                    rules hold, the links lead somewhere
-    python3 scripts/manual.py examples [PAGE ...]  run the examples of the pages (all by default)
+    python3 scripts/manual.py examples [PAGE ...]  run the examples of the pages (all by default); a MATLAB
+                                                   example runs where MATLAB is installed, else it is reported
     python3 scripts/manual.py media [NAME ...]     make the media from their recipes; --stale lists
                                                    what the code has moved on from, --check the rules
 
@@ -20,6 +21,7 @@ Standard library only. Exit status 1 when something fails.
 import argparse
 import ast
 import difflib
+import glob
 import importlib.util
 import json
 import os
@@ -47,6 +49,18 @@ from openiris2 import OpenIris  # noqa: E402  (the Python client, standard libra
 # ---------------------------------------------------------------------------------------------
 # An engine of our own
 # ---------------------------------------------------------------------------------------------
+
+def find_matlab():
+    """The MATLAB program, or None: the one the environment variable MATLAB names, on the PATH, or where MATLAB installs itself
+    (the newest version there)."""
+    for candidate in (os.environ.get("MATLAB"), shutil.which("matlab")):
+        if candidate and pathlib.Path(candidate).exists():
+            return candidate
+    patterns = ["/Applications/MATLAB_R*.app/bin/matlab", "/usr/local/MATLAB/R*/bin/matlab",
+                "C:/Program Files/MATLAB/R*/bin/matlab.exe"]
+    found = sorted(path for pattern in patterns for path in glob.glob(pattern))
+    return found[-1] if found else None
+
 
 def free_port():
     with socket.socket() as s:
@@ -422,6 +436,16 @@ def run_block(engine, block, scratch):
         if built.returncode:
             return False, "", "does not compile:\n" + built.stderr
         command = [str(exe)]
+    elif block.language == "matlab":
+        matlab = find_matlab()
+        if not matlab:
+            return None, "", "not run: MATLAB is not installed here"
+        file = scratch / f"example_{block.line}.m"
+        file.write_text(source, encoding="utf-8")
+        client = ROOT / "clients" / "matlab"
+        # The client on the path; where Psychtoolbox is not installed, its stand-ins too (they draw nothing).
+        setup = f"addpath('{client}'); if isempty(which('Screen')), addpath('{client / 'test' / 'fake_psychtoolbox'}'); end; "
+        command = [matlab, "-batch", setup + f"run('{file}')"]
     else:
         return None, "", f"not run: no way to run {block.language} here"
     try:
@@ -468,7 +492,7 @@ def examples(serve, selected):
                     failed += 1
                     print(f"{where}: FAILED {message}")
     print(f"{ran} examples ran, {failed} failed, {skipped} could not run here, {unrun} shown and not run "
-          "(MATLAB and the like: a lab runs those by hand)")
+          "(not marked `run` in the page)")
     return failed
 
 

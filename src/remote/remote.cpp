@@ -402,6 +402,7 @@ class RemoteServer::Impl {
 
   void remove(const std::shared_ptr<Session>& s) {
     end_edits(*s);
+    tracker_.client_gone(s->id);  // a calibration whose targets this program was showing stops, fitting nothing
     s->close();
     sessions_.erase(s);
     client_count_.store(sessions_.size());

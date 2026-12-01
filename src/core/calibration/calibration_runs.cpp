@@ -166,15 +166,24 @@ class TargetsRun : public CalibrationRun {
     const Target at = targets_[static_cast<std::size_t>(show)];
     const TargetEyes eyes = eyes_[static_cast<std::size_t>(show)];  // a headset draws it for those only
     const double since = core_.show_target(true, at, eyes);
+    double started = t;  // the moment the settle counts from
     if (std::isfinite(since)) {
       // A simulated subject sees it from the source's newest frame, ahead of this sample: the settle
       // counts from there, not from the samples still on their way.
+      started = std::max(started, since);
       std::lock_guard lock(mutex_);
       if (target_ == show && !collecting_) phase_start_ = std::max(phase_start_, since);
     }
     char buf[96];
     std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg%s", show + 1, at.h, at.v, eye_said(eyes));
-    core_.event(buf, f.sample->info.frame_number);
+    // What a program that shows the targets reads (PLUGINS-SPEC 8.3): as calibration.status says it, with the moment the settle counts from.
+    core_.event(buf, f.sample->info.frame_number,
+                {{"event", "target"},
+                 {"target", show},
+                 {"targets", static_cast<int>(targets_.size())},
+                 {"at", {at.h, at.v}},
+                 {"seen_by", to_string(eyes)}},
+                started);
     core_.changed();
   }
 

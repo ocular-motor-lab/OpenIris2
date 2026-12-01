@@ -213,7 +213,7 @@ class FrameSource : public Component {
   /// asked as it changes while a run shows its targets. A source that draws a display (a headset) shows it; the others ignore it.
   virtual void show_background(double level) {}
   /// Whether show_target puts the targets where the subject sees them (a headset's displays): then no
-  /// screen of the app's shows them (calibration.status: drawn_by_source), and its window stays free
+  /// screen of the app's shows them (calibration.status: shown_by "source"), and its window stays free
   /// to watch the procedure.
   [[nodiscard]] virtual bool draws_targets() const { return false; }
   /// Whether the target show_target last asked for is where the subject sees it yet: a headset's

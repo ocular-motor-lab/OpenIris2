@@ -9607,8 +9607,8 @@ class App {
   /// there, then holds while samples are collected. Esc stops.
   void draw_target_window() {
     const oi::Json st = calibration_status();
-    // A headset draws them itself: this screen stays free to watch the procedure (Calibrate).
-    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at") || st.value("drawn_by_source", false)) {
+    // A headset draws them itself, or the program that started the run (shown_by): this screen stays free to watch the procedure (Calibrate).
+    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at") || st.value("shown_by", "interface") != "interface") {
       target_shown_ = -1;
       return;
     }

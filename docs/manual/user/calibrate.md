@@ -12,6 +12,10 @@ running the session: you start the calibration, the participant looks at targets
 - Targets appear full screen on a display of their own if the computer has a second one (the setting
   `rig.screen.monitor`; 0 picks a display other than the app's, else the first). On one display, the target window
   covers the app. *Settings, System* has *Identify displays* if you are not sure which is which.
+- If the participant looks at your own program's screen (Psychtoolbox, PsychoPy, a VR application), that program draws the
+  targets and starts the run itself, and the app shows no target window for it:
+  [A calibration your program draws](script-the-engine.md#a-calibration-your-program-draws). The setup is the rig's screen,
+  `rig.screen.distance` and `rig.screen.width`, set to the program's display.
 - The participant sits where they will sit in the experiment, with the head still.
 
 ![The Calibrate tab: the procedures on the left, the gaze and the eyes on the right](../media/app-calibrate.png)

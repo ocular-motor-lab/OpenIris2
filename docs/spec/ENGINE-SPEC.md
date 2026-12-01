@@ -1,8 +1,8 @@
 # OpenIris 2: the engine and its interfaces
 
 **Status:** items marked **[open]** still need a decision ([13](#13-open-questions)). Built: steps 1
-to 8 of [9](#9-steps), which gives the order (the latency test's command left for later); steps 9 to
-11 (downloads, presenters, WebSocket) aren't. Reviewed against the code on 2026-11-15: where the
+to 8 and 10 of [9](#9-steps), which gives the order (the latency test's command left for later); steps 9 and
+11 (downloads, WebSocket) aren't. Reviewed against the code on 2026-11-15: where the
 code differs, the section says so (*as built*, *not built*).
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -412,31 +412,28 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
 
 ### 5.11 Calibration targets: three places
 
-Targets need a screen the subject faces. They go through a **presenter**
-([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)), which can be in three places ([D41](../decisions/041-calibration-targets-are-shown-in-one.md)):
+The engine leads a calibration ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)): it picks the targets, their
+order and their timing, and says what it shows. The targets need a screen the subject faces, and three can show them, told apart by
+`shown_by` in `calibration.status` ([D41](../decisions/041-calibration-targets-are-shown-in-one.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)):
 
 | Targets shown by | Where | Typical use |
 |---|---|---|
-| **The tracking computer** | Full screen on the computer the engine runs on, by the interface running there (the app with its own engine), as today | One computer, or the subject in front of the tracking computer |
-| **A remote interface** | Full screen on the computer of an OpenIris interface connected remotely: the app on another computer shows them in its own window | The subject's screen is on another computer that runs the OpenIris app |
-| **A separate program** | A stimulus program (PsychoPy, Psychtoolbox, a VR application) shows them and talks to the calibration over the remote API, following OpenIris's targets or leading with its own | Experiments that calibrate inside their own display |
+| **An interface** (`interface`, the default) | Full screen in a window of the app on the screen `rig.screen.monitor` names, of the computer the app runs on (the engine's own, or another that connects), or in the web client's window | One computer, or the subject in front of the app |
+| **The source's display** (`source`) | A headset draws them itself | A Varjo headset |
+| **A program** (`program`) | A stimulus program (PsychoPy, Psychtoolbox, a VR application) starts the run with `calibration.start {"shown_by": "program"}` and draws each target the events say | Experiments that calibrate inside their own display |
 
-- **Presenters say they're there.** An interface that can show targets, and a program that will,
-  registers as a presenter when it connects, with its screens (size in pixels and millimeters):
-  that's what the Calibrate tab's *Targets are shown on* lists, and where the viewing model (not built) gets
-  the screen's geometry. A procedure is started with the presenter it uses; while it runs, only
-  that presenter's keys (Esc) stop it. [D445](../decisions/445-presenters-register-and-report-in-engine-time.md)
-- **Timing is in engine time.** A presenter on another computer says when each target appeared on
-  its screen in the engine's time, through its clock offset ([7.2](#72-the-clock)), so the samples
-  collected for a target are the right ones. Its round trip (well under a millisecond on a local
-  network) is small next to the settling time (hundreds of milliseconds).
-- The exact messages are still open in
-  [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions) (question 1).
-- **As built:** none of the three is a presenter yet (step 10). The app shows the
-  targets full screen in its own window, on the screen `calibration.display.monitor` names, with
-  its own engine or connected to one elsewhere; the engine times each target itself, and nothing
-  comes back from the window. A stimulus program can follow `calibration.status` and the events
-  ("calibration target k at (h, v) deg"), but can't lead or report when a target appeared.
+- **The program follows, the engine leads.** It learns each target from an event of source `calibration` whose `data.event` is `target`
+  (`target`, `targets`, `at` in Fick degrees, `seen_by`, and the moment the engine showed it as the event's `time`) and the
+  end of the run from one whose `data.event` is `end` (`ended`, `ok`, `message`, `models`). It draws where `at` says, for the eyes
+  `seen_by` names, until the next target comes. It registers nothing, leads nothing and says nothing back: the engine counts a target's
+  settling and collecting from when it announces it, and a display adds at most a frame.
+- **The run belongs to the connection that started it.** When that connection closes before every target is collected, the engine stops
+  the run, fits nothing and leaves the models as they were (`ended` `disconnected`); once every target is collected the fit goes on. Any
+  client can stop it with `calibration.stop`.
+- **No window of the engine's at the same time.** For a run a program shows, the app and the web client draw no target window (they show the
+  progress and the result), and a source that draws targets draws none; a simulated subject still looks at them.
+- **As built:** all three. The app shows its window on the screen `rig.screen.monitor` names, also when it is connected to an engine
+  elsewhere; `shown_by` `program` is for cameras, not for a file or a procedure with no targets.
 - The latency test's own window (milestone 2) is the same kind of thing: a screen the camera faces.
 
 ### 5.12 The protocol at a glance
@@ -458,7 +455,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | built |
 | History | `traces.recent` (the panels' columns), `events.recent` | built |
 | Latency test | `latency.simulate`, `latency.status` | later |
-| Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | step 10, not built |
+| Calibration targets | `calibration.start` with `shown_by`, the `calibration` events' `data.event` `target` and `end` ([5.11](#511-calibration-targets-three-places)) | built |
 | Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | step 9, not built |
 | Playback, reprocessing | `playback.*`, `processing.run` ([SPEC 16](SPEC.md#16-offline-processing)) | local only: not listed, refused remotely |
 | Everything else | the commands of [remote.md](../remote.md) | exist |
@@ -749,7 +746,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. **Built.** | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. **Built** (see [6.3](#63-remote-json-rpc)): dropped files are refused with a notice, the Log window shows the engine's log (`log.recent`) without *Open log folder*, the last profile isn't loaded into an engine connected to. | Runs locally or remotely |
 | 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. *Not built.* | Remote recordings listed |
-| 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. *Not built:* the app shows targets in its own window, also when it's connected to an engine elsewhere, and a stimulus program can follow `calibration.status` and the target events. | Targets on a remote interface's screen |
+| 10 | **Targets shown by a program.** `calibration.start` with `shown_by` `program`, the target and end events, the run stopping when its program goes away ([D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)). **Built** (#4). The app and the web client show targets in their own windows, as before. | A Psychtoolbox script draws a calibration's targets |
 | 11 | **Later:** WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). *Not built.* | |
 
 Steps 1, 2 and 9 don't depend on the rest; 9 helps experiment scripts at once. After step 5
@@ -781,12 +778,12 @@ What the other specifications say that follows from this one:
 | [SPEC 14.2](SPEC.md#142-protocols) | The notifications for state changes, settings changes and errors have the forms `changed`, `settings`, `status` ([5](#5-the-interface-protocol)). |
 | [SPEC 7](SPEC.md#7-architecture) | The core is a library object, and an engine object owns the tracker and its channels ([7.1](#71-the-engine-object)). |
 | [UI-SPEC 7](UI-SPEC.md#7-always-visible) | Definitions come from the engine; local-only actions are hidden when remote ([7.3](#73-files-and-paths)). |
-| [UI-SPEC 12](UI-SPEC.md#12-calibrate) | The targets are shown on the screens of the presenters ([5.11](#511-calibration-targets-three-places)). |
-| [PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters) | The three places of [5.11](#511-calibration-targets-three-places), and none. |
+| [UI-SPEC 12](UI-SPEC.md#12-calibrate) | A program can show the targets itself ([5.11](#511-calibration-targets-three-places)). |
+| [PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them) | The three places of [5.11](#511-calibration-targets-three-places). |
 
 ## 12. Decisions
 
-The decisions of this section are in the log: [D352](../decisions/352-the-tracker-is-an-engine-library.md), [D439](../decisions/439-interface-choices-stay-in-profiles.md), [D441](../decisions/441-remote-images-stay-at-15-a-second.md), [D450](../decisions/450-recordings-can-be-downloaded-in-pieces.md), [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D436](../decisions/436-engine-runs-in-the-app-process.md), [D452](../decisions/452-no-token-on-the-remote-api.md), [D41](../decisions/041-calibration-targets-are-shown-in-one.md), [D437](../decisions/437-state-is-mirrored-and-refreshed-on-changes.md), [D438](../decisions/438-a-connection-says-it-is-an-interface.md), [D440](../decisions/440-engine-resets-settings-interfaces-declare-ui.md), [D443](../decisions/443-remote-samples-for-display-come-in-full.md), [D442](../decisions/442-the-live-path-keeps-the-samples-frames.md), [D447](../decisions/447-an-engine-object-owns-the-tracker.md), [D448](../decisions/448-every-time-in-the-protocol-is-the-engines.md), [D449](../decisions/449-paths-belong-to-the-engines-computer.md), [D451](../decisions/451-connecting-to-an-engine-loads-no-profile.md), [D446](../decisions/446-the-client-is-a-library-of-its-own.md), [D435](../decisions/435-the-work-goes-in-steps-in-order.md), [D445](../decisions/445-presenters-register-and-report-in-engine-time.md), [D434](../decisions/434-playback-and-reprocessing-run-locally-only.md)
+The decisions of this section are in the log: [D352](../decisions/352-the-tracker-is-an-engine-library.md), [D439](../decisions/439-interface-choices-stay-in-profiles.md), [D441](../decisions/441-remote-images-stay-at-15-a-second.md), [D450](../decisions/450-recordings-can-be-downloaded-in-pieces.md), [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D436](../decisions/436-engine-runs-in-the-app-process.md), [D452](../decisions/452-no-token-on-the-remote-api.md), [D41](../decisions/041-calibration-targets-are-shown-in-one.md), [D437](../decisions/437-state-is-mirrored-and-refreshed-on-changes.md), [D438](../decisions/438-a-connection-says-it-is-an-interface.md), [D440](../decisions/440-engine-resets-settings-interfaces-declare-ui.md), [D443](../decisions/443-remote-samples-for-display-come-in-full.md), [D442](../decisions/442-the-live-path-keeps-the-samples-frames.md), [D447](../decisions/447-an-engine-object-owns-the-tracker.md), [D448](../decisions/448-every-time-in-the-protocol-is-the-engines.md), [D449](../decisions/449-paths-belong-to-the-engines-computer.md), [D451](../decisions/451-connecting-to-an-engine-loads-no-profile.md), [D446](../decisions/446-the-client-is-a-library-of-its-own.md), [D435](../decisions/435-the-work-goes-in-steps-in-order.md), [D445](../decisions/445-presenters-register-and-report-in-engine-time.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md), [D434](../decisions/434-playback-and-reprocessing-run-locally-only.md)
 
 ## 13. Open questions
 
@@ -795,7 +792,4 @@ The decisions of this section are in the log: [D352](../decisions/352-the-tracke
    the eyes their own way?
 2. *(Settled, the number is kept: the remote-only interface is the web client,
    [D551](../decisions/551-the-remote-only-interface-is-the-web-client.md).)*
-3. **The presenters' messages:** how a presenter registers its screens, how the engine asks it to
-   show a target, how it reports the time a target appeared, and how a separate program leads
-   ([5.11](#511-calibration-targets-three-places); [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions),
-   question 1).
+3. *(Settled, the number is kept: a program that shows the targets follows the run the engine leads, [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md).)*

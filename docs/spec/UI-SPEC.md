@@ -1335,7 +1335,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. Targets are
-  Fick angles ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)), so the screen
+  Fick angles ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)), so the screen
   reaches less far up and down toward its sides: the reach given is across its middle, a target is
   off the screen when its own point is, *Fit to the screen* offers the largest grid whose every
   target shows, and the outline's top and bottom curve in toward the corners. A target
@@ -1352,14 +1352,13 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   display: an error and a reminder to connect one if none is, and an API to list the displays, their
   resolutions, and flash their numbers). The display choice is also in Settings · System (*Display
   for the targets*). A
-  stimulus program can show them itself, from `calibration.status` and the events. The screens
-  offered are those of every presenter connected: the tracking computer's (the app running
-  there), an interface's on another computer (the app shows them in its own window), or a separate
-  program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). *Not
-  built:* presenters; the screens offered are the app's own computer's, and an app connected to
+  stimulus program can show them itself: it starts the run with `shown_by` `program` and draws what the
+  events say, and the app then draws no target window for that run, only the progress and the result
+  ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). *Not built:* a remote
+  display; the screens offered are the app's own computer's, and an app connected to
   an engine elsewhere draws the targets on its own screen.
   [D41](../decisions/041-calibration-targets-are-shown-in-one.md),
-  [D421](../decisions/421-rig-and-eyes-details.md)
+  [D421](../decisions/421-rig-and-eyes-details.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
   **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
