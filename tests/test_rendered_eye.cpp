@@ -1200,15 +1200,18 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         REQUIRE(eye_show_through_cornea(me, facing, plane, x0, y0));
         REQUIRE(eye_show_through_cornea(me, facing, plane + rho * across, x1, y1));
         const double expected = std::hypot(x1 - x0, y1 - y0);
+        // The ring is an output of its own (oi/torsion/rings), given on the frames where the torsion is measured.
+        const auto rings = s->read<out::TorsionRings>(view);
+        REQUIRE(rings.good());
         double cx = 0, cy = 0;
-        const int n = m->outer.count;
+        const int n = rings->outer.count;
         for (int i = 0; i < n; ++i) {
-          cx += m->outer.points[static_cast<std::size_t>(i)].x / n;
-          cy += m->outer.points[static_cast<std::size_t>(i)].y / n;
+          cx += rings->outer.points[static_cast<std::size_t>(i)].x / n;
+          cy += rings->outer.points[static_cast<std::size_t>(i)].y / n;
         }
         double longest = 0;
         for (int i = 0; i < n; ++i) {
-          const auto& q = m->outer.points[static_cast<std::size_t>(i)];
+          const auto& q = rings->outer.points[static_cast<std::size_t>(i)];
           longest = std::max(longest, std::hypot(q.x - cx, q.y - cy));
         }
         INFO(to_string(eye) << " eye: the ring's outer edge " << longest << " px, the model's " << expected << " px");

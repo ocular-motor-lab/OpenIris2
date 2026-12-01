@@ -187,8 +187,8 @@ std::map<std::string, std::string> unwitnessed() {
     u[std::string(f) + ".x"] = pixels;
     u[std::string(f) + ".y"] = pixels;
   }
-  for (const char* f : {"oi/pupil/contour|contour|origin", "oi/eyelids/outline|outline|points", "oi/torsion/angle|inner|points",
-                        "oi/torsion/angle|outer|points", "oi/torsion/angle|wedges|points", "mediapipe/face/detection|outline|points",
+  for (const char* f : {"oi/pupil/contour|contour|origin", "oi/eyelids/outline|outline|points", "oi/torsion/rings|inner|points",
+                        "oi/torsion/rings|outer|points", "oi/torsion/rings|wedges|points", "mediapipe/face/detection|outline|points",
                         "mediapipe/face/landmarks|points|points"}) {
     u[std::string(f) + ".x"] = pixels;
     u[std::string(f) + ".y"] = pixels;

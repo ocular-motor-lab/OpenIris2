@@ -49,7 +49,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) *(stable)* |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
-| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
+| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates): its one field *(stable)* |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |
 | [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(draft)* |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
@@ -59,6 +59,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm from the screen's center, x right, y up *(stable)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Conjugate angles | h, v, t (Fick, deg), listing_torsion (deg): both eyes' half-way rotation, in the head; quality: the lowest of the eyes' *(stable)* |
+| [`oi/torsion/rings`](oi/torsion/rings.json) | Torsion's iris rings | inner, outer (polygons: the ring of iris `oi.torsion.iris` read), wedges (polygon) and wedge_size (vector): the 12 wedges the torsion was fitted from and their weights; this one method's, apart from the angle, D548 *(draft)* |
 | [`oi/torsion/iris_pattern`](oi/torsion/iris_pattern.json) | Iris pattern | an image (one frame, never in the sample): the iris unwrapped around the pupil, as torsion compares it; what a torsion reference is made of *(draft)* |
 | [`oi/eye/model`](oi/eye/model.json) | Eye model (model) | the eye in 3D, per eye: where it is in the head, its shape, how far the line of sight is from the pupil's axis, and the camera that sees it *(draft)* |
 | [`oi/head/model`](oi/head/model.json) | Head model (model) | where this subject's eyes are in the head, as a calibration found them, and where the head was then *(draft)* |
@@ -117,7 +118,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 
 | ID | Name | Produced by |
 |---|---|---|
-| [`oi/image/eye`](oi/image/eye.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
+| [`oi/image/eye`](oi/image/eye.json) | Eye image | a camera that sees an eye; or the core, from eye regions. One eye's luminance image, its depth what its source gives (8 bits from every source today, which is said and not promised, D548) *(stable)* |
 | [`oi/image/face`](oi/image/face.json) | Whole frame (face) | a camera that sees the face |
 | [`oi/image/scene`](oi/image/scene.json), [`oi/image/retina`](oi/image/retina.json) | Whole frame | a camera that sees the scene, the retina |
 | [`oi/image/color`](oi/image/color.json) | Color | a camera that gives color (video files, webcams), kept when a step reads it |

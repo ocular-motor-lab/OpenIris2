@@ -109,6 +109,10 @@ const OutputDef& register_output(OutputDef def);
 nlohmann::json output_def_json(const OutputDef& def);
 OutputDef output_def_from_json(const nlohmann::json& j);
 
+/// What an output's definition promises (docs/interfaces.md): stable when its file's `status` is; a draft, a proposed one and
+/// a definition that carries no file are changing.
+[[nodiscard]] Mark mark_of(const OutputDef& def);
+
 /// A type generated from a definition file (oi::out::PupilCenter…).
 template <class T>
 concept OutputType = requires {
@@ -350,8 +354,8 @@ struct ComponentDeclaration {
   std::string step;       ///< Its step's ID, "oi.glints.blob-2" (in the catalog, the component's own: "oi.glints.blob")
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
-  /// What its contract promises (docs/interfaces.md): its ID, what it reads, gives and signals, and
-  /// its settings. Set with Declarations::mark.
+  /// What its contract promises (docs/interfaces.md, D546): stable is its ID, kind and family, each stable output it
+  /// gives, and that it will never require an input it does not require now. Set with Declarations::mark.
   Mark mark = Mark::Changing;
   std::string name;       ///< Display name: "Pupil (centroid)"
   /// What it gives, in at most 60 characters, for lists (UI-SPEC 13.4): "Head pose typed in, for a
@@ -526,9 +530,10 @@ class Declarations {
     declaration_.ahead_reprocessing_setting = std::move(path);
   }
 
-  /// Promises this step's contract (docs/interfaces.md): marks the component and every setting
-  /// under prefix(). Settings it declares elsewhere (shared with other steps) are marked by their
-  /// own prefix, with Settings::mark.
+  /// Promises this step's contract (docs/interfaces.md, D546): its ID, kind and family, each stable output it gives,
+  /// and that it will never require an input it does not require now; so it may require only stable outputs, and one
+  /// that requires another is refused when it registers (promise_problems). Its settings are not in it: each is
+  /// promised by its own address, with Settings::mark.
   void mark(Mark mark);
 
   [[nodiscard]] const ComponentDeclaration& declaration() const { return declaration_; }

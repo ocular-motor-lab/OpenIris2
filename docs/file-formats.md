@@ -124,6 +124,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` (light 2 with the lights known) | `left_glints_2_position_x` |
+| `oi/torsion/angle`, `angle` (the raw torsion; the field is named like its ID's last part, so it is left out) | `left_torsion_angle` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
 | `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |

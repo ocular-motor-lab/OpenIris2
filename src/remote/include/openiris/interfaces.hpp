@@ -10,7 +10,9 @@
 //
 // docs/interfaces/promised.txt holds the facts of the stable items. tests/test_interfaces.cpp
 // compares it with the engine: a fact that is gone is a break (#80), a stable fact the file doesn't
-// have yet is new and must be recorded (OI_UPDATE_GOLDEN=1, which only adds).
+// have yet is new and must be recorded (OI_UPDATE_GOLDEN=1, which only adds). One fact is read the
+// other way (D546): an input a stable component requires. The engine may come to have fewer of those
+// than the file, never more.
 //
 // The full inventory, every item with its mark, is printed on demand by `openiris2-serve --interfaces`.
 #pragma once
@@ -45,9 +47,11 @@ std::vector<InterfaceItem> command_items(const nlohmann::json& commands);
 /// An entry may name its plugin in `source`.
 std::vector<InterfaceItem> setting_items(const nlohmann::json& settings);
 
-/// Items from what components.describe gives: its ID, kind, what it reads and what it produces; its `mark`, and `plugin` as the source.
-/// Its settings are items of their own (setting_items).
-std::vector<InterfaceItem> component_items(const nlohmann::json& components);
+/// Items from what components.describe gives, and the output definitions (outputs.describe's) that say which outputs are stable.
+/// A component's facts (D546): its ID, kind and family, `provides` for each stable output it gives and `requires` for each input
+/// it requires. What it reads when it is there, and what it gives that is still changing, are not facts. Its `mark`, and `plugin`
+/// as the source. Its settings are items of their own (setting_items).
+std::vector<InterfaceItem> component_items(const nlohmann::json& components, const nlohmann::json& definitions);
 
 /// Items from what outputs.describe gives: the definition files as written. The mark is the file's `status`: stable is stable,
 /// draft and proposed are changing. Its facts are its ID, kind and scope, and each field's place, type, units, values and size.
@@ -66,15 +70,18 @@ std::string promised_facts(const std::vector<InterfaceItem>& items);
 /// The full inventory as Markdown: the counts per surface and per area, then every item with its mark.
 std::string inventory_text(const std::vector<InterfaceItem>& items);
 
-/// Recorded facts against the engine's. `broken`: promised and gone. `added`: stable now, not recorded.
+/// Recorded facts against the engine's. `broken`: promised and gone. `added`: stable now, not recorded. `new_needs`: an input
+/// that a component already recorded has come to require (`component  <ID>  requires  <output>`), which it promised never to
+/// do (D546); a need recorded and gone is no break, and one of a component not recorded yet is `added` with it.
 struct FactsDiff {
   std::vector<std::string> broken;
   std::vector<std::string> added;
-  [[nodiscard]] bool same() const { return broken.empty() && added.empty(); }
+  std::vector<std::string> new_needs;
+  [[nodiscard]] bool same() const { return broken.empty() && added.empty() && new_needs.empty(); }
 };
 FactsDiff compare_facts(const std::string& recorded, const std::string& current);
 
-/// Both, sorted: recording only adds (what the update run writes).
+/// What was recorded and what is `added`, sorted: recording only adds (what the update run writes), and never a new need.
 std::string merge_facts(const std::string& recorded, const std::string& current);
 
 }  // namespace oi

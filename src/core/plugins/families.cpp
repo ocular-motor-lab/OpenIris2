@@ -270,6 +270,17 @@ std::vector<std::string> settings_problems(const std::string& id, const std::str
   return problems;
 }
 
+std::vector<std::string> promise_problems(const std::string& id, const ComponentDeclaration& declared) {
+  std::vector<std::string> problems;
+  if (declared.mark != Mark::Stable) return problems;
+  for (const auto& in : declared.inputs) {
+    if (!in.required || in.def == nullptr || mark_of(*in.def) == Mark::Stable) continue;
+    problems.push_back(id + " is marked stable and requires " + in.def->id +
+                       ", which is not stable: a stable component requires only stable outputs (docs/interfaces.md)");
+  }
+  return problems;
+}
+
 std::string register_component(const char* kind, const char* area, const std::string& plugin, const std::string& family,
                                const std::string& method, const std::function<void(Declarations&)>& declare) {
   const std::string id = component_id(plugin, family, method);
@@ -291,6 +302,8 @@ std::string register_component(const char* kind, const char* area, const std::st
     if (const auto problems = settings_problems(id, address, scratch.descriptors()); !problems.empty()) {
       throw NameRefused(what + ": " + problems.front());
     }
+    // What its mark promises: a stable component requires only stable outputs.
+    if (const auto problems = promise_problems(id, d.declaration()); !problems.empty()) throw NameRefused(what + ": " + problems.front());
   }
   std::lock_guard lock(names_mutex());
   if (const auto it = claims().find(id); it != claims().end()) {

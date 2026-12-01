@@ -449,7 +449,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/image/eye`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/ellipse`: the pupil's edge, where the iris's tissue starts (its longest axis; without it, no torsion) · `oi/eye/model`, `oi/head/model` and the rig: the iris read on the eye, its distortion by the eye's rotation and the camera undone (without them, no torsion), placed where the globe is now (the head and the slip, if there: `oi/head/position`, `oi/head/orientation`, `oi/head/slip`) · `oi/torsion/reference`: the iris pattern at zero torsion |
-| **Produces** | `oi/torsion/angle`: torsion relative to the reference, clockwise as displayed · `oi/torsion/iris_pattern`: this frame's iris pattern, as compared (an image: what a reference is made of) |
+| **Produces** | `oi/torsion/angle`: torsion relative to the reference, clockwise as displayed · `oi/torsion/rings`: the ring of iris it read and the wedges the torsion was fitted from, with their weights, on the frames where the torsion is measured · `oi/torsion/iris_pattern`: this frame's iris pattern, as compared (an image: what a reference is made of) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|

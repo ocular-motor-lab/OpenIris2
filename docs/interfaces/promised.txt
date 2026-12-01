@@ -1,6 +1,8 @@
 # What the engine promises, one fact per line: the facts of the items marked stable (docs/interfaces.md).
 # Checked by tests/test_interfaces.cpp: a line the engine no longer has is a break (#80); a stable fact
 # not listed here is new. OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*" adds lines, never removes one.
+# A `component  <ID>  requires  <output>` line is read the other way (D546): the engine may come to have fewer of those
+# than are here, never more, and the update adds none to a component already listed.
 command  calibration.load
 command  calibration.load  state  calibrating
 command  calibration.load  state  error
@@ -208,6 +210,23 @@ command  version  state  recording
 command  version  state  starting
 command  version  state  stopping
 command  version  state  tracking
+component  oi.glints.blob
+component  oi.glints.blob  family  glints
+component  oi.glints.blob  kind  eye_stage
+component  oi.glints.blob  provides  oi/glints
+component  oi.glints.blob  requires  oi/image/eye
+component  oi.pupil.centroid
+component  oi.pupil.centroid  family  pupil
+component  oi.pupil.centroid  kind  eye_stage
+component  oi.pupil.centroid  provides  oi/pupil/center
+component  oi.pupil.centroid  provides  oi/pupil/size
+component  oi.pupil.centroid  requires  oi/image/eye
+component  oi.torsion.iris
+component  oi.torsion.iris  family  torsion
+component  oi.torsion.iris  kind  eye_stage
+component  oi.torsion.iris  provides  oi/torsion/angle
+component  oi.torsion.iris  requires  oi/image/eye
+component  oi.torsion.iris  requires  oi/pupil/center
 format  recording
 format  recording  version_file  _samples.json
 format  recording  version_key  openiris2_recording
@@ -327,6 +346,8 @@ output  oi/glints  field  glints.size  number  px²
 output  oi/glints  field  glints.size  signs  none
 output  oi/glints  kind  measure
 output  oi/glints  scope  view
+output  oi/image/eye
+output  oi/image/eye  kind  image
 output  oi/iris/center
 output  oi/iris/center  field  center  point  px
 output  oi/iris/center  field  center  signs  x  + right
@@ -344,6 +365,11 @@ output  oi/pupil/size  field  area  number  px²
 output  oi/pupil/size  field  area  signs  none
 output  oi/pupil/size  kind  measure
 output  oi/pupil/size  scope  view
+output  oi/torsion/angle
+output  oi/torsion/angle  field  angle  number  deg
+output  oi/torsion/angle  field  angle  signs  + clockwise
+output  oi/torsion/angle  kind  measure
+output  oi/torsion/angle  scope  view
 setting  calibration.gaze.eye_model.amplitude
 setting  calibration.gaze.eye_model.amplitude  type  double
 setting  calibration.gaze.eye_model.amplitude  units  deg
