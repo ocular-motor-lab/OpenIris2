@@ -5,7 +5,7 @@
 //
 // Commands (CommandRegistry::set_stable), settings (Settings::mark) and components
 // (Declarations::mark) carry a Mark; an output definition has its `status` ("stable" is stable,
-// "draft" and "proposed" count as changing).
+// "draft" and "proposed" count as changing; mark_of in output_store.hpp).
 #pragma once
 
 #include <cstdint>

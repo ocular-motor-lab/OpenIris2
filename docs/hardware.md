@@ -50,6 +50,17 @@ partner some camera lost is unpaired. With the cameras wired correctly, unpaired
 - **Camera gaps:** frames a camera took that never arrived. The check says which were lost by the
   cameras (on their side, usually USB bandwidth: below) and which for want of a free frame here.
 
+**Without the trigger.** `--free` (the setting `source.spinnaker.cameras.trigger` off) runs each camera on
+its own clock at the frame rate, the trigger wire unused. Their frames are then taken at different
+moments, up to half a period apart, and OpenIris pairs them by time, on each camera's clock mapped onto
+the computer's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)); the cameras' first frames
+and the faster camera's extra frame every few minutes (their crystals differ by a few ppm) go into no
+frame set, and are recorded all the same. For binocular work at high speed keep the trigger: the eyes are
+then seen at the same moment.
+
+Either way, the source latches each camera's clock once a second, so each frame's `time` is its camera's
+own timestamp on the computer's clock, without the frame's transfer delay.
+
 ### Wiring several cameras
 
 All cameras are wired the same way; the software picks which one leads (setting

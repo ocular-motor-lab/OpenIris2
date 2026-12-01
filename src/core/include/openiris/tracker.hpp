@@ -41,6 +41,7 @@
 #include "openiris/lookahead.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/step_timing.hpp"
 #include "openiris/steps.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/profiles.hpp"
@@ -191,6 +192,10 @@ struct Traces {
 /// the file before it and after it, whenever it was processed: four times the Monitor's longest
 /// window (the PI, 2026-11-17: "4x that before and after"). Live, the last 10 s.
 inline constexpr double kTraceFileSpanSeconds = 40.0;
+
+/// How long a step's time is averaged over, and how much of it each ring keeps (SPEC 17.3): `pipeline.timing`'s default window. The PI,
+/// 2026-11-30: the last 10 seconds, whatever the frame rate.
+inline constexpr double kStepTimingSeconds = 10.0;
 
 /// The first of the rows that hold the last `seconds` of the set time (rows given in the order they arrived, `time(i)` each
 /// one's time): from the newest back, while the times go back by at most `seconds` and don't turn (a camera that started over
@@ -358,6 +363,10 @@ class Tracker {
   /// pipeline.list: the stages there are, the steps, their order and each input's connection
   /// with the steps that could feed it.
   [[nodiscard]] Json pipeline_list() const;
+  /// pipeline.timing: how long each step takes, the mean over the last `seconds` (SPEC 17.3): the live path's frame-set steps, the
+  /// slower eye's steps, the calibration's, and the rest, which add up to the process time; and the steps off the live path.
+  /// `{"tracking": false}` until tracking has started.
+  [[nodiscard]] Json step_timing(double seconds) const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
   /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it (rig.camera<N>.sees), its region
@@ -422,6 +431,10 @@ class Tracker {
   void start_procedure(const std::string& component, const std::string& procedure, const Json& options = Json::object());
   /// Stops the procedure running, without fitting.
   void stop_procedure();
+  /// A connection closed (the remote server's): a procedure it started with its targets shown by the program
+  /// (`start_procedure` options {"shown_by": "program"}) stops without fitting, as the end event and the
+  /// result say; the models stay as they were. Not once every target has been collected: the fit goes on.
+  void client_gone(int client);
   /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
   /// (gray, base64) with where it sits on the sensor, the views, and what the calibration says to draw
   /// and where to start placing.
@@ -645,6 +658,10 @@ class Tracker {
   void clear_run_cameras();
   /// When `live`'s run has collected: its fit, its file, the end of the run (any thread but the live one).
   void finish_if_collected(const std::shared_ptr<LiveRun>& live);
+  /// The run ends without fitting (stop_procedure, client_gone): `ended` says how ("stopped", "disconnected"), `message` is the
+  /// result's. Does nothing when no run is active. With `only_client` >= 0, only a run that connection started with its targets
+  /// shown by the program, and not one already fitting.
+  void end_procedure(const std::string& ended, const std::string& message, int only_client = -1);
   /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
   /// fitting, until the result is stored.
   struct CollectedRun {
@@ -756,7 +773,7 @@ class Tracker {
 
   // Serializes start, stop, recording and source changes: commands may come from any thread.
   // Recursive: processing.run changes the source and starts within one command.
-  std::recursive_mutex lifecycle_mutex_;
+  mutable std::recursive_mutex lifecycle_mutex_;
   Settings settings_;
   StateMachine states_;
   CommandRegistry commands_{states_};
@@ -783,7 +800,7 @@ class Tracker {
   Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
   std::vector<AnalysisPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
-  Json calibration_config_ = Json::array({"oi.gaze.model_fit"});
+  Json calibration_config_ = Json::array({"oi.gaze.eye_model"});
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPtr> calibrations_;
@@ -802,6 +819,8 @@ class Tracker {
     std::string component, procedure, name;
     bool fitting = false;  // collected: the calibration is fitting; still active until the result is stored
     bool plays_file = false;  // it plays a stretch of the file, or all of it
+    bool by_program = false;  // a program shows its targets (calibration.start {"shown_by": "program"})
+    int client = 0;           // the connection that started it (Caller::client), 0 in this process
     std::shared_ptr<LiveRun> live;
     std::vector<Model> models_before;  // in effect when it started: the run records them
   };
@@ -903,6 +922,26 @@ class Tracker {
   // The steps that read ahead (PLUGINS-SPEC 23.3): the live path hands them each sample it
   // publishes (an empty reference: finish what waits now); they run on their own thread.
   Lookaheads ahead_;
+  // How long each step takes (step_timing.hpp): made with the live side; each thread writes its own lane (the live thread's, the
+  // read-ahead steps', the analysis's), anyone reads. The plan says where each part of the live loop's record goes: the ring and
+  // columns are the threads', set while they are stopped.
+  std::shared_ptr<StepTimings> timings_;  // replaced by make_live_side; guarded by timings_mutex_
+  mutable std::mutex timings_mutex_;
+  struct TimingPlan {
+    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    TimingRing* live = nullptr;
+    std::size_t process = 0, eyes = 1, other = 2;
+    std::size_t source = kNone;
+    std::size_t frame_set = 0;     ///< The first frame-set step's column.
+    std::size_t calibration = 0;   ///< The first calibration's.
+    std::size_t eye = 0;           ///< Eye step i of view v: eye + v * eye_per_view + i.
+    std::size_t eye_per_view = 0;
+    std::vector<double> record;
+    TimingRing* analysis = nullptr;  ///< A column per analysis step, then the calibration procedure's per-sample work.
+    std::vector<double> analysis_record;
+  } timing_;
+  /// Makes the rings for this run, from the steps as they are, and gives each step that reads ahead its own.
+  void make_timings(std::vector<AheadStep>& ahead_steps);
   std::unique_ptr<BoundedQueue<SampleRef>> ahead_queue_;
   std::thread ahead_thread_;
   std::atomic<bool> ahead_running_{false};  // this run has steps that read ahead
@@ -995,6 +1034,10 @@ class Tracker {
   mutable std::mutex data_mutex_;
   TimeZero time_zero_;  // the run's: set by the sync thread at the first set; guarded by data_mutex_
   ClockFit clock_fit_;  // the engine's clock against the set time: fed by the sync thread at each set
+  // Each camera's clock mapped onto the engine's (D560): live cameras with clocks of their own. Fed by the sync thread; their
+  // lines are read for the recording's sidecar (time_zero()).
+  std::array<CameraClockMap, kMaxCameras> clock_maps_;
+  std::atomic<bool> clocks_mapped_{false};  // this run's cameras' clocks are mapped
   // Fixed rings, allocated once: publishing never allocates.
   // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
   // says which column each channel holds, and where the live path finds it in a sample.

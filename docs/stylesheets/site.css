@@ -1,0 +1,126 @@
+/* What the OpenIris 2 site adds to OpenIris's stylesheet (openiris.css). */
+
+/* The home page's movie: the eyes the tracker follows. */
+.oi-movie {
+  margin: 1.5rem auto;
+  max-width: 54rem;
+  text-align: center;
+}
+
+.oi-movie video {
+  width: 100%;
+  height: auto;
+  border-radius: 0.4rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.oi-movie .oi-caption {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  margin: 0.5rem 0 0;
+}
+
+/* The home page's goals: a tile each, a picture over a title and a few lines, in a grid of three. The link is the
+   title's; it is stretched over the whole tile, so the tile is what is clicked. */
+.oi-tile {
+  position: relative;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-top: 3px solid var(--oi-lime);
+  border-radius: 0.4rem;
+  background: var(--md-default-bg-color);
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+
+.oi-tile:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  transform: translateY(-2px);
+}
+
+.oi-tile-title a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.md-typeset .oi-tile-title a {
+  position: static;
+  color: var(--md-default-fg-color);
+  text-decoration: none;
+}
+
+.md-typeset .oi-tile-title {
+  font-weight: 700;
+  margin: 0 0 0.3rem;
+}
+
+.oi-tile-title {
+  font-size: 1rem;
+}
+
+.oi-tile p a {
+  position: relative;
+  z-index: 2;
+}
+
+.oi-tile img {
+  display: block;
+  width: 100%;
+  border-radius: 0.3rem;
+  margin: 0;
+}
+
+.oi-tile p {
+  margin: 0 0 0.5rem;
+}
+
+.oi-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.oi-tile {
+  padding: 0.6rem 0.6rem 0.3rem;
+  font-size: 0.8rem;
+}
+
+/* Every picture of a tile is the same shape, 16 to 10. */
+.oi-tile img {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  margin-bottom: 0.6rem;
+}
+
+/* A tile with no picture of the app: an icon on a panel of the same shape. */
+.oi-tile .oi-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 10;
+  margin-bottom: 0.6rem;
+  border-radius: 0.3rem;
+  background: var(--oi-black);
+  color: var(--oi-lime);
+}
+
+.oi-tile .oi-icon .twemoji,
+.oi-tile .oi-icon svg {
+  height: 3.6rem;
+  width: 3.6rem;
+  fill: currentColor;
+}
+
+@media screen and (max-width: 59.9375em) {
+  .oi-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media screen and (max-width: 44.9375em) {
+  .oi-tiles {
+    grid-template-columns: 1fr;
+  }
+}

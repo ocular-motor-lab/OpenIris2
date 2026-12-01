@@ -1738,6 +1738,9 @@ Json Tracker::calibration_config() const {
 void Tracker::set_calibration(const Json& steps) { set_steps({{"calibration", steps}}); }
 
 Json Tracker::calibration_list() const {
+  // Not while the steps are being made again (loading a profile, set_steps): calibrations_, their
+  // settings and the snapshot are replaced there, and the interface asks as it draws, at startup too.
+  std::lock_guard lifecycle(lifecycle_mutex_);
   const auto snap = settings_.snapshot();
   bool on_file = false;
   {
@@ -2143,9 +2146,10 @@ class Tracker::RunCore : public RunControl {
   double show_target(bool visible, const Target& at, TargetEyes eyes) override {
     std::shared_lock lock(t_.source_mutex_);
     if (!t_.source_) return kNaN;
-    // A display the source draws (a headset): to the eyes that see it (PLUGINS-SPEC 20.4).
+    // A display the source draws (a headset): to the eyes that see it (PLUGINS-SPEC 20.4); not when a program shows the
+    // targets (shown_by), whose display is its own: only a simulated subject, which has no display, still looks at them.
     const double distance = target_distance(*t_.settings_.snapshot());
-    t_.source_->show_target(visible, at.h, at.v, distance, eyes);
+    if (!by_program) t_.source_->show_target(visible, at.h, at.v, distance, eyes);
     SimulatedSubject* subject = t_.source_->subject();
     if (subject == nullptr) return kNaN;  // a real subject sees the target now
     if (!visible) {
@@ -2159,6 +2163,7 @@ class Tracker::RunCore : public RunControl {
     if (t_.source_) t_.source_->show_background(level);
   }
   bool target_shown() override {
+    if (by_program) return true;  // its display is the program's: the engine counts from when it announced the target
     std::shared_lock lock(t_.source_mutex_);
     return !t_.source_ || t_.source_->target_shown();
   }
@@ -2173,7 +2178,15 @@ class Tracker::RunCore : public RunControl {
     if (seconds < 0) t_.clear_run_cameras();
   }
   HeldFrame latest() override { return t_.held_frame(); }
-  void event(const std::string& text, std::uint64_t frame_number) override { t_.add_event("calibration", text, frame_number); }
+  void event(const std::string& text, std::uint64_t frame_number, Json data, double time) override {
+    Event e;
+    e.frame_number = frame_number;
+    e.source = "calibration";
+    e.message = text;
+    e.data = std::move(data);
+    e.time = time;
+    t_.add_event(std::move(e));
+  }
   void changed() override { t_.changed({"calibration"}); }
   [[nodiscard]] SettingsSnapshotPtr settings() const override { return t_.settings_.snapshot(); }
   [[nodiscard]] Models models() const override { return Models(&t_.models_); }
@@ -2237,6 +2250,7 @@ class Tracker::RunCore : public RunControl {
     return p;
   }
 
+  bool by_program = false;  // calibration.start {"shown_by": "program"}: a program shows the targets, not the source's display
   bool plays = false;  // play_file asked: the frames below, played once the run is in place
   std::int64_t first_frame = 0, last_frame = 0;
 
@@ -2270,6 +2284,11 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   }
   if (!info) throw CommandError("\"" + component + "\" has no procedure \"" + procedure + "\"");
   if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
+  // Who shows the targets: an interface's window (the default), or the program that starts the run, which draws each one where
+  // the events say and whose end stops the run (PLUGINS-SPEC 8.3).
+  const Json shown = options.is_object() ? options.value("shown_by", Json("interface")) : Json("interface");
+  if (!shown.is_string() || (shown != "interface" && shown != "program")) throw CommandError("shown_by is \"interface\" or \"program\"");
+  const bool by_program = shown == "program";
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_reads_cameras_.size(); ++i) {
     if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !rig_known()) {
       throw CommandError(kCamerasNotCalibrated);
@@ -2282,6 +2301,11 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   auto core = std::make_shared<RunCore>(*this, component);
   const bool tracking = st == State::Tracking;
   if (!core->on_file() && !tracking) throw CommandError("start tracking before calibrating");
+  if (by_program) {
+    if (core->on_file()) throw CommandError("a video or recording shows no targets: shown_by \"program\" is for cameras");
+    if (info->targets.empty()) throw CommandError("\"" + info->id + "\" shows no targets for a program to draw");
+    core->by_program = true;
+  }
   auto drop_cameras = [&] {
     run_cameras_every_ = -1.0;
     clear_run_cameras();
@@ -2335,6 +2359,8 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     run_.procedure = info->id;
     run_.name = info->name;
     run_.plays_file = core->plays;
+    run_.by_program = by_program;
+    run_.client = CommandRegistry::caller().client;
     run_.live = live;
     for (const auto& m : models_.all()) run_.models_before.push_back(*m);
     last_result_ = Json();
@@ -2395,14 +2421,23 @@ Json Tracker::fixations(const Json& params) { return run_command("fixations", pa
 Json Tracker::refining() { return run_command("refining", Json::object()); }
 void Tracker::finish_refining() { (void)run_command("finish", Json::object()); }
 
-void Tracker::stop_procedure() {
+void Tracker::stop_procedure() { end_procedure("stopped", "stopped"); }
+
+void Tracker::client_gone(int client) {
+  if (client != 0) end_procedure("disconnected", "the program showing the targets disconnected", client);
+}
+
+void Tracker::end_procedure(const std::string& ended, const std::string& message, int only_client) {
   bool was = false;
   std::shared_ptr<LiveRun> live;
+  std::string component, procedure;
   {
     std::lock_guard lock(procedure_mutex_);
-    was = run_.active;
+    was = run_.active && (only_client < 0 || (run_.by_program && run_.client == only_client && !run_.fitting));
     if (was) {
-      last_result_ = {{"ok", false}, {"component", run_.component}, {"procedure", run_.procedure}, {"message", "stopped"}};
+      component = run_.component;
+      procedure = run_.procedure;
+      last_result_ = {{"ok", false}, {"component", component}, {"procedure", procedure}, {"message", message}};
       last_points_ = Json();
       live = std::move(run_.live);
       run_ = ActiveRun{};
@@ -2419,13 +2454,21 @@ void Tracker::stop_procedure() {
     if (source_ && source_->subject()) source_->subject()->look_away();
     if (source_) source_->show_target(false, 0, 0, kFarAway, TargetEyes::Both);
   }
-  add_event("calibration", "stopped");
+  // The end of the run, once: a program that showed its targets learns it here (PLUGINS-SPEC 8.3).
+  Event e;
+  e.frame_number = timeline_frame();
+  e.source = "calibration";
+  e.message = ended == "stopped" ? "stopped" : "stopped: " + message;
+  e.data = {{"event", "end"}, {"ended", ended}, {"ok", false}, {"component", component}, {"procedure", procedure}, {"message", message},
+            {"models", Json::array()}};
+  add_event(std::move(e));
   changed({"calibration"});
 }
 
 Json Tracker::calibration_status() const {
   std::shared_ptr<LiveRun> live;
   Json j;
+  bool by_program = false;
   {
     std::lock_guard lock(procedure_mutex_);
     j = {{"active", run_.active}, {"result", last_result_}};
@@ -2441,6 +2484,7 @@ Json Tracker::calibration_status() const {
       }
     }
     if (!run_.active) return j;
+    by_program = run_.by_program;
     j["component"] = run_.component;
     j["procedure"] = run_.procedure;
     j["name"] = run_.name;
@@ -2450,10 +2494,12 @@ Json Tracker::calibration_status() const {
     }
     live = run_.live;
   }
-  // A headset draws the targets itself (FrameSource::draws_targets): no screen of the app's shows them.
+  // Who shows the targets: an interface's window (the app's, the web client's), the source's display (a headset,
+  // FrameSource::draws_targets), or the program that started the run (calibration.start {"shown_by": "program"}): only the first draws
+  // a window of its own.
   {
     std::shared_lock lock(source_mutex_);
-    j["drawn_by_source"] = source_ && source_->draws_targets();
+    j["shown_by"] = by_program ? "program" : (source_ && source_->draws_targets()) ? "source" : "interface";
   }
   // How the run stands, as it says (the phase and progress are the fit's while fitting).
   if (live) {
@@ -2831,6 +2877,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   std::optional<RunRecord> kept;
   if (!r.models.empty()) kept = make_run(std::move(c.info), r, c.samples, c.images.get());
   std::shared_ptr<LiveRun> ended;
+  Json end_models = Json::array();  // the models it made (their IDs), for the end event
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
     // sees either "active" or the result. Stopped while fitting: the fit is dropped.
@@ -2849,6 +2896,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       fitted_now.models.push_back(std::move(m));
     }
     models_.add(fitted_now);
+    end_models = made;
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->id() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
@@ -2870,7 +2918,21 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     add_event("calibration", "calibrated on the file: these models hold for every frame (a recording's own step aside)",
               frame_number);
   }
-  add_event("calibration", (r.ok ? "done: " : "failed: ") + c.name + ": " + r.message, frame_number);
+  {
+    // The end of the run, once: a program that showed its targets learns it here (PLUGINS-SPEC 8.3).
+    Event e;
+    e.frame_number = frame_number;
+    e.source = "calibration";
+    e.message = (r.ok ? "done: " : "failed: ") + c.name + ": " + r.message;
+    e.data = {{"event", "end"},
+              {"ended", r.ok ? "done" : "failed"},
+              {"ok", r.ok},
+              {"component", c.calibration ? c.calibration->id() : ""},
+              {"procedure", c.procedure},
+              {"message", r.message},
+              {"models", end_models}};
+    add_event(std::move(e));
+  }
   for (auto& m : fitted) {
     Event e;
     e.frame_number = frame_number;
@@ -3764,6 +3826,7 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
       longest = std::max(longest, a.past + a.delay);
       ahead_steps.push_back(std::move(a));
     }
+    make_timings(ahead_steps);
     const bool ahead = !ahead_steps.empty();
     const std::size_t kept =
         ahead ? static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) / past_period_ * 1.25)) + 8 : 0;
@@ -3792,6 +3855,68 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
   spin_seconds_ = pacing_ == Pacing::RealTime && (cores == 0 || cores >= 6)
                       ? std::get<double>(snap.value(settings_.index_of("engine.live_spin"))) / 1000.0
                       : 0.0;
+}
+
+void Tracker::make_timings(std::vector<AheadStep>& ahead_steps) {
+  // The last 10 s of the live path at the cameras' rate (a quarter more, for cameras a little faster than they report): what
+  // pipeline.timing averages. The rings are allocated here, once; nothing is while tracking.
+  const std::size_t capacity = std::clamp<std::size_t>(static_cast<std::size_t>(std::ceil(kStepTimingSeconds / past_period_ * 1.25)), 2000, 150000);
+  auto timings = std::make_shared<StepTimings>(past_period_);
+  TimingPlan plan;
+  std::vector<TimedColumn> columns = {{"process", "", -1, ""}, {"eyes", "", -1, ""}, {"other", "", -1, ""}};
+  if (source_writes_.load(std::memory_order_relaxed)) {
+    plan.source = columns.size();
+    columns.push_back({"source", source_step_.id, -1, ""});
+  }
+  plan.frame_set = columns.size();
+  for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
+    columns.push_back({"frame_set", i < frameset_steps_.size() ? frameset_steps_[i].id : frameset_stages_[i]->id(), -1, ""});
+  }
+  plan.calibration = columns.size();
+  for (std::size_t i = 0; i < calibrations_.size(); ++i) {
+    columns.push_back({"calibration", i < calibration_steps_.size() ? calibration_steps_[i].id : calibrations_[i]->id(), -1, ""});
+  }
+  plan.eye = columns.size();
+  plan.eye_per_view = std::min(live_eye_steps_, eye_steps_.size());
+  for (std::size_t v = 0; v < pipelines_.size(); ++v) {
+    const std::string eye = pipelines_[v] ? eye_key(index(pipelines_[v]->eye())) : "";
+    for (std::size_t i = 0; i < plan.eye_per_view; ++i) columns.push_back({"eye", eye_steps_[i].id, static_cast<int>(v), eye});
+  }
+  plan.live = &timings->add("live", std::move(columns), capacity).ring;
+  plan.record.assign(plan.live->width(), kNaN);
+  // The steps that read ahead: a column per view, in a ring of their own thread's.
+  for (auto& a : ahead_steps) {
+    std::vector<TimedColumn> cols;
+    for (std::size_t v = 0; v < a.views.size(); ++v) {
+      cols.push_back({"read_ahead", a.step, static_cast<int>(v), pipelines_[v] ? eye_key(index(pipelines_[v]->eye())) : ""});
+    }
+    a.timing = &timings->add("read_ahead", std::move(cols), capacity).ring;
+  }
+  // The analysis steps and the calibration procedure's work on each sample: the analysis thread's.
+  {
+    std::vector<TimedColumn> cols;
+    for (std::size_t i = 0; i < analysis_.size(); ++i) {
+      cols.push_back({"analysis", i < analysis_steps_.size() ? analysis_steps_[i].id : analysis_[i]->id(), -1, ""});
+    }
+    cols.push_back({"procedure", "", -1, ""});
+    plan.analysis = &timings->add("analysis", std::move(cols), capacity).ring;
+    plan.analysis_record.assign(plan.analysis->width(), kNaN);
+  }
+  timing_ = std::move(plan);
+  std::lock_guard lock(timings_mutex_);
+  timings_ = std::move(timings);
+}
+
+Json Tracker::step_timing(double seconds) const {
+  std::shared_ptr<StepTimings> timings;
+  {
+    std::lock_guard lock(timings_mutex_);
+    timings = timings_;
+  }
+  if (!timings) return {{"tracking", false}};
+  Json out = timings->window(seconds);
+  out["tracking"] = states_.state() == State::Tracking || states_.state() == State::Recording || states_.state() == State::Calibrating;
+  return out;
 }
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
@@ -4287,6 +4412,15 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
     if (!lookaheads.empty()) extra["lookaheads"] = std::move(lookaheads);
   }
   cfg.time_zero = [this] { return time_zero(); };
+  {
+    // How long each step took over the recording: the rings' totals now, and again when it stops (the steps do not change while it runs).
+    std::shared_ptr<StepTimings> timings;
+    {
+      std::lock_guard lock(timings_mutex_);
+      timings = timings_;
+    }
+    if (timings) cfg.step_timing = [timings, start = timings->marks()] { return timings->since(start); };
+  }
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   report_drops(true);  // losses until now aren't the recording's
   // It records outputs of steps that read ahead: it gets each sample once they're there, from
@@ -4876,6 +5010,38 @@ void Tracker::sync_loop() {
   constexpr double kDriftSeconds = 1.0;
   std::array<double, kMaxCameras> clock_lag{};
   clock_lag.fill(std::numeric_limits<double>::quiet_NaN());
+  // D560. Live cameras with clocks of their own have them mapped onto the engine's (CameraClockMap), so the set time runs at the
+  // computer's pace with the cameras' precision; a frame's `time` is the engine's clock until its set takes off the run's zero. A
+  // simulation, a file and a webcam keep their own times (they have no physical clock to map, or are on the engine's already), as
+  // does a recording played again (its frames carry their recorded times). Cameras on their own triggers are paired by time.
+  bool by_number = true;
+  bool map_clocks = false;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    const bool live = source_ && !source_->capabilities().seekable && pacing_ == Pacing::RealTime;
+    bool own_clocks = n > 0;
+    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo);
+    map_clocks = live && own_clocks;
+    by_number = n < 2 || !source_ || source_->cameras_triggered_together();
+  }
+  for (auto& m : clock_maps_) m.reset();
+  clocks_mapped_.store(map_clocks, std::memory_order_relaxed);
+  double zero_host = std::numeric_limits<double>::quiet_NaN();  // the engine's clock at set time 0, when the clocks are mapped
+  std::array<std::uint64_t, kMaxCameras> latch_seen{};          // the newest clock latch each camera's map has
+  std::array<double, kMaxCameras> latch_asked{};                // when the source was last asked for it
+  const double half_period = period / 2;
+  // Where a frame is on the run's timeline, to pair it by time: its mapped time, the time its source gave, or its own.
+  auto pairing_time = [](const FrameRef& f) {
+    const FrameInfo& i = f->info();
+    return std::isfinite(i.time) ? i.time : i.hw_timestamp;
+  };
+  // A frame's time from set time 0 (FrameInfo::time): mapped less the run's zero, as its source gave it, or its own less its zero.
+  auto frame_time = [&](const FrameRef& f, std::size_t k) {
+    const FrameInfo& i = f->info();
+    if (map_clocks) return i.time - zero_host;
+    if (std::isfinite(i.time)) return i.time;
+    return i.hw_timestamp - zero.camera[k];
+  };
   std::uint32_t face_cameras = 0;  // which cameras see the face, for face steps
   auto refresh_regions = [&] {
     const auto fresh = views();
@@ -4915,6 +5081,22 @@ void Tracker::sync_loop() {
       if (last_pool_wait_recording_.load(std::memory_order_relaxed)) unpaired_recording_behind_.fetch_add(1, std::memory_order_relaxed);
     }
   };
+  // The oldest frame of a camera's queue goes into no set: counted, and given to the recording on its own, with its time, so the
+  // videos keep every frame (D560). Before the run's first set it has no time yet, and no recording has begun.
+  auto drop_lone = [&](Ring<FrameRef>& q) {
+    FrameRef f = std::move(q.front());
+    q.pop_front();
+    lose_unpaired();
+    if (!have_zero || !f) return;
+    const int c = f->info().camera;
+    f.writable()->mutable_info().time = frame_time(f, static_cast<std::size_t>(c));
+    std::shared_ptr<Recorder> rec;
+    {
+      std::lock_guard lock(recorder_mutex_);
+      rec = recorder_;
+    }
+    if (rec) rec->push_lone(f, n);
+  };
   try {
     while (auto item = ingest_->pop()) {
       FrameRef f = std::move(*item);
@@ -4926,31 +5108,79 @@ void Tracker::sync_loop() {
         unpaired_.fetch_add(1, std::memory_order_relaxed);
         continue;
       }
+      if (map_clocks) {
+        // Its camera's clock onto the engine's: by the frame's arrival, and by the camera's newest clock latch (a few times a
+        // second, from the source's own copy of it).
+        const auto k = static_cast<std::size_t>(cam);
+        FrameInfo& info = f.writable()->mutable_info();
+        CameraClockMap& m = clock_maps_[k];
+        m.add_arrival(info.hw_timestamp, info.host_timestamp);
+        if (const double t = now(); t - latch_asked[k] >= 0.2) {
+          latch_asked[k] = t;
+          std::optional<FrameSource::ClockLatch> latch;
+          {
+            std::shared_lock source_lock(source_mutex_);
+            if (source_) latch = source_->clock_latch(cam);
+          }
+          if (latch && latch->count != latch_seen[k]) {
+            latch_seen[k] = latch->count;
+            m.add_latch(latch->camera_time, latch->host_before, latch->host_after);
+          }
+        }
+        info.time = m.map(info.hw_timestamp);
+      }
       pending[static_cast<std::size_t>(cam)].push_back(std::move(f));
 
-      // Emit every complete set: all cameras' oldest frames share a frame number.
+      // Emit every complete set: all cameras' oldest frames share a frame number, or (cameras on their own triggers) each of the
+      // first camera's frames with each other camera's nearest in time.
       while (true) {
-        bool all = true;
-        std::uint64_t target = 0;
-        for (int c = 0; c < n; ++c) {
-          auto& q = pending[static_cast<std::size_t>(c)];
-          if (q.empty()) {
-            all = false;
-            break;
+        if (!by_number) {
+          bool wait = false;
+          for (int c = 0; c < n && !wait; ++c) wait = pending[static_cast<std::size_t>(c)].empty();
+          if (wait) break;
+          const double first = pairing_time(pending[0].front());
+          bool first_alone = false;
+          for (int c = 1; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            // Too early for this frame of the first camera, so for any later one too.
+            while (!q.empty() && pairing_time(q.front()) < first - half_period) drop_lone(q);
+            // Of two within reach, the nearer.
+            while (q.size() > 1 && std::abs(pairing_time(q[1]) - first) < std::abs(pairing_time(q.front()) - first)) drop_lone(q);
+            if (q.empty()) {
+              wait = true;
+              break;
+            }
+            if (pairing_time(q.front()) > first + half_period) {
+              first_alone = true;  // this camera has no frame for it, and later ones are later still
+              break;
+            }
           }
-          target = std::max(target, q.front()->info().frame_number);
-        }
-        if (!all) break;
-        bool aligned = true;
-        for (int c = 0; c < n; ++c) {
-          auto& q = pending[static_cast<std::size_t>(c)];
-          while (!q.empty() && q.front()->info().frame_number < target) {
-            q.pop_front();  // its partner was dropped by the other camera
-            lose_unpaired();
+          if (wait) break;
+          if (first_alone) {
+            drop_lone(pending[0]);
+            continue;
           }
-          if (q.empty() || q.front()->info().frame_number != target) aligned = false;
         }
-        if (!aligned) continue;
+        if (by_number) {
+          bool all = true;
+          std::uint64_t target = 0;
+          for (int c = 0; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            if (q.empty()) {
+              all = false;
+              break;
+            }
+            target = std::max(target, q.front()->info().frame_number);
+          }
+          if (!all) break;
+          bool aligned = true;
+          for (int c = 0; c < n; ++c) {
+            auto& q = pending[static_cast<std::size_t>(c)];
+            while (!q.empty() && q.front()->info().frame_number < target) drop_lone(q);  // its partner was dropped by the other camera
+            if (q.empty() || q.front()->info().frame_number != target) aligned = false;
+          }
+          if (!aligned) continue;
+        }
 
         if (views_changed_.exchange(false, std::memory_order_acquire)) {  // the steps changed: the run's views again
           {
@@ -4978,6 +5208,21 @@ void Tracker::sync_loop() {
             const auto k = static_cast<std::size_t>(c);
             zero.camera[k] = camera_time_zero(infos[k].clock, infos[k].clock_zero, set.frames[k]->info().hw_timestamp);
           }
+          if (map_clocks) {
+            // Set time 0 is this set's moment on the engine's clock (the mean of its frames' mapped times), and the conversion for
+            // other programs is that offset, exactly: the set time runs at the engine's pace.
+            double sum = 0;
+            int given = 0;
+            for (int c = 0; c < n; ++c) {
+              const double t = set.frames[static_cast<std::size_t>(c)]->info().time;
+              if (!std::isfinite(t)) continue;
+              sum += t;
+              ++given;
+            }
+            zero_host = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
+            zero.host = zero_host;
+            if (std::isfinite(zero_host)) clock_fit_.fix(zero_host);
+          }
           std::lock_guard lock(data_mutex_);
           time_zero_ = zero;
         }
@@ -4986,7 +5231,8 @@ void Tracker::sync_loop() {
           int given = 0;
           for (int c = 0; c < n; ++c) {
             const auto k = static_cast<std::size_t>(c);
-            const double t = set.frames[k]->info().hw_timestamp - zero.camera[k];
+            const double t = frame_time(set.frames[k], k);
+            set.frames[k].writable()->mutable_info().time = t;  // what the recording writes in `_frames.tsv`
             if (!std::isfinite(t)) continue;
             sum += t;
             ++given;
@@ -4994,8 +5240,9 @@ void Tracker::sync_loop() {
           set.time = given > 0 ? sum / given : std::numeric_limits<double>::quiet_NaN();
           clock_fit_.add(set.time, set.arrival_time());  // the engine's clock against the set time (the one conversion for other programs)
           // In step: each camera's frame within a period of where its clock has drifted to against the first camera's (clock_lag).
+          // Cameras on triggers of their own are expected not to be.
           const double first = n > 1 ? set.frames[0]->info().hw_timestamp - zero.camera[0] : std::numeric_limits<double>::quiet_NaN();
-          if (given > 1 && period > 0 && std::isfinite(first)) {
+          if (by_number && given > 1 && period > 0 && std::isfinite(first)) {
             const double follow = std::min(1.0, period / kDriftSeconds);
             double out = 0;
             for (int c = 1; c < n; ++c) {
@@ -5057,10 +5304,7 @@ void Tracker::sync_loop() {
       // A stalled camera mustn't make the others pile up.
       for (int c = 0; c < n; ++c) {
         auto& q = pending[static_cast<std::size_t>(c)];
-        while (q.size() > 64) {
-          q.pop_front();
-          lose_unpaired();
-        }
+        while (q.size() > 64) drop_lone(q);
       }
       (void)rate_t0;
       // Losses, at most once a second; checked here because sync sees every frame.
@@ -5249,13 +5493,22 @@ void Tracker::live_loop(bool replay_held) {
 
       // What the source gave with these frames (PLUGINS-SPEC 9.1: a headset's head pose), then the
       // frame-set stages (face detection): they may move the eyes and measure some things.
-      if (source_writes_.load(std::memory_order_relaxed)) source_->write(*set, b);
+      // How long each part takes goes into this frame's record (step_timing.hpp), the slots of what did not run staying NaN.
+      double* const record = timing_.record.data();
+      std::fill(timing_.record.begin(), timing_.record.end(), kNaN);
+      if (source_writes_.load(std::memory_order_relaxed)) {
+        const double began = now();
+        source_->write(*set, b);
+        if (timing_.source != TimingPlan::kNone) record[timing_.source] = now() - began;
+      }
       for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
         FrameSetContext context{.set = *set, .settings = *settings, .sample = b, .models = Models(&models_)};
         if (i < frameset_windows_.size() && frameset_windows_[i] > 0 && past_.capacity() > 0) {
           context.past = Past(&past_, frameset_windows_[i], b.info.time, past_period_);
         }
+        const double began = now();
         frameset_stages_[i]->process(context);
+        record[timing_.frame_set + i] = now() - began;
       }
       // A view of both eyes together: where its steps found it, for the interface and the file.
       for (int v = 0; v < set->view_count; ++v) {
@@ -5292,21 +5545,54 @@ void Tracker::live_loop(bool replay_held) {
         process_eye(*set, Eye::Left, *settings, b);
         process_eye(*set, Eye::Right, *settings, b);
       }
+      // What each eye step took, on each view (the Pipelines' own clocks: the right eye's on the helper thread, done by now). The eyes
+      // run at the same time, so the frame waited for the slower one: its steps' sum is the eyes' part.
+      {
+        double eye_total[kEyeCount] = {0.0, 0.0};
+        for (std::size_t v = 0; v < pipelines_.size(); ++v) {
+          Pipeline* p = pipelines_[v].get();
+          if (!p) continue;
+          const auto& seconds = p->step_seconds();
+          for (std::size_t i = 0; i < seconds.size() && i < timing_.eye_per_view; ++i) {
+            record[timing_.eye + v * timing_.eye_per_view + i] = seconds[i];
+            if (std::isfinite(seconds[i])) eye_total[index(p->eye())] += seconds[i];
+          }
+          p->clear_step_seconds();
+        }
+        record[timing_.eyes] = std::max(eye_total[0], eye_total[1]);
+      }
       // The cameras' images a calibration's run asks for, held for it with this frame.
       if (run_cameras_every_.load(std::memory_order_relaxed) >= 0) hold_cameras_for_run(*set, b.info);
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
       const Models models(&models_);
       {
         std::lock_guard lock(apply_mutex_);  // a result's points apply them too (fit_collected)
-        for (auto& c : calibrations_) c->apply(b, models, *settings);
+        for (std::size_t i = 0; i < calibrations_.size(); ++i) {
+          const double began = now();
+          calibrations_[i]->apply(b, models, *settings);
+          record[timing_.calibration + i] = now() - began;
+        }
       }
       b.info.times.process_end = now();
+      // The frame set's time, and what is left of it once the parts that were timed are taken out: the loop's own work, and the right
+      // eye's thread being woken and waited for.
+      const double process_started = b.info.times.process_start;
+      {
+        const double process = b.info.times.process_end - process_started;
+        double parts = record[timing_.eyes];
+        for (std::size_t c = timing_.source != TimingPlan::kNone ? timing_.source : timing_.frame_set; c < timing_.eye; ++c) {
+          if (std::isfinite(record[c])) parts += record[c];
+        }
+        record[timing_.process] = process;
+        record[timing_.other] = process - parts;
+      }
       // It joins the window of the past, for the next frames' steps (between frames: no step reads
       // it now).
       if (past_.capacity() > 0) past_.push(ref);
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
       publish(std::move(ref), *set);
+      timing_.live->push(process_started, record);  // after the sample is out: it does not add to its latency
     }
     // The analysis thread says "finished" once it has seen every sample too: after the steps that
     // read ahead, when there are some (they close its queue once they've finished theirs).
@@ -5382,9 +5668,16 @@ void Tracker::analysis_loop() {
       set_phase(kSlot, Phase::Process);
       const SampleBlock& b = **s;
       const auto settings = settings_.snapshot();
-      if (procedure_active_.load(std::memory_order_relaxed)) advance_procedure(b);
+      double* const record = timing_.analysis_record.data();
+      std::fill(timing_.analysis_record.begin(), timing_.analysis_record.end(), kNaN);
+      if (procedure_active_.load(std::memory_order_relaxed)) {
+        const double began = now();
+        advance_procedure(b);
+        record[analysis_.size()] = now() - began;
+      }
       const bool recorded_clock = recorded_timing_.load(std::memory_order_relaxed);
-      for (auto& a : analysis_) {
+      for (std::size_t k = 0; k < analysis_.size(); ++k) {
+        auto& a = analysis_[k];
         analysis_events_.clear();
         if (b.info.discontinuity) {
           // The samples jumped (a seek, a loop): end what was going on, and start afresh.
@@ -5394,9 +5687,12 @@ void Tracker::analysis_loop() {
           a->reset();
         }
         decided = recorded_clock ? b.info.times.arrival : kNaN;
+        const double began = now();
         a->process(b, *settings, analysis_events_);
+        record[k] = now() - began;
         emit(*a);
       }
+      timing_.analysis->push(now(), record);
       last_frame = b.info.frame_number;
       last_sequence = b.info.sequence;
       last_time = b.info.time;
@@ -5598,7 +5894,15 @@ TimeZero Tracker::time_zero() const {
       if (side.contains("time_zero") && side["time_zero"].is_string()) z.wall = side["time_zero"].get<std::string>();
     }
   }
+  // With the cameras' clocks mapped onto the engine's (D560), set time 0 is a moment of the engine's clock, exactly.
+  if (z.wall.empty() && std::isfinite(z.host)) z.wall = wall_clock_text(z.host);
   if (z.wall.empty() && clock_fit_.line().known) z.wall = wall_clock_text(clock_fit_.host_of(0.0));
+  if (clocks_mapped_.load(std::memory_order_relaxed)) {
+    for (std::size_t k = 0; k < z.map.size(); ++k) {
+      const CameraClockMap::Line l = clock_maps_[k].line();
+      z.map[k] = {l.method, l.hw, l.host, l.rate};
+    }
+  }
   return z;
 }
 
@@ -7086,7 +7390,7 @@ void Tracker::register_commands() {
                    return Json{{"in_use", calibration_config()}};
                  }});
   commands_.add({"calibration.start",
-                 "Start a procedure: {\"component\": \"oi.gaze.model_fit\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "Start a procedure: {\"component\": \"oi.gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
                  "after another (events \"calibration target k at (h, v) deg\"), to the eyes calibration.target_eyes says when "
                  "it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or "
                  "one eye only, keeping the other's model); at the end the component fits its models. One "
@@ -7096,7 +7400,10 @@ void Tracker::register_commands() {
                  "frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and "
                  "calibration.place {targets}. One target on a file takes the next frame, or with {\"window\": "
                  "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). "
-                 "Not while recording.",
+                 "{\"shown_by\": \"program\"}: the program that sends it draws the targets, no window or headset display of the "
+                 "engine's does; it follows the events of source \"calibration\" whose data.event is \"target\" (target, targets, "
+                 "at [h, v] degrees, seen_by) and \"end\" (ended, ok, message, models), and the run stops without fitting if its "
+                 "connection closes before every target is collected (PLUGINS-SPEC 8.3). Not while recording.",
                  not_recording, [this](const Json& p) {
                    start_procedure(p.at("component").get<std::string>(), p.value("procedure", std::string()), p);
                    return calibration_status();
@@ -7144,7 +7451,7 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status",
                  "The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes "
-                 "that see the target shown) and the last result.",
+                 "that see the target shown; shown_by: who shows the targets, interface, source or program) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "
@@ -7206,7 +7513,7 @@ void Tracker::register_commands() {
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
   commands_.add({"models.reset",
-                 "Forget a model: {\"id\": \"oi/gaze/pupil_model\"}, or all of them without an id. Not while recording.",
+                 "Forget a model: {\"id\": \"oi/gaze/regression_model\"}, or all of them without an id. Not while recording.",
                  not_recording, [this](const Json& p) {
                    forget_models(p.contains("id") ? p["id"].get<std::string>() : std::string(), "");
                    return calibration_list()["models"];
@@ -7216,6 +7523,17 @@ void Tracker::register_commands() {
                  "the frame-set and eye steps; `order`, every step in the order they run; `steps`, each step's component, "
                  "list and inputs: where each comes from, whether it's required, and the steps that could feed it.",
                  StateSet::all(), [this](const Json&) { return pipeline_list(); }});
+  commands_.add({"pipeline.timing",
+                 "How long each step takes (SPEC 17.3): {\"seconds\": 10} (the window, up to what the rings keep; 10 by default). `live`: the "
+                 "frame set's `process_ms` and the `parts` that add up to it (the source, each frame-set step, `eyes`, each calibration, "
+                 "`other`), each with its mean in ms when it ran, the fraction of frames it ran on and its `share` of the frame period "
+                 "(`period_ms`); `eye_steps`: each eye step per view, inside `eyes` (the slower eye's: the eyes run at the same time). "
+                 "`off_path`: the steps that read ahead and the analysis steps, each on its own thread. `tracking` false before it starts.",
+                 StateSet::all(), [this](const Json& p) {
+                   const double seconds = p.is_object() && p.contains("seconds") ? p["seconds"].get<double>() : kStepTimingSeconds;
+                   if (!(seconds > 0)) throw CommandError("pipeline.timing: seconds must be above 0");
+                   return step_timing(seconds);
+                 }});
   commands_.add({"pipeline.set",
                  "Set the steps: {\"frameset\": [steps], \"eye\": [steps]} (either), each step {\"step\": ID, "
                  "\"component\": ID, \"inputs\": {output: step}} or a component's ID.",
@@ -7613,7 +7931,7 @@ void Tracker::register_commands() {
 
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
-  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.check",
+  commands_.set_queries({"pipeline.list", "pipeline.timing", "analysis.list", "calibration.list", "calibration.status", "calibration.check",
                          "calibration.placing", "calibration.preview", "calibration.refining", "calibration.fixations", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "components.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",

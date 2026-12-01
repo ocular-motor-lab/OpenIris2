@@ -4,15 +4,6 @@ A recording is a folder. Everything the tracker measured, the moments you marked
 read it all again later, are files in it, written as the recording goes: a crash loses at most the last
 moments. This page says what the files are and how to read them from a script.
 
-> **What is promised.** The files of a recording are still `changing` in
-> [What is promised](../../interfaces.md): the samples file's columns follow the outputs the steps make
-> (still being decided), and the other files are not frozen either. What is promised already is **the
-> version number**: the five text files (samples, sidecar, events, frames and log) have one, written once
-> in the sidecar as `openiris2_recording` (1 now), and a build that does not know a recording's number
-> refuses it and says both numbers ([The version](#the-version)). Until the files are frozen: read
-> columns **by name, never by position**, and keep the sidecar (it says which build wrote the data). A stable
-> surface only grows; a *changing* one may change in any build.
-
 ## Make one
 
 The synthetic eyes need no camera. They run at 1000 frames a second, more than a first try needs, so
@@ -59,15 +50,15 @@ session_samples.json
 session_samples.tsv
 ```
 
-| File | What it holds | Promise |
-|---|---|---|
-| `session_samples.tsv` | One row for each frame set that was tracked: the measures | changing |
-| `session_samples.json` | The *sidecar*: what made the recording and what the columns mean | changing |
-| `session_events.tsv` | What the analysis found: saccades, blinks | changing |
-| `session_frames.tsv` | The timing of every recorded camera frame | changing |
-| `session_log.jsonl` | The program's log while recording: your marks, setting changes, calibration | changing |
-| `session_cam0.avi`, `session_cam1.avi` | The camera images, one video per camera, uncompressed (`recording.video_format`: `avi`, or `mkv`, `mp4`, `oivid`) | changing |
-| `session_calibration.json` | The calibration that was in effect when recording started | changing |
+| File | What it holds |
+|---|---|
+| `session_samples.tsv` | One row for each frame set that was tracked: the measures |
+| `session_samples.json` | The *sidecar*: what made the recording and what the columns mean |
+| `session_events.tsv` | What the analysis found: saccades, blinks |
+| `session_frames.tsv` | The timing of every recorded camera frame |
+| `session_log.jsonl` | The program's log while recording: your marks, setting changes, calibration |
+| `session_cam0.avi`, `session_cam1.avi` | The camera images, one video per camera, uncompressed (`recording.video_format`: `avi`, or `mkv`, `mp4`, `oivid`) |
+| `session_calibration.json` | The calibration that was in effect when recording started |
 
 The videos are what lets a recording be tracked again with other settings (`openiris2-process`).
 
@@ -308,7 +299,7 @@ in `columns` (`units`, `signs`). In short:
   `roi_x` and `roi_y` in `_frames.tsv` are in that same frame.
 - **The head's frame** has x forward, y to the subject's right, z down. Angles are in degrees, the plain conversion of
   the quaternion: yaw and horizontal are positive to the right, pitch and vertical positive up, roll and torsion
-  positive clockwise as the subject sees (right ear down). An angle in an image is positive from x toward y,
+  positive clockwise as the subject sees (right ear down), the raw torsion (`left_torsion_angle`) too. An angle in an image is positive from x toward y,
   clockwise as displayed. The head's orientation in the world (`head_orientation_quaternion_*`) and its angles
   (`head_angles_h`, `head_angles_v`, `head_angles_t`: yaw, pitch, roll) have the same axes, from the head at its reference.
 - **Signs, per column:** `signs` is `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise`… (the direction a positive

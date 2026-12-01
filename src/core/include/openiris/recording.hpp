@@ -122,6 +122,7 @@ class OividReader {
     std::int32_t lines = -1;
     double exposure_ms = std::numeric_limits<double>::quiet_NaN();
     double gain_db = std::numeric_limits<double>::quiet_NaN();
+    double time = std::numeric_limits<double>::quiet_NaN();  // the frame's time from set time 0 (D560)
   };
   void read_rows();  ///< The camera's rows of _frames.tsv beside the file, once; none outside a session folder.
 
@@ -293,6 +294,8 @@ struct RecorderConfig {
   /// Where the run's set time starts, asked for whenever the sidecar is written (it is known once the source's first set is):
   /// each camera's `hw_timestamp_zero` and the sidecar's `time_zero`, the time of day at set time 0.
   std::function<TimeZero()> time_zero;
+  /// How long each step took over the recording (step_timing.hpp), asked for when it stops: the sidecar's `summary.step_timing`.
+  std::function<nlohmann::json()> step_timing;
 };
 
 class Recorder {
@@ -305,6 +308,9 @@ class Recorder {
   /// Queues a FrameSet's frames. Never blocks the caller; a full queue counts a drop. The first
   /// one given is where the recording starts.
   void push(const FrameSet& set);
+  /// Queues one camera's frame that went into no frame set (D560): its video gets it and `_frames.tsv` a row with an empty `set`,
+  /// so the videos keep every frame. Left out before the recording's first set. Never blocks; a full queue drops it.
+  void push_lone(const FrameRef& frame, int camera_count);
   /// Queues a sample (shared, not copied) or an event. A full queue counts a drop, or waits with
   /// wait_for_room. A sample of a frame set from before the recording's first is left out: the
   /// live path was still on it when recording started, and its frames aren't recorded.
@@ -347,8 +353,9 @@ class Recorder {
   void pipeline_write();
   /// The frame set's lines in _frames.tsv (the camera videos written).
   void write_frame_lines(int camera, const FrameInfo& info, int width, int height, std::uint64_t set);
-  /// A frame set's number in this recording: its sequence less the first set's.
+  /// A frame set's number in this recording: its sequence less the first set's; kNoSet for a lone frame.
   [[nodiscard]] std::uint64_t set_number(const FrameSet& set) const;
+  static constexpr std::uint64_t kNoSet = ~std::uint64_t{0};
 
   RecorderConfig config_;
   nlohmann::json sidecar_;
@@ -415,11 +422,11 @@ inline constexpr std::array<const char*, 3> kTimingColumns = {"frame_number", "t
 /// `_events.tsv`'s columns, in order.
 inline constexpr std::array<const char*, 7> kEventColumns = {"host_time", "time",    "frame_number", "source",
                                                              "type",      "message", "data"};
-/// `_frames.tsv`'s columns, in order.
-inline constexpr std::array<const char*, 13> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
+/// `_frames.tsv`'s columns, in order. `time` came later (D560): a reader takes a file without it, as the recordings before.
+inline constexpr std::array<const char*, 14> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
                                                               "host_time", "roi_x",        "roi_y",           "width",
                                                               "height",    "lines",        "exposure_ms",     "gain_db",
-                                                              "set"};
+                                                              "set",       "time"};
 /// `_log.jsonl`'s keys: the first five on every line, `frame` and `host_time` on the data's timeline, `data` when it has fields.
 inline constexpr std::array<const char*, 8> kLogKeys = {"time", "level", "category", "thread", "message", "frame", "host_time", "data"};
 /// A header line from a list of column names, tab-separated, with its newline.

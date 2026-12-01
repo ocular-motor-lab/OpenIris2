@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "Video of the face (SAM)",
   "description": "A video of the whole face in visible light (a phone, a clinical video): the eyes found on the face (MediaPipe), the iris in each with SAM 2.1, and rough angles from the iris. Set the rig (no mirror, the camera's distance). Slow: for processing files.",
   "source": {
@@ -16,7 +16,7 @@
     ]
   },
   "calibration": [
-    "sam.gaze.model_fit"
+    "sam.gaze.iris"
   ],
   "analysis": [
     "events.saccades.velocity",

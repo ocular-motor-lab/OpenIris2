@@ -906,6 +906,11 @@ class App {
     if (!page.empty()) help_selected_ = page;
   }
   void show_log() { show_log_ = true; }
+  /// Details open on its Timing tab (--details, for screenshots).
+  void show_details_timing() {
+    show_details_ = true;
+    select_timing_tab_ = true;
+  }
   void show_about() { show_about_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
@@ -1329,7 +1334,7 @@ class App {
     return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
   }
   /// The folder a step's own setting is in, below the step's prefix: "prior" for
-  /// calibration.gaze.model_fit.prior.depth; empty for one at the prefix, or not its own.
+  /// calibration.gaze.eye_model.prior.depth; empty for one at the prefix, or not its own.
   static std::string step_folder(const StepView& s, const std::string& path) {
     const std::string own = step_prefix(s);
     if (path.rfind(own, 0) != 0) return {};
@@ -4984,7 +4989,7 @@ class App {
             if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) whose += (whose.empty() ? "" : ", ") + st.id;
           }
         } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
-          // Named after the component: analysis.events.saccades.velocity., calibration.gaze.model_fit.
+          // Named after the component: analysis.events.saccades.velocity., calibration.gaze.eye_model.
           whose = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           whose = "source." + prefix.substr(7, prefix.size() - 8);
@@ -9607,8 +9612,8 @@ class App {
   /// there, then holds while samples are collected. Esc stops.
   void draw_target_window() {
     const oi::Json st = calibration_status();
-    // A headset draws them itself: this screen stays free to watch the procedure (Calibrate).
-    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at") || st.value("drawn_by_source", false)) {
+    // A headset draws them itself, or the program that started the run (shown_by): this screen stays free to watch the procedure (Calibrate).
+    if (!st.value("active", false) || st.value("by_hand", false) || !st.contains("at") || st.value("shown_by", "interface") != "interface") {
       target_shown_ = -1;
       return;
     }
@@ -10597,7 +10602,7 @@ class App {
       }
     }
     // A step's block, then one under it for each folder of its own settings that holds two or more
-    // (calibration.gaze.model_fit.prior.*): titled after the folder, with what the step says it is.
+    // (calibration.gaze.eye_model.prior.*): titled after the folder, with what the step says it is.
     auto step_blocks = [&](const StepView& st) {
       const oi::Json* e = catalog_entry(st.component);
       std::string name = e ? e->value("name", st.component) : st.component;
@@ -11289,7 +11294,7 @@ class App {
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the component
     // that uses its model and its line from the bottom lane goes up and to the right. Unless the
-    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.model_fit's procedures
+    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.eye_model's procedures
     // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
     // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
@@ -15568,7 +15573,7 @@ class App {
         if (const auto m = sample->read<oi::out::HeadSlip>(); m.good()) {
           // How far is too far: the slip step's range setting against the farthest eye's move (the output carries neither).
           const bool beyond = m->moved > number("pipeline.head.slip.range");
-          const oi::Value follow = value_of("calibration.gaze.model_fit.follow_head");
+          const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
           const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
           // The rig says which moved (the eyes' cameras' fixed_to): the head in front of cameras on
           // the world, or cameras on the head slipping on it.
@@ -15585,7 +15590,7 @@ class App {
                         std::abs(m->left), m->left >= 0 ? "left" : "right", std::abs(m->up), m->up >= 0 ? "up" : "down",
                         m->roll, m->moved,
                         following ? "Gaze follows it."
-                                  : "Following is off (calibration.gaze.model_fit.follow_head): gaze doesn't follow it.",
+                                  : "Following is off (calibration.gaze.eye_model.follow_head): gaze doesn't follow it.",
                         slipped ? " The eyes didn't move against the screen." : "",
                         beyond ? " Beyond the range set (pipeline.head.slip.range): calibrating again is "
                                  "better."
@@ -15785,6 +15790,12 @@ class App {
           }
           ImGui::EndTabItem();
         }
+        const ImGuiTabItemFlags timing_flags = select_timing_tab_ ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+        select_timing_tab_ = false;
+        if (ImGui::BeginTabItem("Timing", nullptr, timing_flags)) {
+          draw_step_timing();
+          ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("Connections")) {
           ui::caption("Other programs (MATLAB, Python, stimulus software) can control OpenIris and read samples here.");
           if (ImGui::BeginTable("ep", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -15827,6 +15838,149 @@ class App {
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+  }
+
+  /// The Timing tab of Details (UI-SPEC 8.3, SPEC 17.3): how long each step takes, as `pipeline.timing` gives it, asked twice a second
+  /// while the tab is open. The live path's parts add up to a frame set's time; the steps off it are listed apart.
+  void draw_step_timing() {
+    const double t = oi::now();
+    if (t - step_timing_asked_ >= 0.5) {
+      step_timing_asked_ = t;
+      client_->run("pipeline.timing", oi::Json::object(), [this](const oi::Client::Reply& r) {
+        if (r.ok) step_timing_ = r.result;
+      });
+    }
+    const oi::Json& r = step_timing_;
+    const std::uint64_t frames = r.is_object() ? r.value("frames", std::uint64_t{0}) : 0;
+    if (frames == 0) {
+      ui::caption("Nothing to show yet: the time each step takes appears here once tracking has processed some frames.");
+      return;
+    }
+    const double period_ms = r.value("period_ms", 0.0);
+    const oi::Json& live = r["live"];
+    // A step's name as the Data pipeline shows it: its component's title, then its ID when that differs.
+    std::map<std::string, std::string> component_of;
+    for (const auto& st : steps_in_use()) component_of[st.id] = st.component;
+    auto title = [&](const std::string& step) {
+      const auto it = component_of.find(step);
+      const std::string component = it == component_of.end() ? step : it->second;
+      const oi::Json* e = catalog_entry(component);
+      std::string name = e ? e->value("name", component) : component;
+      if (step != component) name += " (" + step + ")";
+      return name;
+    };
+    auto number = [](const oi::Json& j, const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<double>() : oi::kNaN; };
+    auto shown = [](double v, const char* fmt, char* out, std::size_t n) {
+      if (std::isnan(v)) {
+        std::snprintf(out, n, "-");
+      } else {
+        std::snprintf(out, n, fmt, v);
+      }
+    };
+    char buf[160];
+    const double process = number(live, "process_ms");
+    const double share = number(live, "share");
+    std::snprintf(buf, sizeof buf, "A frame set takes %.3f ms: %.0f%% of the %.3f ms the cameras allow.", process, share * 100, period_ms);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::vec(share >= 1.0 ? col::kBad : col::kText));
+    ImGui::TextUnformatted(buf);
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the live thread picking up a frame set to its sample being ready: the parts below add up to it. Above 100%% the live path cannot keep up with the cameras and tracks only the newest frame sets.");
+    }
+    std::snprintf(buf, sizeof buf, "Mean over the last %.0f s (%llu frame sets).", r.value("span_s", 0.0), static_cast<unsigned long long>(frames));
+    ui::caption("%s", buf);
+    ImGui::Spacing();
+
+    auto row = [&](const std::string& name, const char* where, const oi::Json& e, int indent, const std::string& tip) {
+      ImGui::TableNextColumn();
+      if (indent > 0) ImGui::Indent(14.0f * static_cast<float>(indent));
+      ImGui::TextUnformatted(name.c_str());
+      if (indent > 0) ImGui::Unindent(14.0f * static_cast<float>(indent));
+      if (!tip.empty() && ImGui::IsItemHovered()) ui::tooltip("%s", tip.c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", where);
+      ImGui::PushFont(ui::fonts().mono);
+      char ms[32], pct[32];
+      shown(number(e, "mean_ms"), "%.3f", ms, sizeof ms);
+      const double sh = number(e, "share");
+      shown(std::isnan(sh) ? sh : sh * 100, "%.1f%%", pct, sizeof pct);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(ms);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(pct);
+      ImGui::PopFont();
+    };
+    auto ran_tip = [&](const oi::Json& e, const std::string& what) {
+      const double ran = number(e, "ran");
+      std::string tip = what;
+      if (!std::isnan(ran) && ran < 0.995) {
+        std::snprintf(buf, sizeof buf, " It ran on %.0f%% of the frame sets (an eye not tracked, a sample the thread had no time for): its time is the mean when it ran, its share counts the others as 0.", ran * 100);
+        tip += buf;
+      }
+      return tip;
+    };
+    auto header = [&](const char* first) {
+      ImGui::TableSetupColumn(first, ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 56.0f);
+      ImGui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 74.0f);
+      ImGui::TableSetupColumn("of a frame", ImGuiTableColumnFlags_WidthFixed, 74.0f);
+      ImGui::TableHeadersRow();
+    };
+
+    ui::card_title("On the live path");
+    if (ImGui::BeginTable("##live_timing", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      header("Step");
+      for (const auto& p : live["parts"]) {
+        const std::string kind = p.value("kind", "");
+        const std::string step = p.value("step", "");
+        if (kind == "source") {
+          row("The source's own outputs", "", p, 0, ran_tip(p, "What the source adds to each frame set before the steps run (a headset's head pose)."));
+        } else if (kind == "frame_set") {
+          row(title(step), "", p, 0, ran_tip(p, "A step on the whole frame set, before the eyes."));
+        } else if (kind == "eyes") {
+          row("The eyes", "", p, 0,
+              ran_tip(p, "The left and right eye run at the same time, each on its own thread: the frame waits for the slower one, so this is the mean of the slower eye's steps, listed below for each eye."));
+          for (const auto& e : live["eye_steps"]) {
+            row(title(e.value("step", "")), e.value("eye", "").c_str(), e, 1, ran_tip(e, "One eye step on one eye."));
+          }
+        } else if (kind == "calibration") {
+          row(title(step), "", p, 0, ran_tip(p, "A calibration's step on every frame: the gaze from its model."));
+        } else {
+          row("Everything else", "", p, 0,
+              "The rest of what the live thread does for each frame set: waking the right eye's thread and waiting for it, locks, the views of a camera that sees both eyes. Not a step.");
+        }
+      }
+      ImGui::EndTable();
+    }
+    const oi::Json& off = r["off_path"];
+    bool any_off = false;
+    for (const auto& e : off) any_off = any_off || std::isfinite(number(e, "mean_ms"));  // one that ran
+    if (any_off) {
+      ImGui::Spacing();
+      ui::card_title("Off the live path");
+      ui::caption("On threads of their own: they never delay a frame set, but a slow one misses samples (Frames lost, in Engine).");
+      if (ImGui::BeginTable("##off_timing", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        header("Step");
+        for (const auto& e : off) {
+          if (!std::isfinite(number(e, "mean_ms"))) continue;  // never ran in the window
+          const std::string kind = e.value("kind", "");
+          const std::string step = e.value("step", "");
+          const std::string where = e.value("eye", "");
+          if (kind == "read_ahead") {
+            row(title(step), where.c_str(), e, 0, ran_tip(e, "A step that reads ahead: it runs on the samples after the live path, each a lookahead late."));
+          } else if (kind == "analysis") {
+            row(title(step), "", e, 0, ran_tip(e, "An analysis step: it runs on each sample after the live path published it."));
+          } else {
+            row("A calibration's run", "", e, 0, "What a calibration's procedure does with each sample while it runs (steps, targets, collecting).");
+          }
+        }
+        ImGui::EndTable();
+      }
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Wall-clock time, from a step's start to its end, measured by the engine on every frame set: a step that waits for another thread or for the operating system counts the wait; the figure cannot tell working from waiting.");
+    ImGui::PopTextWrapPos();
   }
 
   void draw_toasts(ImVec2 corner) {
@@ -15949,6 +16103,9 @@ class App {
   Drag drag_;
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
   bool show_details_ = false;
+  bool select_timing_tab_ = false;  // --details: Details opens on its Timing tab
+  oi::Json step_timing_;           // the Details window's Timing tab: pipeline.timing's last reply
+  double step_timing_asked_ = -1e9;  // when it was asked, the engine's clock
   bool show_settings_ = false;
   bool show_help_ = false;
   bool show_about_ = false;
@@ -16129,6 +16286,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
 //   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
+//   --frames DIR  with --smoke: save a picture of the window (frame_00000.ppm, …) into the existing folder DIR every
+//                 1/N s of the clock, N from --frame-rate (12), not before S seconds after tracking started, S from --frames-from (0)
 //   --cameras-grid N with --smoke --view 3: the Cameras card's With the printed dot grid open, at step N
 //                 (0 what's needed, 1 the views of the page)
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
@@ -16139,6 +16298,9 @@ int main(int argc, char** argv) {
   bool videos = false;
   bool stay_idle = false;
   std::string screenshot;
+  std::string frames_dir;      // --frames DIR: with --smoke, a screenshot every 1/frames_rate s into DIR
+  double frames_rate = 12;     // --frame-rate N
+  double frames_from = 0;      // --frames-from SECONDS: not before this long after tracking started
   std::string profile;
   std::string connect;  // --connect HOST:PORT: an engine elsewhere
   int view = -1;
@@ -16170,6 +16332,7 @@ int main(int argc, char** argv) {
   bool step_help = false;  // --step-help
   std::string help_page;  // --help-page: a component ID, "kind:<kind>" or "about"
   bool log_window = false;
+  bool details_window = false;  // --details
   bool about_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -16207,6 +16370,7 @@ int main(int argc, char** argv) {
       help_page = argv[++i];
     }
     else if (a == "--log-window") log_window = true;
+    else if (a == "--details") details_window = true;
     else if (a == "--about") about_window = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
@@ -16217,6 +16381,9 @@ int main(int argc, char** argv) {
     else if (a == "--eye-scroll") eye_scroll = true;
     else if (a == "--debug-open") debug_open = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+    else if (a == "--frames" && i + 1 < argc) frames_dir = argv[++i];
+    else if (a == "--frame-rate" && i + 1 < argc) frames_rate = std::atof(argv[++i]);
+    else if (a == "--frames-from" && i + 1 < argc) frames_from = std::atof(argv[++i]);
     else if (a == "--describe") {
       // The components as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
       // `openiris2 --describe [component]` prints components.describe's JSON and quits, without a window.
@@ -16329,9 +16496,13 @@ int main(int argc, char** argv) {
     if (!search.empty()) app.search_settings(search);
     if (help_window) app.show_help(help_page);
     if (log_window) app.show_log();
+    if (details_window) app.show_details_timing();
     if (about_window) app.show_about();
     const double t_start = oi::now();
     bool started = false;
+    int frames_saved = 0;
+    double frames_next = 0;
+    double t_tracking = -1;  // when tracking was started (smoke runs), for --frames-from
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
@@ -16343,6 +16514,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
+          t_tracking = oi::now();
           for (const auto& [name, params] : thens) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());
@@ -16396,6 +16568,15 @@ int main(int argc, char** argv) {
         glfwMakeContextCurrent(main_context);
       }
       if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+      // --frames: the app's own screens in motion, a picture every 1/frames_rate s of the clock (a movie
+      // is made from them with ffmpeg; docs/manual/media has the recipe).
+      if (smoke > 0 && !frames_dir.empty() && frames_rate > 0 && t_tracking >= 0 && oi::now() - t_tracking >= frames_from &&
+          oi::now() >= frames_next) {
+        char name[32];
+        std::snprintf(name, sizeof name, "/frame_%05d.ppm", frames_saved++);
+        save_screenshot(frames_dir + name, w, h);
+        frames_next = std::max(frames_next + 1.0 / frames_rate, oi::now());
+      }
       glfwSwapBuffers(window);
       // At most 120 frames a second, and 30 while recording. Vsync paces the window where it works;
       // where it doesn't, the window would draw as fast as it can. And where the drawing is done

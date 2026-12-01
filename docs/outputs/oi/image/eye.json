@@ -2,8 +2,8 @@
   "id": "oi/image/eye",
   "name": "Eye image",
   "kind": "image",
-  "status": "proposed",
+  "status": "stable",
   "user": "The image of one eye: from a camera that sees the eye, or cut out of a whole frame along the eye's region.",
-  "developer": "Luminance, 8 bits (a step that uses `oi/image/color` reads the colors too, SPEC 8.1). For an eye camera, its frame (or its region of interest); for a face camera, the eye's region (`oi/eyes/regions`) resampled by the core. Read by eye stages through their image view (PLUGINS-SPEC 4.1).",
+  "developer": "One eye's luminance image, its depth what its source gives: 8 bits from every source today, which is said here and not promised (a step that uses `oi/image/color` reads the colors too, SPEC 8.1). For an eye camera, its frame (or its region of interest); for a face camera, the eye's region (`oi/eyes/regions`) resampled by the core. Read by eye stages through their image view (PLUGINS-SPEC 4.1).",
   "fields": []
 }

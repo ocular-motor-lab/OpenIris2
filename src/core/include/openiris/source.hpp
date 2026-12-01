@@ -139,6 +139,23 @@ class FrameSource : public Component {
     std::uint64_t dropped = 0;     ///< taken off the driver's queue before grab() asked for it: the engine too slow to read
     std::uint64_t overflow = 0;    ///< never sent: the camera's own queue overflowed, the link not taking its frames fast enough
   };
+  /// Optional (D560): whether the cameras take each frame together, one triggering the others, so the frames of a set are the
+  /// ones with the same `frame_number`. A source whose cameras run on their own clocks says false: the engine then makes the sets by
+  /// time, each of the first camera's frames with each other camera's nearest within half a period, and a frame in no set is still
+  /// recorded. Default: together (one camera, a simulation, a file; what every source did before it could say).
+  [[nodiscard]] virtual bool cameras_triggered_together() const { return true; }
+  /// A camera's clock read at a known moment of the engine's (D560): `camera_time` is its `hw_timestamp` clock, latched between
+  /// `host_before` and `host_after` on now()'s clock; `count` tells a new one from the last.
+  struct ClockLatch {
+    double camera_time = 0;
+    double host_before = 0;
+    double host_after = 0;
+    std::uint64_t count = 0;
+  };
+  /// Optional (D560): camera `camera`'s newest clock latch, for mapping its clock onto the engine's without the frames' transfer
+  /// delay. The source latches on its own (on the camera's thread, every second or so); this only reads the newest. Called from
+  /// the engine's sync thread; must not block. Default: none (the engine fits the frames' earliest arrivals instead).
+  [[nodiscard]] virtual std::optional<ClockLatch> clock_latch(int camera) const { return std::nullopt; }
   /// Optional: camera `camera`'s losses as its driver counts them, to say why frame numbers jumped (the engine's `frames` log
   /// entries). Called from any thread, about once a second and from status; must not block. Default: none (can't say).
   [[nodiscard]] virtual std::optional<CameraLossCounts> camera_loss_counts(int camera) const { return std::nullopt; }
@@ -213,7 +230,7 @@ class FrameSource : public Component {
   /// asked as it changes while a run shows its targets. A source that draws a display (a headset) shows it; the others ignore it.
   virtual void show_background(double level) {}
   /// Whether show_target puts the targets where the subject sees them (a headset's displays): then no
-  /// screen of the app's shows them (calibration.status: drawn_by_source), and its window stays free
+  /// screen of the app's shows them (calibration.status: shown_by "source"), and its window stays free
   /// to watch the procedure.
   [[nodiscard]] virtual bool draws_targets() const { return false; }
   /// Whether the target show_target last asked for is where the subject sees it yet: a headset's

@@ -1,4 +1,4 @@
-// The webcam plugin's SaccadeJS part: SaccadeJS's eye network, and webcam.gaze.model_fit on its numbers
+// The webcam plugin's SaccadeJS part: SaccadeJS's eye network, and webcam.gaze.embedding on its numbers
 // (PLUGINS-SPEC 16), checked against SaccadeJS's own reference data (data/: from jspsych/saccadejs,
 // MIT; made with OpenCV in Python, the training pipeline's preprocessing), and end to end on a face
 // photo and synthetic embeddings. The plugin's pieces are linked into the tests; the stage and the
@@ -213,15 +213,15 @@ TEST_CASE("webcam.eyes.saccadejs turns a face photo into 128 numbers and a usabi
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 
-TEST_CASE("webcam.gaze.model_fit learns a map from embeddings to the screen, checked on targets left out") {
+TEST_CASE("webcam.gaze.embedding learns a map from embeddings to the screen, checked on targets left out") {
   load_plugins();
   Settings settings;
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "oi.test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
-  auto plugin = CalibrationRegistry::instance().create("webcam.gaze.model_fit");
+  auto plugin = CalibrationRegistry::instance().create("webcam.gaze.embedding");
   REQUIRE(plugin);
-  Declarations cd(settings, "calibration.webcam.gaze.model_fit.", "webcam.gaze.model_fit", 1);
+  Declarations cd(settings, "calibration.webcam.gaze.embedding.", "webcam.gaze.embedding", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
@@ -232,7 +232,7 @@ TEST_CASE("webcam.gaze.model_fit learns a map from embeddings to the screen, che
   for (const auto& p : built_in_profiles()) {
     if (p.value("name", "") == "Webcam (SaccadeJS)") {
       shown = p["monitor"]["panels"][0] == "oi/gaze/conjugate_screen_point" &&
-              p["calibration"][0] == "webcam.gaze.model_fit";
+              p["calibration"][0] == "webcam.gaze.embedding";
     }
   }
   REQUIRE(shown);
@@ -292,10 +292,10 @@ TEST_CASE("webcam.gaze.model_fit learns a map from embeddings to the screen, che
   REQUIRE(g->point.y == Approx(-25).margin(8));
 }
 
-TEST_CASE("webcam.gaze.model_fit: one target needs a grid first (PLUGINS-SPEC 8.8)") {
+TEST_CASE("webcam.gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"webcam.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"webcam.gaze.embedding"})}});
   const Json list = t.calibration_list();
   bool seen = false;
   for (const auto& p : list["calibrations"]) {

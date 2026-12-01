@@ -47,6 +47,7 @@ main ones:
 | `source.set` | `type`: a source's ID (`oi.cameras.synthetic`, `oi.cameras.webcam`, `spinnaker.cameras`; `components.describe` lists them, kind `source`), and what else a profile's `source` object holds for that type (the sample videos, `oi.cameras.samples`: `files`, optional, found automatically, and `frame_rate`, optional; `components.describe` gives each type's keys as `source_object`). A key the type does not hold is refused (a profile that has one loads, and says so). It chooses the profile's cameras, idle only. A source's settings are under `source.<its ID without oi>.` and are set with `settings.set` (a webcam's `source.cameras.webcam.camera0.device` and `.size.width`). A source that plays a person's files is opened with `playback.videos` or `playback.open`, on the engine's computer |
 | `source.devices` | `type`: a source's ID. The devices of that source connected now, `{"devices": [{"title", "detail", …}]}`, with what else the type says (whether its SDK is there); refused for a source that lists none (`components.describe`: `devices` false) |
 | `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)): `available` (each frame-set and eye stage: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `component`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it), `missing` (the steps whose components aren't here, kept and not run: `step`, `component`, `list`, `why`; tracking doesn't start while there are any, [PLUGINS-SPEC 21.4](spec/PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). A source that gives outputs of its own is the step `source`, first, with `list` `"source"` ([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)) |
+| `pipeline.timing` | how long each step takes (changing, [SPEC 17.3](spec/SPEC.md#173-how-long-each-step-takes)). `seconds`: the window, 10 by default (the engine keeps about 10 s of frame sets). `frames` and `span_s` (the frame sets averaged and the time they cover), `window_s`, `period_ms` (the cameras' frame period), `tracking`; `live`: `process_ms` (the mean time of a frame set) and `share` (of the frame period), and `parts` that add up to it: the `source`'s own outputs, each `frame_set` step, `eyes` (the slower eye's steps: the eyes run at the same time), each `calibration` step, and `other` (what the live thread does for each frame set besides the steps: waking the right eye's thread and waiting for it); `eye_steps`: each eye step on each view (`step`, `eye`, `view`), inside `eyes`. `off_path`: each step that reads ahead and each analysis step, on their own threads (`thread`), and the calibration run's per-sample work (`procedure`). Each entry has `mean_ms` (when it ran), `ran` (the fraction of frame sets it ran on) and `share` (its mean times `ran`, over the period, so the parts' shares add up to `live.share`). Wall-clock time: a step that waits counts the wait. `{"tracking": false}` before tracking has started. The recording's `summary.step_timing` has the same figures over the whole recording |
 | `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "component": ID, "inputs": {output ID: step ID or null}}` or just a component's ID (`["webcam.face.mediapipe"]` for a webcam), `[]` for none |
 | `pipeline.add` | `component`: a step of it in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`oi.glints.blob-2` for a second copy) |
 | `pipeline.remove` | `step`: what it fed connects to another step that produces it, if one does |
@@ -54,8 +55,8 @@ main ones:
 | `pipeline.replace` | `step`, `component`: another component of the same kind in the step's place; what read outputs the new component also produces keeps reading them. Returns its `step` ID |
 | `calibration.set`, `analysis.set` | `steps`: that list's steps, as `pipeline.set` takes them; each calibration or analysis once at most |
 | `analysis.list`, `calibration.list` | the analysis components available and running; the calibrations in use (`calibrations`, each with its procedures and their targets; `in_use`, the steps) and the models |
-| `calibration.start` | `component`, `procedure` (`{"component": "oi.gaze.model_fit", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
-| `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (target, phase, progress) and the last result. A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-presenters)) |
+| `calibration.start` | `component`, `procedure` (`{"component": "oi.gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the calibration fits its models. `shown_by`: `interface` (the default: the app's or the web client's window) or `program` (the program that sends it draws them: [below](#a-calibration-whose-targets-your-program-draws)). On a file, `window` (`[first, last]`, the file's frames): one target over those frames, or more on the subject's fixations in them |
+| `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (`target` from 0, `targets`, `at`, `seen_by`, `phase`, `progress`, `shown_by`: who shows the targets, `interface`, `source` or `program`) and the last `result`. A target is the Fick angles of the line of sight to it, in degrees (h right, v up): a program drawing it on a flat screen straight ahead at distance d puts it at x = d·tan h, y = d·tan v / cos h ([PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them)) |
 | `calibration.save`, `calibration.load` | `file` (a path on the engine's computer): write the calibration in effect (its models, the runs behind them with their frames, and the steps) to a calibration record, over what is there; read one and put its models and runs back in effect, with `pipeline` (`use` or `keep`) when it was made with other steps. Not while recording |
 | `calibration.refit` | `run` (a run behind the models in effect), or `file` (a calibration record) and `run` when it holds several; `settings` (`{path: value}`): fit a run's frames again with settings changed; answers the fit, the models in effect don't change |
 | `calibration.check` | `file`: what loading it would do (its models, runs and steps; `problems`, why the steps in use can't use it, and `differences`, a note on how the steps that fed it differ from those in use) |
@@ -105,7 +106,7 @@ Remote-only methods:
 | `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's, other programs' as remote changes; both are always logged. Replies with `protocol` (1: app and engine, [docs/interfaces.md](interfaces.md); the app checks it before it sends anything else and refuses an engine of another one, saying both numbers), `api` (1: the scripts' API, which a script can require), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
-| `remote.commands` | | The command list: for each, `name`, `help`, `allowed` (the states), `query` and `mark` (`stable`: the scripts' API, [docs/interfaces.md](interfaces.md); `changing`: any build may change it) |
+| `remote.commands` | | The command list: for each, `name`, `help`, `allowed` (the states), `query` and `mark` (`stable`: the scripts' API; `changing`: any build may change it) |
 
 `outputs` are output IDs. When several steps produce one (two glint finders), a sample has each
 one's fields: the first step's with the plain names, the others' named after their step, as in
@@ -171,6 +172,50 @@ only what it shows of it (within 20 ms, one notice):
 
 With `status: 4`, the `status` command's reply as a `status` notification four times a second
 (at once when subscribing, and at once on every state change).
+
+## A calibration whose targets your program draws
+
+A stimulus program (Psychtoolbox, PsychoPy, a VR application) can show the targets of a calibration. OpenIris 2
+leads: it picks the targets, their order and how long each stays; the program draws each one where it is told, starts the run
+and learns when it is over. `calibration.start` with `"shown_by": "program"` says so: the app, the web client and a
+headset's display then draw no target, only your program does ([D563](decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)).
+
+Subscribe to events (`remote.subscribe` with `events`) **before** starting the run, and follow the events of `source`
+`calibration` whose `data.event` is:
+
+| `data.event` | When | `data` |
+|---|---|---|
+| `target` | the engine shows a target | `target` (from 0, as `calibration.status` counts), `targets` (how many the run shows: the center comes again last, and with `calibration.target_eyes` monocular each place twice), `at` (`[h, v]`, the Fick angles of the line of sight to it from the point between the eyes, degrees, h right and v up), `seen_by` (`both`, `left` or `right`) |
+| `end` | once, when the run ends | `ended` (`done`, `failed`, `stopped` or `disconnected`), `ok`, `component`, `procedure`, `message`, `models` (the IDs it fitted, none unless `done`) |
+
+```
+→ {"jsonrpc": "2.0", "id": 5, "method": "calibration.start", "params": {"component": "oi.gaze.eye_model", "procedure": "grid", "shown_by": "program"}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"host_time": 31.2, "time": 24.103, "frame": 2411, "source": "calibration", "type": "", "message": "target 1 at (0.0, 0.0) deg", "data": {"event": "target", "target": 0, "targets": 10, "at": [0.0, 0.0], "seen_by": "both"}}}
+   … one for each target, a settling time and a collecting time apart …
+← {"jsonrpc": "2.0", "method": "event", "params": {"host_time": 38.9, "time": 31.2, "frame": 3105, "source": "calibration", "type": "", "message": "done: oi.gaze.eye_model grid: …", "data": {"event": "end", "ended": "done", "ok": true, "component": "oi.gaze.eye_model", "procedure": "grid", "message": "…", "models": ["oi/eye/model"]}}}
+```
+
+- **Draw the target at `at` until the next comes.** On a flat screen square to straight ahead at distance d from the
+  eyes (`rig.screen.distance`), it is at x = d·tan h, y = d·tan v / cos h from the screen's center, x right and y up, in
+  the unit of d (mm). The Python client's `fick_to_screen` and MATLAB's `OpenIris.fickToScreen` do it. Scale it to your
+  display by its pixels per mm; the width the engine was told is `rig.screen.width`, and a program with another screen sets
+  it (and the distance) first, because the fit places the eyes' directions by them. A target `seen_by` one eye is drawn for that
+  eye only (a stereo display, a haploscope); the other eye is still measured. With one display for both eyes, draw every target.
+- **The engine times it.** A target's settling and collecting count from when the engine shows it (the event's `time`, in
+  the set time); the program sends nothing back. A display adds at most a frame. To have the true moment of the flip in the log,
+  add an event after it (`event.add`).
+- **The run belongs to the connection that started it.** If that connection closes before every target is collected, the
+  run stops, nothing is fitted and the models stay as they were (`ended` is `disconnected`); once every target is
+  collected the fit goes on. Any client can stop it with `calibration.stop` (`ended` is `stopped`), the operator from the app
+  for instance. A program that fails while drawing should stop it.
+- **What is refused:** a `shown_by` other than the two; `program` on a file, or for a procedure that shows no targets
+  (placed by hand, refined from eye movements).
+- The background behind the target is the program's. `calibration.status` gives the luminance the engine means (`background`, 0
+  black to 1 white); a background that varies during each target is only in the status.
+
+[The clients](../clients/python/openiris2.py) follow a run for you (`oi.calibrate()` in Python, `oi.startCalibration()` and
+`oi.nextCalibrationEvent()` in MATLAB), and `clients/matlab/psychtoolbox_calibration.m` is a Psychtoolbox example.
+[Script the engine](manual/user/script-the-engine.md#a-calibration-your-program-draws) goes through it.
 
 ## Samples (UDP and notifications)
 

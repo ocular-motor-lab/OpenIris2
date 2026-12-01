@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "Realistic synthetic eyes, domestic cat",
   "description": "A physical eye model of the domestic cat (docs/eye-populations/domestic-cat.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (9.89 mm globe, 0.80 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 15 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.45 (the human's 0.74), the iris's 1 and its texture's contrast 1.5 (the human's 1), 40 upper and 0 lower lashes (the human's 140 and 40), 0.7 times as long: a coarse, fibrous iris of bright pigment; the sclera little shown and not white; a few upper lashes and none below. Chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, cortex_index, eye_distance, lens_back_radius, lens_front_radius, lens_index, orbit_v, pupil_min, reach_ratio. The lids and the face open 13.9 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
   "source": {
@@ -15,7 +15,7 @@
     ]
   },
   "calibration": [
-    "oi.gaze.model_fit"
+    "oi.gaze.eye_model"
   ],
   "settings": {
     "pipeline.pupil.threshold": 40.0,

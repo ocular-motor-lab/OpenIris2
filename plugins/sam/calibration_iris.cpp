@@ -1,4 +1,4 @@
-// sam.gaze.model_fit: rough eye angles from the iris alone, for videos with no targets: its width in the
+// sam.gaze.iris: rough eye angles from the iris alone, for videos with no targets: its width in the
 // image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
 // gives straight ahead, either a moment of looking at the center (one target) or the median over a
 // whole file. The eye turns the iris on a sphere of the population's radius (10.4 mm), seen by the
@@ -372,7 +372,7 @@ class IrisCalibration : public Calibration {
 };
 
 void register_iris_calibration() {
-  CalibrationRegistry::instance().add({"gaze", "model_fit",
+  CalibrationRegistry::instance().add({"gaze", "iris",
                                        "Rough eye angles from the iris: its width for the scale, a reference for "
                                        "straight ahead (videos with no targets).",
                                        [] { return std::make_unique<IrisCalibration>(); }});

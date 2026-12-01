@@ -152,6 +152,9 @@ shown, so read the log.
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.
 
+`--frames DIR` saves a picture of the window every 1/12 s instead (`--frame-rate`; `--frames-from` skips the first seconds of tracking); the manual's movies are made from them
+([docs/manual/README.md](manual/README.md#media-movies-and-gifs)).
+
 ## Packages: running on another computer
 
 A build only runs on the computer that built it: the app finds OpenCV, ONNX Runtime and the models

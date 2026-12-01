@@ -48,7 +48,7 @@ bool describes_source(const std::string& path) {
 
 namespace {
 
-// The component a model's `by` names: "oi.gaze.model_fit: Start calibration" → "oi.gaze.model_fit".
+// The component a model's `by` names: "oi.gaze.eye_model: Start calibration" → "oi.gaze.eye_model".
 std::string fitter_of(const Model& m) { return m.by.substr(0, m.by.find(':')); }
 
 }  // namespace
@@ -107,6 +107,17 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     const auto mine = rows.find(0);
     if (mine != rows.end()) {
       for (const auto& r : mine->second) sets.push_back(r.set);
+    }
+    // A frame in no set (D560) takes the next set's number, the last ones the set before: the numbers stay increasing.
+    std::uint64_t next = RecordedFrameRow::kNoSet;
+    for (std::size_t i = sets.size(); i-- > 0;) {
+      if (sets[i] == RecordedFrameRow::kNoSet) sets[i] = next;
+      else next = sets[i];
+    }
+    std::uint64_t before = 0;
+    for (auto& v : sets) {
+      if (v == RecordedFrameRow::kNoSet) v = before;
+      else before = v;
     }
   }
   // The frame set with that number or the next recorded (an event logged after the last goes with the last).

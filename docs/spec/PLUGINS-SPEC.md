@@ -108,6 +108,9 @@ measures, images and models, which other components can read, and events, which 
 - **The cameras' images,** the source's step's outputs: `oi/image/eye` from a camera on an eye,
   `oi/image/face` (`oi/image/scene`, `oi/image/retina`) from one that sees more, and `oi/image/color` beside them
   from a camera that gives it, kept only while a step reads it ([SPEC 8.1](SPEC.md#81-pixels-and-color)).
+  The eye's image is one eye's luminance image, its depth what its source gives: 8 bits from every
+  source today, which its definition says and does not promise
+  ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md), point 5).
   A face step gives the eye regions (`oi/eyes/regions`) and the eye images cut along them (`oi/image/eye`). A step
   requires or can use them as any input (`require<out::ImageEye>()`, `can_use<out::ImageColor>()`),
   connected to what provides them (18.3), and gets them from its context: an eye step its view's
@@ -234,11 +237,11 @@ OpenIris's data to them.
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
-| `oi/torsion` | `angle` (raw, in the image) |
+| `oi/torsion` | `angle` (raw, the camera's, clockwise as the subject sees) |
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
-| others | `oi/eyes/embedding`, `oi/target`; the pictures (`oi/image/eye`, `oi/image/color`, `oi/image/face`…) and the eyes' regions (`oi/eyes/regions`); the models, each in its family (`oi/eye/model`, `oi/head/model`, `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`, `oi/gaze/embedding_model`) |
+| others | `oi/eyes/embedding`, `oi/target`; the pictures (`oi/image/eye`, `oi/image/color`, `oi/image/face`…) and the eyes' regions (`oi/eyes/regions`); the models, each in its family (`oi/eye/model`, `oi/head/model`, `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/regression_model`, `oi/gaze/embedding_model`) |
 
 ### 3.7 Geometry types
 
@@ -545,10 +548,9 @@ program can follow. Calibrated gaze goes to `oi/eye/angles` and both eyes' outpu
 `calibration.list/set/start/stop/status/placing/place/fixations/files/load/check/refit`,
 `models.list/reset`.
 
-The calibrations: in the core `oi.gaze.model_fit` (the 3D eye model, which also sets torsion's
-reference), `oi.gaze.pupil_fit` and `oi.head.reference_fit`; `dpi.gaze.model_fit` (the `dpi` plugin), `webcam.gaze.model_fit` (`webcam`) and `sam.gaze.model_fit`
-(`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* presenters other than
-the app's window (8.3), validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
+The calibrations: in the core `oi.gaze.eye_model` (the 3D eye model, which also sets torsion's
+reference), `oi.gaze.regression` and `oi.head.reference_fit`; `dpi.gaze.eye_model` (the `dpi` plugin), `webcam.gaze.embedding` (`webcam`) and `sam.gaze.iris`
+(`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
 between components (8.1), the viewing model (8.5). Details are still open
 ([15](#15-open-questions)).
 
@@ -616,43 +618,59 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
-| `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.model_fit`, `dpi.gaze.model_fit` |
+| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.eye_model`, `dpi.gaze.eye_model` |
+| `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.eye_model`, `dpi.gaze.eye_model` |
 | `oi/head/reference` | a head tracker's heading and position at rest | `oi.head.reference_fit` |
-| `oi/torsion/reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.model_fit`, with the eye model (8.5.1) |
-| `oi/gaze/pupil_model`, `oi/gaze/embedding_model` | a regression's maps (8.6) | `oi.gaze.pupil_fit`, `webcam.gaze.model_fit` |
-| `sam/gaze/iris_model` | per eye: the iris straight ahead, the pixel size | `sam.gaze.model_fit` |
+| `oi/torsion/reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.eye_model`, with the eye model (8.5.1) |
+| `oi/gaze/regression_model`, `oi/gaze/embedding_model` | a regression's maps (8.6) | `oi.gaze.regression`, `webcam.gaze.embedding` |
+| `sam/gaze/iris_model` | per eye: the iris straight ahead, the pixel size | `sam.gaze.iris` |
 
 *Not built:* the viewing model, what the subject looks at (nothing known, a screen, a head-fixed
 display or a scene camera) and its geometry (a model in the family it serves, its ID chosen when
 it is built, [25.2](#252-the-form-of-an-id)); the screen is the settings `rig.screen.*`
 (`monitor`, `distance`, `width`).
 
-### 8.3 Targets and presenters
+### 8.3 Targets and who shows them
 
 Most calibrations are **behavioral, with N targets**. The **protocol** (which targets, in what
-order, how long, when a target is accepted) is separate from the **presenter** that shows them:
+order, how long, when a target is accepted) is the engine's, and the engine leads: it shows one
+target after another, each for a settling time and then a collecting time, and says what it shows
+in `calibration.status` and in the events. Who draws the targets is separate, and `shown_by` in
+the status says it:
 
-- **The tracking computer:** a full-screen OpenIris window on `rig.screen.monitor`.
-- **A remote interface:** the same window, on the computer of an interface connected over the
-  remote API ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
-- **A separate program** (a stimulus program). Either OpenIris leads ("show target k at (x, y)",
-  the client replies when it's on screen, so the tags have the right timing) or the client leads
-  ("target at (x, y) now"), and reports its display geometry (the viewing model).
-- **None:** for references only ("look straight ahead", or a button press).
+- **An interface** (`interface`, the default): a full-screen window of the app on `rig.screen.monitor`, of the
+  computer the app runs on (also when it is connected to an engine elsewhere), or the web client's
+  ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
+- **The source's display** (`source`): a headset draws them itself, for the eyes that see each
+  ([20.4](#204-which-eye-saw-the-target)).
+- **A program** (`program`: Psychtoolbox, PsychoPy, a VR application): it starts the run with
+  `calibration.start {"shown_by": "program"}` and draws each target where the events say. The engine
+  shows none itself: no window of an interface, no display of the source's. [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
 
-The engine times each target itself: settling, then collecting, each a fixed time, and nothing
-comes back from the window. A stimulus program can follow `calibration.status` and the target
-events. *Not built:* presenters registering, a reply when a target is on screen, targets the client
-leads, a client's display geometry, *None* (every procedure shows a target), and a target accepted
-on a stable fixation. The messages are question 1 of [15](#15-open-questions).
+**What a program follows.** Events of source `calibration` whose `data.event` is:
+
+- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the center
+  comes again last, and monocular shows each place twice), `at` (`[h, v]`, Fick degrees from the
+  point between the eyes, below), `seen_by` (`both`, `left` or `right`: draw it for those eyes only; the
+  other is still measured). The event's `time` is when the engine showed it, in the set time, and what the settle counts from.
+- `end`, once for every run, whoever shows its targets: `ended` (`done`, `failed`, `stopped` or
+  `disconnected`), `ok`, `message`, `component`, `procedure` and `models` (the IDs it fitted).
+
+The run belongs to the connection that started it: when that closes before every target is
+collected, the run stops, fits nothing and leaves the models as they were (`ended`
+`disconnected`); once every target is collected the fit goes on. Any client can stop it with
+`calibration.stop`. The program draws and learns when the run is over: it doesn't lead, say when a
+target appeared (the engine counts from its own announcement; a display adds at most a frame) or register its screen
+(the rig's `rig.screen.*` describes it, and a program with another screen sets them).
+
+*Not built:* *None* (every procedure shows a target), and a target accepted on a stable fixation.
 
 **Where a target is drawn:** a target is the Fick angles of the line of sight to it, as gaze is
 ([SPEC 9.3](SPEC.md#93-rotations)). On a flat screen square to straight ahead at distance d, it's
 where that line meets the screen: x = d·tan H, y = d·tan V / cos H (`fick_to_screen`). So a target
 toward a corner sits a little higher or lower than one straight above or below (5.7 mm at (15°, 15°)
 and 600 mm). The regressions' screen point and the gaze shown on the calibration screen use the
-same. [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
+same. The Python and MATLAB clients make it for a program that draws them (`fick_to_screen`, `OpenIris.fickToScreen`). [D142](../decisions/142-targets-are-fick-angles-not-symmetric.md)
 
 ### 8.4 Component roles
 
@@ -679,7 +697,7 @@ what the subject looks at, and share the eye model. [D32](../decisions/032-two-b
 | Eye | `oi.pupil_approx.blob`, `oi.glints.blob` (optional), `oi.pupil.centroid` (with its ellipse) | `webcam.iris.mediapipe` (the iris as the pupil) | as infrared, glints recommended (they follow slippage) |
 | Scale at the eye | the subject's iris width ([8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)) over its width in the image when a step gives it, else the rig's | from the iris (*not built*) | as infrared |
 | Torsion | `oi.torsion.iris` (its reference from the eye model's procedures) | — (the image is too small) | `oi.torsion.iris` |
-| Gaze | the 3D eye model | the same (its profile uses `oi.gaze.pupil_fit` for now) | the same, following slippage |
+| Gaze | the 3D eye model | the same (its profile uses `oi.gaze.regression` for now) | the same, following slippage |
 | Where gaze lands | the rig's screen: each eye's point on it and both eyes', from the eye model's gaze (below) | the same | the rig's screen, in the world; a display's or scene camera's projection, or none (*not built*) |
 
 **The head** comes from the setup's one head step, before the eyes
@@ -688,7 +706,7 @@ rest or bite bar: where the rig puts the head, as the eye model's calibration fo
 `oi.head.sensor` (a tracker's pose through its rest, `oi/head/reference`; or the face's through the rig's
 camera). Nothing about the head is fitted. [D179](../decisions/179-the-head-is-fixed-or-measured.md)
 
-**The eye model** (`oi.gaze.model_fit`, `eye_model.hpp`): per eye, its shape (`EyeShape`): the pupil
+**The eye model** (`oi.gaze.eye_model`, `eye_model.hpp`): per eye, its shape (`EyeShape`): the pupil
 turns on a sphere around the center of rotation (the entrance pupil's distance, the eye's size),
 the cornea is a second sphere along the axis (its center's offset and its radius). The model holds
 its own defaults, Le Grand's 10.4, 5.7 and 7.8 mm, in one place: every step reads the shape from
@@ -824,8 +842,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   So the eye's rotation, the oblique view and the cornea's bending are undone (the iris's distortion
   a simple cornea predicts, once and twice around, 1.7° at 30° on goggles, isn't left to the
   wedges): the torsion is the eye's own, its deviation from Listing's law about the line of sight
-  (the turn found about the pupil's axis, carried to the line of sight exactly), written in the
-  image's sense as `oi/torsion/angle` is defined, the iris as wide as the model was made with
+  (the turn found about the pupil's axis, carried to the line of sight exactly), written
+  clockwise as the subject sees, as `oi/torsion/angle` is defined, the iris as wide as the model was made with
   (8.13). [D229](../decisions/229-torsion-through-the-cornea-the-eye.md)
 
   **It is the camera's:** the model is there to undo the distortion, not for the eye's pose. The
@@ -833,7 +851,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   is, but the Fick angles are read in the camera's frame: the head's as it stood against the camera
   at the calibration (the eye's axes turned back by `GlobeInView::camera_turn`, how the camera has
   turned in the head's frame since). The eye's torsion in the head is `oi/eye/angles`'s
-  `t`, the third angle of `oi/eye/orientation`: `oi.gaze.model_fit`'s every-frame step builds the eye's orientation in the camera's
+  `t`, the third angle of `oi/eye/orientation`: `oi.gaze.eye_model`'s every-frame step builds the eye's orientation in the camera's
   frame (its line of sight turned back there, and the torsion), turns it by the same rotation into
   the head's, and reads the Fick angles there (`torsion_in_head()`): exact for any gaze and any
   turn. On the rendered goggles slipped 2 mm and rolled 2°: a median error of 0.17° (95 % within
@@ -876,7 +894,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   [D233](../decisions/233-torsions-rings-on-the-iriss-tissue.md)
 
   It draws nothing on the eye: the eye model's grids turn with the torsion; the ring and the wedges'
-  weights are in the output ([10](#10-what-every-component-can-declare)).
+  weights are in an output of their own, `oi/torsion/rings` ([10](#10-what-every-component-can-declare),
+  [25.8](#258-not-built-and-open)).
   [D235](../decisions/235-the-eye-models-overlay-is-the.md)
 
   Its **debug images** (10, in debug mode): the iris now in gray (each ring's gray levels as read,
@@ -893,7 +912,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   movements*, its reference moment; a grid, the frame at the center target where both pupils are
   steadiest and roundest (`steadiest_at_center`); *Drift correction* the same, but only when none is
   in effect or its switch says so (*Also set the torsion reference*,
-  `calibration.gaze.model_fit.torsion_with_one_target`, off; shown on and locked while none is in
+  `calibration.gaze.eye_model.torsion_with_one_target`, off; shown on and locked while none is in
   effect; off, the reference in effect stays, and a 1 target is the drift check). Its `by` and
   `fitted_at` are the eye model's. [D244](../decisions/244-the-torsion-reference-from-the-3d.md)
 
@@ -930,9 +949,9 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
 #### 8.5.2 Raw torsion and torsion in 3D
 
 - **Raw torsion** (`oi.torsion.iris`, `oi/torsion/angle`): the iris read on the eye through the eye
-  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame, in
-  the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
-- **Torsion in 3D** (`oi.gaze.model_fit`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
+  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame,
+  positive clockwise as the subject sees. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
+- **Torsion in 3D** (`oi.gaze.eye_model`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle (`t`) the torsion, and the part Listing's law
   doesn't explain `listing_torsion`; both are NaN without the torsion step, the quaternion keeping Listing's law's orientation.
 
@@ -986,7 +1005,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   data gave more than half of the shift. A run at one size leaves the term out of the model, and the pupil's size is not used. A drift correction keeps it. The model's error at
   the targets is the targets' (each counts once). **Not yet:** the rendered eyes do not decenter the pupil, so only the model's own forward test and a grid on its synthetic
   eyes check it; real recordings with a varying background have not been fitted. [D284](../decisions/284-the-pupils-size-is-a-term.md)
-- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `dpi.gaze.model_fit`'s): after a grid has
+- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `dpi.gaze.eye_model`'s): after a grid has
   fitted the model, an optional ridge regression, per eye, on what the model leaves at the targets. The model stays what it is, fixed physics fitted as well as it
   can be, and its own gaze is given; this is a separate, labelled step, never a correction nobody sees. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)
   - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on **the model's own h
@@ -1488,18 +1507,18 @@ lines (`GazePupil`, `calibration_regression.cpp`). [D59](../decisions/059-thin-r
 The core's regression is **the alternative to the eye model**: a profile's gaze calibration is one
 or the other, and all that is not the fit is the same code for both, the target grid's settings
 and targets, the procedures and what shows their targets
-([8.3](#83-targets-and-presenters)), the
+([8.3](#83-targets-and-who-shows-them)), the
 record ([8.7](#87-the-calibration-record)) and the point on the screen
 ([8.5](#85-the-basic-sets)). Which of a target's frames are kept is each one's own.
 [D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
 
 | Component | Inputs | Model | Targets |
 |---|---|---|---|
-| `oi.gaze.pupil_fit` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints` | linear unless more terms are asked, λ chosen; with a glint, the shift rule over 3 mm | 9 at ±10° |
-| `webcam.gaze.model_fit` (`webcam`) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
+| `oi.gaze.regression` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints` | linear unless more terms are asked, λ chosen; with a glint, the shift rule over 3 mm | 9 at ±10° |
+| `webcam.gaze.embedding` (`webcam`) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
 | pupil and glints, free head (*not built*) | pupil, P1 (and more glints); can use: head pose | with the fixate-and-move block | |
 
-`dpi.gaze.model_fit` is the 3D eye model with a signal of its own
+`dpi.gaze.eye_model` is the 3D eye model with a signal of its own
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)).
 
 **The fit:** ridge regression, one per output coordinate, on standardized inputs (so λ means the
@@ -1530,14 +1549,14 @@ missing (a lost glint): a **fallback model without it**, fitted with the rest; t
 [D57](../decisions/057-a-missing-optional-input-uses-a.md)
 
 **Outputs:** gaze **angles**, per eye (`oi/eye/angles`, with both eyes', 20), or for both eyes
-(`oi/gaze/conjugate_angles`) for `webcam.gaze.model_fit`; and the **screen point** in mm
+(`oi/gaze/conjugate_angles`) for `webcam.gaze.embedding`; and the **screen point** in mm
 (`oi/gaze/screen_point`, `oi/gaze/conjugate_screen_point`), where the angles' line of sight (in the world: the head's orientation composed, inside) from the
 eye's place meets the screen at `rig.screen.distance` (8.3, 8.12), by the code the eye model's point is worked out with (`GazeOnScreen`, 8.5). [D58](../decisions/058-the-regression-outputs-gaze-angles-per.md)
 
-**The model** (`oi/gaze/pupil_model`, `oi/gaze/embedding_model`) records each input by name and
+**The model** (`oi/gaze/regression_model`, `oi/gaze/embedding_model`) records each input by name and
 output ID with its definition's hash (and a network's SHA-256), the terms and λ, the errors, the
 shift rule, the fallback models and the drift. A model whose inputs' definitions or network changed
-isn't applied, and the log says so. A regression a reference tracker can teach (`webcam.gaze.model_fit`)
+isn't applied, and the log says so. A regression a reference tracker can teach (`webcam.gaze.embedding`)
 also offers *Calibrate on the reference tracker* ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 A run's result gives each eye's left-out error with the terms and λ.
 
@@ -1609,10 +1628,10 @@ Every gaze calibration has a default model it can use from the start, and one ta
 target and the drift check are the same thing. [D73](../decisions/073-every-calibration-has-a-default-model.md)
 
 - **Gaze from one target,** before any grid, from a default model the target places: the 3D eye
-  model's typical values (8.5); for `oi.gaze.pupil_fit` an average eye's linear map; for
-  `dpi.gaze.model_fit` Le Grand's eye (8.8.2); for the webcam network none (SaccadeJS ships its network, not a
+  model's typical values (8.5); for `oi.gaze.regression` an average eye's linear map; for
+  `dpi.gaze.eye_model` Le Grand's eye (8.8.2); for the webcam network none (SaccadeJS ships its network, not a
   population map from its numbers to gaze; a population default is research for later).
-  `sam.gaze.model_fit` ([16.6](#166-a-segmentation-network-for-videos)) has no grid (*Straight ahead,
+  `sam.gaze.iris` ([16.6](#166-a-segmentation-network-for-videos)) has no grid (*Straight ahead,
   now*, *Straight ahead, the middle of the file*): its gaze is always an average eye's. [D74](../decisions/074-pupil-regression-average-eye-gain.md), [D75](../decisions/075-dpi-default-an-average-eyes-gain.md), [D76](../decisions/076-webcam-network-has-no-default-map.md)
 - **The same two procedures in every gaze calibration on targets:** one target (`one_point`) shifts the
   model in effect, default or fitted, so the look at the center is straight ahead (the 3D eye model:
@@ -1681,7 +1700,7 @@ velocities and torsion; where the eye points needs a zero: a reference frame, or
 [D117](../decisions/117-by-hand-places-globe-cornea-and-kappa.md)
 
 **The 3D eye model's third procedure:** *Calibrate by hand* (`by_hand`, marked
-`"by_hand": true` in `calibration.list`, no targets), in `oi.gaze.model_fit` and `dpi.gaze.model_fit` alike, an
+`"by_hand": true` in `calibration.list`, no targets), in `oi.gaze.eye_model` and `dpi.gaze.eye_model` alike, an
 alternative to the grid. It holds one frame (live, the one at *Run*; on a
 file, the frame shown, [UI-SPEC 12](UI-SPEC.md#12-calibrate)), and the eye model is drawn on each
 eye's image as the live overlay draws it
@@ -1752,7 +1771,7 @@ over ±15°; the globe 5 px off, 0.66°; its size 10 % off, 1.70°.
 images opened to place again; a second camera on the same eye; the eye center's ratio k
 ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)) from a placement; a person's
 placement measured against the truth; the globe found from ellipses over many frames (8.10,
-[D84](../decisions/084-eye-model-roles-are-the-plan.md)); several frames placed together; kappa from a look into the camera; `sam.gaze.model_fit`
+[D84](../decisions/084-eye-model-roles-are-the-plan.md)); several frames placed together; kappa from a look into the camera; `sam.gaze.iris`
 ([16.6](#166-a-segmentation-network-for-videos)) reading a placement.
 
 #### 8.8.2 A signal the eye model computes gaze from
@@ -1763,7 +1782,7 @@ inputs, its fit on top of the pupil's (the globe and kappa still from the pupil)
 where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
 target, the grid, the globe, the head and the slip. The calibration is the component's, with its
 own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`).
-The DPI plugin's `dpi.gaze.model_fit` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
+The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
 turn as the camera sees it) + w × P1, R from the subject's eye's cornea and lens (8.5.4: 6.4 mm in Le Grand's), w from 1.
 
 #### 8.8.3 N targets on a file's fixations
@@ -2021,7 +2040,7 @@ a setting like the eye model's priors (`prior.*`).
   ideally with some head roll; no targets): the globes from the iris; with two eyes, the nasal kappa,
   the cameras' relative roll and the vertical alignment. When nothing in effect gives the direction
   both eyes share, **straight ahead is their median gaze, along the rig's forward axis** (as
-  `sam.gaze.model_fit`'s whole file), set as the cameras' shared turn; gaze then reads its own
+  `sam.gaze.iris`'s whole file), set as the cameras' shared turn; gaze then reads its own
   basis, *movements*, until a target gives the direction. It fails where the task biases the gaze
   (a screen below the eyes, a monitor aside): a target corrects it.
   [D217](../decisions/217-straight-ahead-is-the-median-gaze.md)
@@ -2047,7 +2066,7 @@ long, what to ask the subject).
 camera saw the eye directly. A camera behind a hot mirror gets its frames flipped left to right before anything sees them, in the same
 pass as its `rotation` (`Frame::correct`: turned, then flipped, one copy; the frame says both in its `FrameInfo`), so no model, step or
 overlay has a mirrored branch: the pupil moves left in the image when the eye turns to the subject's right, the subject's left is the image's
-right, the torsion is clockwise as displayed in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
+right, an eye turning clockwise as the subject sees turns counterclockwise in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
 describe the corrected image: the stored numbers are the plain camera's (its body's right is its image's right); where a mirror puts a
 virtual camera is #97's. [D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)
 
@@ -2113,7 +2132,7 @@ shows the same numbers), its settings kept with the profile like the rest.
 
 **Who reads it:** the 3D eye model (each camera's place and lens; the lights, for the cornea's center
 from the glints) and every reader of where the globe is (8.12); `oi.head.sensor` and `oi.head.slip`; the
-regressions (an average eye's map, the shift rule's range: 8.10); `sam.gaze.model_fit`; and every procedure
+regressions (an average eye's map, the shift rule's range: 8.10); `sam.gaze.iris`; and every procedure
 that shows targets, placed on the rig's screen (`rig.screen.*`).
 
 **Settings · Rig** ([UI-SPEC 4](UI-SPEC.md#4-setup)), a view of the profile before
@@ -2169,7 +2188,7 @@ tracking changes the columns of the next recording and the field list of a strea
 
 **Each calibration reads its own list,** fixed in its `declare()` (`require`,
 `can_use`), and uses each one the pipeline gives. An optional input can be disconnected in its card
-([18.3](#183-connections)); there are no other switches. **[open]** `oi.gaze.model_fit` has one,
+([18.3](#183-connections)); there are no other switches. **[open]** `oi.gaze.eye_model` has one,
 `use_glints` (off by default: the pupil-to-glint vector in place of the pupil). Should it go, so the
 eye model uses a glint whenever the pipeline gives one? [D83](../decisions/083-each-calibration-has-its-own-signals.md)
 
@@ -2186,7 +2205,7 @@ there; nothing to configure. The roles are the plan [D84](../decisions/084-eye-m
 | Torsion | the third angle of the eye's orientation | yes |
 
 A component can give the eye model a signal of its own
-([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)): `dpi.gaze.model_fit`'s P1 and P4.
+([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)): `dpi.gaze.eye_model`'s P1 and P4.
 
 **A regression stacks all its inputs** in one vector (each point's x and y, a vector's numbers) and
 regresses gaze on it. It learns their combination itself: given the pupil and a glint it finds
@@ -2196,7 +2215,7 @@ input; gaze from such a fit has a quality below 1 (8.8). [D85](../decisions/085-
 
 **A regression's terms:** linear by default; quadratic, cubic and interaction terms are options,
 off by default (`RegressionTerms`; `calibration.<component>.quadratic`, `.cubic`, `.interactions`,
-not in `webcam.gaze.model_fit`), on the standardized inputs, linear only past 12 inputs; λ chosen by
+not in `webcam.gaze.embedding`), on the standardized inputs, linear only past 12 inputs; λ chosen by
 left-out targets. Cubic terms need more than 9 targets. [D86](../decisions/086-regression-terms-linear-by-default.md)
 
 **The eye image's points moving together** are mostly the head moving against the camera. No
@@ -2213,13 +2232,13 @@ made-up frames, stated in the model. `RegressionOptions::invariant_shifts`: for 
 of the 8 shifts of ±r px (x, y, both), r the range over the rig's pixel size at the eye; the
 model's `invariance` and each eye's `invariance_px` say so. On the library's test a 15 px slip
 leaves gaze within 0.3° with it, over 1° off without. **An option of each regression that reads
-points in an eye image:** `oi.gaze.pupil_fit` with a glint (`invariance`, 3 mm by default, 0 off);
-`webcam.gaze.model_fit` does not follow the rule, its inputs not being points in an image. With the pupil
+points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm by default, 0 off);
+`webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
 **DPI's calibration reads P1 and P4 as two points,** not P4 − P1: the fit finds P1's weight, near
 1, a little different where the system is slightly nonlinear, while P1 and P4 moving together
-isn't gaze. In `dpi.gaze.model_fit`, the 3D eye model with DPI's signal (8.8.2, [DPI-SPEC 9](DPI-SPEC.md)):
+isn't gaze. In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal (8.8.2, [DPI-SPEC 9](DPI-SPEC.md)):
 P4 = zero + R × u(gaze) + w × P1, w held at 1 within ±0.02 on a grid; one target sets the zero
 (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4, and w = 1). [D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md)
 
@@ -2402,9 +2421,7 @@ the image (part 5).
   movement simulator) would come in, in place of the sources' own free movement. *Not built*, not
   now. The head's geometry it reads (`eye_target`, `usual_eye_places`, the screen's) is in
   `eye_places.hpp`, with no calibration in it. [D246](../decisions/246-the-simulated-subject-once.md)
-- *Not built:* the presenters' messages carrying points (a place on a screen; a direction and a
-  distance in a headset), so a program that leads with its own targets gives each eye's direction
-  too (roadmap, Next 1); a headset's targets at 1 m
+- *Not built:* a headset's targets at 1 m
   ([VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft),
   [D467](../decisions/467-one-distance-for-every-headset-target.md)).
 
@@ -2503,12 +2520,12 @@ the image (part 5).
   globe, the status bar; `cameras_on_head`, `eye_places.hpp`): cameras on the world (a
   desk, a chin rest), the head moved, and the eyes with it against a screen; cameras on the head
   (goggles, a headset), the cameras slipped on it.
-- **Gaze follows it** (`calibration.gaze.model_fit.follow_head`, on): the eye model moves with the
+- **Gaze follows it** (`calibration.gaze.eye_model.follow_head`, on): the eye model moves with the
   globe (part 5). Off: the model as calibrated, the slip still measured and warned about.
   [D172](../decisions/172-track-slip-first-then-follow-head.md)
 - **The app's status bar** says *Head moved N mm* (*Cameras slipped N mm* with the cameras on the
   head), amber beyond the range.
-- DPI's center from P1 and P4 is `dpi.eye.center` (DPI-SPEC), kept as `center_seen_px` by `dpi.gaze.model_fit`; the
+- DPI's center from P1 and P4 is `dpi.eye.center` (DPI-SPEC), kept as `center_seen_px` by `dpi.gaze.eye_model`; the
   slip estimator reads it when the profile has that step. A DPI variant of the estimator, so a DPI
   rig has one box too, waits for the DPI plugin's glint work to land.
 - *Not built:* a center seen for a model placed by hand, so the slip follows a placement by hand;
@@ -2600,7 +2617,7 @@ again when the settings, the eye model or the camera change, placed every frame)
   default eye's before a calibration; its P4 rule takes the globe's center in the image;
 - torsion and the eyelids take the eye in 3D (`GlobeOf::eye_now`), only when it's the calibration's
   in that camera (otherwise torsion samples the image and the eyelids work without the model);
-  `oi.gaze.model_fit` moves its own eye's camera the same way, and gives a component's signal the eye
+  `oi.gaze.eye_model` moves its own eye's camera the same way, and gives a component's signal the eye
   seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
 - `oi.head.slip` builds each eye's geometry about the eye where the calibration found it;
 - the eyes against the screen (the eye model's and the regressions' screen points, `GazeOnScreen`; the Rig tab's solid eyes,
@@ -2649,7 +2666,7 @@ A camera, the head and an eye are each a pose and position, all related by matri
   (`camera_turned`), and its size in the image: the pixel size at the pupil goes with the pupil's
   depth, (d − p) / (d₀ − p), d the camera's distance from the globe now, d₀ at the calibration, p
   the eye's pupil distance. Nothing moved: the model exactly. In another camera of the same eye, on
-  the pupil: the model's eye where the globe shows there. `oi.gaze.model_fit` (`place_eyes`), torsion
+  the pupil: the model's eye where the globe shows there. `oi.gaze.eye_model` (`place_eyes`), torsion
   and the eyelids take it. [D203](../decisions/203-the-models-camera-follows-the-head.md), [D202](../decisions/202-the-eye-model-owns-its-shape.md)
 - *Not built:* a regression's gaze in the head's frame (its targets are the rig's). (The pupil
   through the camera's lens is built, 8.5.3.)
@@ -2742,7 +2759,7 @@ what By the iris assumes to make a camera's scale (8.14 (d)), a fit's prior for 
 iris, and the scale before any eye model (the iris finder's band, the largest pupil, the lids). A
 subject's true width is only ever measured: the eye model's `iris_mm`, when the cameras' scale comes
 from elsewhere (typed in, a board); calibrated by the iris, it gives the width assumed back. Other
-calibrations (`sam.gaze.model_fit`, an average eye's map) use the eye model's width in effect, so the models
+calibrations (`sam.gaze.iris`, an average eye's map) use the eye model's width in effect, so the models
 share one ruler, else the typical width. [D248](../decisions/248-no-typical-iris-setting-the-screen.md)
 
 **The largest pupil is the iris:** `oi.pupil.centroid`'s rays look as far as `iris_radius_px`: half the
@@ -2857,8 +2874,8 @@ webcam's regressions, one eye only), the typical head stays; a webcam's eye dist
 measured in its image, with the iris's width as the ruler (8.13). [D271](../decisions/271-the-eyes-priors-as-ratios-the.md)
 
 **The head model.** `oi/head/model` is the head model, a model of its own: per eye its `place_mm`
-and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`). `oi.gaze.model_fit`
-(and `dpi.gaze.model_fit`) fits it beside the eye model (one step fits both, [3.3](#33-models)): each
+and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`). `oi.gaze.eye_model`
+(and `dpi.gaze.eye_model`) fits it beside the eye model (one step fits both, [3.3](#33-models)): each
 procedure's fit gives the eye model, then the head model from where it found each eye; a fit that
 places no eye takes the head model in effect out. A typical head (`kTypicalEyeDistanceMm`, 63 mm)
 stands in until then: `usual_eye_places()`, `eye_view()`. Readers: `oi.head.fixed` (the head found),
@@ -2901,7 +2918,7 @@ then (a step compares the pointer); `make_rig()`, `Rig::known(n)`. A step reads 
 model, and says what it reads it for with `d.reads_rig(note, needs_known)`; the helpers take the
 rig (`eye_view_of()`, `eye_view_in()`, `globe_setup()`, `globe_in_view()`, `iris_radius_px()`), and
 `GlobeInputs` declares it, so every step that places the globe reads it (`oi.torsion.iris`,
-`oi.eyelids.edges`, DPI's P1 and P4). Its readers: `oi.gaze.model_fit`, the regressions, `sam.gaze.model_fit`,
+`oi.eyelids.edges`, DPI's P1 and P4). Its readers: `oi.gaze.eye_model`, the regressions, `sam.gaze.iris`,
 `oi.pupil.centroid` (the largest pupil before a calibration), `oi.head.sensor`, `oi.head.slip`. The screen
 stays in `rig.screen.*` (the target display's, later). In the Data pipeline the source's card opens
 Settings · Rig. Where the rig came from and whether the cameras are known are listed under `rig`.
@@ -3409,9 +3426,9 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   clipped to the image. `components.describe` gives each component's
   `overlay`; the interface reads fields by name (`read_output_of_view`, `find_field`) and draws
   nothing of its own about what was found. The pupil, glint, P1 and P4, eye-center, eyelid, face
-  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in its
-  output for debug images. A calibration's every-frame step declares one the same way: the
-  3D eye model (`oi.gaze.model_fit`, `dpi.gaze.model_fit`) its eye mark. A setting's **preview** is the other drawing: from settings,
+  and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in an
+  output of their own (`oi/torsion/rings`) for debug images. A calibration's every-frame step declares one the same way: the
+  3D eye model (`oi.gaze.eye_model`, `dpi.gaze.eye_model`) its eye mark. A setting's **preview** is the other drawing: from settings,
   while they change. [D11](../decisions/011-each-plugin-provides-an-overlay-as.md), [D235](../decisions/235-the-eye-models-overlay-is-the.md),
   [D230](../decisions/230-the-eye-model-on-the-image.md), [D291](../decisions/291-the-glint-stage-draws-where-the.md), [D177](../decisions/177-torsion-draws-only-its-spoke.md)
 - **Debug images:** pictures a step makes of its own workings, for people
@@ -3549,9 +3566,9 @@ such as `D12` after a rule links to the entry that explains it.
 
 Numbered as other documents cite them; a number is not reused.
 
-1. **Calibration details** ([8](#8-calibration)): the remote presenter's messages, how a
-   target is accepted (a stable fixation, not a fixed time), and how fits report quality to a
-   presenter (the error per target).
+1. **Calibration details** ([8](#8-calibration)): how a target is accepted (a stable fixation,
+   not a fixed time), and how fits report quality to a program that shows the targets (the error
+   per target). *(The presenters' messages are settled, [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md).)*
 2. **Combining an eye's views** when no joint step does it (two cameras per eye, each with a
    one-view pupil step): the calibration's job (eye model, triangulation), or an eye step reading
    its views ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each), not built)?
@@ -3576,7 +3593,7 @@ Numbered as other documents cite them; a number is not reused.
 A pure machine-learning method looks different from a geometric one: a network, trained once,
 turns a picture into numbers that mean nothing by themselves, and a fit on each subject turns those
 numbers into something measured. Two plugins run networks: `webcam` (MediaPipe's, and with ONNX
-Runtime SaccadeJS's eye network: `webcam.eyes.saccadejs`, `webcam.gaze.model_fit`) and `sam` (SAM 2.1, 16.6).
+Runtime SaccadeJS's eye network: `webcam.eyes.saccadejs`, `webcam.gaze.embedding`) and `sam` (SAM 2.1, 16.6).
 
 ### 16.1 Running networks
 
@@ -3617,7 +3634,7 @@ Model files are in `models/`, each folder with its license and a README saying w
 
 ### 16.4 Calibration by regression on features
 
-`webcam.gaze.model_fit` ([8.6](#86-one-regression-for-gaze)) maps the feature vector to gaze in degrees
+`webcam.gaze.embedding` ([8.6](#86-one-regression-for-gaze)) maps the feature vector to gaze in degrees
 from straight ahead (and on the screen, their projection at the display's distance), with no model
 of the eye: SaccadeJS's ridge regression, no intercept, every frame weighted by its quality,
 penalty 3, 13 targets. Its quality is reported on the frames fitted and **for each target predicted
@@ -3643,7 +3660,7 @@ the same video can measure. [D46](../decisions/046-a-learned-models-preprocessin
 
 ### 16.6 A segmentation network for videos
 
-The `sam` plugin (off at first): `sam.iris.segment` and `sam.head.skin` (eye stages), `sam.gaze.model_fit`
+The `sam` plugin (off at first): `sam.iris.segment` and `sam.head.skin` (eye stages), `sam.gaze.iris`
 (calibration), and two profiles, *Video of the face (SAM)* and *Video close-up (SAM)*. Videos of
 eyes in visible light (phones, clinical videos such as NOVEL's) have far more detail than
 MediaPipe's iris network uses (each eye at 64 × 64), and a close-up has no whole face for its face
@@ -3673,7 +3690,7 @@ detector. Meta's SAM 2.1, a general segmentation network, needs neither training
 - **Model files aren't in the repository** (155 MB): `plugins/sam/export_onnx.py` makes them from
   Meta's checkpoint (Apache 2.0); `models/sam2/README.md` has their SHA-256. How they ship is
   [open].
-- **Rough angles without targets** (`sam.gaze.model_fit`): the iris width a calibration uses (the eye
+- **Rough angles without targets** (`sam.gaze.iris`): the iris width a calibration uses (the eye
   model's, else the typical width, [8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)) gives the scale and a reference gives
   straight ahead (one target, or the median over the whole file), on the core's eye model with
   kappa zero. The head's shift, roll and distance are taken out through the eye's corners on a
@@ -3698,10 +3715,10 @@ plugins, each in its folder of `plugins/` with a README:
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| `webcam` | `webcam.face.mediapipe`, `webcam.eyes.mediapipe`, `webcam.iris.mediapipe`; `webcam.eyes.saccadejs`, `webcam.gaze.model_fit` | OpenCV's dnn and calib3d; ONNX Runtime for SaccadeJS |
+| `webcam` | `webcam.face.mediapipe`, `webcam.eyes.mediapipe`, `webcam.iris.mediapipe`; `webcam.eyes.saccadejs`, `webcam.gaze.embedding` | OpenCV's dnn and calib3d; ONNX Runtime for SaccadeJS |
 | `events` | `events.saccades.velocity`, `events.blinks.status` | |
-| `dpi` | `dpi.p4.blob`, `dpi.eye.center`, `dpi.gaze.model_fit` | |
-| `sam` | `sam.iris.segment`, `sam.head.skin`, `sam.gaze.model_fit` | ONNX Runtime |
+| `dpi` | `dpi.p4.blob`, `dpi.eye.center`, `dpi.gaze.eye_model` | |
+| `sam` | `sam.iris.segment`, `sam.head.skin`, `sam.gaze.iris` | ONNX Runtime |
 | `smoothing` | `smoothing.gaze.smooth` | |
 | `spinnaker` | the source `spinnaker.cameras` (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
 | `varjo` | the source `varjo.cameras` (headsets, and a simulated one) | Varjo's SDK for a headset (Windows) |
@@ -3828,8 +3845,8 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 | Word | Means | Example |
 |---|---|---|
 | **Plugin** | What's turned on or off on a computer, as a whole ([21](#21-turning-plugins-on-and-off)): a set of components, shipped with OpenIris 2 or added by a lab | `dpi`, `webcam`, `sam` |
-| **The core** | What's always there: the engine and the components every build has ([21.2](#212-what-stays-in-the-core)). Not a plugin, but listed first beside them | `oi.pupil.centroid`, `oi.gaze.model_fit` |
-| **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `oi.glints.blob`, `dpi.gaze.model_fit`, the profile *DPI binocular rig* |
+| **The core** | What's always there: the engine and the components every build has ([21.2](#212-what-stays-in-the-core)). Not a plugin, but listed first beside them | `oi.pupil.centroid`, `oi.gaze.eye_model` |
+| **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `oi.glints.blob`, `dpi.gaze.eye_model`, the profile *DPI binocular rig* |
 | **Kind** | What sort of component: a **source** (makes frames), a **file reader** (plays a recording made elsewhere; in `components.describe` it is of the kind `source`, as the source it opens, [25.6](#256-sources)), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **profile** (steps, their connections and settings); a **consumer** (records or sends data) *isn't a kind yet* | `glints.p1` is a stage |
 | **Step** | A component in use in a profile (its source, stages, calibrations, analysis): one block in the Data pipeline, with its own ID | `oi.glints.blob`; a second copy is `oi.glints.blob-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `oi.glints.blob` |
@@ -3917,7 +3934,7 @@ calibration or analysis component once in its list, and one step fits each model
   `oi` ([25.4](#254-settings-addresses)): `pipeline.` for frame-set and eye steps
   (`pipeline.glints.blob.max_area` for the step `oi.glints.blob`, `pipeline.glints.blob-2.max_area`
   for a second copy, `pipeline.dpi.p4.blob.threshold` for a plugin's), `calibration.` and
-  `analysis.` for the others (`calibration.gaze.model_fit.targets`).
+  `analysis.` for the others (`calibration.gaze.eye_model.targets`).
 - **A family's shared settings sit at the family:** `pipeline.pupil.threshold`, `min_radius` and
   `blur`, and `pipeline.glints.threshold`: the subject's parameters, per eye, set once in the Eyes
   tab and kept when the pupil component changes. The family's record declares them, and a step
@@ -3939,7 +3956,7 @@ calibration or analysis component once in its list, and one step fits each model
       {"step": "dpi.p4.blob", "inputs": {"oi/glints": "oi.glints.blob", "oi/pupil/center": "oi.pupil.centroid"}}
     ]
   },
-  "calibration": [{"step": "dpi.gaze.model_fit", "inputs": {"oi/glints": "oi.glints.blob", "dpi/p4": "dpi.p4.blob"}}]
+  "calibration": [{"step": "dpi.gaze.eye_model", "inputs": {"oi/glints": "oi.glints.blob", "dpi/p4": "dpi.p4.blob"}}]
   ```
 
   `component` is added when it differs from `step` (`{"step": "oi.glints.blob-2", "component":
@@ -4079,7 +4096,7 @@ analysis runs on samples, on its own thread ([7](#7-analysis-components)).
 Both are frame-set outputs; what they read tells them apart:
 
 - **Joint:** from one image of both eyes, never split into eyes: SaccadeJS's strip, a view of both
-  eyes (`EyeRegion::both`) → `oi/eyes/embedding` → `webcam.gaze.model_fit`'s gaze.
+  eyes (`EyeRegion::both`) → `oi/eyes/embedding` → `webcam.gaze.embedding`'s gaze.
 - **Combined:** from each eye's results, after them: vergence, one gaze from the two eyes'.
 
 A calibration gives what its inputs allow (20.3).
@@ -4151,11 +4168,11 @@ What a calibration gives for each eye, for both eyes together, and how far apart
 
 ### 20.1 What's there and what's missing
 
-Every calibration that gives each eye's angles (`oi.gaze.model_fit`, `oi.gaze.pupil_fit`, `dpi.gaze.model_fit`,
-`sam.gaze.model_fit`) gives both together and the vergence too (20.3); `webcam.gaze.model_fit`, on a joint input,
+Every calibration that gives each eye's angles (`oi.gaze.eye_model`, `oi.gaze.regression`, `dpi.gaze.eye_model`,
+`sam.gaze.iris`) gives both together and the vergence too (20.3); `webcam.gaze.embedding`, on a joint input,
 both together only. The point on the screen, each eye's and both eyes', comes from the 3D eye model
-(`oi.gaze.model_fit`, `dpi.gaze.model_fit`: [8.5](#85-the-basic-sets)) and from the regression (`oi.gaze.pupil_fit`);
-`webcam.gaze.model_fit` gives both eyes' alone, and `sam.gaze.model_fit` none. Which eye saw each target is in 20.4. Missing: both together from where the
+(`oi.gaze.eye_model`, `dpi.gaze.eye_model`: [8.5](#85-the-basic-sets)) and from the regression (`oi.gaze.regression`);
+`webcam.gaze.embedding` gives both eyes' alone, and `sam.gaze.iris` none. Which eye saw each target is in 20.4. Missing: both together from where the
 lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-together-mean-of-the-eyes.md), [D69](../decisions/069-torsional-vergence-inside-the-vergence-output.md)
 
 ### 20.2 The outputs
@@ -4173,7 +4190,7 @@ Listing's law has at oblique gaze and `listing_torsion` has not), then the scree
 | `oi/gaze/conjugate_angles` | frame | h, v, t, listing_torsion | **Both eyes together,** in the head: where the subject looks, as well as what's measured allows. The exact half-way rotation of the eyes (the spherical mean of their orientations in the head, not the mean of their angles), as Fick angles H, V, T; its Listing torsion is that of the half-way rotation itself; t and the Listing torsion NaN unless torsion is measured in every eye used (a regression has none); its quality the lowest of the eyes'. |
 | `oi/gaze/vergence` | frame | h, v, t, listing_torsion | **How the eyes differ:** the exact relative rotation of the eyes in the head, left against right (q_left · q_right⁻¹), as Fick angles (H, V, T: SPEC 9.3), h > 0 converging; its Listing torsion is the left eye's minus the right's (each a deviation about its own line of sight from Listing's law: the cyclovergence beyond Listing's law); t and the Listing torsion NaN unless torsion is measured in both eyes. For small angles it is each eye's angles, left minus right. |
 | `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen, in mm from its center (x right, y up): where its line of sight in the world, worked out inside, meets the screen. The line is the one `oi/eye/angles` gives, from the eye's place (8.5, *The point on the screen*). |
-| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, in mm: the mean of the two eyes' points (20.3), or fitted on both eyes directly (`webcam.gaze.model_fit`). No vergence on the screen. |
+| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, in mm: the mean of the two eyes' points (20.3), or fitted on both eyes directly (`webcam.gaze.embedding`). No vergence on the screen. |
 
 With h positive to the subject's right, converging makes left minus right positive without a sign flip:
 h > 0 is converging and v > 0 is the left eye higher. The Listing torsion of the two together is the half-way rotation's own,
@@ -4191,7 +4208,7 @@ on the screen, the best that what's measured allows.
 | Per eye, both eyes calibrated | yes | from the two eyes | yes |
 | Per eye, one eye only (a monocular rig, or one eye not calibrated) | that eye | that eye's | no |
 | Per eye, both calibrated, one lost this frame (a blink, its pupil not found) | the other | none | no |
-| Joint (`webcam.gaze.model_fit`) | no | fitted directly | no |
+| Joint (`webcam.gaze.embedding`) | no | fitted directly | no |
 
 The core's `BothEyesGaze` (`calibration.hpp`) does it for every calibration, declared with its
 outputs and filled from its per-eye angles at the end of `apply()`: both together is the half-way
@@ -4245,7 +4262,7 @@ set 0 (black). [D283](../decisions/283-the-luminance-behind-the-calibrations-tar
   next frame is one target seen by the eyes the setting says; a stretch of a file, its fixations
   and the reference tracker are binocular.
 - **A per-eye fit uses only the targets its eye saw** (the eye model's and the regressions' per-eye
-  fits read only those frames). A joint fit (the regressions' both-eyes group, `webcam.gaze.model_fit`)
+  fits read only those frames). A joint fit (the regressions' both-eyes group, `webcam.gaze.embedding`)
   uses only targets both saw: none in a monocular run, so it doesn't fit.
 - **One eye only keeps the other eye's model:** after every fit, live or a refit, the core puts
   back the other eye's part of each model the fit gives (`values.left` / `values.right`, a
@@ -4312,10 +4329,10 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 |---|---|
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
 | The sources that play files and test: video files and the sample videos, recordings, the basic synthetic eyes and the rendered eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test runs on synthetic eyes; webcams need only OpenCV's video module |
-| One infrared path: `oi.pupil_approx.blob` (the first pass), `oi.pupil.centroid`, `oi.glints.blob`, `oi.eyelids.edges`, `oi.torsion.iris`; the calibration `oi.gaze.model_fit` (with torsion's reference) | A plain build tracks, calibrates and measures torsion; the live path's reference speed ([D100](../decisions/100-the-core-keeps-one-infrared-path.md), [D103](../decisions/103-torsion-stays-in-the-core.md)) |
-| `oi.gaze.pupil_fit` (the regression on the pupil, and a glint) | The usual method, and the webcam path's ([D106](../decisions/106-the-default-calibration-is-per-path.md)) |
+| One infrared path: `oi.pupil_approx.blob` (the first pass), `oi.pupil.centroid`, `oi.glints.blob`, `oi.eyelids.edges`, `oi.torsion.iris`; the calibration `oi.gaze.eye_model` (with torsion's reference) | A plain build tracks, calibrates and measures torsion; the live path's reference speed ([D100](../decisions/100-the-core-keeps-one-infrared-path.md), [D103](../decisions/103-torsion-stays-in-the-core.md)) |
+| `oi.gaze.regression` (the regression on the pupil, and a glint) | The usual method, and the webcam path's ([D106](../decisions/106-the-default-calibration-is-per-path.md)) |
 | The head: `oi.head.fixed`, `oi.head.sensor`, `oi.head.slip`, `oi.head.reference_fit` | One head step per setup ([8.12](#812-the-eyes-places-parallax-and-the-head), [D179](../decisions/179-the-head-is-fixed-or-measured.md)) |
-| The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`dpi.gaze.model_fit` and `webcam.gaze.model_fit` the regression) |
+| The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`dpi.gaze.eye_model` and `webcam.gaze.embedding` the regression) |
 
 The rendered eyes are in the core beside the basic ones, so the two can become one source with a
 model to choose (`source.cameras.rendered.model`: `ray traced` or `simple`). *Not built:* the basic eyes'
@@ -4323,9 +4340,9 @@ tests moved to the rendered source and the basic eyes removed; the profiles spli
 advanced. [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
 Everything else is a shipped plugin: on at first, `events` (saccades and blinks), `webcam`
-(MediaPipe's face, eye regions and iris; with ONNX Runtime, SaccadeJS and `webcam.gaze.model_fit`),
+(MediaPipe's face, eye regions and iris; with ONNX Runtime, SaccadeJS and `webcam.gaze.embedding`),
 `spinnaker` (Teledyne cameras, built only with the SDK) and `omlab` (OMLab Mobile's recordings);
-off, `dpi`, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.model_fit`) and `smoothing`. The Profiles list starts
+off, `dpi`, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.iris`) and `smoothing`. The Profiles list starts
 with 16 of the 23 built-in profiles (the core's ten, the webcam plugin's two, the Teledyne cameras'
 four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 
@@ -4511,7 +4528,7 @@ re-implemented from a reading of his GPL-3.0 plugin for OpenIris, credited (him,
 repository) in its README and [DPI-SPEC](DPI-SPEC.md), with its profiles in its own `profiles/`
 folder and its tests in its folder. What it builds on is the
 core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold()`,
-`declare_glint_threshold()`), the 3D eye model `dpi.gaze.model_fit` computes gaze with
+`declare_glint_threshold()`), the 3D eye model `dpi.gaze.eye_model` computes gaze with
 ([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)), the synthetic eyes' P4
 (`source.cameras.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
 [D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md)
@@ -4929,10 +4946,10 @@ ones (moved by hand); the lookahead (24.4).
 ([D545](../decisions/545-every-id-has-three-parts-who-family-what.md), which lists every name),
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
-addresses (25.4), sources as components (25.6) and the check, its eight points (25.7). A calibration
-is one component, as it was (25.5). **Not built:** the calibrations' names (25.5); what a stable
-component promises (25.8). Each
-part below says which it is.
+addresses (25.4), the calibrations' names (25.5), sources as components (25.6), the check, its
+nine points (25.7), and what a stable component promises, with the components and the two
+outputs promoted for 0.2 (25.8). A calibration is one component, as it was (25.5). **Not built:**
+the event types' definitions (25.8). Each part below says which it is.
 
 Outputs, components and settings are named by one model, so that a name can be checked and what is
 promised ([interfaces.md](../interfaces.md)) holds together.
@@ -4978,7 +4995,7 @@ what it gives: a component gives outputs of any family.
   what it sees (`oi/image/face`, `oi/image/scene`, `oi/image/retina`), the colors
   (`oi/image/color`). The eyes' regions in a whole frame are in the family that finds the eyes
   (`oi/eyes/regions`), and a model is in the family it serves (`oi/eye/model`, `oi/head/model`,
-  `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`): no family `model`.
+  `oi/head/reference`, `oi/torsion/reference`, `oi/gaze/regression_model`): no family `model`.
 - **A component registers with its family and its method, and the engine composes the ID,** putting
   first the name of what registers it: `oi` for the core, else the plugin
   (`StageRegistry::instance().add({"pupil", "centroid", …})` is `oi.pupil.centroid`). No component
@@ -5044,15 +5061,24 @@ Its settings are all under `calibration.`, at its ID, those its every-frame part
 model is a step of its own, and several steps may read one model.
 [D553](../decisions/553-a-calibration-is-one-component-the-split-is-dropped.md)
 
-The core has two gaze calibrations, and a profile uses one: the eye model (`oi.gaze.model_fit`)
-and the regression (`oi.gaze.pupil_fit`, [8.6](#86-one-regression-for-gaze),
+The core has two gaze calibrations, and a profile uses one: the eye model (`oi.gaze.eye_model`)
+and the regression (`oi.gaze.regression`, [8.6](#86-one-regression-for-gaze),
 [D552](../decisions/552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)).
-*Not built:* the calibrations' names. Each is to say its method, as every other component's does:
-`oi.gaze.eye_model` and `oi.gaze.regression` in the core, `dpi.gaze.eye_model`, `sam.gaze.iris`
-and `webcam.gaze.embedding` in the plugins; their settings and the regression's model
-(`oi/gaze/regression_model`) follow. Until it is built their IDs are `oi.gaze.model_fit`,
-`oi.gaze.pupil_fit`, `dpi.gaze.model_fit`, `sam.gaze.model_fit` and `webcam.gaze.model_fit`, as
-this spec names them. `oi.head.reference_fit` is a fit and nothing else, and keeps its name.
+
+**Each is named by its method,** as every other component is (*built*):
+
+| Calibration | ID | Its settings | Its model |
+|---|---|---|---|
+| The eye model's | `oi.gaze.eye_model` | `calibration.gaze.eye_model.*` | `oi/eye/model` (and `oi/head/model`, `oi/torsion/reference`) |
+| The regression on the pupil, and a glint | `oi.gaze.regression` | `calibration.gaze.regression.*` | `oi/gaze/regression_model` |
+| The eye model with DPI's signal (the `dpi` plugin) | `dpi.gaze.eye_model` | `calibration.dpi.gaze.eye_model.*` | the eye model's three, by the same code |
+| Gaze from the iris's shape (the `sam` plugin) | `sam.gaze.iris` | `calibration.sam.gaze.iris.*` | `sam/gaze/iris_model` |
+| SaccadeJS's regression on the network's embedding (the `webcam` plugin) | `webcam.gaze.embedding` | `calibration.webcam.gaze.embedding.*` | `oi/gaze/embedding_model` |
+| The head's reference | `oi.head.reference_fit` | none | `oi/head/reference` |
+
+`oi.head.reference_fit` is a fit and nothing else, and its name says so. A profile and a calibration
+record made before the names (profile version 5, record version 8) are refused, and nothing is
+converted (25.8).
 
 ### 25.6 Sources
 
@@ -5138,14 +5164,21 @@ The engine refuses at registration, and one test holds for every build, that:
 6. no plugin, and no area's own setting, is named like a family;
 7. a family declared twice is one record;
 8. a setting named like a standard of its component's kind is declared from it
-   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)).
+   ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft));
+9. a component marked stable requires only stable outputs
+   ([D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md), 25.8):
+   what it can use when it is there is not asked. A procedure marked stable is a stable component's,
+   each input it lists is an output there is, and each it needs is stable.
 
 It does not check that a component's outputs are in its family: they need not be.
 `components.describe` lists the families of what each component gives (`gives_families`).
 
-*Built:* the eight points (`tests/test_names.cpp`), for the sources as for the steps: a source's
-ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8). When
-something registers, the registry refuses a component whose name or settings do not follow them
+*Built:* the nine points (`tests/test_names.cpp`), for the sources as for the steps: a source's
+ID (points 1 and 3), its settings (4, 5, 6) and its cameras' standards (8); no source is marked
+stable, so point 9 is the steps'. When
+something registers, the registry refuses a component whose name or settings do not follow them,
+and one that is marked stable, or has a procedure marked stable, and does not follow point 9
+(`promise_problems`)
 (`register_component`, `families.hpp`; a source's settings are checked each time they are declared,
 `declare_source_settings`, 25.6), the family registry a family declared as another record
 or named like a plugin, the output catalog an output whose ID has not the form or whose family
@@ -5173,26 +5206,73 @@ plugin that may not be loaded where it is read, and the data must read without i
 
 ### 25.8 Not built, and open
 
-*Not built:* the calibrations' names (25.5). *Built with the sources* (25.6, and the list in
+*Built:* the calibrations' names (25.5). *Built with the sources* (25.6, and the list in
 [D545](../decisions/545-every-id-has-three-parts-who-family-what.md), *Settled when sources were built*): what plays in
 place of the cameras is named by its source's ID; the rendered eyes' optics have `optics_blur`, so a
 setting named `blur` is a whole number of pixels in every component
 ([8.15](#815-the-rig-is-settings-sources-deliver-frames-draft)); `engine.describe` lists every
 source, by `id`.
-*With the build so far:* a profile is version 5 (4 named its source and the source's settings another way) and a calibration record version 8; one made
+*With the build so far:* a profile is version 6 and a calibration record version 9 (a profile of version 5 and a record of version 8 named the gaze calibrations, their settings and the regression's model another way; a profile of version 4 its source and the source's settings); one made
 before names outputs, components or settings another way and is refused, nothing is converted
 ([D63](../decisions/063-no-backward-compatibility.md)). A recording's version did not rise
 ([interfaces.md](../interfaces.md): its text files' keys and the stable outputs' columns did not
 change; the columns of the renamed outputs, none of them stable, did). A session recorded before
 does not open all the same: its calibration record is of the earlier version.
-*Decided with it, and not built either:* a stable component promises its ID, kind and family, each
-stable output it gives, and that it will never require an input it did not require; it may require
-only stable outputs ([interfaces.md](../interfaces.md),
-[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)).
-*Decided for the promotions, and not built*
-([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md)):
-`oi/torsion/angle` keeps its angle alone, its rings and wedges in
-`oi/torsion/rings`; the eye's image has the depth its source gives. *Built:* the eye model's every-frame part also
+*Built* ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its fifth part):
+**what a stable component promises** ([interfaces.md](../interfaces.md),
+[D546](../decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)). Its
+ID, kind and family; each stable output it gives, a list that grows as outputs are promoted; and
+that it will never require an input it does not require now. So it may require only stable outputs,
+and the mark is refused otherwise (25.7, point 9). What it reads when it is there is not promised,
+and neither are its settings: a component's mark (`Declarations::mark`) is the component's alone,
+and a setting is promised by its own address. In the promised facts a stable component has
+`provides` for each stable output it gives and `requires` for each input it requires, and the test
+of those facts reads `requires` the other way from every other fact: the engine may come to have
+fewer than are recorded, never more.
+
+**Stable for 0.2** are three stages, `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`,
+and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regression`
+([interfaces.md](../interfaces.md) has the table of what each gives and requires).
+
+- **A calibration promises as a stage does:** what the component requires (`oi/pupil/center`, for
+  both) and what its every-frame part gives that is stable. Its models are drafts and have no fact.
+- **And some of its procedures, each by a mark of its own** (`Declarations::mark_procedure`): the
+  procedure's ID under its calibration, and that it will never need an input it does not need now.
+  Marking a calibration marks no procedure. Stable are `grid` and `one_point` of each of the two;
+  the eye model's `by_hand` and `movements` are changing (*From eye movements* needs
+  `oi/pupil/ellipse`, which is not stable, and would be refused the mark). A procedure names its
+  inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
+  and the outputs registered, and one that is no output is refused.
+- **The marks are each calibration's own.** The eye model's calibration marks itself and its
+  procedures only when it has no plugin's signal: with one it is the plugin's component
+  (`dpi.gaze.eye_model`). The regression's are set by its own class (`GazePupil`, through
+  `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
+  Every plugin's calibration, and each of its procedures, is changing.
+- **The regression gives both eyes' outputs through the code it shares with the eye model's
+  calibration** ([20.3](#203-who-gives-what)): the conjugate angles and point on a frame where
+  every eye it has a fit for is measured, the vergence where both eyes are; their torsion is never
+  measured, a regression having none.
+
+With them, two outputs
+([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
+points 4 and 5):
+
+- **`oi/torsion/angle`** has one field, its angle. The ring of iris `oi.torsion.iris` reads and the
+  wedges it fits (`inner`, `outer`, `wedges`, `wedge_size`) are an output of their own,
+  `oi/torsion/rings`, which that step gives on the frames where it measures the torsion and which
+  stays changing: it is how this one method shows itself, and another torsion method need not give
+  it.
+- **`oi/image/eye`** is one eye's luminance image, its depth what its source gives. It is 8 bits
+  from every source today; the definition says so and does not promise it.
+
+A recording's version did not rise with them: no stable output's column changed. The columns of
+torsion's rings, which a recording has only when its record list names their output by its ID, are
+named from `oi/torsion/rings` (`left_torsion_rings_inner_1_x`; `left_torsion_angle_inner_1_x`
+before), and a recording that keeps everything has a status column for the new output. Neither the
+profile's nor the calibration record's version rose: no ID in them changed. A calibration run made
+before keeps `oi/torsion/angle` as it was defined then, which the engine notes when the record is
+checked, as for any input whose definition changed since
+([8.7](#87-the-calibration-record)). *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
 when they do; when `dpi.eye.center` goes; devices and streams

@@ -2,6 +2,7 @@ add_executable(openiris_tests
   test_environment.cpp
   test_analysis.cpp
   test_calibration.cpp
+  test_program_targets.cpp
   test_camera_video.cpp
   test_client.cpp
   test_color.cpp
@@ -28,6 +29,7 @@ add_executable(openiris_tests
   test_parallax.cpp
   test_past.cpp
   test_lookahead.cpp
+  test_step_timing.cpp
   test_playback.cpp
   test_sample_codec.cpp
   test_simulated_subject.cpp
@@ -146,6 +148,15 @@ if(Python3_Interpreter_FOUND)
     endif()
     set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS ${_label})
   endforeach()
+
+  # The MATLAB client's tests (clients/matlab/test_*.m), against an engine of their own. Where MATLAB is not installed
+  # the script says so and exits 77, which ctest reports as skipped: a test MATLAB did not run is never one it passed.
+  # Real Psychtoolbox is not needed, and not tried (stand-ins in clients/matlab/test/fake_psychtoolbox).
+  add_test(NAME "matlab: the client follows a calibration its program draws, and the older client test"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/matlab_tests.py
+                   --serve $<TARGET_FILE:openiris2-serve>)
+  set_tests_properties("matlab: the client follows a calibration its program draws, and the older client test"
+                       PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS full SKIP_RETURN_CODE 77)
 endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)

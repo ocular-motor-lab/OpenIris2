@@ -1,4 +1,4 @@
-// What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): oi.gaze.pupil_fit and webcam.gaze.model_fit
+// What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): oi.gaze.regression and webcam.gaze.embedding
 // (calibration_regression.cpp). Each is a thin subclass: its inputs are
 // fixed and typed, declared in declare_inputs() with require<…>() and can_use<…>() and read in
 // read(). This base does the rest with the regression library (regression.hpp): the targets, one
@@ -33,7 +33,7 @@ struct GazeRegressionSetup {
     bool optional = false;         ///< Fallback fits are made without it; read when it's there.
     bool position = false;         ///< x, y in the eye image: shifts with the image (the shift rule).
   };
-  const OutputDef* model = nullptr;  ///< The model it fits: &out::GazePupilModel::def()
+  const OutputDef* model = nullptr;  ///< The model it fits: &out::GazeRegressionModel::def()
   std::vector<Input> inputs;       ///< In the order read() numbers them.
   bool binocular = false;          ///< One fit for both eyes (frame-scope inputs), else one per eye.
   RegressionOptions options;       ///< What's tried; the settings narrow it.
@@ -72,6 +72,10 @@ class GazeRegression : public Calibration {
  protected:
   /// describe(), and the inputs in setup's order: require<…>() or can_use<…>() (optional ones).
   virtual void declare_inputs(Declarations& d) = 0;
+  /// What this calibration promises (docs/interfaces.md), called when everything is declared: its component's mark and
+  /// its procedures' (Declarations::mark, mark_procedure). Nothing by default: a mark is each calibration's own, never
+  /// this class's, which several register.
+  virtual void declare_promise(Declarations& d) { (void)d; }
   /// Input k for an eye (group 0 left, 1 right) or both (2): appends its numbers to `x`, multiplies
   /// `quality` by its own, and is false when it isn't there or isn't good. No allocation once `x`
   /// has room (the base reserves it).

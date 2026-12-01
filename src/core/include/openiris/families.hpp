@@ -28,6 +28,7 @@
 namespace oi {
 
 class Declarations;
+struct ComponentDeclaration;
 
 /// One setting the members of a family share (PLUGINS-SPEC 25.4): one value for every method, at
 /// `<area>.<family>.<name>`. What the subject's eye looks like to this camera, set once and kept when the method changes.
@@ -48,7 +49,8 @@ struct Family {
 };
 
 /// A name that is refused: a family declared again as another record, a component whose ID does not follow the model, a
-/// setting declared outside its component's address. What it says names what is wrong and who did it.
+/// setting declared outside its component's address, a component or a procedure marked stable that requires an output
+/// that is not. What it says names what is wrong and who did it.
 class NameRefused : public std::runtime_error {
  public:
   explicit NameRefused(const std::string& what);
@@ -136,8 +138,9 @@ template <class T>
 /// method, and returns it. Throws NameRefused, naming the component and what is wrong, when a part is not lowercase letters,
 /// digits and underscores; the family is not declared; the core gives no method; the ID is taken (whatever the kind of the
 /// component that has it); or, declared on settings of its own under its address (`declare`, which may be empty), it
-/// declares a setting that is neither under that address nor a family's shared one. An output never has the ID: an
-/// output's has slashes and no dot (output_id_formed).
+/// declares a setting that is neither under that address nor a family's shared one; or it is marked stable and requires
+/// an output that is not (promise_problems). An output never has the ID: an output's has slashes and no dot
+/// (output_id_formed).
 std::string register_component(const char* kind, const char* area, const std::string& plugin, const std::string& family,
                                const std::string& method, const std::function<void(Declarations&)>& declare);
 
@@ -149,5 +152,13 @@ std::string register_component(const char* kind, const char* area, const std::st
 /// declared family's shared setting as the record declares it (ParamDesc::family, its address, its type, per eye or not).
 [[nodiscard]] std::vector<std::string> settings_problems(const std::string& id, const std::string& address,
                                                          const std::vector<ParamDesc>& settings);
+
+/// Why a component may not be marked stable as it declares itself (D546, PLUGINS-SPEC 25.7), one line each; empty when it
+/// may, and for one that is not marked. A stable component promises that it will never require an input it does not
+/// require now, so each output it requires is stable too: the IDs a profile's connections name cannot change under it.
+/// What it reads when it is there is not asked. A procedure with a mark of its own (a calibration's) is asked the same:
+/// its component is stable, each input it lists names an output there is (the component's own, or a registered one), and
+/// each it needs is stable.
+[[nodiscard]] std::vector<std::string> promise_problems(const std::string& id, const ComponentDeclaration& declared);
 
 }  // namespace oi

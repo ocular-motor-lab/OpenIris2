@@ -572,13 +572,15 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
 
 The client and reader libraries convert to common other conventions, for example `to_unity()`
 (left-handed, y up), `to_opengl()` (right-handed, y up), and screen coordinates for PsychoPy and
-Psychtoolbox. *Not built:* the clients (Python, MATLAB, C) have no converters yet, and there are
-no reader libraries ([15.3](#153-data-files)).
+Psychtoolbox. *Built:* the Python and MATLAB clients convert a calibration target's Fick angles to a
+flat screen's millimeters (`fick_to_screen`, `OpenIris.fickToScreen`, [PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)).
+*Not built:* the other converters, and there are no reader libraries ([15.3](#153-data-files)).
 
 ### 9.5 Clocks
 
 Each camera has a clock of its own, and the data's time is one the engine defines from them: the set time
-([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)):
+([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md),
+[D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)):
 
 - **`hw_timestamp`** is a camera's own clock, in seconds, and what it measures differs by source; each camera's `clock` in the
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
@@ -587,19 +589,40 @@ Each camera has a clock of its own, and the data's time is one the engine define
   kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
-- **The set time (`time`)** is the time of a frame set: the mean over the set's cameras of each camera's `hw_timestamp` less its
-  value at the source's first set, in seconds. The engine defines it where it pairs the cameras' frames (by `frame_number`); a
-  source delivers its frames and nothing more. The cameras' epochs cancel, so no camera's clock is taken as more right than another's
-  and there is no offset between cameras to know; one camera's set time is its own zeroed time. It is the real time of the
-  measurement, and what the Monitor, the samples file (`time`), the events and every analysis count in. A set time of NaN means no
-  camera gave a time.
+- **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a
+  live source whose cameras have `hardware` or `varjo` clocks, the engine fits each camera a line from its `hw_timestamp` to the
+  engine's clock (`CameraClockMap`): on the camera's clock latches when its source gives them (`FrameSource::clock_latch`: the
+  camera's clock read at a known moment of the computer's, free of the transfer delay; Teledyne cameras do, once a second), else on
+  the earliest arrivals (the lower envelope over the last 30 s, which stays late by the frames' shortest transfer). A frame's mapped
+  time is its own `hw_timestamp` through the line, so it has the camera's precision at the computer's pace. Once a second the mapping
+  turns toward the newest fit, closing the gap over about 10 s and never by more than 1000 ppm, so it never jumps or goes back.
+- **A frame's time** (`time` in `_frames.tsv`, `FrameInfo::time`) is its time from set time 0: its mapped time less set time 0's
+  moment on the engine's clock (the sidecar's `source.set_time_zero_host`); for a camera whose clock isn't mapped (a simulation, a
+  file, a webcam), its own `hw_timestamp` less its value at the source's first set; for a recording played again, the recorded `time`
+  (a recording from before D560 has none, and gets its own time less the recorded zero).
+- **The set time (`time`)** is the time of a frame set: the mean of its frames' times, in seconds. The engine defines it where it
+  pairs the cameras' frames; a source delivers its frames (and, if it can, says how its cameras are triggered and gives its clock
+  latches). With mapped clocks it runs at the computer's pace, and other programs convert by one constant (`clock` in `status`:
+  set time 0's moment, at rate 0); otherwise the cameras' epochs cancel and one camera's set time is its own zeroed time. It is the
+  real time of the measurement, and what the Monitor, the samples file (`time`), the events and every analysis count in. A set time of
+  NaN means no camera gave a time.
 - **Zero is the source's first set,** never the first set processed after a seek. A `file` or `simulated` clock starts at 0 and is
   used as given; `hardware`, `varjo` and `arkit` clocks start at their camera's first frame of the run. The sidecar keeps each
-  camera's raw `hw_timestamp` at zero (`source.cameras[].hw_timestamp_zero`), so a recording played again, and a seek in it, give the
+  camera's raw `hw_timestamp` at zero (`source.cameras[].hw_timestamp_zero`) and each mapped camera's line
+  (`source.cameras[].clock_map`), and `_frames.tsv` each frame's `time`, so a recording played again, and a seek in it, give the
   same set times as the recording's samples file.
 - **The frames of a set must have been taken within one frame interval of each other:** the source's part of the bargain. The engine
-  watches the cameras' times in each set and, when the spread passes the longest camera period, says so (a `cameras` entry in the log,
-  at most once a second, counting the sets); it corrects nothing.
+  watches the cameras' times in each set and, when a frame is more than the longest camera period from its partners beyond the
+  cameras' clocks' slow drift (each camera's lag behind the first camera's clock, followed over about a second), says so (a `cameras`
+  entry in the log, at most once a second, counting the sets); it corrects nothing.
+- **Cameras not triggered together** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): a source says whether its
+  cameras are triggered together (`FrameSource::cameras_triggered_together`, yes unless it says not; the Spinnaker plugin's `trigger`
+  setting). When they aren't, a set is made by time, not by frame number: each frame of the first camera takes from each other camera
+  the frame nearest in time within half a period. The faster camera's extra frame, every few minutes at a few ppm, is in no set. The
+  spread of such a set is expected, not warned of. Rates are not locked in software (no phase-locked loop on the cameras' rates).
+- **A frame in no set** (the faster camera's extra frame, or a frame whose partner was lost) is counted as unpaired and still
+  recorded: it is in its camera's video, and its row in `_frames.tsv` has an empty `set`. A replay never gives it as another camera's
+  partner.
 - **`host_time`** is the engine's own clock: seconds since the program started, not since the recording began and not the time of
   day. It is when something *arrived* or was *done* by the program, never the time of a measurement: it is for debugging
   (latency, drops), and is in `_frames.tsv`, the log and the events' `host_time`. A frame set's arrival is also `latency`'s start.
@@ -644,7 +667,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/glints` | A list: position, size (area), one for each light that reaches the eye ([10.3](#103-glints)) | — |
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
-| `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
+| `oi/torsion` | `angle`: raw, the camera's, clockwise as the subject sees ([10.6](#106-torsion)) | Reference pattern |
 | `oi/head` | `orientation` (a quaternion) and `angles` (yaw, pitch, roll as `h`, `v`, `t`), `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
 | `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `model_angles` (h, v of the eye model alone, before its optional second stage, [PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)); `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
 | `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
@@ -652,7 +675,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/target` | Where a file says the subject's target was | — |
 
 Models are outputs too, each in the family it serves (`oi/eye/model`, `oi/head/model`,
-`oi/head/reference`, `oi/torsion/reference`, `oi/gaze/pupil_model`: the eye, the head and its
+`oi/head/reference`, `oi/torsion/reference`, `oi/gaze/regression_model`: the eye, the head and its
 reference, the torsion reference, the gaze maps; [PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
 What an output is is its definition's kind, never its ID
 ([PLUGINS-SPEC 25.2](PLUGINS-SPEC.md#252-the-form-of-an-id)).
@@ -762,12 +785,13 @@ and eye, the first step to read its past through the core's window
 
 ### 10.6 Torsion
 
-- **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, **in image
-  coordinates** (positive = clockwise as displayed). The image is as a camera facing the eye sees it (a mirror's flip is undone in the frames), so
-  raw values follow it.
+- **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, about the line of sight, **positive
+  clockwise as the subject sees** (the top of the eye toward the subject's right shoulder: the right-hand rule about the forward axis),
+  the sense every torsion has. It does not depend on how an image is displayed: the image is as a camera facing the eye sees it (a
+  mirror's flip is undone in the frames), where that turn shows counterclockwise, and the step reads the iris in the eye's own frame.
 - **Calibrated:** part of the eye's orientation (the quaternion, `oi/eye/orientation`), as the Fick T angle and the Listing
   torsion of `oi/eye/angles` (T has the false torsion Listing's law has at oblique gaze, the Listing torsion has not), with the
-  subject's-view sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
+  same sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
 - **As built:** `oi.torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
   with the model (1 target when there's none, or by its switch): on the
   ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off
@@ -858,9 +882,10 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
   ellipse, an outline, a square), and the interface draws them from the sample, in the order the
   steps run. The app draws nothing of its own about what was found, and a remote interface draws
   the same ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)).
-- The core times every step automatically, and the times are saved with each recording. *As
-  built:* the core times the whole frame set (arrival, processing start and end, published), and
-  the samples file has its latency; each step's own time isn't measured yet.
+- The core times every step automatically ([17.3](#173-how-long-each-step-takes)): the mean of each over the last seconds
+  is a command (`pipeline.timing`) and a tab of the app's Details, and over a recording it is in the recording's sidecar. The
+  samples file has each frame set's latency; the steps' own times are not saved per frame
+  ([D564](../decisions/564-each-steps-time-is-a-mean-always-on-from-clock-reads-in-the-threads-that-run-it.md)).
 
 ## 12. Plugins
 
@@ -897,8 +922,8 @@ A short, fixed list:
 
 A source that measures something itself says so by declaring those outputs, not by a capability
 ([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
-Calibration targets driven by another program go through presenters
-([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)). [D473](../decisions/473-stimulus-channel-is-not-a-capability.md)
+Calibration targets a program shows follow the run's events
+([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)). [D473](../decisions/473-stimulus-channel-is-not-a-capability.md)
 
 ### 12.3 Rules
 
@@ -914,8 +939,8 @@ Calibration targets driven by another program go through presenters
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
   (`oi.pupil.centroid` and its first pass, `oi.glints.blob`, `oi.torsion.iris`)
-  and calibrations (`oi.gaze.model_fit`, with *Calibrate by hand* and *From eye movements*, which also
-  sets torsion's reference, `oi.gaze.pupil_fit`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
+  and calibrations (`oi.gaze.eye_model`, with *Calibrate by hand* and *From eye movements*, which also
+  sets torsion's reference, `oi.gaze.regression`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
@@ -1036,7 +1061,7 @@ Each setting has one path (for example `pipeline.pupil.threshold`) used by the U
 remote API and the logs; a step's own settings are at its address, its ID without the core's `oi`
 (`pipeline.pupil.centroid.` for the step `oi.pupil.centroid`,
 [PLUGINS-SPEC 25.4](PLUGINS-SPEC.md#254-settings-addresses)). The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version (`"openiris2_profile": 5`). Until OpenIris 2 is in use, a renamed setting
+with a schema version (`"openiris2_profile": 6`). Until OpenIris 2 is in use, a renamed setting
 has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
@@ -1302,8 +1327,8 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   the recording's calibration made must come from that calibration. A calibration of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibrations (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("oi.gaze.pupil_fit makes oi/eye/angles, which this recording's calibration
-  made (oi/eye/model, by oi.gaze.model_fit): use oi.gaze.model_fit, or take oi.gaze.pupil_fit out to reprocess
+  problem names what would work ("oi.gaze.regression makes oi/eye/angles, which this recording's calibration
+  made (oi/eye/model, by oi.gaze.eye_model): use oi.gaze.eye_model, or take oi.gaze.regression out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other
@@ -1564,6 +1589,36 @@ only).
 - The last result is saved with each recording, for methods sections.
 - Docs note: displays emit little infrared, so trackers with an IR filter may need it removed.
 
+### 17.3 How long each step takes
+
+The core times every step, always, with the steady clock the timestamps use: the thread that runs a step reads the clock when the
+step before it ends and when it ends, and writes what each took into a ring of its own, which anyone reads without a lock and
+without stopping it. A frame set's record (the live thread's, written after its sample is published, so it adds nothing to its
+latency) holds the time of each part of the live loop; the threads off the live path write their own. The rings keep about ten
+seconds of frame sets. What is read is a **mean**, over the last ten seconds by default, per step and per eye where a step runs
+per eye: its time when it ran, the fraction of frame sets it ran on, and its **share** of the frame period (the cameras' rate's:
+its time times how often it ran, over the period). [D564](../decisions/564-each-steps-time-is-a-mean-always-on-from-clock-reads-in-the-threads-that-run-it.md)
+
+- **The live path adds up.** A frame set's process time is the sum of the source's own outputs, each frame-set step, the eyes, each
+  calibration's `apply`, and *everything else* (what the live thread does besides the steps: waking the right eye's thread and
+  waiting for it, locks, the views of a camera that sees both eyes). The eyes run at the same time, the left on the live thread
+  and the right on a helper, so the eyes' part is the steps of the **slower eye**, frame by frame; each eye step is listed for each
+  eye. Means add up, medians and percentiles do not: the mean is the figure the parts share, and the only one kept.
+- **Off the live path,** each on its own thread and listed apart, never added to the process time: the steps that read ahead
+  ([PLUGINS-SPEC 23.3](PLUGINS-SPEC.md#233-the-direction)), the analysis steps, and what a calibration's procedure does
+  with each sample while it runs. Their share is of the frame period too (a step that runs on every sample takes its time from each
+  frame); a sample the thread had no time for is a run it did not make.
+- **What it cannot tell.** The time is wall-clock, from a step's start to its end: a step that waits for another thread, a lock or
+  the operating system counts the wait, and the figure cannot say working from waiting; a step descheduled for a millisecond looks a
+  millisecond slower. What a step does for the pipeline (its window of the past, its debug images) is in its time. Fits and other
+  one-off work of a calibration are not steps of a frame and are not timed.
+- **Its own cost** is measured by a test, not assumed (`tests/test_step_timing.cpp`): about 35 ns a step and 30 ns a record, about
+  0.5 µs a frame set for a profile of eight eye steps, against a frame of 1000 µs at 1000 Hz. It is always on.
+- **Where it is.** `pipeline.timing` ([ENGINE-SPEC 5.4](ENGINE-SPEC.md#54-status), [remote.md](../remote.md)); the Timing tab of the
+  app's Details ([UI-SPEC 7](UI-SPEC.md#7-always-visible)); and, over the whole recording, `summary.step_timing`
+  in the sidecar ([file-formats.md](../file-formats.md)). The command and the key are *changing*
+  ([interfaces.md](../interfaces.md)). Per-frame step times are not recorded.
+
 ## 18. User interface
 
 The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): **Setup** while idle
@@ -1601,7 +1656,7 @@ Rig and Data pipeline; Plugins; System).
 | Sync and streaming | liblsl, in its own program (`openiris2-lsl`); asio for the network |
 | Settings and JSON | nlohmann/json |
 | UI | Dear ImGui + ImPlot, on GLFW; native file dialogs (nfd) |
-| Documentation | Markdown in `docs/`; the manual (`docs/manual/`) is checked against the code by `scripts/manual.py`. The website, `https://omlab.berkeley.edu/OpenIris2/`, is MkDocs with the Material theme, made from the files `mkdocs.yml` lists (a file not on the list is not published) and published on GitHub Pages by `.github/workflows/docs.yml` ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)) |
+| Documentation | Markdown in `docs/`; the manual (`docs/manual/`) is checked against the code by `scripts/manual.py`. The website, `https://omlab.berkeley.edu/OpenIris2/`, is MkDocs with the Material theme, made from the files `mkdocs.yml` lists (a file not on the list is not published) and published on GitHub Pages by `.github/workflows/docs.yml` ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)). Its pictures and short movies are made by recipes (`docs/manual/media`), the app's screens by the app itself (`--frames`, [D556](../decisions/556-the-app-saves-frames-and-the-home-page-shows-it-on-the-demo-video.md)). The user manual is two guides, one for recording sessions and one for setting up profiles ([D557](../decisions/557-the-user-manual-is-two-guides-recording-and-profiles.md)); the front page and the menu are OpenIris's: Get started, User manual, SDK manual, Report a bug ([D558](../decisions/558-the-sites-front-page-and-menu-follow-openiris-get-started-user-manual-sdk-manual.md)); the pages do not talk about promises: what the reference lists is what is promised, and the ledger is not on the site ([D559](../decisions/559-the-website-does-not-talk-about-promises-the-reference-is-what-is-promised.md)); the home page shows the two eyes in a movie, then a thumbnail for each goal in a grid of three, the rig, the eye model and the pipeline first, each leading to the page that explains it ([D561](../decisions/561-the-home-page-shows-the-two-eyes-then-the-rig-eye-model-and-pipeline-large-then-a-picture-for-each-other-goal.md), [D562](../decisions/562-the-goals-on-the-home-page-are-thumbnails-in-a-grid-of-three-the-rig-the-eye-model-and-the-pipeline-first.md)) |
 | Logging | OpenIris 2's own ([19.1](#191-log)) |
 | Tests | Catch2 |
 | Cameras | The makers' SDKs, each in its own plugin and an optional build target: Spinnaker's C++ API (Teledyne cameras), Varjo's Native SDK |
@@ -1849,8 +1904,7 @@ Each list is the source; this is an index, as of 2026-11-15.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
-  computer rather than in profiles; the presenters' messages
-  (targets shown by another program).
+  computer rather than in profiles.
 - **DPI** ([DPI-SPEC 10](DPI-SPEC.md#10-open-questions)): a monocular DPI profile; drawing P4's
   search regions.
 - **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,

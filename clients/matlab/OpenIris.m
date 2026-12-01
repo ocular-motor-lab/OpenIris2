@@ -13,6 +13,18 @@ classdef OpenIris < handle
     %   oi.call("tracking.stop");
     %   clear oi
     %
+    % A calibration whose targets your program draws (Psychtoolbox, anything with a screen): OpenIris 2 leads, your
+    % program draws each target where it is told and learns when the run ended (clients/matlab/psychtoolbox_calibration.m):
+    %
+    %   oi.startCalibration("oi.gaze.eye_model", "grid");
+    %   while true
+    %       ev = oi.nextCalibrationEvent();            % what has come; [] when nothing: never waits
+    %       if ~isempty(ev) && ev.event == "end", break, end
+    %       if ~isempty(ev), target = ev; end          % draw this one until the next comes
+    %       [x, y] = OpenIris.fickToScreen(target.at(1), target.at(2), distanceMm);   % mm from the screen's center
+    %       ...                                        % draw it, flip
+    %   end
+    %
     % Commands are the same as in the user interface: oi.commands() lists them.
     % A sample is a struct with the samples file's column names (frame_number, time,
     % left_pupil_center_status, left_pupil_center_x, left_eye_angles_h...); [] when not
@@ -78,6 +90,67 @@ classdef OpenIris < handle
             list = obj.call("remote.commands");
         end
 
+        function ev = nextEvent(obj, timeout, source)
+            % The next event the engine sent (a struct: source, message, time, data...), of the source given when there
+            % is one (the others wait for their own call), or [] when none comes within timeout seconds (0, the default:
+            % only what has come). Needs oi.call("remote.subscribe", struct("events", true)).
+            if nargin < 2, timeout = 0; end
+            if nargin < 3, source = ""; end
+            t0 = tic;
+            while true
+                for i = 1:numel(obj.Notifications)
+                    m = obj.Notifications{i};
+                    if isfield(m, "method") && strcmp(m.method, "event") && (source == "" || strcmp(m.params.source, source))
+                        obj.Notifications(i) = [];
+                        ev = m.params;
+                        return
+                    end
+                end
+                if obj.Tcp.NumBytesAvailable > 0
+                    obj.Notifications{end + 1} = jsondecode(readline(obj.Tcp));
+                    continue
+                end
+                if toc(t0) >= timeout, ev = []; return, end
+                pause(0.001);
+            end
+        end
+
+        function startCalibration(obj, component, procedure, options)
+            % Starts a calibration whose targets this program shows (calibration.start with shown_by "program"); options
+            % are calibration.start's (a struct). OpenIris 2 leads: nextCalibrationEvent says which target to draw and
+            % when the run ended; stopCalibration (or closing this connection) ends it without fitting.
+            if nargin < 4, options = struct(); end
+            obj.call("remote.subscribe", struct("events", true));   % before it starts: the first target may come before the reply
+            options.component = char(component);
+            options.procedure = char(procedure);
+            options.shown_by = "program";
+            obj.call("calibration.start", options);
+        end
+
+        function ev = nextCalibrationEvent(obj, timeout)
+            % The next event of the calibration run, or [] when none comes within timeout seconds (0: only what has come).
+            % A struct with the event's data and its time (the engine's set time): ev.event is "target" (ev.target counts
+            % from 0, ev.targets, ev.at = [h v] Fick degrees, ev.seen_by "both", "left" or "right") or "end" (ev.ended
+            % "done", "failed", "stopped" or "disconnected", ev.ok, ev.message, ev.models).
+            if nargin < 2, timeout = 0; end
+            t0 = tic;
+            while true
+                m = obj.nextEvent(max(0, timeout - toc(t0)), "calibration");
+                if isempty(m), ev = []; return, end
+                if isstruct(m.data) && isfield(m.data, "event")
+                    ev = m.data;
+                    ev.time = m.time;
+                    if ev.event == "target", ev.at = ev.at(:).'; end
+                    return
+                end
+            end
+        end
+
+        function stopCalibration(obj)
+            % Ends the calibration run without fitting (nothing happens when none runs).
+            obj.call("calibration.stop");
+        end
+
         function startSamples(obj, localPort, outputs)
             % Starts a UDP stream of samples to this computer. outputs: the output IDs to send
             % (a string array, e.g. ["oi/eye/angles", "oi/pupil/*"]); omitted: the default set.
@@ -133,6 +206,21 @@ classdef OpenIris < handle
         function delete(obj)
             obj.stopSamples();
             clear obj.Tcp
+        end
+    end
+
+    methods (Static)
+        function [x, y] = fickToScreen(h, v, distance)
+            % Where a target at Fick angles (h right, v up, degrees) is drawn on a flat screen square to straight ahead at
+            % distance: where the line of sight from the point between the eyes meets it, x right and y up from the
+            % screen's center, in the unit of distance (mm: rig.screen.distance). x = d tan h, y = d tan v / cos h: a target
+            % toward a corner sits a little higher or lower than one straight above or below (5.7 mm at (15, 15) and 600 mm).
+            forward = cosd(v) .* cosd(h);
+            if any(~(forward > 1e-9)) || ~(distance > 0)
+                error("OpenIris:behind", "A target at (%g, %g) degrees is not in front of the subject.", h, v);
+            end
+            x = distance .* cosd(v) .* sind(h) ./ forward;
+            y = distance .* sind(v) ./ forward;
         end
     end
 end

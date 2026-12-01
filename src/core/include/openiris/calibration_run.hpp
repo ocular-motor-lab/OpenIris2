@@ -59,7 +59,10 @@ class RunControl {
   /// The frame shown now (the latest sample and its cameras' images, copies), for a run that holds
   /// one (a placement by hand); throws CommandError when there's none yet.
   [[nodiscard]] virtual HeldFrame latest() = 0;
-  virtual void event(const std::string& text, std::uint64_t frame_number) = 0;
+  /// An event of the run, in the log with its text for people; `data`, when it isn't null, is what a program reads
+  /// (a target shown: {"event": "target", ...}, PLUGINS-SPEC 8.3), and `time` the set time it happened at (NaN: the
+  /// newest sample's).
+  virtual void event(const std::string& text, std::uint64_t frame_number, nlohmann::json data = nullptr, double time = kNaN) = 0;
   /// Its status changed: interfaces read it again.
   virtual void changed() = 0;
   [[nodiscard]] virtual SettingsSnapshotPtr settings() const = 0;

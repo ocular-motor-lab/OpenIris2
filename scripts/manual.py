@@ -6,19 +6,22 @@
     python3 scripts/manual.py check                the pages against the code: the reference is
                                                    current, the names in the text exist, the page
                                                    rules hold, the links lead somewhere
-    python3 scripts/manual.py examples [PAGE ...]  run the examples of the pages (all by default)
+    python3 scripts/manual.py examples [PAGE ...]  run the examples of the pages (all by default); a MATLAB
+                                                   example runs where MATLAB is installed, else it is reported
     python3 scripts/manual.py media [NAME ...]     make the media from their recipes; --stale lists
                                                    what the code has moved on from, --check the rules
 
 Each needs an engine, which it starts itself: --serve PATH (default build/bin/openiris2-serve). The
 engine gets a home folder of its own, so it reads and writes nothing of the person's: no profiles,
-no recordings in their folders, no plugin switches.
+no recordings in their folders, no plugin switches. A media recipe that shows the app's own screens
+(`# runs: app`) is run with the app instead: --app PATH (default the one in build/bin).
 
 Standard library only. Exit status 1 when something fails.
 """
 import argparse
 import ast
 import difflib
+import glob
 import importlib.util
 import json
 import os
@@ -35,6 +38,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "docs" / "manual"
 CLIENT_DIR = ROOT / "clients" / "python"
 DEFAULT_SERVE = ROOT / "build" / "bin" / "openiris2-serve"
+DEFAULT_APP = (ROOT / "build" / "bin" / "OpenIris2.app" / "Contents" / "MacOS" / "OpenIris2" if sys.platform == "darwin"
+               else ROOT / "build" / "bin" / ("openiris2.exe" if sys.platform == "win32" else "openiris2"))
 DEFAULT_PORT = "9010"  # what the pages say; the examples run on another one (see run_block)
 
 sys.path.insert(0, str(CLIENT_DIR))
@@ -44,6 +49,18 @@ from openiris2 import OpenIris  # noqa: E402  (the Python client, standard libra
 # ---------------------------------------------------------------------------------------------
 # An engine of our own
 # ---------------------------------------------------------------------------------------------
+
+def find_matlab():
+    """The MATLAB program, or None: the one the environment variable MATLAB names, on the PATH, or where MATLAB installs itself
+    (the newest version there)."""
+    for candidate in (os.environ.get("MATLAB"), shutil.which("matlab")):
+        if candidate and pathlib.Path(candidate).exists():
+            return candidate
+    patterns = ["/Applications/MATLAB_R*.app/bin/matlab", "/usr/local/MATLAB/R*/bin/matlab",
+                "C:/Program Files/MATLAB/R*/bin/matlab.exe"]
+    found = sorted(path for pattern in patterns for path in glob.glob(pattern))
+    return found[-1] if found else None
+
 
 def free_port():
     with socket.socket() as s:
@@ -174,11 +191,8 @@ def cell(text):
 def reference_commands(oi):
     commands = sorted((c for c in oi.commands() if c["mark"] == "stable"), key=lambda c: c["name"])
     out = [GENERATED, "", "# The commands of the scripts' API", "",
-           f"These {len(commands)} commands are **stable**: a later version only adds to them (a new parameter, a "
-           "new field in a reply, a new state to run in), and a break gets a new `api` number "
-           "([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the "
-           "app-to-engine protocol, marked `changing`: scripts should not use them. "
-           "[Script the engine](../user/script-the-engine.md) says how to call these.", "",
+           f"These {len(commands)} commands are the scripts' API. The app uses others, which `remote.commands` lists "
+           "too. [Script the engine](../user/script-the-engine.md) says how to call these.", "",
            "Each entry is what the engine says about the command (`remote.commands`): where it is allowed, whether "
            "it is a query (asked without parameters it changes nothing), and its help. "
            "A command refused in the wrong state answers with error `-32000` and says why.", ""]
@@ -202,13 +216,10 @@ def reference_settings(oi, home):
             v = "~" + v[len(str(home)):]  # this computer's home folder, as the person would see theirs
         return "`" + json.dumps(v) + "`" if not isinstance(v, str) else (f'`"{v}"`' if v == "" else f"`{v}`")
 
-    out = [GENERATED, "", "# The stable settings", "",
-           f"These {len(entries)} settings are **stable**: a later version keeps their name, type and units "
-           "([what is promised](../../interfaces.md)). Their *default*, *range* and *help* may change, and the "
-           "release notes say when. Every other setting is `changing`: a profile that sets one may need an update "
-           "after an upgrade. Set and read them with `settings.set` and `settings.get` "
-           "([Script the engine](../user/script-the-engine.md)); `settings.describe` lists every setting with "
-           "its mark.", "",
+    out = [GENERATED, "", "# Settings", "",
+           f"These {len(entries)} settings are the ones to put in a profile or a script. Set and read them with "
+           "`settings.set` and `settings.get` ([Script the engine](../user/script-the-engine.md)); "
+           "`settings.describe` lists every setting the engine has.", "",
            "| Setting | Type | Units | Default | Can change | What it does |",
            "|---|---|---|---|---|---|"]
     for e in entries:
@@ -425,6 +436,16 @@ def run_block(engine, block, scratch):
         if built.returncode:
             return False, "", "does not compile:\n" + built.stderr
         command = [str(exe)]
+    elif block.language == "matlab":
+        matlab = find_matlab()
+        if not matlab:
+            return None, "", "not run: MATLAB is not installed here"
+        file = scratch / f"example_{block.line}.m"
+        file.write_text(source, encoding="utf-8")
+        client = ROOT / "clients" / "matlab"
+        # The client on the path; where Psychtoolbox is not installed, its stand-ins too (they draw nothing).
+        setup = f"addpath('{client}'); if isempty(which('Screen')), addpath('{client / 'test' / 'fake_psychtoolbox'}'); end; "
+        command = [matlab, "-batch", setup + f"run('{file}')"]
     else:
         return None, "", f"not run: no way to run {block.language} here"
     try:
@@ -471,7 +492,7 @@ def examples(serve, selected):
                     failed += 1
                     print(f"{where}: FAILED {message}")
     print(f"{ran} examples ran, {failed} failed, {skipped} could not run here, {unrun} shown and not run "
-          "(MATLAB and the like: a lab runs those by hand)")
+          "(not marked `run` in the page)")
     return failed
 
 
@@ -483,7 +504,8 @@ MEDIA = MANUAL / "media"
 MANIFEST = MEDIA / "manifest.tsv"
 LIMIT_FILE = 1_000_000  # bytes: one file in the repository
 LIMIT_ALL = 10_000_000  # bytes: all the media in it
-COLUMNS = ["name", "file", "recipe", "made_at", "depends"]
+COLUMNS = ["name", "file", "recipe", "made_at", "depends", "people"]  # people: whose eyes are in it
+SYNTHETIC = "synthetic eyes"
 
 
 def git(*args):
@@ -494,7 +516,7 @@ def read_manifest():
     if not MANIFEST.exists():
         return []
     rows = [text.split("\t") for text in MANIFEST.read_text(encoding="utf-8").splitlines() if text.strip()]
-    return [dict(zip(COLUMNS, r)) for r in rows[1:]]
+    return [{"people": SYNTHETIC, **dict(zip(COLUMNS, r))} for r in rows[1:]]
 
 
 def write_manifest(rows):
@@ -505,7 +527,7 @@ def write_manifest(rows):
 def media_check():
     """The rules: every file has a recipe and a row, every row a file, the sizes stay in bounds."""
     problems, rows = [], read_manifest()
-    files = {p.name: p for p in MEDIA.glob("*") if p.suffix in (".gif", ".png", ".svg", ".jpg")}
+    files = {p.name: p for p in MEDIA.glob("*") if p.suffix in (".gif", ".png", ".svg", ".jpg", ".mp4")}
     for r in rows:
         if r["file"] not in files:
             problems.append(f"{r['name']}: the manifest names {r['file']}, which is not in docs/manual/media")
@@ -539,8 +561,10 @@ def media_stale():
     return stale
 
 
-def media_make(serve, names):
-    """Runs each recipe: `python3 recipe.py ENGINE_PORT OUT_FILE`, with an engine of its own."""
+def media_make(serve, app, names):
+    """Runs each recipe: `python3 recipe.py ENGINE_PORT OUT_FILE`, with an engine of its own; a recipe
+    that says `# runs: app` is given the app's program instead of a port and starts it itself. A recipe
+    that makes several files (`# makes: a.png, b.png`) is given the media folder, and each file is a row."""
     recipes = sorted(MEDIA.glob("*.py"))
     rows = {r["name"]: r for r in read_manifest()}
     for recipe in recipes:
@@ -549,21 +573,31 @@ def media_make(serve, names):
             continue
         meta = {}
         for text in recipe.read_text(encoding="utf-8").splitlines()[:12]:
-            m = re.match(r"^# (makes|depends): (.*)$", text)
+            m = re.match(r"^# (makes|depends|runs|people): (.*)$", text)
             if m:
                 meta[m.group(1)] = m.group(2).strip()
         if "makes" not in meta:
             print(f"{recipe.name}: no `# makes: FILE` line in its first lines")
             return 1
-        out = MEDIA / meta["makes"]
-        with Engine(serve) as engine:
-            done = subprocess.run([sys.executable, str(recipe), str(engine.port), str(out)], env=engine.env)
+        files = [f.strip() for f in meta["makes"].split(",")]
+        out = MEDIA / files[0] if len(files) == 1 else MEDIA
+        if meta.get("runs") == "app":
+            if not pathlib.Path(app).exists():
+                print(f"{recipe.name}: no app at {app}: build it, or say where it is with --app")
+                return 1
+            done = subprocess.run([sys.executable, str(recipe), str(app), str(out)])
+        else:
+            with Engine(serve) as engine:
+                done = subprocess.run([sys.executable, str(recipe), str(engine.port), str(out)], env=engine.env)
         if done.returncode:
             print(f"{recipe.name}: failed")
             return 1
-        rows[name] = {"name": name, "file": meta["makes"], "recipe": recipe.name,
-                      "made_at": git("rev-parse", "--short", "HEAD"), "depends": meta.get("depends", "")}
-        print(f"{rel(out)}: {out.stat().st_size:,} bytes")
+        for file in files:
+            row_name = name if len(files) == 1 else pathlib.PurePosixPath(file).stem
+            rows[row_name] = {"name": row_name, "file": file, "recipe": recipe.name,
+                              "made_at": git("rev-parse", "--short", "HEAD"), "depends": meta.get("depends", ""),
+                              "people": meta.get("people", SYNTHETIC)}
+            print(f"{rel(MEDIA / file)}: {(MEDIA / file).stat().st_size:,} bytes")
     write_manifest(list(rows.values()))
     return 0
 
@@ -575,6 +609,7 @@ def main():
     ap.add_argument("command", choices=["generate", "check", "examples", "media"])
     ap.add_argument("names", nargs="*", help="pages (examples) or media names")
     ap.add_argument("--serve", default=str(DEFAULT_SERVE), help="the engine program (openiris2-serve)")
+    ap.add_argument("--app", default=str(DEFAULT_APP), help="the app's program, for the media that show its screens")
     ap.add_argument("--check", action="store_true", help="generate: compare, write nothing; media: the rules")
     ap.add_argument("--stale", action="store_true", help="media: list what the code has moved on from")
     a = ap.parse_intermixed_args()
@@ -596,7 +631,7 @@ def main():
             print(p)
         print(f"media: {len(problems)} problem(s)")
         return 1 if problems else 0
-    return media_make(a.serve, a.names)
+    return media_make(a.serve, a.app, a.names)
 
 
 if __name__ == "__main__":

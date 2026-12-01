@@ -1,4 +1,4 @@
-# D558. Two more human eyes: the Berkeley models' optics, with the spreads of their individual eyes
+# D566. Two more human eyes: the Berkeley models' optics, with the spreads of their individual eyes
 
 - **Date:** 2026-11-30
 - **Who:** the PI ("could we use the typical eye from the berkeley eye model as another option for our human eye model?", then "sure, and specially fill in the variability")

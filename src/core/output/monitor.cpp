@@ -26,7 +26,7 @@ const std::vector<PanelKind>& panel_kinds() {
       {"torsion", "Torsion", "deg",
        "How much each eye has turned about its line of sight (+ clockwise as the subject sees it), from the 3D eye "
        "model's orientation in the head: the third of its Fick angles, there when torsion is measured. Raw torsion is the "
-       "measured one alone, in the image.",
+       "measured one alone, in the camera's frame, with the same sign.",
        "oi/eye/angles", {{"{eye}_eye_angles_t"}}},
       {"head", "Head", "deg",
        "Head rotation in the world, from a camera that sees the face or a head tracker: yaw (+ toward the subject's "
@@ -132,7 +132,7 @@ const std::vector<std::string>& base_trace_columns() {
       "left_pupil_size_area", "right_pupil_size_area", "left_eye_angles_h", "right_eye_angles_h",
       "left_eye_angles_v",   "right_eye_angles_v",   "head_angles_h",       "head_angles_v",
       "head_angles_t",
-      // One gaze for both eyes (a webcam network's, webcam.gaze.model_fit): the Calibrate tab plots it.
+      // One gaze for both eyes (a webcam network's, webcam.gaze.embedding): the Calibrate tab plots it.
       "gaze_conjugate_angles_h", "gaze_conjugate_angles_v"};
   return columns;
 }

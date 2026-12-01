@@ -38,6 +38,17 @@ and what a setting's preview draws on them (UI-SPEC 8.2), with matplotlib:
 Images come compressed with zstd when Python can read it (Python 3.14, or `pip install zstandard`),
 uncompressed otherwise. show_preview.py shows them.
 
+A calibration whose targets your program draws (PsychoPy, a game engine, anything with a screen): OpenIris 2 leads, your
+program draws each target where it is told, and learns when the run ended (docs/remote.md):
+
+    with oi.calibrate("oi.gaze.eye_model", "grid") as run:       # starts it; leaving the block early stops it
+        while not run.ended:
+            run.poll()                                           # takes what has come; never waits
+            if run.target:                                       # draw this one until the next comes
+                x, y = fick_to_screen(run.target.h, run.target.v, distance_mm)   # mm from the screen's center
+                draw_dot(x, y)
+    print(run.result["ok"], run.result["message"])
+
 A recording folder's text files (samples, sidecar, events, frames, log) have one version number, in the
 sidecar. read_sidecar(folder) reads the sidecar and checks it first, and refuses a recording of a newer
 format than this file reads (docs/file-formats.md):
@@ -145,12 +156,11 @@ class OpenIris:
                 del self._buffer[:end + 1]
                 return json.loads(line)
             left = deadline - time.monotonic()
-            if left <= 0:
-                raise TimeoutError("nothing from OpenIris in time")
-            self._sock.settimeout(left)
+            # At the deadline, what the system already holds is still taken (a timeout of 0 polls); never waited for.
+            self._sock.settimeout(left if left > 0 else 0.0)
             try:
                 chunk = self._sock.recv(1 << 18)
-            except socket.timeout:
+            except (socket.timeout, BlockingIOError):
                 raise TimeoutError("nothing from OpenIris in time") from None
             if not chunk:
                 raise ConnectionError("OpenIris closed the connection")
@@ -203,6 +213,29 @@ class OpenIris:
         (None: the default set, which has the pupil's center for the previews)."""
         return ImageStream(self, rate, eyes, step, outputs)
 
+    def next_event(self, timeout=0.0, source=None):
+        """The next event the engine sent (an `event` notification's params: `source`, `message`, `time`, `data`…), of the
+        `source` given when there is one (the others wait for their own call), or None when none comes within `timeout` s (0:
+        only what has come). Needs remote.subscribe with events=True."""
+        with self._lock:
+            deadline = time.monotonic() + timeout
+            while True:
+                for i, message in enumerate(self.notifications):
+                    if message.get("method") == "event" and source in (None, message["params"].get("source")):
+                        del self.notifications[i]
+                        return message["params"]
+                try:
+                    self._keep(self._read(deadline))
+                except TimeoutError:
+                    return None
+
+    def calibrate(self, component, procedure, **options):
+        """Starts a calibration whose targets your program shows, and returns its CalibrationRun (use with `with`).
+
+        OpenIris 2 leads: your program draws each target where the run says and learns when it ended. `options` are
+        calibration.start's (`window`…)."""
+        return CalibrationRun(self, component, procedure, **options)
+
     def next_images(self, timeout=5.0):
         """The newest images notification (an Images), waiting up to `timeout` s for one."""
         with self._lock:
@@ -211,6 +244,89 @@ class OpenIris:
                 self._keep(self._read(deadline))
             params, self._images = self._images, None
         return Images(params)
+
+
+def fick_to_screen(h, v, distance):
+    """Where a target at Fick angles (h right, v up, degrees) is drawn on a flat screen square to straight ahead at `distance`:
+    where the line of sight from the point between the eyes meets it, x right and y up from the screen's center, in the unit
+    of `distance` (mm: `rig.screen.distance`). x = d tan h, y = d tan v / cos h: a target toward a corner sits a little higher or
+    lower than one straight above or below (5.7 mm at (15, 15) and 600 mm). Raises ValueError for a target behind the subject."""
+    h, v = math.radians(h), math.radians(v)
+    forward = math.cos(v) * math.cos(h)
+    if not forward > 1e-9 or not distance > 0:
+        raise ValueError(f"a target at ({math.degrees(h):g}, {math.degrees(v):g}) degrees is not in front of the subject")
+    return distance * math.cos(v) * math.sin(h) / forward, distance * math.sin(v) / forward
+
+
+class Target:
+    """A calibration target as the run shows it now. `index` counts from 0 and `count` is how many the run shows (the center
+    comes again last, and with `calibration.target_eyes` monocular each place twice); `h` and `v`: the Fick angles of the line of
+    sight to it from the point between the eyes, degrees (h right, v up; `fick_to_screen` makes them mm on a flat screen);
+    `seen_by`: "both", "left" or "right", the eye(s) that see it (draw it for those only; the other is still measured);
+    `time`: when the engine showed it, in its set time (`status`: the clock)."""
+
+    def __init__(self, data, time):
+        self.index = data["target"]
+        self.count = data["targets"]
+        self.h, self.v = data["at"]
+        self.seen_by = data["seen_by"]
+        self.time = time
+
+    def __repr__(self):
+        return f"Target({self.index + 1} of {self.count}: {self.h:g}, {self.v:g} deg, {self.seen_by})"
+
+
+class CalibrationRun:
+    """A calibration whose targets this program shows (OpenIris.calibrate). Call `poll()` as often as your display loop
+    runs: it takes what the engine has sent, never waits (`poll(timeout)` does), and sets
+
+    - `target`: the Target to draw now, until the next comes (None before the first),
+    - `ended`: whether the run is over, and `result` then: {"ended": "done", "failed", "stopped" or "disconnected", "ok",
+      "message", "component", "procedure", "models"}.
+
+    `stop()` ends it without fitting. Leaving a `with` block before it ended stops it, and so does closing the connection:
+    the run is over then and the models stay as they were."""
+
+    def __init__(self, client, component, procedure, **options):
+        self._client = client
+        self.target = None
+        self.ended = False
+        self.result = None
+        client.call("remote.subscribe", events=True)  # before it starts: the first target may come before the reply
+        client.call("calibration.start", component=component, procedure=procedure, shown_by="program", **options)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if not self.ended:
+            self.stop()
+
+    def poll(self, timeout=0.0):
+        """Takes the run's events that have come, waiting up to `timeout` s for the first when none has. Returns the newest
+        Target that came, or None."""
+        newest = None
+        while not self.ended:
+            event = self._client.next_event(timeout, "calibration")
+            if event is None:
+                break
+            timeout = 0.0  # after the first: only what is there
+            data = event.get("data")
+            if not isinstance(data, dict):
+                continue
+            if data.get("event") == "target":
+                self.target = newest = Target(data, event["time"])
+            elif data.get("event") == "end":
+                self.ended = True
+                self.result = data
+        return newest
+
+    def stop(self):
+        """Ends the run without fitting, and waits for the end event."""
+        self._client.call("calibration.stop")
+        deadline = time.monotonic() + 5.0
+        while not self.ended and time.monotonic() < deadline:
+            self.poll(0.1)
 
 
 class SampleStream:

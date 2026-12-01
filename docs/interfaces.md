@@ -42,7 +42,7 @@ A **mark** is `stable` or `changing`, and the default is `changing`. Where each 
 |---|---|
 | Command | `commands_.set_stable({...})` in `src/core/engine/tracker.cpp`: one list, the scripts' API. Reported by `remote.commands` as `mark`. |
 | Setting | `settings.mark("recording.", Mark::Stable)`, by path prefix, next to the declarations; the longest prefix wins, so one setting can stay changing inside a stable block. A setting declared from a **standard** (`ParamDesc::standard`: the sources' frame rate and each camera's device, window, size, exposure and gain, and the calibrations' target grid, [D538](decisions/538-standard-settings-the-core-declares-what-components-share.md)) is marked stable by its declaration: what the core declares as common to a kind of component is what is promised. Reported by `settings.describe` as `mark`. |
-| Component | `d.mark(Mark::Stable)` in its `declare()`: the component (its ID, what it reads and gives) and every setting under its prefix. Reported by `components.describe` as `mark`. |
+| Component | `d.mark(Mark::Stable)` in its `declare()`: the component alone, what the paragraph below the facts lists. Its settings are settings, each marked by its own address. The mark is refused, when the component registers, for one that requires an output that is not stable ([PLUGINS-SPEC 25.7](spec/PLUGINS-SPEC.md#257-the-check)). A calibration's procedure has a mark of its own, `d.mark_procedure("grid", Mark::Stable)`: marking the calibration marks no procedure. Reported by `components.describe` as `mark`, the component's and each procedure's. |
 | Output definition | the file's `status` ([outputs/README.md](outputs/README.md)): `stable` is stable, `draft` and `proposed` count as changing. |
 | File format | `format_items()` in `src/remote/interfaces.cpp`: the recording folder's text files, whose version key is promised. |
 
@@ -53,28 +53,50 @@ spaces. A stable item promises these:
 |---|---|
 | Command | its name, each state it is allowed in, whether it is a query (`command  tracking.start  state  idle`) |
 | Setting | its name, type, units, each choice, and whether it is per eye (stored as `<name>.left` and `<name>.right`); not its default, range or help: a default may change, and the release notes say when |
-| Component | its ID, kind, each output it reads and each it gives (`component  oi.pupil.centroid  provides  oi/pupil/center`); its settings are settings. A source and a file reader are components too, of the kind `source` (`oi.cameras.webcam`, [PLUGINS-SPEC 25.6](spec/PLUGINS-SPEC.md#256-sources)), all changing |
+| Component | its ID, kind and family, each **stable** output it gives (`component  oi.pupil.centroid  provides  oi/pupil/center`) and each input it requires (`component  oi.torsion.iris  requires  oi/pupil/center`); not what it reads when it is there, nor what it gives that is still changing; for each procedure of a calibration that is marked stable, its ID and each input it needs (`component  oi.gaze.regression  procedure  grid  requires  oi/pupil/center`); its settings are settings. A source and a file reader are components too, of the kind `source` (`oi.cameras.webcam`, [PLUGINS-SPEC 25.6](spec/PLUGINS-SPEC.md#256-sources)), all changing |
 | Output | its ID, kind and scope, and each field's type, units, allowed values and size (`output  oi/pupil/center  field  center  point  px`); the definition's words (what it means, its signs) are promised with them, not that a build or a recording has it |
 | Format | the recording's text files: the key of their version integer and the file it is in (`format  recording  version_key  openiris2_recording`), not the number: it rises for a break (rule 2) and the key stays |
 
-*Decided, not built* ([D546](decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md)):
-a stable component will promise its ID, kind and family, each **stable** output it gives (the list
-grows as outputs are promoted), and that it never comes to require an input it did not require: a
-`requires` fact, of which the engine may come to have fewer than the file, never more. What it
-reads optionally is not promised, and it may require only stable outputs. Its ID has the form of
+**A stable component** ([D546](decisions/546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md))
+promises its ID, kind and family; each **stable** output it gives, a list that grows as outputs are
+promoted (it never stops giving one); and that it never comes to require an input it does not
+require now. That is what keeps a profile loading and its columns appearing. What it reads when it
+is there is not promised, and neither are its own settings: a setting is promised by its own mark.
+It may require only stable outputs, so that the IDs a profile's connections name cannot change
+under it. Its ID has the form of
 [D545](decisions/545-every-id-has-three-parts-who-family-what.md), `<who>.<family>.<method>`, and an
-output's `<library>/<family>/<what>`: both are built, with their check
-([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)); no component is stable yet. The 10 stable
-outputs already had the form: their IDs and columns did not change with it.
+output's `<library>/<family>/<what>` ([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)).
+
+**A calibration** promises the same way, by what the component requires and what its every-frame
+part gives. It also promises those of its **procedures** that are marked stable, each by a mark of
+its own: the procedure's ID under its calibration, and that the procedure never comes to need an
+input it does not need now. A stable procedure is a stable calibration's and needs only stable
+outputs; what it can do without is not promised. A procedure that is not marked may change or go,
+whatever its calibration's mark.
+
+Five components are stable:
+
+| Component | Stable outputs it gives | Requires | Stable procedures |
+|---|---|---|---|
+| `oi.pupil.centroid` | `oi/pupil/center`, `oi/pupil/size` | `oi/image/eye` | |
+| `oi.glints.blob` | `oi/glints` | `oi/image/eye` | |
+| `oi.torsion.iris` | `oi/torsion/angle` | `oi/image/eye`, `oi/pupil/center` | |
+| `oi.gaze.eye_model` | `oi/eye/angles`, `oi/eye/orientation`, `oi/gaze/screen_point`, `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` | `oi/pupil/center` | `grid`, `one_point`, each needing `oi/pupil/center` (changing: `by_hand`, `movements`) |
+| `oi.gaze.regression` | `oi/eye/angles`, `oi/gaze/screen_point`, `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` | `oi/pupil/center` | `grid`, `one_point`, each needing `oi/pupil/center` |
 
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
 own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
-two ways:
+three ways:
 
 - A fact in the file that the engine no longer has is a **break**: the test fails. Restore it, or, for a
   break the project decides on, give the change a new integer version (rule 2) and edit the file by hand.
 - A stable fact the file does not have is **new**: the test fails until
   `OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*"` records it. That run only adds lines.
+- **What a component requires, and what a procedure needs, is read the other way.** The engine may
+  come to have fewer `requires` facts than the file, never more: one that is gone is no break, and
+  its line stays in the file. One the file does not have, of a component or a procedure the file
+  already promises, is a **break**: the test fails, and the update run does not record it. A
+  component or a procedure promoted now is recorded with what it requires.
 
 **To promote** an item: mark it, run the update, and commit the mark together with the lines it added.
 
@@ -108,6 +130,8 @@ later builds must still open ([#63](https://github.com/ocular-motor-lab/OpenIris
 | JSON-RPC 2.0 over TCP: the framing, `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes | `api` 1 (`remote.hello`) | [SPEC 14.2](spec/SPEC.md#142-protocols), [ENGINE-SPEC 5.3](spec/ENGINE-SPEC.md#53-hello-and-what-the-engine-is) | [Script the engine](manual/user/script-the-engine.md), [remote.md](remote.md#json-rpc-over-tcp) | stable | #63 |
 | The commands marked stable | by name: [`promised.txt`](interfaces/promised.txt) | [SPEC 14.1](spec/SPEC.md#141-one-command-registry) | [the commands](manual/reference/commands.md), [Script the engine](manual/user/script-the-engine.md) | stable | #63 |
 | Notifications `event`, `sample`, `settings`, `status` | `api` 1 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [Script the engine](manual/user/script-the-engine.md#the-data-live), [remote.md](remote.md#notifications) | stable | #63 |
+| A calibration whose targets a program draws: `calibration.start`'s `shown_by`, `calibration.status`'s `shown_by`, the `calibration` events' `data.event` (`target`, `end`) and their fields | none | [PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them) | [Script the engine](manual/user/script-the-engine.md#a-calibration-your-program-draws), [remote.md](remote.md#a-calibration-whose-targets-your-program-draws) | changing (to be promised with 0.6, [#4](https://github.com/ocular-motor-lab/OpenIris2/issues/4)) | none |
+| Step timing: the command `pipeline.timing` and the sidecar's `summary.step_timing` (the means per step, the parts of a frame set, the steps off the live path) | none | [SPEC 17.3](spec/SPEC.md#173-how-long-each-step-takes) | [remote.md](remote.md), [file-formats.md](file-formats.md) | changing (a new command and key start as changing, #137) | none |
 | UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | #63 |
 | Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | stable | #63 |
 | Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#lab-streaming-layer), [remote.md](remote.md#lab-streaming-layer) | stable | #63 |
@@ -143,8 +167,8 @@ text, in `promised.txt` as `format  recording.<file>`); the rest of each file st
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| Calibration record `<name>_calibration.json` | `openiris2-calibration` 8 (`calibration_file.cpp`; any other is refused; 7 named outputs before an ID had its family (`oi/eye/model`: the models, the steps' inputs), [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 6 also named components and their settings before an ID had three parts; 5 also had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
-| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 5 (required when a profile loads; a profile of another version is refused; 4 named its source by a name of its own, with the source's settings at `source.<that name>.`, before a source was a component, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 3 also named outputs before an ID had its family, in the steps' `inputs` and the record list; 2 also named components and their settings before an ID had three parts; 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | not written yet | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
+| Calibration record `<name>_calibration.json` | `openiris2-calibration` 9 (`calibration_file.cpp`; any other is refused; 8 named the gaze calibrations, their settings and the regression's model before each calibration said its method (`oi.gaze.eye_model`, `oi/gaze/regression_model`), [D553](decisions/553-a-calibration-is-one-component-the-split-is-dropped.md); 7 also named outputs before an ID had its family (`oi/eye/model`: the models, the steps' inputs), [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 6 also named components and their settings before an ID had three parts; 5 also had the earlier frame) | [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record) | [The recording folder](manual/user/recording-folder.md#the-calibration), [file-formats.md](file-formats.md#the-calibration-record-json) | changing (the rig keys wait for #72, #73) | #63 |
+| Profile (`openiris2_profile`): the source, the step lists, the settings by path | `openiris2_profile` 6 (required when a profile loads; a profile of another version is refused; 5 named the gaze calibrations and their settings before each said its method (`oi.gaze.eye_model`, `calibration.gaze.eye_model.*`), [D553](decisions/553-a-calibration-is-one-component-the-split-is-dropped.md); 4 also named its source by a name of its own, with the source's settings at `source.<that name>.`, before a source was a component, [D545](decisions/545-every-id-has-three-parts-who-family-what.md); 3 also named outputs before an ID had its family, in the steps' `inputs` and the record list; 2 also named components and their settings before an ID had three parts; 1 also had its rig in the earlier frame) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [Set up a profile](manual/user/profiles.md): what it holds, how to make, share and switch one (the file's keys are not written down yet) | changing (the rig keys wait for #72, #73; the step lists are candidates, #92) | #63 |
 | Settings file of `settings.save` and `settings.load` | `openiris2_settings` 1 (a file of another version is refused; a bare map of values, a profile's `settings`, loads too and has none) | [SPEC 13.1](spec/SPEC.md#131-profiles) | [remote.md](remote.md#json-rpc-over-tcp) | changing | #63 |
 | Eye model database `populations/*.json`, and a plugin's | `openiris2_eye_models` 2 (version 1 is refused) | [PLUGINS-SPEC 8.5.4](spec/PLUGINS-SPEC.md) | [populations/README.md](../populations/README.md) | changing | #63 |
 
@@ -161,5 +185,5 @@ text, in `promised.txt` as `format  recording.<file>`); the rest of each file st
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
 | Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | changing, a file at a time: each file's `status` says stable ([outputs/README.md](outputs/README.md) tags them) | #63 |
-| Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing (one list of steps, #7; 18.12) | none |
+| Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing, a component at a time (one list of steps, #7; 18.12): `components.describe` gives each one's `mark`, and five are stable (above, *A stable component*) | none |
 | Meaning: units, axes, signs, the clock, the status names, the event types (the sidecar's `conventions`) | none | [SPEC 9](spec/SPEC.md#9-coordinate-conventions) | [file-formats.md](file-formats.md) | changing (#85, #57) | none |

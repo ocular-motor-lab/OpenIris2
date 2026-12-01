@@ -1,6 +1,7 @@
 // The names (PLUGINS-SPEC 25, D545): one model for the IDs of outputs and components and the addresses of their settings,
 // checked here for everything this build registers (the tests run with every plugin on), with the same refusals when
-// something registers. The points are those of D545's "The check".
+// something registers. The points are those of D545's "The check", and a ninth that D546 adds: what a stable component may
+// require.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -76,6 +77,21 @@ class Declares : public Stage {
 StageInfo stage(std::string family, std::string method, std::function<void(Declarations&)> declare = {}) {
   return {std::move(family), std::move(method), "For the names' tests.", [declare] { return std::make_unique<Declares>(declare); }, {}};
 }
+
+/// A calibration that declares what `declare_` says: for the refusals. No procedure, no fit.
+class DeclaresCalibration : public Calibration {
+ public:
+  explicit DeclaresCalibration(std::function<void(Declarations&)> what) : declare_(std::move(what)) {}
+  void declare(Declarations& d) override {
+    d.describe("For the names' tests", "For tests", "For a test.", "Declares what the test says.");
+    if (declare_) declare_(d);
+  }
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
+  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const Models&, const SettingsSnapshot&) override { return {}; }
+
+ private:
+  std::function<void(Declarations&)> declare_;
+};
 
 /// A source that declares what `declare_` says: for the refusals. Two cameras that give nothing.
 class DeclaringSource : public FrameSource {
@@ -181,7 +197,7 @@ TEST_CASE("names: components.describe gives the families, and for each component
     }
   }
   // A component gives outputs of any family (its own is its function): the gaze fit gives the eye's angles and gaze.
-  const Json gives = components.at("oi.gaze.model_fit").at("gives_families");
+  const Json gives = components.at("oi.gaze.eye_model").at("gives_families");
   CHECK(std::find(gives.begin(), gives.end(), Json("eye")) != gives.end());
   CHECK(std::find(gives.begin(), gives.end(), Json("gaze")) != gives.end());
   CHECK(components.at("oi.pupil.centroid").at("gives_families") == Json::array({"pupil"}));
@@ -207,10 +223,9 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
     // A plugin has one at most with two parts in a family: two would be one ID, which names 3 refuses.
   }
   CHECK(seen >= 11);  // the core's alone
-  // The IDs as D545 lists them, for the core's own (a calibration is one component until it is a fit and an estimator, and
-  // the regression has an interim ID until it moves to the webcam plugin, #116).
+  // The IDs as D545 lists them, for the core's own (a calibration is one component, named by its method: D553).
   for (const char* id : {"oi.pupil.centroid", "oi.pupil_approx.blob", "oi.glints.blob", "oi.torsion.iris", "oi.eyelids.edges", "oi.head.fixed",
-                         "oi.head.sensor", "oi.head.slip", "oi.head.reference_fit", "oi.gaze.model_fit", "oi.gaze.pupil_fit"}) {
+                         "oi.head.sensor", "oi.head.slip", "oi.head.reference_fit", "oi.gaze.eye_model", "oi.gaze.regression"}) {
     INFO(id);
     CHECK(describe_components(id).size() == 1);
   }
@@ -228,9 +243,9 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
   // And the plugins' (every shipped plugin is on in the tests; one that is not built here has none). A plugin's only source
   // has two parts: `spinnaker.cameras`, `varjo.cameras`, and `omlab.cameras`, a file reader and the source it opens.
   const std::map<std::string, std::vector<std::string>> of_plugins = {
-      {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.model_fit"}},
+      {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.eye_model"}},
       {"events", {"events.saccades.velocity", "events.blinks.status"}},
-      {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.model_fit"}},
+      {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.iris"}},
       {"smoothing", {"smoothing.gaze.smooth"}},
       {"webcam", {"webcam.face.mediapipe", "webcam.eyes.mediapipe", "webcam.iris.mediapipe"}},
       {"spinnaker", {"spinnaker.cameras"}},
@@ -427,7 +442,7 @@ TEST_CASE("names 2: an output's ID is <library>/<family> or <library>/<family>/<
   CHECK(kind_of("oi/head/model") == OutputKind::Model);
   CHECK(kind_of("oi/head/reference") == OutputKind::Model);
   CHECK(kind_of("oi/torsion/reference") == OutputKind::Model);
-  CHECK(kind_of("oi/gaze/pupil_model") == OutputKind::Model);
+  CHECK(kind_of("oi/gaze/regression_model") == OutputKind::Model);
   CHECK(kind_of("oi/gaze/embedding_model") == OutputKind::Model);
   CHECK(kind_of("oi/image/eye") == OutputKind::Image);
   CHECK(kind_of("oi/image/color") == OutputKind::Image);
@@ -576,7 +591,7 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
   CHECK(settings_address("pipeline", "oi.pupil.centroid") == "pipeline.pupil.centroid.");
   CHECK(settings_address("pipeline", "dpi.p4.blob") == "pipeline.dpi.p4.blob.");
   CHECK(settings_address("pipeline", "oi.glints.blob-2") == "pipeline.glints.blob-2.");
-  CHECK(settings_address("calibration", "oi.gaze.model_fit") == "calibration.gaze.model_fit.");
+  CHECK(settings_address("calibration", "oi.gaze.eye_model") == "calibration.gaze.eye_model.");
   CHECK(settings_address("source", "spinnaker.cameras") == "source.spinnaker.cameras.");
   // What moved with D545: the eight only the pupil's centroid declares are its own; the first pass reads the family's three.
   const Json centroid = describe_components("oi.pupil.centroid")[0];
@@ -656,6 +671,101 @@ TEST_CASE("names 4: a component that declares a setting outside its address is r
   CHECK(settings_problems("oi.test.x", "pipeline.test.x.", {outside}).size() == 1);
   outside.path = "pipeline.test.x.mine";
   CHECK(settings_problems("oi.test.x", "pipeline.test.x.", {outside}).empty());
+}
+
+TEST_CASE("names 9: a component marked stable that requires an output that is not stable is refused when it registers") {
+  load_plugins();
+  declare_test_family();
+  auto& r = StageRegistry::instance();
+  // The test's step requires the eye's image, which is stable. Marked stable, it may require no output that is not (D546).
+  REQUIRE(mark_of(out::ImageEye::def()) == Mark::Stable);
+  REQUIRE(mark_of(out::PupilEllipse::def()) == Mark::Changing);
+  auto requires_the_ellipse = [](Declarations& d) {
+    d.mark(Mark::Stable);
+    (void)d.require<out::PupilEllipse>("For a test.");
+  };
+  CHECK_THROWS_WITH(r.add(stage("test", "needs_changing", requires_the_ellipse)),
+                    ContainsSubstring("oi.test.needs_changing") && ContainsSubstring("requires oi/pupil/ellipse") &&
+                        ContainsSubstring("requires only stable outputs"));
+  CHECK(r.create("oi.test.needs_changing") == nullptr);
+  // The mark after what it requires is the same.
+  CHECK_THROWS_AS(r.add(stage("test", "marked_last", [](Declarations& d) {
+                    (void)d.require<out::PupilEllipse>("For a test.");
+                    d.mark(Mark::Stable);
+                  })),
+                  NameRefused);
+  // One read from the frames before counts when it is required.
+  CHECK_THROWS_AS(r.add(stage("test", "needs_past", [](Declarations& d) {
+                    d.mark(Mark::Stable);
+                    d.reads_past(100.0, "For a test.");
+                    (void)d.reads_from_past<out::PupilEllipse>("For a test.", true);
+                  })),
+                  NameRefused);
+  CHECK(r.create("oi.test.marked_last") == nullptr);
+  CHECK(r.create("oi.test.needs_past") == nullptr);
+  // A calibration is refused the same way: every kind's registry comes to the same check.
+  auto& calibrations = CalibrationRegistry::instance();
+  CHECK_THROWS_WITH(calibrations.add({"test", "calibration_needs_changing", "For the names' tests.",
+                                      [requires_the_ellipse] { return std::make_unique<DeclaresCalibration>(requires_the_ellipse); }}),
+                    ContainsSubstring("the calibration oi.test.calibration_needs_changing") && ContainsSubstring("requires oi/pupil/ellipse"));
+  CHECK(calibrations.create("oi.test.calibration_needs_changing") == nullptr);
+  // A procedure has a mark of its own, refused the same way: for a procedure of a calibration that is not stable,
+  auto with_procedure = [](Mark component, std::vector<DeclaredItem> reads) {
+    return [component, reads](Declarations& d) {
+      d.mark(component);
+      (void)d.require<out::PupilCenter>("For a test.");
+      d.procedure({"grid", "For a test", "For a test.", reads, {}});
+      d.mark_procedure("grid", Mark::Stable);
+    };
+  };
+  auto calibration = [](std::string method, std::function<void(Declarations&)> declare) {
+    return CalibrationInfo{"test", std::move(method), "For the names' tests.", [declare] { return std::make_unique<DeclaresCalibration>(declare); }};
+  };
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_of_changing", with_procedure(Mark::Changing, {{"oi/pupil/center", "For a test."}}))),
+                    ContainsSubstring("oi.test.procedure_of_changing's procedure grid") && ContainsSubstring("is not: a procedure is promised under a stable component"));
+  // for one that needs an output that is not stable (what keeps "From eye movements" out: it needs the pupil's ellipse),
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_needs_changing",
+                                                 with_procedure(Mark::Stable, {{"oi/pupil/center", "For a test."}, {"oi/pupil/ellipse", "For a test."}}))),
+                    ContainsSubstring("procedure grid is marked stable and needs oi/pupil/ellipse"));
+  // and for one that lists an input no output has: a procedure names its inputs by ID, and a wrong one does not pass.
+  CHECK_THROWS_WITH(calibrations.add(calibration("procedure_names_none",
+                                                 with_procedure(Mark::Stable, {{"oi/pupil/center", "For a test."}, {"oi/pupil/centre", "For a test.", false}}))),
+                    ContainsSubstring("lists oi/pupil/centre, which is no output"));
+  for (const char* id : {"oi.test.procedure_of_changing", "oi.test.procedure_needs_changing", "oi.test.procedure_names_none"}) CHECK(calibrations.create(id) == nullptr);
+  // A procedure that was not declared can't be marked.
+  CHECK_THROWS_WITH(calibrations.add(calibration("marks_no_procedure", [](Declarations& d) { d.mark_procedure("grid", Mark::Stable); })),
+                    ContainsSubstring("marks the procedure \"grid\", which it has not declared"));
+  // A changing component requires what it likes.
+  r.add(stage("test", "changing_needs", [](Declarations& d) { (void)d.require<out::PupilEllipse>("For a test."); }));
+  CHECK(r.create("oi.test.changing_needs") != nullptr);
+  // promise_problems says the same of any declaration, one line for each such input. (No stable step is registered here: the
+  // registry is the process's, and the core's stable components are counted in test_interfaces.cpp.)
+  Settings s;
+  Declarations d(s, "pipeline.test.x.", "oi.test.x", 0);
+  (void)d.require<out::PupilEllipse>("For a test.");
+  (void)d.require<out::PupilContour>("For a test.");
+  (void)d.require<out::PupilCenter>("For a test.");
+  CHECK(promise_problems("oi.test.x", d.declaration()).empty());  // not marked
+  d.mark(Mark::Stable);
+  CHECK(promise_problems("oi.test.x", d.declaration()).size() == 2);
+  // What it reads when it is there is not asked, and a stable output may be required.
+  Declarations fine(s, "pipeline.test.y.", "oi.test.y", 0);
+  fine.mark(Mark::Stable);
+  (void)fine.can_use<out::PupilEllipse>("For a test.");
+  (void)fine.reads_from_past<out::PupilContour>("For a test.");
+  (void)fine.require<out::PupilCenter>("For a test.");
+  (void)fine.require<out::ImageEye>("For a test.");
+  CHECK(promise_problems("oi.test.y", fine.declaration()).empty());
+  // Nor is what a stable procedure can do without; and marking the component marks no procedure.
+  fine.procedure({"grid", "For a test", "For a test.", {{"oi/pupil/center", "For a test."}, {"oi/pupil/ellipse", "For a test.", false}}, {}});
+  fine.procedure({"movements", "For a test", "For a test.", {{"oi/pupil/ellipse", "For a test."}}, {}});
+  CHECK(fine.declaration().procedures[0].mark == Mark::Changing);
+  fine.mark_procedure("grid", Mark::Stable);
+  CHECK(fine.declaration().procedures[0].mark == Mark::Stable);
+  CHECK(fine.declaration().procedures[1].mark == Mark::Changing);
+  CHECK(promise_problems("oi.test.y", fine.declaration()).empty());
+  fine.mark_procedure("movements", Mark::Stable);
+  CHECK(promise_problems("oi.test.y", fine.declaration()).size() == 1);
 }
 
 TEST_CASE("names 5: no setting's address is the start of another's, the eye's suffix apart") {

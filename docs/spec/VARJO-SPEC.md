@@ -125,8 +125,8 @@ Head calibration with the headset is mostly setting a reference. It's the core's
 
 - **Varjo headset:** the source `varjo.cameras` (headset), which gives the head and Varjo's gaze; no
   frame-set step `oi.head.sensor` (reading the head from the source); eye steps `oi.pupil_approx.blob`,
-  `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.model_fit` and `oi.head.reference_fit`. The glints are
-  tracked but not calibrated on: `oi.gaze.model_fit`'s `oi/glints` is left
+  `oi.glints.blob`, `oi.pupil.centroid`; calibrations `oi.gaze.eye_model` and `oi.head.reference_fit`. The glints are
+  tracked but not calibrated on: `oi.gaze.eye_model`'s `oi/glints` is left
   unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
   as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
   them (even with `use_glints` off) as if from one light at the camera.
@@ -331,18 +331,19 @@ The decisions of this section are in the log: [D463](../decisions/463-source-giv
 
 ## 11. Targets in the headset (draft)
 
-**Status:** the display of 11.1 is built; the presenter path, (a) below, and the package, (c), are
-not built.
+**Status:** the display of 11.1 is built, and so is the path of a VR application that draws the targets itself, (a) below, as a
+program that follows the run ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)); the package, (c), is not.
+Neither was tried on a headset.
 
 **What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
 ahead), shows each for a settling time and then collects for a while, and at each target emits an
 event and shows it to the source's simulated subject (`subject()`: the simulated headset's eyes look at it). The interface's target
-window draws them on a screen. Nothing draws them in a headset: the subject sees the VR
-application, not OpenIris's window. Presenters, who shows the targets wherever they are, are
-designed ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters),
-[ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)): either side may lead,
-and a presenter on another computer says when each target appeared, in the engine's time; their
-messages aren't (ENGINE-SPEC 13, question 3).
+window draws them on a screen. The subject in a headset sees the VR
+application, not OpenIris's window, so who draws them there is a choice: OpenIris's own display
+(b, built), or the VR application, which starts the run and draws each target the events say
+([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them),
+[ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)): OpenIris leads, the application
+only draws and learns when the run ended.
 
 **What a headset changes:**
 
@@ -363,9 +364,10 @@ messages aren't (ENGINE-SPEC 13, question 3).
 
 **Who draws the targets:**
 
-- **(a) The VR application,** told by OpenIris over the remote API (a presenter: it registers,
-  draws each target OpenIris asks for and says when it appeared, or leads with its own). Works with
-  any headset and any engine (Unity, Unreal, a custom one); each experiment adds it. [D466](../decisions/466-vr-application-draws-the-headset-targets.md)
+- **(a) The VR application,** following OpenIris's run over the remote API (a program: it starts the
+  run with `shown_by` `program`, draws each target the events say for the eyes `seen_by` names, and
+  learns when the run ended; the Varjo display then draws none). Works with any headset and any engine
+  (Unity, Unreal, a custom one); each experiment adds it. [D466](../decisions/466-vr-application-draws-the-headset-targets.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
 - **(b) OpenIris itself,** drawing the targets as its own layer in the headset through Varjo's SDK,
   over whatever application is running: nothing to add to the experiment, and *Run* in Calibrate
   works as on a desktop. Varjo's compositor combines several applications' layers by priority, so
@@ -393,7 +395,7 @@ field with the target, over whatever application is running; when it ends or sto
 is back. Which eyes see each target is `calibration.target_eyes` (PLUGINS-SPEC 20.4): *Binocular*;
 *Monocular, both eyes*, each target to the left eye and then to the right; *Monocular, left eye
 only*; *Monocular, right eye only*. The eye not shown a target sees the same black field without it.
-The presenter path, (a) above, stays possible.
+The program path, (a) above, is built too.
 
 **How** (`varjo_display.cpp`): while targets are up, a Varjo session and thread of their own,
 which Varjo's compositor puts above the applications (`varjo_SessionSetPriority`, 100), running

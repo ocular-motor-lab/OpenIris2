@@ -736,7 +736,7 @@ For running the experiment. The traces are large; the cameras are small.
   | Vertical position | pupil y, or gaze elevation | pupil stage |
   | Pupil size | pupil area | pupil stage |
   | Velocity | eye speed, with the saccade threshold drawn | saccade component |
-  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the image | the 3D eye model; the torsion stage |
+  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the camera's frame, with the same sign | the 3D eye model; the torsion stage |
   | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
   | Glints | number found, positions | glint stage |
   | Vergence | difference between the eyes | calibration |
@@ -750,7 +750,7 @@ For running the experiment. The traces are large; the cameras are small.
   calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
   Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, there when torsion is measured
   (a gap without), as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
-  turned in the image against the reference), vergence and anything else are *Any measure*
+  turned against the reference, in the camera's frame and with the same sign), vergence and anything else are *Any measure*
   (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),
   [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md)
@@ -870,7 +870,10 @@ For running the experiment. The traces are large; the cameras are small.
   The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
   app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
-  each with a colored dot; *Details* opens the engine statistics and the event log. When an error
+  each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
+  time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
+  under *The eyes*; the steps off the live path apart; asked of `pipeline.timing` twice a second while the tab is open,
+  [SPEC 17.3](SPEC.md#173-how-long-each-step-takes)), the connections and the event log. When an error
   has been logged since the Log window was last open, a red **Error · see the log** item (the
   error on hover) opens it. The bars stay part of the main window (they never become windows of
   their own when several viewports are on). **As built,** it also shows the source, frames lost
@@ -1172,7 +1175,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   **Run** ([PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs)): the 3D eye
   model's one target, *Calibrate, 1 target* while no model is in effect and *Drift correction* once
   one is (below), has **Also set the torsion reference**
-  (`calibration.gaze.model_fit.torsion_with_one_target`), checked and greyed while no torsion
+  (`calibration.gaze.eye_model.torsion_with_one_target`), checked and greyed while no torsion
   reference is in effect (its tooltip: "On: no Torsion reference is in effect, so this procedure sets
   one."), off by default once one is. Every procedure of the 3D eye model sets the torsion
   reference ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)), so there is no
@@ -1232,7 +1235,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   [D283](../decisions/283-the-luminance-behind-the-calibrations-targets.md)
 - **The head model says how far the head has moved** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
   under the head model in *Models in effect*, when and by which procedure the head was calibrated
-  ("Calibrated 14:31:30 · oi.gaze.model_fit: Start calibration"), then "The head is where it was calibrated" or, after a
+  ("Calibrated 14:31:30 · oi.gaze.eye_model: Start calibration"), then "The head is where it was calibrated" or, after a
   correction, "Corrected 14:32:21: the head moved 1.5 mm left, 0.3 mm down, 0.4 mm forward, roll +0.5° since the
   calibration" (always from the calibration's head, never from the correction before), and **Corrections (N)**, closed:
   each one's time, its move since the calibration and how closely the slip step had predicted it. The lines come
@@ -1253,7 +1256,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why. [D412](../decisions/412-the-gaze-field-one-view.md)
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)):
-  *Calibrate by hand*, the third procedure of the *3D eye model* (`oi.gaze.model_fit`,
+  *Calibrate by hand*, the third procedure of the *3D eye model* (`oi.gaze.eye_model`,
   beside *Drift correction* and *Start calibration*), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
@@ -1335,7 +1338,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. Targets are
-  Fick angles ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)), so the screen
+  Fick angles ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-who-shows-them)), so the screen
   reaches less far up and down toward its sides: the reach given is across its middle, a target is
   off the screen when its own point is, *Fit to the screen* offers the largest grid whose every
   target shows, and the outline's top and bottom curve in toward the corners. A target
@@ -1352,14 +1355,13 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   display: an error and a reminder to connect one if none is, and an API to list the displays, their
   resolutions, and flash their numbers). The display choice is also in Settings · System (*Display
   for the targets*). A
-  stimulus program can show them itself, from `calibration.status` and the events. The screens
-  offered are those of every presenter connected: the tracking computer's (the app running
-  there), an interface's on another computer (the app shows them in its own window), or a separate
-  program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). *Not
-  built:* presenters; the screens offered are the app's own computer's, and an app connected to
+  stimulus program can show them itself: it starts the run with `shown_by` `program` and draws what the
+  events say, and the app then draws no target window for that run, only the progress and the result
+  ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). *Not built:* a remote
+  display; the screens offered are the app's own computer's, and an app connected to
   an engine elsewhere draws the targets on its own screen.
   [D41](../decisions/041-calibration-targets-are-shown-in-one.md),
-  [D421](../decisions/421-rig-and-eyes-details.md)
+  [D421](../decisions/421-rig-and-eyes-details.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
   **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
