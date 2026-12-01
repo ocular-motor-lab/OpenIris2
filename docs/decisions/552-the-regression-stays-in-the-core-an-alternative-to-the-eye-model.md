@@ -6,7 +6,7 @@
 - **Revises:** [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md), point 2
 - **Follows:** [D545](545-every-id-has-three-parts-who-family-what.md), [D106](106-the-default-calibration-is-per-path.md)
 - **Revised by:** [D553](553-a-calibration-is-one-component-the-split-is-dropped.md) (the split is dropped; the regression is one component, named `oi.gaze.regression`)
-- **Build:** nothing to build for the decision itself: the move ([#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116)) was never started. Its name was chosen the same day: `oi.gaze.regression` ([D553](553-a-calibration-is-one-component-the-split-is-dropped.md)), a rename not built.
+- **Build:** nothing to build for the decision itself: the move ([#116](https://github.com/ocular-motor-lab/OpenIris2/issues/116)) was never started. Its name was chosen the same day: `oi.gaze.regression` ([D553](553-a-calibration-is-one-component-the-split-is-dropped.md)), a rename built on 2026-11-30 (`7761b882`).
 
 ## As it is
 

@@ -5051,7 +5051,7 @@ and the regression (`oi.gaze.regression`, [8.6](#86-one-regression-for-gaze),
 |---|---|---|---|
 | The eye model's | `oi.gaze.eye_model` | `calibration.gaze.eye_model.*` | `oi/eye/model` (and `oi/head/model`, `oi/torsion/reference`) |
 | The regression on the pupil, and a glint | `oi.gaze.regression` | `calibration.gaze.regression.*` | `oi/gaze/regression_model` |
-| The eye model with DPI's signal (the `dpi` plugin) | `dpi.gaze.eye_model` | `calibration.dpi.gaze.eye_model.*` | `oi/eye/model` (and `oi/head/model`) |
+| The eye model with DPI's signal (the `dpi` plugin) | `dpi.gaze.eye_model` | `calibration.dpi.gaze.eye_model.*` | the eye model's three, by the same code |
 | Gaze from the iris's shape (the `sam` plugin) | `sam.gaze.iris` | `calibration.sam.gaze.iris.*` | `sam/gaze/iris_model` |
 | SaccadeJS's regression on the network's embedding (the `webcam` plugin) | `webcam.gaze.embedding` | `calibration.webcam.gaze.embedding.*` | `oi/gaze/embedding_model` |
 | The head's reference | `oi.head.reference_fit` | none | `oi/head/reference` |
