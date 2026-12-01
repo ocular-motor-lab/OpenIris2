@@ -1,0 +1,8 @@
+The files in this folder (the two eye videos, the face video, and the eye model and target files)
+are licensed under the Creative Commons Attribution 4.0 International license (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/legalcode (the text is also in ../docs/LICENSE).
+
+Credit: the OpenIris 2 authors, https://github.com/ocular-motor-lab/OpenIris2. The videos are the
+same as those of the OpenIris repository, https://github.com/ocular-motor-lab/OpenIris.
+
+The test inputs of plugins/webcam/tests/data come from SaccadeJS (MIT license, in that folder).

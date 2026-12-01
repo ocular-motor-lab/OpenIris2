@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use OpenIris, please cite the OpenIris paper."
+title: "OpenIris 2"
+type: software
+authors:
+  - name: "Ocular-Motor Lab @ UC Berkeley"
+repository-code: "https://github.com/ocular-motor-lab/OpenIris2"
+license: AGPL-3.0-or-later
+preferred-citation:
+  type: conference-paper
+  title: "Open Iris - An Open Source Framework for Video-Based Eye-Tracking Research and Development"
+  authors:
+    - family-names: Sadeghi
+      given-names: Roksana
+    - family-names: Ressmeyer
+      given-names: Ryan
+    - family-names: Yates
+      given-names: Jacob
+    - family-names: Otero-Millan
+      given-names: Jorge
+  collection-title: "Proceedings of the 2024 Symposium on Eye Tracking Research and Applications (ETRA '24)"
+  year: 2024
+  pages: 7
+  publisher:
+    name: "Association for Computing Machinery"
+    city: "New York"
+    region: "NY"
+    country: US
+  doi: "10.1145/3649902.3653348"

@@ -47,7 +47,7 @@ Plugins are C++ modules; a model trained in Python is exported to ONNX and run b
 | Write a calibration | Procedures, targets, models, the calibration record |
 | Write an analysis | Events, steps that read over time or ahead |
 | Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts |
-| Test, package, install | Testing against the rendered eyes' truth, Windows, the license ([#51](https://github.com/ocular-motor-lab/OpenIris2/issues/51)) |
+| Test, package, install | Testing against the rendered eyes' truth, Windows, the license |
 | Reference | The components' `developer` text, the definition format, the kit's CMake functions: *generated* |
 
 Every code block of an SDK page is a **verbatim excerpt of the example plugin**, which the kit's test builds and
@@ -223,5 +223,7 @@ a recording of a person who has agreed to be shown, and the manifest says which.
 4. **The site generator.** The format is plain GitHub markdown, so any will read it (MkDocs, Docusaurus, Jekyll). I would
    choose when the 0.6 pages exist, not now.
 5. **Real recordings in public pages:** the rule above (synthetic, or a consenting person, said in the manifest). OK?
-6. **The license** ([#51](https://github.com/ocular-motor-lab/OpenIris2/issues/51)) is needed before the SDK manual is
-   published, for the plugin authors it is written for.
+6. **The license** is decided
+   ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)): AGPL-3.0-or-later with no
+   plugin exception, so the SDK manual tells plugin authors that a plugin that links the core is covered by it.
+   The clients are MIT; the docs and sample videos CC BY 4.0.

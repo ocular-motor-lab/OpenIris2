@@ -784,8 +784,8 @@ application leads, with gaze sent back fast for rendering, or markers seen by a 
 `oi.torsion.iris` (per view) measures torsion from the iris pattern against a reference. The method
 grew from OpenIris's (Otero-Millan et al., 2015: the iris unwrapped around the pupil, corrected with
 the eye model, cross-correlated with a reference), written fresh from this description rather than
-ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and OpenIris 2's license is still
-open ([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a median error of 0.02°
+ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's
+([SPEC 21](SPEC.md#21-compatibility-and-code)). On the ray-traced eyes, a median error of 0.02°
 (95 % within 0.04°) with the eyes moving ±15°; 0.05° (0.21°) up to 30° off the camera's axis; 0.05°
 (0.29°) with the lids over the iris; with the goggles slipped 2 mm and rolled 2°, 0.07° (0.16°);
 rolled 8°, the camera's 0.05° (0.14°).
@@ -4529,10 +4529,11 @@ and tests, in seconds.
 
 2. **An installed OpenIris 2 carrying the kit,** so a lab can build a plugin without OpenIris 2's
    source: with the packages, when OpenIris 2 is published.
-3. **Licences [open]:** OpenIris 2's core has no licence yet; a plugin under the GPL that links it
-   needs one compatible with the GPL (the old OpenIris's AGPL-3.0 is). DPI's code is written from a
-   reading of Ryan's GPL-3.0 plugin. Which licence covers it, and OpenIris 2, is SPEC 19's licence
-   question ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
+3. **Licence,** decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
+   OpenIris 2 is AGPL-3.0-or-later with no plugin exception, so a plugin that links the core is under
+   the AGPL (or the GPL-3.0, which the AGPL's section 13 lets combine with it) too, and a closed
+   plugin is not allowed. DPI's code is written from a reading of Ryan's GPL-3.0 plugin
+   ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
 4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
    repository is private only people who can get it can use the kit (question 2 would change that).
 

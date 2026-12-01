@@ -1605,8 +1605,12 @@ Rig and Data pipeline; Plugins; System).
 | Tests | Catch2 |
 | Cameras | The makers' SDKs, each in its own plugin and an optional build target: Spinnaker's C++ API (Teledyne cameras), Varjo's Native SDK |
 
-**[open]** License. OpenIris is AGPL-3.0, which IPIRA (UC Berkeley's technology transfer office)
-didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided with IPIRA.
+**License.** AGPL-3.0-or-later (the old OpenIris is AGPL-3.0) for the core, the app, the tools, the
+plugins and the SDK: a plugin that links the core is covered, and there is no plugin exception. MIT
+for the clients (`clients/`); CC BY 4.0 for the documentation and the sample videos; each learned
+model under its own license, in its folder. Outside code is taken only under a contributor agreement
+(a CLA or an assignment), which does not exist yet
+([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)).
 
 ### 19.1 Log
 
@@ -1796,7 +1800,8 @@ built* where it's described, and planned in the [roadmap](../roadmap.md)). Gathe
    [6.1](#61-reference-machine).
 2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).
-3. **License,** with IPIRA. See [19](#19-technology), and
+3. **License,** decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)).
+   See [19](#19-technology), and
    [PLUGINS-SPEC 22.8](PLUGINS-SPEC.md#228-open-questions) (question 3) for plugins under the GPL.
 4. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
 5. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it

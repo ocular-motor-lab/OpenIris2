@@ -139,3 +139,25 @@ The commands are the same as in the user interface (`oi.commands()` lists them).
 Otero-Millan (2026), *Behavior Research Methods* 58, 16. It has run on a simulated loop whose true
 latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
 paper's validation. With a real camera, the same analyses measure a real setup.
+
+## License
+
+OpenIris 2 is free software under the GNU Affero General Public License, version 3 or later
+([LICENSE](LICENSE); the old OpenIris is AGPL-3.0 too). A plugin that links the core is covered by it:
+there is no plugin exception. The parts that differ:
+
+| | License |
+|---|---|
+| The core, app, tools, plugins, plugin kit and eye populations | AGPL-3.0-or-later ([LICENSE](LICENSE)) |
+| [`clients/`](clients) (Python, MATLAB, C, web) | MIT ([clients/LICENSE](clients/LICENSE)): code that copies a client owes nothing |
+| [`docs/`](docs) | CC BY 4.0 ([docs/LICENSE](docs/LICENSE)); the manual's code examples are MIT |
+| [`sample-videos/`](sample-videos) | CC BY 4.0 ([sample-videos/LICENSE](sample-videos/LICENSE)) |
+| [`models/`](models) | each model keeps its own license, in its folder (Apache-2.0 for MediaPipe and SAM 2.1, MIT for SaccadeJS) |
+| Third-party libraries | their own; a package carries them in `licenses/` |
+
+The decision is [D554](docs/decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md).
+Outside code is not taken yet ([CONTRIBUTING.md](CONTRIBUTING.md)).
+
+If you use OpenIris, please cite Sadeghi, Ressmeyer, Yates and Otero-Millan (2024), *Open Iris - An
+Open Source Framework for Video-Based Eye-Tracking Research and Development*, ETRA '24,
+[doi:10.1145/3649902.3653348](https://doi.org/10.1145/3649902.3653348) ([CITATION.cff](CITATION.cff)).

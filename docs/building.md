@@ -168,7 +168,8 @@ dependencies would install too. The rules are in `cmake/Package.cmake`.)
 
 The copy has the app, its plugin modules (`openiris-webcam`, `openiris-spinnaker` and the others:
 [Plugins](#plugins)), the libraries they use (the core, OpenCV, ONNX Runtime,
-and the libraries those use), the learned models (`models/`) and the third-party licenses. It runs
+and the libraries those use), the learned models (`models/`) and the licenses (OpenIris 2's own and the
+third parties'). It runs
 from any folder: the app looks for its plugins and models next to itself before anywhere else
 (`$OPENIRIS_PLUGINS` and `$OPENIRIS_MODELS` still come first). The command-line tools
 (`openiris2-process` and the others) aren't included.

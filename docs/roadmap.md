@@ -164,7 +164,6 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 Not code: answers that unblock code.
 
-- **License,** with IPIRA ([SPEC 19](spec/SPEC.md#19-technology)).
 - **The eyelids' optional representation:** profile, landmarks, or neither ([SPEC 10.5](spec/SPEC.md#105-eyelids));
   for the infrared eyelids, decided: the eye's corners and each lid's highest or lowest point ([PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time), decision 1).
 - **The core outputs:** review the proposed definitions in [docs/outputs](outputs/README.md).
