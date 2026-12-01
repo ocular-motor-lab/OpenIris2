@@ -316,7 +316,7 @@ struct OverlayMark {
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
   /// Eye: the model drawn ("oi/eye/model"), the setting that says whether it follows the head and
-  /// the slip ("calibration.gaze.model_fit.follow_head"), and its grid's spacing (deg): the globe's
+  /// the slip ("calibration.gaze.eye_model.follow_head"), and its grid's spacing (deg): the globe's
   /// lines every `step`, the cornea's dots every 2 `step`, so each goes on from one of the globe's.
   std::string model;
   std::string follow;
@@ -426,7 +426,7 @@ class Declarations {
   /// gave (PLUGINS-SPEC 9.1). Written through the field table (write_number), not a typed handle.
   void provide(const OutputDef& def, std::string note = {}) { declaration_.provides.push_back({&def, std::move(note)}); }
   /// A model it fits, by its definition: for code shared by steps that fit different models (one
-  /// regression, oi.gaze.pupil_fit's or webcam.gaze.model_fit's). Typed code calls provide<T>().
+  /// regression, oi.gaze.regression's or webcam.gaze.embedding's). Typed code calls provide<T>().
   ModelOut provide_model(const OutputDef& def, std::string note = {}) {
     declaration_.provides.push_back({&def, std::move(note)});
     return ModelOut(&def);

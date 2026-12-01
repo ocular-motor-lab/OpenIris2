@@ -1,4 +1,4 @@
-// dpi.gaze.model_fit, the 3D eye model with P1 and P4, on the synthetic eyes that show P4 (DPI-SPEC 9,
+// dpi.gaze.eye_model, the 3D eye model with P1 and P4, on the synthetic eyes that show P4 (DPI-SPEC 9,
 // PLUGINS-SPEC 8.8.2): calibrated in the tracker with the plugin's profile "Synthetic DPI rig
 // (basic)". The eye model's own tests are in tests/test_eye_model.cpp.
 #include <catch2/catch_test_macros.hpp>
@@ -43,18 +43,18 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 }  // namespace
 
-TEST_CASE("dpi.gaze.model_fit: P1 and P4 on the DPI synthetic eyes", "[slow]") {
+TEST_CASE("dpi.gaze.eye_model: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   Tracker t;
-  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by dpi.gaze.model_fit
+  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by dpi.gaze.eye_model
   REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.dpi.gaze.model_fit.settle", 0.3);
-  set(t, "calibration.dpi.gaze.model_fit.collect", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  const Json result = run_procedure(t, "dpi.gaze.model_fit", "grid");
+  const Json result = run_procedure(t, "dpi.gaze.eye_model", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  WARN("dpi.gaze.model_fit: " << result["message"].get<std::string>());
+  WARN("dpi.gaze.eye_model: " << result["message"].get<std::string>());
   const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
   // The eye model with the DPI signal (DPI-SPEC 9): P4's sphere and P1's weight fitted per eye.
@@ -98,7 +98,7 @@ TEST_CASE("dpi.gaze.model_fit: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
   CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.5));
 
-  // The eye model's point on the screen, by the same code as oi.gaze.model_fit (issue #117): the subject looks at a place on the
+  // The eye model's point on the screen, by the same code as oi.gaze.eye_model (issue #117): the subject looks at a place on the
   // rig's screen, each eye from its own place; each eye's point and both eyes' against it (0.5° at the screen's distance).
   const double distance = target_distance(*t.settings().snapshot());
   const Target at{-5.0, 3.0};
@@ -121,22 +121,22 @@ TEST_CASE("dpi.gaze.model_fit: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   REQUIRE(both.good());
   const double both_off = std::hypot(both->point.x - tx, both->point.y - ty);
   CHECK(both_off < limit);
-  WARN("dpi.gaze.model_fit on the DPI synthetic eyes, looking at (" << at.h << "°, " << at.v << "°) on the screen at " << distance
+  WARN("dpi.gaze.eye_model on the DPI synthetic eyes, looking at (" << at.h << "°, " << at.v << "°) on the screen at " << distance
        << " mm: the point on the screen is " << off[0] << " mm (left eye), " << off[1] << " mm (right eye) and " << both_off
        << " mm (both eyes) from the place looked at");
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("dpi.gaze.model_fit: the eye model's second stage is there too, with P4 as the signal (PLUGINS-SPEC 8.5.3, D547)", "[slow]") {
+TEST_CASE("dpi.gaze.eye_model: the eye model's second stage is there too, with P4 as the signal (PLUGINS-SPEC 8.5.3, D547)", "[slow]") {
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());
   REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.dpi.gaze.model_fit.settle", 0.3);
-  set(t, "calibration.dpi.gaze.model_fit.collect", 0.3);
-  set(t, "calibration.dpi.gaze.model_fit.second_stage", "linear");
+  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.second_stage", "linear");
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  const Json result = run_procedure(t, "dpi.gaze.model_fit", "grid");
+  const Json result = run_procedure(t, "dpi.gaze.eye_model", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   const auto model = t.models().get("oi/eye/model");

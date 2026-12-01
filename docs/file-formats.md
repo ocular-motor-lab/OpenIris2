@@ -220,7 +220,7 @@ object a line, no header.
 
 ```json
 {"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
- "message": "model fitted: oi/eye/model (oi.gaze.model_fit)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/eye/model", …}}
+ "message": "model fitted: oi/eye/model (oi.gaze.eye_model)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/eye/model", …}}
 ```
 
 | Key | |
@@ -500,7 +500,7 @@ models and runs an item per line, a run's frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 8 (an output's ID is `<library>/<family>/<what>`: a model is `oi/eye/model`; a component's ID is `<who>.<family>.<method>`; x forward, y right, z down; version 7 and before are refused) |
+| `format`, `version` | `"openiris2-calibration"`, 9 (a gaze calibration is named by its method: `oi.gaze.eye_model`, `oi.gaze.regression`; an output's ID is `<library>/<family>/<what>`: a model is `oi/eye/model`; a component's ID is `<who>.<family>.<method>`; x forward, y right, z down; version 8 and before are refused) |
 | `time` | local time it was written (`2026-11-24T14:22:33`) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
@@ -512,8 +512,8 @@ A run:
 
 | Key | |
 |---|---|
-| `id` | `P01_20261124-142233_oi.gaze.pupil_fit_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
-| `component`, `procedure`, `name` | `oi.gaze.pupil_fit`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
+| `id` | `P01_20261124-142233_oi.gaze.regression_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
+| `component`, `procedure`, `name` | `oi.gaze.regression`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
 | `time`, `participant` | local time it ended, `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the id of the run whose model it moved on from: one target on a calibration in effect (`null` otherwise); that run is in the record too |

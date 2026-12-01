@@ -47,9 +47,9 @@ Json set_steady_reference(Tracker& t) {
     while (!done() && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     return done();
   };
-  REQUIRE(t.settings().set("calibration.gaze.model_fit.torsion_with_one_target", true).empty());
+  REQUIRE(t.settings().set("calibration.gaze.eye_model.torsion_with_one_target", true).empty());
   t.commands().invoke("calibration.start",
-                      {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}, {"window", Json::array({190, 240})}});
+                      {{"component", "oi.gaze.eye_model"}, {"procedure", "one_point"}, {"window", Json::array({190, 240})}});
   REQUIRE(wait([&] { return t.calibration_status()["active"] == false; }, 60.0));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
@@ -77,7 +77,7 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: the synthetic eyes' cameras, which the videos stand in for
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"}}});
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
   // The eye models first: the iris is read through them.

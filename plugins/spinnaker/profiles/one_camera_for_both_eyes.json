@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "FLIR camera, both eyes",
   "description": "One Teledyne (FLIR) camera at 250 Hz seeing both eyes, as a desktop tracker does: each eye tracked in its half of the image (drag the eye regions in the Cameras tab). Infrared pupil and glints, gaze from the eye model, saccades and blinks.",
   "source": {
@@ -13,7 +13,7 @@
     ]
   },
   "calibration": [
-    "oi.gaze.model_fit"
+    "oi.gaze.eye_model"
   ],
   "analysis": [
     "events.saccades.velocity",

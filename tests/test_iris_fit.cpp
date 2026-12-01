@@ -204,7 +204,7 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
   // No calibration in effect: the pupil step reads the eye model's pixel size (the largest pupil), so
   // the profile's calibration, made from these frames, would shape them.
   t.commands().invoke("models.reset", Json::object());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.test.iris_frames"}}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   t.start(Pacing::AsFastAsPossible);
@@ -221,12 +221,12 @@ Json place_by_hand(Json placed, const std::string& save_to = "") {
   Tracker t;
   (void)t.load_profile("Demo video");
   t.commands().invoke("models.reset", Json::object());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.start(Pacing::RealTime);  // the profile's own source: the videos, looping, with their rig (0.07 mm a pixel)
   const double until = now() + 30;
   while (t.stats().live_processed < 10 && now() < until) sleep_until(now() + 0.01);
   REQUIRE(t.stats().live_processed >= 10);
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
   if (placed.is_null()) {
     const Json placing = t.commands().invoke("calibration.placing");
     INFO(placing["placing"].dump());
@@ -323,7 +323,7 @@ Metrics torsion_with(const std::vector<std::string>& files, const std::array<std
   {
     Tracker t;
     (void)t.load_profile("Demo video");
-    t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+    t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
     t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.test.iris_frames"}}});
     t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
     t.start(Pacing::AsFastAsPossible);
@@ -870,7 +870,7 @@ RenderedRun rendered_run(double kappa, double torsion, int iris_seed, std::size_
     REQUIRE(set.set("source.cameras.rendered.kappa", kappa).empty());
     REQUIRE(set.set("source.cameras.rendered.torsion", torsion).empty());
     REQUIRE(set.set("source.cameras.rendered.iris_seed", static_cast<std::int64_t>(iris_seed)).empty());
-    t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+    t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
     t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.test.iris_frames"}}});
     t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     const double until = now() + 600;
@@ -1228,7 +1228,7 @@ bool globe_seen(const Json& eye_values, double& x, double& y) {
 void start_movements_on_demo(Tracker& t) {
   (void)t.load_profile("Demo video");
   t.commands().invoke("models.reset", Json::object());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.start(Pacing::RealTime);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 30));
   const Json list = t.commands().invoke("calibration.list");
@@ -1238,7 +1238,7 @@ void start_movements_on_demo(Tracker& t) {
     for (const auto& p : c["procedures"]) listed = listed || (p.value("id", "") == "movements" && p.value("refines", false));
   }
   REQUIRE(listed);
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "movements"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "movements"}});
 }
 
 }  // namespace
@@ -1300,12 +1300,12 @@ TEST_CASE("From eye movements on the rendered eyes, run to its end, against the 
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   REQUIRE(set.set("source.cameras.rendered.kappa", 7.5).empty());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}});
   t.start(Pacing::RealTime);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 60));
   const double started = now();
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "movements"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "movements"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 900));
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());

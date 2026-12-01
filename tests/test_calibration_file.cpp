@@ -115,21 +115,21 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
   set(t, "recording.participant", "P01");
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
-  set(t, "calibration.gaze.pupil_fit.settle", 0.3);
-  set(t, "calibration.gaze.pupil_fit.collect", 0.25);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  set(t, "calibration.gaze.regression.settle", 0.3);
+  set(t, "calibration.gaze.regression.collect", 0.25);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
   // A run, not recording: kept in memory with its models, no file (PLUGINS-SPEC 8.7).
-  const Json result = run_procedure(t, "oi.gaze.pupil_fit", "grid");
+  const Json result = run_procedure(t, "oi.gaze.regression", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   REQUIRE(result["run"].is_string());
   const std::string run_id = result["run"].get<std::string>();
   CHECK(run_id.rfind("P01_", 0) == 0);
   CHECK_FALSE(fs::exists(data / "calibrations"));
-  const auto fitted = t.models().get("oi/gaze/pupil_model");
+  const auto fitted = t.models().get("oi/gaze/regression_model");
   REQUIRE(fitted);
   CHECK(fitted->run == run_id);
   REQUIRE(t.models().run(run_id));
@@ -137,24 +137,24 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   // Saved: the record holds the models, the run behind them and the steps.
   const fs::path file = data / "cal.json";
   const Json saved = saved_record(t, file);
-  CHECK(saved["version"] == 8);
+  CHECK(saved["version"] == 9);
   CHECK(saved["pipeline"]["eye"].size() == 3);
   REQUIRE(saved["calibration"].size() == 1);
-  CHECK(saved["calibration"][0]["step"] == "oi.gaze.pupil_fit");
+  CHECK(saved["calibration"][0]["step"] == "oi.gaze.regression");
   CHECK_FALSE(saved["build"].get<std::string>().empty());
   REQUIRE(saved["models"].size() == 1);
-  CHECK(saved["models"][0]["id"] == "oi/gaze/pupil_model");
+  CHECK(saved["models"][0]["id"] == "oi/gaze/regression_model");
   CHECK(saved["models"][0]["run"] == run_id);
   REQUIRE(saved["runs"].size() == 1);
   const Json& run = saved["runs"][0];
   CHECK(run["id"] == run_id);
-  CHECK(run["component"] == "oi.gaze.pupil_fit");
+  CHECK(run["component"] == "oi.gaze.regression");
   CHECK(run["procedure"] == "grid");
   CHECK(run["ok"] == true);
   CHECK(run["participant"] == "P01");
   REQUIRE(run["targets"].size() == 10);  // as shown: the 9, and the center again last
   CHECK(run["targets"][9] == run["targets"][0]);
-  CHECK(run["settings"]["calibration.gaze.pupil_fit.collect"] == 0.25);
+  CHECK(run["settings"]["calibration.gaze.regression.collect"] == 0.25);
   CHECK(run["settings"].contains("rig.screen.distance"));  // the screen: the rig's
   // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
   CHECK(run["settings"].contains("rig.camera0.x"));
@@ -179,12 +179,12 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   const double h_before = before->h, v_before = before->v;
 
   // Loading it puts the same model back: the same gaze, with its run.
-  t.commands().invoke("models.reset", {{"id", "oi/gaze/pupil_model"}});
+  t.commands().invoke("models.reset", {{"id", "oi/gaze/regression_model"}});
   CHECK_FALSE(look(t, 6.0, -4.0, keep).good());
   CHECK_FALSE(t.models().run(run_id));  // nothing in effect points to it: let go
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
   CHECK_FALSE(loaded.contains("warning"));
-  const auto back = t.models().get("oi/gaze/pupil_model");
+  const auto back = t.models().get("oi/gaze/regression_model");
   REQUIRE(back);
   CHECK(back->source == "loaded");
   CHECK(back->run == run_id);
@@ -199,7 +199,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   const Json& full = fitted->values["groups"]["left"]["variants"][0];
   CHECK(full["terms"] == Json{{"quadratic", false}, {"cubic", false}, {"interactions", false}});
   const Json same = t.commands().invoke(
-      "calibration.refit", {{"run", run_id}, {"settings", {{"calibration.gaze.pupil_fit.lambda", full["lambda"].get<double>()}}}});
+      "calibration.refit", {{"run", run_id}, {"settings", {{"calibration.gaze.regression.lambda", full["lambda"].get<double>()}}}});
   INFO(same.dump().substr(0, 400));
   REQUIRE(same["ok"] == true);
   CHECK(same["samples"] == result["samples"]);
@@ -223,17 +223,17 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   // the models in effect don't change.
   const Json changed = t.commands().invoke(
       "calibration.refit", {{"file", file.string()},
-                            {"settings", {{"calibration.gaze.pupil_fit.quadratic", true}, {"calibration.gaze.pupil_fit.interactions", true}}}});
+                            {"settings", {{"calibration.gaze.regression.quadratic", true}, {"calibration.gaze.regression.interactions", true}}}});
   REQUIRE(changed["ok"] == true);
   CHECK(changed["models"][0]["values"]["groups"]["left"]["variants"][0]["terms"] ==
         Json{{"quadratic", true}, {"cubic", false}, {"interactions", true}});
-  CHECK(t.models().get("oi/gaze/pupil_model")->run == run_id);
+  CHECK(t.models().get("oi/gaze/regression_model")->run == run_id);
   CHECK_THROWS_AS(t.commands().invoke("calibration.refit", {{"run", "no such run"}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("calibration.refit", Json::object()), CommandError);
 
   // A drift check of the loaded calibration: only the offset changes, and its run names the first,
   // which stays (the record keeps what the model moved on from).
-  const Json drift = run_procedure(t, "oi.gaze.pupil_fit", "one_point");
+  const Json drift = run_procedure(t, "oi.gaze.regression", "one_point");
   INFO(drift.dump());
   REQUIRE(drift["ok"] == true);
   const std::string drift_id = drift["run"].get<std::string>();
@@ -242,7 +242,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   CHECK(drift_run->from() == run_id);
   CHECK(drift_run->head["procedure"] == "one_point");
   CHECK(t.models().run(run_id));
-  const auto updated = t.models().get("oi/gaze/pupil_model");
+  const auto updated = t.models().get("oi/gaze/regression_model");
   REQUIRE(updated);
   CHECK(updated->run == drift_id);
   CHECK(without_offsets(updated->values) == without_offsets(back->values));
@@ -262,22 +262,22 @@ TEST_CASE("calibration record: which eyes saw each target, saved and fitted agai
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
-  set(t, "calibration.gaze.pupil_fit.settle", 0.3);
-  set(t, "calibration.gaze.pupil_fit.collect", 0.25);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  set(t, "calibration.gaze.regression.settle", 0.3);
+  set(t, "calibration.gaze.regression.collect", 0.25);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  REQUIRE(run_procedure(t, "oi.gaze.pupil_fit", "grid")["ok"] == true);
-  const auto before = t.models().get("oi/gaze/pupil_model");
+  REQUIRE(run_procedure(t, "oi.gaze.regression", "grid")["ok"] == true);
+  const auto before = t.models().get("oi/gaze/regression_model");
   REQUIRE(before);
 
   // The left eye only: its map fitted again, the right's as it was.
   set(t, "calibration.target_eyes", "left");
-  const Json result = run_procedure(t, "oi.gaze.pupil_fit", "grid");
+  const Json result = run_procedure(t, "oi.gaze.regression", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   CHECK(result["eyes"] == "left");
-  const auto after = t.models().get("oi/gaze/pupil_model");
+  const auto after = t.models().get("oi/gaze/regression_model");
   CHECK(after->values["groups"]["right"] == before->values["groups"]["right"]);
   const RunPtr run = t.models().run(result["run"].get<std::string>());
   REQUIRE(run);
@@ -316,15 +316,15 @@ TEST_CASE("calibration record: a failed run is not kept; the models only go with
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
-  set(t, "calibration.gaze.pupil_fit.settle", 0.2);
-  set(t, "calibration.gaze.pupil_fit.collect", 0.3);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  set(t, "calibration.gaze.regression.settle", 0.2);
+  set(t, "calibration.gaze.regression.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
 
   // One target with no pupil found (nothing is darker than 0): it fails, and nothing is kept.
   set(t, "pipeline.pupil.threshold", 0.0);
-  const Json result = run_procedure(t, "oi.gaze.pupil_fit", "one_point");
+  const Json result = run_procedure(t, "oi.gaze.regression", "one_point");
   INFO(result.dump());
   REQUIRE(result["ok"] == false);
   CHECK(result["run"].is_null());
@@ -335,12 +335,12 @@ TEST_CASE("calibration record: a failed run is not kept; the models only go with
 
   // A run is kept while a model in effect points to it, or a run kept does (its `from`).
   Model one;
-  one.id = "oi/gaze/pupil_model";
-  const std::string first = keep_run(t, "oi.gaze.pupil_fit", "grid", {one});
+  one.id = "oi/gaze/regression_model";
+  const std::string first = keep_run(t, "oi.gaze.regression", "grid", {one});
   CHECK(t.models().run(first));
   CHECK(t.models().unused_run_id(first) == first + "_2");
   CHECK(t.models().contents().runs.size() == 1);
-  t.models().clear("oi/gaze/pupil_model");
+  t.models().clear("oi/gaze/regression_model");
   CHECK_FALSE(t.models().run(first));
   t.commands().invoke("tracking.stop");
   std::error_code ec;
@@ -352,20 +352,20 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   Tracker t;
   set(t, "recording.folder", data.string());
   set(t, "profiles.folder", (data / "profiles").string());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit", "oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression", "oi.gaze.eye_model"})}});
   // Nothing in effect, nothing to save.
   CHECK_THROWS_AS(t.commands().invoke("calibration.save", {{"file", (data / "empty.json").string()}}), CommandError);
   Model gaze;
-  gaze.id = "oi/gaze/pupil_model";
+  gaze.id = "oi/gaze/regression_model";
   gaze.source = "fitted";
-  gaze.by = "oi.gaze.pupil_fit: grid";
+  gaze.by = "oi.gaze.regression: grid";
   gaze.values = {{"k", 1}};
   Model torsion;
   torsion.id = "oi/torsion/reference";
   torsion.source = "fitted";
-  torsion.by = "oi.gaze.model_fit: Calibrate, 1 target";
+  torsion.by = "oi.gaze.eye_model: Calibrate, 1 target";
   torsion.values = {{"left", {{"rings", 1}, {"angles", 2}, {"pattern", {0.5, -0.5}}}}};
-  const std::string run_id = keep_run(t, "oi.gaze.model_fit", "one_point", {gaze, torsion});
+  const std::string run_id = keep_run(t, "oi.gaze.eye_model", "one_point", {gaze, torsion});
   const fs::path file = data / "cal.json";
   const Json content = saved_record(t, file);
   CHECK(content["models"].size() == 2);
@@ -381,9 +381,9 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   CHECK(t.models().contents().runs.empty());
   const Json loaded = t.commands().invoke("calibration.load", {{"file", file.string()}});
   CHECK_FALSE(loaded.contains("warning"));
-  REQUIRE(t.models().get("oi/gaze/pupil_model"));
-  CHECK(t.models().get("oi/gaze/pupil_model")->source == "loaded");
-  CHECK(t.models().get("oi/gaze/pupil_model")->run == run_id);  // the run, with its frames
+  REQUIRE(t.models().get("oi/gaze/regression_model"));
+  CHECK(t.models().get("oi/gaze/regression_model")->source == "loaded");
+  CHECK(t.models().get("oi/gaze/regression_model")->run == run_id);  // the run, with its frames
   CHECK(t.models().run(run_id));
   REQUIRE(t.models().get("oi/torsion/reference"));
   CHECK(t.models().get("oi/torsion/reference")->values == torsion.values);
@@ -413,7 +413,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
   t.models().clear_all();
   const Json noted = t.commands().invoke("calibration.load", {{"file", file.string()}});  // loads, with the note
   CHECK(noted.contains("note"));
-  CHECK(t.models().get("oi/gaze/pupil_model"));
+  CHECK(t.models().get("oi/gaze/regression_model"));
   // What it was fitted on: each input a run kept is an output some step in use gives.
   {
     Json ins = Json::array();
@@ -436,7 +436,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
     CHECK(absent["problems"][0].get<std::string>().find("oi/glints") != std::string::npos);
     t.models().clear_all();
     CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", (data / "inputs2.json").string()}}), CommandError);
-    CHECK_FALSE(t.models().get("oi/gaze/pupil_model"));
+    CHECK_FALSE(t.models().get("oi/gaze/regression_model"));
     // An input defined differently from when it was fitted.
     ins = Json::array();
     ins.push_back({{"id", "oi/pupil/center"}, {"hash", center->hash + 1}});
@@ -478,10 +478,22 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
     out << before.dump();
   }
   CHECK_THROWS_WITH(t.commands().invoke("calibration.load", {{"file", (data / "frame5.json").string()}}),
-                    Catch::Matchers::ContainsSubstring("version 5") && Catch::Matchers::ContainsSubstring("reads version 8") &&
+                    Catch::Matchers::ContainsSubstring("version 5") && Catch::Matchers::ContainsSubstring("reads version 9") &&
                         Catch::Matchers::ContainsSubstring("<who>.<family>.<method>") &&
                         Catch::Matchers::ContainsSubstring("<library>/<family>/<what>") &&
                         Catch::Matchers::ContainsSubstring("x forward, y right, z down") &&
+                        Catch::Matchers::ContainsSubstring("calibrate again"));
+  // Version 8 named the gaze calibrations by the role of the fit in a pair that was never built, before each
+  // said its method (D553): refused as any other version is, and nothing converts it.
+  {
+    Json before = content;
+    before["version"] = 8;
+    std::ofstream out(data / "names8.json");
+    out << before.dump();
+  }
+  CHECK_THROWS_WITH(t.commands().invoke("calibration.load", {{"file", (data / "names8.json").string()}}),
+                    Catch::Matchers::ContainsSubstring("version 8") && Catch::Matchers::ContainsSubstring("reads version 9") &&
+                        Catch::Matchers::ContainsSubstring("oi.gaze.eye_model") &&
                         Catch::Matchers::ContainsSubstring("calibrate again"));
   {
     Json alone = content;
@@ -499,7 +511,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
                   {"name", "With its calibration"},
                   {"source", {{"type", "oi.cameras.synthetic"}}},
                   {"pipeline", content["pipeline"]},
-                  {"calibration", Json::array({"oi.gaze.pupil_fit", "oi.gaze.model_fit"})},
+                  {"calibration", Json::array({"oi.gaze.regression", "oi.gaze.eye_model"})},
                   {"calibration_files", Json::array({"cal.json"})}};
   {
     std::ofstream out(data / "profiles" / "With its calibration.json");
@@ -532,20 +544,20 @@ TEST_CASE("calibration record: a recording keeps it as one file in its folder, n
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   set(t, "recording.folder", data.string());
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
-  set(t, "calibration.gaze.pupil_fit.settle", 0.1);
-  set(t, "calibration.gaze.pupil_fit.collect", 0.15);
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
+  set(t, "calibration.gaze.regression.settle", 0.1);
+  set(t, "calibration.gaze.regression.collect", 0.15);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
   // Calibrated, then a drift check of it, then recorded: the runs behind the model are in the record.
-  const Json before = run_procedure(t, "oi.gaze.pupil_fit", "grid");
+  const Json before = run_procedure(t, "oi.gaze.regression", "grid");
   REQUIRE(before["ok"] == true);
   const std::string run = before["run"].get<std::string>();
-  const Json during = run_procedure(t, "oi.gaze.pupil_fit", "one_point");
+  const Json during = run_procedure(t, "oi.gaze.regression", "one_point");
   REQUIRE(during["ok"] == true);
   const std::string drift = during["run"].get<std::string>();
   // Not while a procedure runs: it would end inside the recording.
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "grid"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "grid"}});
   CHECK_THROWS_AS(t.commands().invoke("recording.start", {{"name", "busy"}}), CommandError);
   t.commands().invoke("calibration.stop");
   const fs::path session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
@@ -553,10 +565,10 @@ TEST_CASE("calibration record: a recording keeps it as one file in its folder, n
   REQUIRE(fs::exists(record));
   CHECK_FALSE(fs::exists(session / "calibrations"));
   // Nothing that makes a model or the cameras runs while it records (PLUGINS-SPEC 8.7, decision 2).
-  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.pupil_fit"}, {"procedure", "one_point"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"component", "oi.gaze.regression"}, {"procedure", "one_point"}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", record.string()}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("models.reset", Json::object()), CommandError);
-  CHECK(t.models().get("oi/gaze/pupil_model"));
+  CHECK(t.models().get("oi/gaze/regression_model"));
   t.commands().invoke("recording.stop");
   t.commands().invoke("tracking.stop");
 
@@ -585,8 +597,8 @@ TEST_CASE("calibration record: a recording keeps it as one file in its folder, n
   // The session's record loads as any: its models and their frames.
   t.models().clear_all();
   t.commands().invoke("calibration.load", {{"file", record.string()}});
-  REQUIRE(t.models().get("oi/gaze/pupil_model"));
-  CHECK(t.models().get("oi/gaze/pupil_model")->run == drift);
+  REQUIRE(t.models().get("oi/gaze/regression_model"));
+  CHECK(t.models().get("oi/gaze/regression_model")->run == drift);
   CHECK(t.models().run(run));
   // A recording itself isn't a calibration record.
   CHECK_THROWS_AS(t.commands().invoke("calibration.load", {{"file", session.string()}}), CommandError);

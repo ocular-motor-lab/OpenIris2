@@ -5,7 +5,7 @@
   "scope": "frame",
   "status": "stable",
   "user": "Where on the screen the subject looks, both eyes together, in mm from the screen's center (x right, y up): the mean of the two eyes' points when both are measured (none on a frame that lost one), the eye's when only one is calibrated, or fitted directly from a picture of both eyes (a webcam network).",
-  "developer": "PLUGINS-SPEC 20. Screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From the calibration that gives each eye's point on the screen (oi/gaze/screen_point): their mean when every eye it gives angles for is measured, the one eye's with one calibrated. webcam.gaze.model_fit fits it directly (its Fick angles' line of sight on the screen at rig.screen.distance, PLUGINS-SPEC 8.3): no eye model, valid for the screen and head position of the calibration.",
+  "developer": "PLUGINS-SPEC 20. Screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From the calibration that gives each eye's point on the screen (oi/gaze/screen_point): their mean when every eye it gives angles for is measured, the one eye's with one calibrated. webcam.gaze.embedding fits it directly (its Fick angles' line of sight on the screen at rig.screen.distance, PLUGINS-SPEC 8.3): no eye model, valid for the screen and head position of the calibration.",
   "fields": [
     {
       "id": "point",

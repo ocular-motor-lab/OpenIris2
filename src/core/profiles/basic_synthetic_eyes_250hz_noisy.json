@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "Basic synthetic eyes, 250 Hz, noisy",
   "description": "A lower rate with strong sensor noise and large eye movements: a harder case.",
   "source": {
@@ -13,7 +13,7 @@
     ]
   },
   "calibration": [
-    "oi.gaze.model_fit"
+    "oi.gaze.eye_model"
   ],
   "settings": {
     "source.cameras.synthetic.frame_rate": 250.0,

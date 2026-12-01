@@ -824,8 +824,8 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
     t.set_pipeline((*it)["pipeline"]);
     t.set_calibration((*it)["calibration"]);
   }
-  // Calibrated by dpi.gaze.model_fit, which reads P1 and P4.
-  CHECK((*it)["calibration"] == Json::array({"dpi.gaze.model_fit"}));
+  // Calibrated by dpi.gaze.eye_model, which reads P1 and P4.
+  CHECK((*it)["calibration"] == Json::array({"dpi.gaze.eye_model"}));
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.
   REQUIRE((*it)["monitor"]["panels"][0] == "dpi/p4/minus_p1");

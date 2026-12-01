@@ -149,10 +149,10 @@ TEST_CASE("the calibrations' target grid is the core's declaration, with each co
       }
     }
   }
-  CHECK(seen >= 10);  // oi.gaze.model_fit and oi.gaze.pupil_fit: five each
+  CHECK(seen >= 10);  // oi.gaze.eye_model and oi.gaze.regression: five each
   for (const auto& c : all) {
-    if (c["id"] != "oi.gaze.pupil_fit") continue;
-    const auto targets = std::find_if(c["settings"].begin(), c["settings"].end(), [](const auto& x) { return x["path"] == "calibration.gaze.pupil_fit.targets"; });
+    if (c["id"] != "oi.gaze.regression") continue;
+    const auto targets = std::find_if(c["settings"].begin(), c["settings"].end(), [](const auto& x) { return x["path"] == "calibration.gaze.regression.targets"; });
     REQUIRE(targets != c["settings"].end());
     CHECK((*targets)["choices"] == nlohmann::json::array({"9", "13"}));  // the counts its map can be fitted on
   }

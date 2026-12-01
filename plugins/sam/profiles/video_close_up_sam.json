@@ -1,5 +1,5 @@
 {
-  "openiris2_profile": 5,
+  "openiris2_profile": 6,
   "name": "Video close-up (SAM)",
   "description": "A video of the eyes close up, in visible light (a phone, a clinical video), with no whole face: the iris in each eye's region with SAM 2.1, the head's movement from the skin around each eye, and rough angles from the iris in the head. Set each eye's region around the eye, and the rig (no mirror, the camera's distance). Slow: for processing files.",
   "source": {
@@ -12,7 +12,7 @@
     ]
   },
   "calibration": [
-    "sam.gaze.model_fit"
+    "sam.gaze.iris"
   ],
   "analysis": [
     "events.saccades.velocity",

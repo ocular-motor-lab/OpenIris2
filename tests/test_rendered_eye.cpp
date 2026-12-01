@@ -1115,7 +1115,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       REQUIRE(set.set("pipeline.head.slip.window", 1.0).empty());  // the steady center over 1 s: waited for below
     }
   }
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   // As fast as the frames render, in their own time (tests/rendered_support.hpp).
@@ -1127,7 +1127,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     INFO(t.calibration_status()["result"].dump());
     REQUIRE(t.calibration_status()["result"]["ok"] == true);
   };
-  run("oi.gaze.model_fit", "one_point");  // the eye model, and with it the torsion reference (none yet)
+  run("oi.gaze.eye_model", "one_point");  // the eye model, and with it the torsion reference (none yet)
   REQUIRE(wait_until([&] {
     const auto m = t.models().get("oi/torsion/reference");
     return m && m->values.contains("left") && m->values["left"].contains("pattern") && m->values.contains("right") &&
