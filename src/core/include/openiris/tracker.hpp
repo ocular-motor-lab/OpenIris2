@@ -754,6 +754,8 @@ class Tracker {
   /// The mounting of camera `camera` changed to `degrees` and `mirror` (remount_camera's reactions to a change a person made:
   /// the eyes' regions move with the image, the models of the camera's geometry are forgotten).
   void remount_camera(int camera, int degrees, bool mirror, bool by_person);
+  /// What a camera sees (`path`, rig.camera<N>.sees) changed: while tracking, the views, the pipelines of their eyes and the layout are made again.
+  void remake_views(const std::string& path);
   void sync_mounting();  ///< camera_rotation()'s and camera_mirror()'s from the settings, for every camera declared.
   void forget_models(const std::string& id, const std::string& why);  ///< "" for all of them.
   std::array<std::atomic<int>, kMaxCameras> rotation_{};
