@@ -6875,6 +6875,20 @@ std::vector<std::string> Tracker::adjust_parameters() const {
     if (d.preview.empty() || std::find(out.begin(), out.end(), path) != out.end()) continue;
     out.push_back(path);
   }
+  // By what they are about, not by which step declared them: the settings of one family together ("pipeline.pupil", "pipeline.glints"), the families and the
+  // settings in each in the order they were first declared.
+  auto family = [](const std::string& path) {
+    const std::size_t first = path.find('.');
+    const std::size_t second = first == std::string::npos ? first : path.find('.', first + 1);
+    return path.substr(0, second);
+  };
+  std::vector<std::string> families;
+  for (const auto& path : out) {
+    if (std::find(families.begin(), families.end(), family(path)) == families.end()) families.push_back(family(path));
+  }
+  std::stable_sort(out.begin(), out.end(), [&](const std::string& a, const std::string& b) {
+    return std::find(families.begin(), families.end(), family(a)) < std::find(families.begin(), families.end(), family(b));
+  });
   return out;
 }
 

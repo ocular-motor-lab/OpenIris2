@@ -635,9 +635,9 @@ class App {
         }
       }
     }
-    // Starting tracking opens the first tab, Cameras (UI-SPEC 3).
+    // Starting tracking opens Eyes (UI-SPEC 3; the PI, 2026-11-30: the cameras' view is rarely needed).
     const bool tracking_now = !idle();
-    if (tracking_now && !was_tracking_ && view_request_ < 0) view_ = forced_view_ >= 0 ? static_cast<View>(forced_view_) : View::Cameras;
+    if (tracking_now && !was_tracking_ && view_request_ < 0) view_ = forced_view_ >= 0 ? static_cast<View>(forced_view_) : View::Eyes;
     if (view_request_ >= 0) {
       view_ = static_cast<View>(view_request_);
       view_request_ = -1;
@@ -2298,17 +2298,14 @@ class App {
     const std::string current = current_profile();
     const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
     ImGui::BeginDisabled(busy_);
-    // One list (UI-SPEC 4, the PI 2026-11-15), and beside it one button, …, which opens Settings on its Profile tab (the PI, 2026-11-29: New, Copy
+    // One list (UI-SPEC 4, the PI 2026-11-15), and beside it one button, …, which opens Settings on the profile's Rig (the PI, 2026-11-29: New, Copy
     // and Edit are there, not three buttons here).
     const float more_w = ImGui::GetFrameHeight() + 8;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - more_w - gap, true);
     ImGui::SameLine();
     if (ui::icon_button("profilemore", Icon::None, "…", Tone::Neutral, true, 0, more_w)) {
-      // A step whose component isn't here: straight to it, in the Data pipeline; else the Profile tab.
-      const auto missing = missing_steps();
-      if (!missing.empty()) selected_step_ = missing.front().id;
-      open_settings(static_cast<int>(missing.empty() ? Tab::Main : Tab::Processing));
+      open_settings(static_cast<int>(Tab::Rig));  // the profile's Rig view first (the PI, 2026-11-30)
     }
     if (ImGui::IsItemHovered()) ui::tooltip("This profile's settings, and a new or a copied profile (Settings)");
     if (std::exchange(open_new_profile_, false)) {
@@ -15007,8 +15004,7 @@ class App {
     };
     auto closed = [&](const std::vector<ImVec2>& pts) {
       if (pts.size() < 2) return;
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), shadow, ImDrawFlags_Closed, 3.5f);
-      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, ImDrawFlags_Closed, 1.5f);
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, ImDrawFlags_Closed, 1.5f);  // no dark outline round it (the PI, 2026-11-30: the lids)
       // Its label above its first point, as a chip (a face's score).
       if (!label.empty()) chip(ImVec2(pts[0].x, pts[0].y - 30), label.c_str(), color);
     };
@@ -15197,27 +15193,19 @@ class App {
     return places_on_image_[view](sample, view, *snap, snap->rig_ptr(), models.get(model_id), models.get(oi::out::HeadModel::kId), out);
   }
 
-  /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint and, when the search is by the model, a circle of the
-  /// search radius round it, as P4's predicted place and search circle are drawn (`dpi/p4/predicted`: a cross, and a ring of the search's diameter, in the same color
-  /// fainter: 0x99 and 0x66), from no output.
+  /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint, as P4's predicted place is drawn
+  /// (`dpi/p4/predicted`), from no output. The search radius is drawn with its setting's preview, not here.
   void draw_lights_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, const oi::Json& m) {
     if (view < 0) return;
     oi::GlintPlaces places;
     if (!glint_places_of(sample, view, m.value("model", ""), places)) return;
     const ImU32 cross = mark_color(m);
-    const ImU32 ring = (cross & ~IM_COL32_A_MASK) | (((cross >> IM_COL32_A_SHIFT) & 0xFF) * 2 / 3) << IM_COL32_A_SHIFT;
-    const oi::Eye eye = sample.layout().view_eye(view);
-    const oi::Value mode = value_of(m.value("mode", ""));
-    const std::string radius_path = m.value("radius", "") + eye_suffix(eye);
-    const bool around = std::holds_alternative<std::string>(mode) && std::get<std::string>(mode) == "model" && client_->settings()->index_of(radius_path) >= 0;
-    const double radius_px = around && places.mm_per_px > 0 ? number(radius_path) / places.mm_per_px : 0.0;
     for (int k = 0; k < places.lights.lights; ++k) {
       const oi::Point p = places.lights.at[static_cast<std::size_t>(k)];
       if (std::isnan(p.x) || std::isnan(p.y)) continue;
       const ImVec2 c = map.to_screen(p.x, p.y);
       dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), cross, 1.5f);
       dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), cross, 1.5f);
-      if (radius_px > 0) dl->AddCircle(c, std::max(4.0f, static_cast<float>(radius_px * map.scale + 3.0)), ring, 0, 1.5f);
     }
   }
 

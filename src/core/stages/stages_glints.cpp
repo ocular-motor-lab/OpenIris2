@@ -71,10 +71,9 @@ class GlintBlobStage : public Stage {
     // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
                .color = 0xA855F7E6u, .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
-    // Where the eye model puts each light's glint, and the search round it: the marks P4 draws for where it should be and its search (dpi.p4.blob), the same alphas, from no
-    // output (the interface works them out, as it does the eye model's).
-    d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/eye/model",
-               .radius = d.prefix() + "search_radius", .mode = d.prefix() + "search"});
+    // Where the eye model puts each light's glint: P4's predicted place, the same alpha, from no output (the interface works it out, as it does the eye model's).
+    // The search round it is the radius setting's own preview.
+    d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/eye/model"});
   }
 
   void process(ViewContext& v) override {

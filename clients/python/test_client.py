@@ -79,11 +79,13 @@ with OpenIris("127.0.0.1", port) as oi:
         assert smoothed == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 2.0, "color": "#4C8DFF82"}, smoothed
         assert previews.shape("pipeline.pupil.threshold", right, frame.sample)["blur"] == 2.0
         oi.call("settings.set", path="pipeline.pupil.blur.right", value=0)  # as it was: the test runs twice
-        size = previews.shape("pipeline.pupil.min_radius", right, frame.sample)
-        assert size["center"] == center, size
-        (radius, bold), = size["circles"]  # the smallest pupil, 4 px at 0.0447 mm a pixel = 0.1788 mm at the eye, drawn in pixels at the rig's scale; the largest is the iris
-        assert bold and abs(radius * previews.mm_per_px(right) - 4 * 0.0447) < 1e-9, size
-        assert previews.shape("pipeline.pupil.min_radius", right, {})["center"] == right.center()
+        # A circle: the glint search's radius, 3 mm at the eye by default, drawn in pixels at the rig's scale, round the place the interface works out (not an output
+        # of the sample: the image's center here, as a program without the eye model draws it).
+        size = previews.shape("pipeline.glints.blob.search_radius", right, frame.sample)
+        assert size["center"] == right.center(), size
+        (radius, bold), = size["circles"]
+        assert bold and abs(radius * previews.mm_per_px(right) - 3.0) < 1e-9, size
+        assert previews.shape("pipeline.glints.blob.search_radius", right, {})["center"] == right.center()
         assert previews.shape("source.cameras.synthetic.noise", right) is None
     oi.event("python client was here")
     oi.call("tracking.stop")

@@ -221,19 +221,11 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       if (mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
       if (mark == "lights") {
-        // Where the eye model puts each light's glint, worked out where it's drawn: the output is the glints it gives, the model one its step reads, the search radius
-        // (mm, per eye) and the search a setting of its step's.
+        // Where the eye model puts each light's glint, worked out where it's drawn: the output is the glints it gives, the model one its step reads.
         CHECK(f->type == FieldType::Point);
         bool reads_model = false;
         for (const auto& o : p["inputs"]) reads_model = reads_model || o.value("id", "") == m.value("model", "");
         CHECK(reads_model);
-        bool radius = false, search = false;
-        for (const auto& st : p.value("settings", Json::array())) {
-          radius = radius || (st.value("path", "") == m.value("radius", "") && st.value("per_eye", false) && st.value("units", "") == "mm");
-          search = search || st.value("path", "") == m.value("mode", "");
-        }
-        CHECK(radius);
-        CHECK(search);
       }
       // A layer is a check of the Overlays list and a part of a name in a comma-separated list: no comma, no slash.
       if (m.contains("layer")) {
@@ -361,10 +353,8 @@ TEST_CASE("components list their settings, per-eye ones once") {
                                              {"blur", "pipeline.pupil.blur"},
                                              {"color", "#4C8DFF82"}});
     }
-    if (s["path"] == "pipeline.pupil.min_radius") {
-      REQUIRE(s["preview"]["circle"]["size"] == "radius");
-      REQUIRE(s["preview"]["center"] == "oi/pupil/center");
-    }
+    // Not a subject parameter (2026-11-30): no preview, so not on every eye all the time.
+    if (s["path"] == "pipeline.pupil.min_radius") REQUIRE_FALSE(s.contains("preview"));
     if (s["path"] == "pipeline.pupil.centroid.angles") REQUIRE_FALSE(s.contains("preview"));
   }
   REQUIRE(thresholds == 1);

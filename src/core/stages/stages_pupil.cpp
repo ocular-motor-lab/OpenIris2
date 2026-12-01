@@ -1213,7 +1213,7 @@ class PupilCentroidStage : public Stage {
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
     // and the center in its red (the PI, 2026-11-17).
     d.overlay({.kind = OverlayMark::Kind::Contour, .output = "oi/pupil/contour", .field = "contour", .color = 0xD7DF23FFu});
-    d.overlay({.kind = OverlayMark::Kind::Shape, .output = "oi/pupil/shape", .field = "center", .size = "radius", .color = 0x4FC3F7FFu,
+    d.overlay({.kind = OverlayMark::Kind::Shape, .output = "oi/pupil/shape", .field = "center", .size = "radius", .color = 0xD7DF23FFu,
                .cosines = "cosines", .sines = "sines", .layer = "fitted shape"});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0xE53935FFu,
                .missing = "Pupil not found"});

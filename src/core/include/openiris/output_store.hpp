@@ -288,9 +288,8 @@ struct OverlayMark {
   /// fields (where a face was searched); eye: the 3D eye model (`model`, PLUGINS-SPEC 8.5.3) on the
   /// view its gaze is from, turned as a quaternion field says (oi/eye/orientation's), placed
   /// as the head and the slip put it when the bool setting `follow` is on: nothing of it is in the
-  /// sample, the interface works it out where it draws (EyeModelOnImage); lights: where the eye model puts the reflection of each of the rig's lights (a cross each) and,
-  /// when the search is round them, a circle of the search radius round each, worked out where it draws as the eye's is (GlintPlacesOnImage): the same marks as P4's
-  /// predicted place and its search circle, from no output; shape: the closed curve of harmonics around a center (oi/pupil/shape).
+  /// sample, the interface works it out where it draws (EyeModelOnImage); lights: where the eye model puts the reflection of each of the rig's lights (a cross each), worked out where it draws as the eye's
+  /// is (GlintPlacesOnImage), from no output (the search radius is drawn with its own setting, not here); shape: the closed curve of harmonics around a center (oi/pupil/shape).
   enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square, Eye, Lights, Shape };
   Kind kind = Kind::Spot;
   std::string output;  ///< "dpi/p4"
@@ -321,11 +320,8 @@ struct OverlayMark {
   std::string model;
   std::string follow;
   double step = 0.0;
-  /// Lights: the per-eye setting (mm at the eye) that is the search radius, and the choice setting (`model`, `pupil`, `anywhere`) that says where it is looked for: the
-  /// circles are drawn when it says `model`. The eye model is `model`. The places are worked out from the rough pupil's center (oi/pupil_approx/center), whether or not
+  /// Lights: the eye model is `model`. The places are worked out from the rough pupil's center (oi/pupil_approx/center), whether or not
   /// the step found a glint on the frame: `output` and `field` name the glints it gives, as every mark names one.
-  std::string radius;
-  std::string mode;
   /// A name that makes the step's marks sharing it a check of their own in the interface's Overlays list ("fitted shape": the pupil's), apart from the step's
   /// own marks (those with none). It is also the part of the hidden list's name after the step's ID (`<step ID>/<layer>`), so it has no comma or slash.
   std::string layer;

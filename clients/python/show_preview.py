@@ -1,6 +1,6 @@
 """Shows an eye's image from a running OpenIris 2, with what settings' previews draw on it.
 
-    python show_preview.py                                   # the right eye: pupil threshold and smallest size
+    python show_preview.py                                   # the right eye: pupil threshold and the glint search radius
     python show_preview.py --eye left pipeline.pupil.blur
     python show_preview.py --save right.png                  # to a file instead of a window
 
@@ -15,8 +15,8 @@ from openiris2 import OpenIris, Previews, draw_preview
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("settings", nargs="*", default=["pipeline.pupil.threshold", "pipeline.pupil.min_radius"],
-                        help="settings whose previews to draw (default: the pupil's threshold and smallest size)")
+    parser.add_argument("settings", nargs="*", default=["pipeline.pupil.threshold", "pipeline.glints.blob.search_radius"],
+                        help="settings whose previews to draw (default: the pupil's threshold and the glint search radius)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9010)
     parser.add_argument("--eye", default="right", choices=["left", "right"])
