@@ -42,10 +42,14 @@ namespace {
 // Two live cameras at 200 Hz whose frames reach the program in pairs, as a computer under load delivers them: the two of a pair 2 ms
 // apart, then 8 ms to the next pair (frames taken every 5 ms: the odd one of a pair is 3 ms late, the even one on time). Pairs, not
 // longer bursts: the live path drops the frames that come while it works on the one before, and the test wants every row.
+// Its clock counts from 0, a simulation's: the engine uses it as given (D556 maps only live `hardware` and `varjo` clocks onto
+// its own), so each row's time is exactly its frame's.
 class BurstySource : public FrameSource {
  public:
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
-    return {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
+    std::vector<CameraInfo> out = {{"camera 0", FrameRole::Eye, 64, 48, 200.0}, {"camera 1", FrameRole::Eye, 64, 48, 200.0}};
+    for (auto& c : out) c.clock = CameraClock::Simulated;
+    return out;
   }
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
     return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
