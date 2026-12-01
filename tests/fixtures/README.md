@@ -37,7 +37,7 @@ on purpose. A fixture is never rewritten.
 | `manifest.json` | the tag, the commit and engine that made them, the command, the hash of each file, what each must still say | `tests/test_fixtures.cpp` |
 
 Not here, on purpose: `.oivid` (marked changing, and `*.oivid` is not in git), `.mkv` and `.mp4` (made and read by ffmpeg, not by the
-engine), the live channels (JSON-RPC, notifications, UDP, shared memory, LSL: not files; their transcripts are a later issue), and
+engine), the live channels (not files: [below](#the-live-channels), in `channels/<release>/`; Lab Streaming Layer is not in yet), and
 every surface the ledger in [docs/interfaces.md](../../docs/interfaces.md) marks `none`.
 
 The samples and events files have no reader in the engine (it writes them; people's scripts read them), so the test reads them as the
@@ -58,3 +58,59 @@ release's recording gives them again. Everything is synthetic: no person's data,
 Two calibration records, because the two stable calibrations write different models; a standalone copy of the eye model's would be the
 recording's own file again (the same writer), so there is none. The profile was saved by `profile.save` before any other calibration was
 used (a profile saved after another calibration keeps that one's settings too, which load back as unknown).
+
+## The live channels
+
+JSON-RPC, the notifications, UDP and shared memory are not files, so their fixture is what a release's engine *sent*: the requests of the
+scripts' API with the reply each got, the notifications, one UDP datagram, and the bytes of the shared-memory channel
+([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138), [D570](../../docs/decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)).
+`scripts/channel_fixtures.py check` replays them against `openiris2-serve` of the build under test, on an engine of its own (its own home
+folder, ports and shared-memory name), and `ctest` runs it: `channels: a stable reply, notification, datagram and the shared memory keep what
+each release sent` (about 4 s, `quick`) and `channels: the replies of a calibration run keep what each release sent` (about 10 s, `full`).
+Both are registered where Python 3 is found, as the manual's tests are.
+
+Rules 1 to 4 above hold here too, with one difference: the folder is **`channels/<release>/`, next to the release's own folder**, because
+`0.2/` is closed by its manifest (a file added to it fails `test_fixtures.cpp`). `channels/<release>/manifest.json` has the hash of each
+file and the same checks.
+
+**What "the same reply" means.** For each recorded reply, every key the release sent must still be there with the same JSON type (number,
+string, boolean, object, array; integers and floats are both numbers). A recorded null matches anything, and a scalar that comes back
+null still passes (not measured), but an object or an array must stay one. An array is compared by its first element. Values, times,
+folders and counts are never compared, so the files hold only types: no name or path of the computer that made them. An error is compared by
+its code. **A new field passes**; a field that is gone, or a type that changed, fails with the file, the step, the command and the field.
+A reply that must lose a field gets a new `api` number and a new folder for the release that brings it (rule 2); the old folder still passes.
+
+**What a shape leaves out**, each by what the ledger says ([docs/interfaces.md](../../docs/interfaces.md)), in `ONLY`, `DROP`, `UNTYPED` and
+`FREE` of the script:
+
+| Reply | Only this counts | Why |
+|---|---|---|
+| `status`, and the `status` notification | `state`, `recording`, `recording_folder`, `recording_started`, `recorder`, `latency_ms`, the four `*_rate_hz`, `playback`, `seekable`, `paused`, `position`, `frame_count`, `clients`, `now` | `remote.md` names these; the other 21 of its 38 top-level fields are engine statistics (`pool`, `threads`, `camera_gaps`…) that stay free to change. The PI's choice, #138 |
+| `settings.describe` | `settings[]`: `path`, `type`, `units`, `default` (that it is there, not its type: it is a number or a string by the setting), `live` | the ledger's seven fields; `test_interfaces.cpp` checks them by their values |
+| `calibration.status`, `.start`, `.stop` | everything but `shown_by`, `pass`, `passes`, `result.estimate` | the ledger marks them changing (#4, #5) |
+| `remote.subscribe` | everything but `changes` and `images` | the `changed` and `images` notifications are the app-to-engine protocol |
+| `calibration.load` | `file`, and that `models` is an array | its entries are those of `models.list`, a command that is not stable |
+
+A UDP datagram and the shared-memory fields are promised whole, and `make` refuses a key that is not a column of a stable output (or a timing
+column), so a changing output cannot get into them.
+
+| File | What it holds | How it is replayed |
+|---|---|---|
+| `jsonrpc.json` | 48 steps: the framing and the four error codes, `remote.hello`, `remote.commands`, and 25 of the 28 stable commands (the others are in `calibration.json`), with the replies' shapes; the shape of each of the four notifications (`event`, `sample`, `settings`, `status`, merged over all that came) | every step sent to a fresh engine; each reply conformed; every notification of those four conformed, and each must come |
+| `udp.json` | `remote.udp`, `tracking.start`, one datagram (25 keys), `remote.udp` off | the datagram is received on a socket of the test |
+| `shm.bin`, `shm.json` | the written 262 kB of the 16.8 MB `openiris2_samples` segment (header, 25 field names, 56 records; the rest is zeros), what its header and three of its records hold read with plain `struct`, and the status codes of the release's Python client | the segment is made again from the bytes, read by this build's **Python client** and **C header** (compiled as C99, `-Wall -Werror`: if there is no C compiler it says so and goes on without it); then the engine under test writes its own channel, which the same readers open, and every field the release wrote must be there |
+| `calibration.json` | 22 steps: `calibration.start` to its end, `.status` during and after, `.save`, `.stop`, `.load`, a run stopped | `full`: a calibration run takes about 10 s |
+
+### 0.2 (channels)
+
+| | |
+|---|---|
+| Made | 2026-12-01 |
+| Commit | `e2d4b999c54bc2e9c1d9e81195e4261e5cd41e3c`, the tag `v0.2.0`, built clean (`0.2.0+e2d4b99`) |
+| Command | `python3 scripts/channel_fixtures.py make --serve <that build>/bin/openiris2-serve --tag v0.2.0 --out tests/fixtures/channels/0.2` (a clean build of the tag: `git worktree add --detach <scratch>/engine v0.2.0`, then `cmake` with `-DOPENIRIS_BUILD_TESTS=OFF -DOPENIRIS_BUILD_APP=OFF` and `ninja openiris2-serve`; it refuses an engine that is not, and a folder that exists) |
+| Size | 287 kB (the shared memory's bytes are 262 kB of it) |
+| Covers | all 28 stable commands (`make` refuses a transcript that leaves one out), `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes `-32700`, `-32600`, `-32601`, `-32000`, the notifications `event`, `sample`, `settings`, `status`, UDP, shared memory version 2 |
+
+**Not covered, on purpose:** Lab Streaming Layer (it needs liblsl, and a build without it, `OPENIRIS_WITH_LSL=OFF`, has no LSL test at all; the
+bridge is still #138's), the app-to-engine protocol and the `changed` and `images` notifications (changing), the Python, MATLAB and C clients
+beyond the readers above, and Windows (the C header is compiled with `cc`, and the shared-memory test is untried there).

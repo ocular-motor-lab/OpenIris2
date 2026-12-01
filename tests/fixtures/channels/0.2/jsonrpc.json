@@ -1,0 +1,665 @@
+{
+ "channel": "jsonrpc",
+ "steps": [
+  {
+   "raw": "this is not JSON",
+   "id": null,
+   "error": -32700
+  },
+  {
+   "raw": "[1, 2, 3]",
+   "id": null,
+   "error": -32600
+  },
+  {
+   "raw": "{\"jsonrpc\": \"2.0\", \"id\": 7}",
+   "id": 7,
+   "error": -32600
+  },
+  {
+   "call": "no.such.command",
+   "params": {},
+   "error": -32601
+  },
+  {
+   "call": "remote.hello",
+   "params": {
+    "client": "channel fixture"
+   },
+   "result": {
+    "api": "number",
+    "client": "number",
+    "host": "string",
+    "now": "number",
+    "openiris": "string",
+    "protocol": "number",
+    "role": "string",
+    "system": "string"
+   }
+  },
+  {
+   "call": "remote.commands",
+   "params": {},
+   "result": [
+    {
+     "allowed": "string",
+     "help": "string",
+     "mark": "string",
+     "name": "string",
+     "query": "boolean"
+    }
+   ]
+  },
+  {
+   "call": "version",
+   "params": {},
+   "result": {
+    "build": "string",
+    "commit": "string",
+    "dirty": "boolean",
+    "version": "string"
+   }
+  },
+  {
+   "call": "status",
+   "params": {},
+   "result": {
+    "state": "string",
+    "recording": "boolean",
+    "recording_folder": "string",
+    "recording_started": "any",
+    "recorder": {
+     "data_dropped": "number",
+     "dropped": "number",
+     "events": "number",
+     "queue_capacity": "number",
+     "queue_depth": "number",
+     "queue_peak": "number",
+     "queued": "number",
+     "raw_bytes": "number",
+     "samples": "number",
+     "stored_bytes": "number",
+     "video_failed": "boolean",
+     "written": "number"
+    },
+    "latency_ms": {
+     "count": "number",
+     "max": "any",
+     "median": "any",
+     "p99": "any",
+     "p999": "any"
+    },
+    "frameset_rate_hz": "number",
+    "live_rate_hz": "number",
+    "camera_rate_hz": [
+     "number"
+    ],
+    "camera_arrival_rate_hz": [
+     "number"
+    ],
+    "playback": "any",
+    "seekable": "boolean",
+    "paused": "boolean",
+    "position": "number",
+    "frame_count": "number",
+    "clients": "number",
+    "now": "number"
+   }
+  },
+  {
+   "call": "remote.subscribe",
+   "params": {
+    "events": true,
+    "settings": true,
+    "samples": true,
+    "status": 2,
+    "decimate": 20
+   },
+   "result": {
+    "decimate": "number",
+    "events": "boolean",
+    "outputs": [
+     "string"
+    ],
+    "samples": "boolean",
+    "settings": "boolean",
+    "status": "number"
+   }
+  },
+  {
+   "call": "profile.list",
+   "params": {},
+   "result": [
+    {
+     "built_in": "boolean",
+     "description": "string",
+     "name": "string",
+     "needs": []
+    }
+   ]
+  },
+  {
+   "call": "profile.load",
+   "params": {
+    "name": "Basic synthetic eyes, 1000 Hz"
+   },
+   "result": {
+    "problems": []
+   }
+  },
+  {
+   "call": "profile.status",
+   "params": {},
+   "result": {
+    "adjust": [
+     "string"
+    ],
+    "built_in": "boolean",
+    "current": "string",
+    "monitor_panels": [
+     "string"
+    ],
+    "unsaved": [],
+    "values": {
+     "rig.camera0.calibration": "string",
+     "rig.camera0.focal_px": "number",
+     "rig.camera0.sensor_height": "number",
+     "rig.camera0.sensor_width": "number",
+     "rig.camera0.y": "number",
+     "rig.camera0.yaw": "number",
+     "rig.camera1.calibration": "string",
+     "rig.camera1.focal_px": "number",
+     "rig.camera1.sensor_height": "number",
+     "rig.camera1.sensor_width": "number",
+     "rig.camera1.y": "number",
+     "rig.camera1.yaw": "number",
+     "source.cameras.synthetic.frame_rate": "number",
+     "source.cameras.synthetic.noise": "number",
+     "subject.population": "string"
+    }
+   }
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "recording.folder",
+    "value": "${tmp}/data"
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "profiles.folder",
+    "value": "${tmp}/profiles"
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "recording.participant",
+    "value": "P01"
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "source.cameras.synthetic.frame_rate",
+    "value": 100
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.get",
+   "params": {
+    "path": "recording.participant"
+   },
+   "result": "string"
+  },
+  {
+   "call": "settings.get",
+   "params": {
+    "path": "no.such.setting"
+   },
+   "error": -32000
+  },
+  {
+   "call": "settings.describe",
+   "params": {},
+   "result": {
+    "settings": [
+     {
+      "path": "string",
+      "type": "string",
+      "units": "string",
+      "default": "any",
+      "live": "string"
+     }
+    ]
+   }
+  },
+  {
+   "call": "settings.save",
+   "params": {
+    "file": "${tmp}/settings.json"
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.load",
+   "params": {
+    "file": "${tmp}/settings.json"
+   },
+   "result": {
+    "problems": []
+   }
+  },
+  {
+   "call": "recording.outputs",
+   "params": {},
+   "result": {
+    "outputs": [
+     "string"
+    ]
+   }
+  },
+  {
+   "call": "recording.columns",
+   "params": {},
+   "result": {
+    "columns": [
+     "string"
+    ]
+   }
+  },
+  {
+   "call": "recording.check",
+   "params": {},
+   "result": {
+    "bytes_per_second": "number",
+    "folder": "string",
+    "free_bytes": "number",
+    "keep_free_bytes": "number",
+    "level": "string",
+    "measuring_write_speed": "boolean",
+    "problems": [
+     {
+      "level": "string",
+      "text": "string"
+     }
+    ],
+    "rate_measured": "boolean",
+    "seconds_left": "number",
+    "synced_by": "string",
+    "usb_drive": "string",
+    "write_bytes_per_second": "any"
+   }
+  },
+  {
+   "call": "log.recent",
+   "params": {
+    "lines": 3
+   },
+   "result": {
+    "lines": [
+     "string"
+    ],
+    "path": "string"
+   }
+  },
+  {
+   "call": "calibration.status",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": "any"
+   }
+  },
+  {
+   "call": "calibration.stop",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": "any"
+   }
+  },
+  {
+   "call": "recording.start",
+   "params": {
+    "name": "too early"
+   },
+   "error": -32000
+  },
+  {
+   "call": "tracking.start",
+   "params": {},
+   "result": {}
+  },
+  {
+   "until": {
+    "call": "status",
+    "path": "state",
+    "timeout": 30,
+    "equals": "tracking"
+   }
+  },
+  {
+   "until": {
+    "call": "status",
+    "path": "framesets",
+    "timeout": 30,
+    "at_least": 40
+   }
+  },
+  {
+   "call": "status",
+   "params": {},
+   "result": {
+    "state": "string",
+    "recording": "boolean",
+    "recording_folder": "string",
+    "recording_started": "any",
+    "recorder": {
+     "data_dropped": "number",
+     "dropped": "number",
+     "events": "number",
+     "queue_capacity": "number",
+     "queue_depth": "number",
+     "queue_peak": "number",
+     "queued": "number",
+     "raw_bytes": "number",
+     "samples": "number",
+     "stored_bytes": "number",
+     "video_failed": "boolean",
+     "written": "number"
+    },
+    "latency_ms": {
+     "count": "number",
+     "max": "number",
+     "median": "number",
+     "p99": "number",
+     "p999": "number"
+    },
+    "frameset_rate_hz": "number",
+    "live_rate_hz": "number",
+    "camera_rate_hz": [
+     "number"
+    ],
+    "camera_arrival_rate_hz": [
+     "number"
+    ],
+    "playback": "any",
+    "seekable": "boolean",
+    "paused": "boolean",
+    "position": "number",
+    "frame_count": "number",
+    "clients": "number",
+    "now": "number"
+   }
+  },
+  {
+   "call": "event.add",
+   "params": {
+    "message": "stimulus on",
+    "source": "channel fixture"
+   },
+   "result": {}
+  },
+  {
+   "notify": "event.add",
+   "params": {
+    "message": "a mark with no reply",
+    "source": "channel fixture"
+   }
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "pipeline.pupil.threshold",
+    "value": 70
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.get",
+   "params": {
+    "path": "pipeline.pupil.threshold.left"
+   },
+   "result": "number"
+  },
+  {
+   "call": "settings.reset",
+   "params": {
+    "path": "pipeline.pupil.threshold"
+   },
+   "result": {
+    "values": {
+     "pipeline.pupil.threshold.left": "number",
+     "pipeline.pupil.threshold.right": "number"
+    }
+   }
+  },
+  {
+   "call": "recording.start",
+   "params": {
+    "name": "channel fixture"
+   },
+   "result": {
+    "folder": "string"
+   }
+  },
+  {
+   "sleep": 0.5
+  },
+  {
+   "call": "status",
+   "params": {},
+   "result": {
+    "state": "string",
+    "recording": "boolean",
+    "recording_folder": "string",
+    "recording_started": "number",
+    "recorder": {
+     "data_dropped": "number",
+     "dropped": "number",
+     "events": "number",
+     "queue_capacity": "number",
+     "queue_depth": "number",
+     "queue_peak": "number",
+     "queued": "number",
+     "raw_bytes": "number",
+     "samples": "number",
+     "stored_bytes": "number",
+     "video_failed": "boolean",
+     "written": "number"
+    },
+    "latency_ms": {
+     "count": "number",
+     "max": "number",
+     "median": "number",
+     "p99": "number",
+     "p999": "number"
+    },
+    "frameset_rate_hz": "number",
+    "live_rate_hz": "number",
+    "camera_rate_hz": [
+     "number"
+    ],
+    "camera_arrival_rate_hz": [
+     "number"
+    ],
+    "playback": "any",
+    "seekable": "boolean",
+    "paused": "boolean",
+    "position": "number",
+    "frame_count": "number",
+    "clients": "number",
+    "now": "number"
+   }
+  },
+  {
+   "call": "recording.check",
+   "params": {},
+   "result": {
+    "bytes_per_second": "number",
+    "folder": "string",
+    "free_bytes": "number",
+    "keep_free_bytes": "number",
+    "level": "string",
+    "measuring_write_speed": "boolean",
+    "problems": [
+     {
+      "level": "string",
+      "text": "string"
+     }
+    ],
+    "rate_measured": "boolean",
+    "seconds_left": "number",
+    "synced_by": "string",
+    "usb_drive": "string",
+    "write_bytes_per_second": "any"
+   }
+  },
+  {
+   "call": "recording.stop",
+   "params": {},
+   "result": {}
+  },
+  {
+   "call": "profile.save",
+   "params": {
+    "name": "Channel fixture",
+    "description": "Made by the channel fixture's transcript."
+   },
+   "result": {
+    "file": "string"
+   }
+  },
+  {
+   "call": "profile.list",
+   "params": {},
+   "result": [
+    {
+     "built_in": "boolean",
+     "description": "string",
+     "name": "string",
+     "needs": []
+    }
+   ]
+  },
+  {
+   "call": "profile.rename",
+   "params": {
+    "name": "Channel fixture",
+    "new_name": "Channel fixture 2"
+   },
+   "result": {}
+  },
+  {
+   "call": "profile.delete",
+   "params": {
+    "name": "Channel fixture 2"
+   },
+   "result": {}
+  },
+  {
+   "sleep": 0.6
+  },
+  {
+   "call": "tracking.stop",
+   "params": {},
+   "result": {}
+  }
+ ],
+ "notifications": {
+  "status": {
+   "state": "string",
+   "recording": "boolean",
+   "recording_folder": "string",
+   "recording_started": "number",
+   "recorder": {
+    "data_dropped": "number",
+    "dropped": "number",
+    "events": "number",
+    "queue_capacity": "number",
+    "queue_depth": "number",
+    "queue_peak": "number",
+    "queued": "number",
+    "raw_bytes": "number",
+    "samples": "number",
+    "stored_bytes": "number",
+    "video_failed": "boolean",
+    "written": "number"
+   },
+   "latency_ms": {
+    "count": "number",
+    "max": "number",
+    "median": "number",
+    "p99": "number",
+    "p999": "number"
+   },
+   "frameset_rate_hz": "number",
+   "live_rate_hz": "number",
+   "camera_rate_hz": [
+    "number"
+   ],
+   "camera_arrival_rate_hz": [
+    "number"
+   ],
+   "playback": "any",
+   "seekable": "boolean",
+   "paused": "boolean",
+   "position": "number",
+   "frame_count": "number",
+   "clients": "number",
+   "now": "number"
+  },
+  "event": {
+   "clock": "any",
+   "data": "any",
+   "frame": "number",
+   "host_time": "number",
+   "message": "string",
+   "source": "string",
+   "time": "number",
+   "type": "string"
+  },
+  "settings": {
+   "client": "number",
+   "editing": [],
+   "origin": "string",
+   "schema": "number",
+   "values": {},
+   "version": "number"
+  },
+  "sample": {
+   "frame_number": "number",
+   "time": "number",
+   "latency": "number",
+   "left_pupil_center_status": "string",
+   "left_pupil_center_quality": "number",
+   "left_pupil_center_x": "number",
+   "left_pupil_center_y": "number",
+   "right_pupil_center_status": "string",
+   "right_pupil_center_quality": "number",
+   "right_pupil_center_x": "number",
+   "right_pupil_center_y": "number",
+   "left_pupil_size_status": "string",
+   "left_pupil_size_area": "number",
+   "right_pupil_size_status": "string",
+   "right_pupil_size_area": "number",
+   "left_eye_angles_status": "string",
+   "left_eye_angles_h": "any",
+   "left_eye_angles_v": "any",
+   "left_eye_angles_t": "any",
+   "left_eye_angles_listing_torsion": "any",
+   "right_eye_angles_status": "string",
+   "right_eye_angles_h": "any",
+   "right_eye_angles_v": "any",
+   "right_eye_angles_t": "any",
+   "right_eye_angles_listing_torsion": "any"
+  }
+ }
+}

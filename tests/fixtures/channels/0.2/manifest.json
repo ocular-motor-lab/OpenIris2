@@ -1,0 +1,65 @@
+{
+ "tag": "v0.2.0",
+ "made": "2026-12-01",
+ "commit": "e2d4b999c54bc2e9c1d9e81195e4261e5cd41e3c",
+ "engine": {
+  "build": "0.2.0+e2d4b99",
+  "commit": "e2d4b99",
+  "dirty": false,
+  "version": "0.2.0"
+ },
+ "command": "python3 scripts/channel_fixtures.py make --serve build/bin/openiris2-serve --tag v0.2.0 --out tests/fixtures/channels/0.2",
+ "expect": {
+  "stable_commands": [
+   "calibration.load",
+   "calibration.save",
+   "calibration.start",
+   "calibration.status",
+   "calibration.stop",
+   "event.add",
+   "log.recent",
+   "profile.delete",
+   "profile.list",
+   "profile.load",
+   "profile.rename",
+   "profile.save",
+   "profile.status",
+   "recording.check",
+   "recording.columns",
+   "recording.outputs",
+   "recording.start",
+   "recording.stop",
+   "settings.describe",
+   "settings.get",
+   "settings.load",
+   "settings.reset",
+   "settings.save",
+   "settings.set",
+   "status",
+   "tracking.start",
+   "tracking.stop",
+   "version"
+  ],
+  "steps": {
+   "jsonrpc": 48,
+   "udp": 7,
+   "calibration": 22
+  },
+  "notifications": [
+   "event",
+   "sample",
+   "settings",
+   "status"
+  ],
+  "udp_keys": 25,
+  "shm_fields": 25,
+  "shm_records": 56
+ },
+ "files": {
+  "calibration.json": "74a7c72f86685f239607624ef81367f26a8636d1d1b42d93726be44fa3b7b9e8",
+  "jsonrpc.json": "c55a22523c5eff03fea6be863fb0697262cc533d1ff42f35a076375bf615ea40",
+  "shm.bin": "70387b9af8f4c124750a455dd70ef66ef9d7079cf237b227cfa4a5a7e4b8a5fe",
+  "shm.json": "b64a97812c5fa69905f45d2a5d215be6b54cc53ce53dc93e08f0d5a3e7329740",
+  "udp.json": "8e4f491e21d231b72f9974548af1e7f2dd3e0e7b0c68d566ff6b5e703f9a5b49"
+ }
+}

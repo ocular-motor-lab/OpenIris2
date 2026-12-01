@@ -1,0 +1,262 @@
+{
+ "channel": "calibration",
+ "steps": [
+  {
+   "call": "remote.subscribe",
+   "params": {
+    "events": true
+   },
+   "result": {
+    "decimate": "number",
+    "events": "boolean",
+    "outputs": [
+     "string"
+    ],
+    "samples": "boolean",
+    "settings": "boolean",
+    "status": "number"
+   }
+  },
+  {
+   "call": "profile.load",
+   "params": {
+    "name": "Basic synthetic eyes, 1000 Hz"
+   },
+   "result": {
+    "problems": []
+   }
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "source.cameras.synthetic.frame_rate",
+    "value": 100
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "calibration.gaze.eye_model.settle",
+    "value": 0.4
+   },
+   "result": {}
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "calibration.gaze.eye_model.collect",
+    "value": 0.3
+   },
+   "result": {}
+  },
+  {
+   "call": "tracking.start",
+   "params": {},
+   "result": {}
+  },
+  {
+   "until": {
+    "call": "status",
+    "path": "state",
+    "timeout": 30,
+    "equals": "tracking"
+   }
+  },
+  {
+   "until": {
+    "call": "status",
+    "path": "framesets",
+    "timeout": 30,
+    "at_least": 40
+   }
+  },
+  {
+   "call": "calibration.start",
+   "params": {
+    "component": "oi.gaze.eye_model",
+    "procedure": "grid"
+   },
+   "result": {
+    "active": "boolean",
+    "at": [
+     "number"
+    ],
+    "background": "number",
+    "component": "string",
+    "eyes": "string",
+    "name": "string",
+    "phase": "string",
+    "procedure": "string",
+    "progress": "number",
+    "result": "any",
+    "seen_by": "string",
+    "target": "number",
+    "targets": "number"
+   }
+  },
+  {
+   "sleep": 1.0
+  },
+  {
+   "call": "calibration.status",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "at": [
+     "number"
+    ],
+    "background": "number",
+    "component": "string",
+    "eyes": "string",
+    "name": "string",
+    "phase": "string",
+    "procedure": "string",
+    "progress": "number",
+    "result": "any",
+    "seen_by": "string",
+    "target": "number",
+    "targets": "number"
+   }
+  },
+  {
+   "until": {
+    "call": "calibration.status",
+    "path": "active",
+    "timeout": 90,
+    "equals": false
+   }
+  },
+  {
+   "call": "calibration.status",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": {
+     "component": "string",
+     "eyes": "string",
+     "message": "string",
+     "models": [
+      "string"
+     ],
+     "ok": "boolean",
+     "procedure": "string",
+     "run": "string",
+     "samples": "number",
+     "time": "string"
+    }
+   }
+  },
+  {
+   "call": "calibration.save",
+   "params": {
+    "file": "${tmp}/calibration.json"
+   },
+   "result": {
+    "file": "string",
+    "models": [
+     "string"
+    ],
+    "runs": [
+     "string"
+    ]
+   }
+  },
+  {
+   "call": "calibration.stop",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": {
+     "component": "string",
+     "eyes": "string",
+     "message": "string",
+     "models": [
+      "string"
+     ],
+     "ok": "boolean",
+     "procedure": "string",
+     "run": "string",
+     "samples": "number",
+     "time": "string"
+    }
+   }
+  },
+  {
+   "call": "calibration.load",
+   "params": {
+    "file": "${tmp}/calibration.json"
+   },
+   "result": {
+    "file": "string",
+    "models": []
+   }
+  },
+  {
+   "call": "calibration.start",
+   "params": {
+    "component": "oi.gaze.eye_model",
+    "procedure": "grid"
+   },
+   "result": {
+    "active": "boolean",
+    "at": [
+     "number"
+    ],
+    "background": "number",
+    "component": "string",
+    "eyes": "string",
+    "name": "string",
+    "phase": "string",
+    "procedure": "string",
+    "progress": "number",
+    "result": "any",
+    "seen_by": "string",
+    "target": "number",
+    "targets": "number"
+   }
+  },
+  {
+   "sleep": 0.5
+  },
+  {
+   "call": "calibration.stop",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": {
+     "component": "string",
+     "message": "string",
+     "ok": "boolean",
+     "procedure": "string"
+    }
+   }
+  },
+  {
+   "until": {
+    "call": "calibration.status",
+    "path": "active",
+    "timeout": 30,
+    "equals": false
+   }
+  },
+  {
+   "call": "calibration.status",
+   "params": {},
+   "result": {
+    "active": "boolean",
+    "result": {
+     "component": "string",
+     "message": "string",
+     "ok": "boolean",
+     "procedure": "string"
+    }
+   }
+  },
+  {
+   "call": "tracking.stop",
+   "params": {},
+   "result": {}
+  }
+ ]
+}
