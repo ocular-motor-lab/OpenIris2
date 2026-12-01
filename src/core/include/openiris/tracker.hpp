@@ -41,6 +41,7 @@
 #include "openiris/lookahead.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/step_timing.hpp"
 #include "openiris/steps.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/profiles.hpp"
@@ -191,6 +192,10 @@ struct Traces {
 /// the file before it and after it, whenever it was processed: four times the Monitor's longest
 /// window (the PI, 2026-11-17: "4x that before and after"). Live, the last 10 s.
 inline constexpr double kTraceFileSpanSeconds = 40.0;
+
+/// How long a step's time is averaged over, and how much of it each ring keeps (SPEC 17.3): `pipeline.timing`'s default window. The PI,
+/// 2026-11-30: the last 10 seconds, whatever the frame rate.
+inline constexpr double kStepTimingSeconds = 10.0;
 
 /// The first of the rows that hold the last `seconds` of the set time (rows given in the order they arrived, `time(i)` each
 /// one's time): from the newest back, while the times go back by at most `seconds` and don't turn (a camera that started over
@@ -358,6 +363,10 @@ class Tracker {
   /// pipeline.list: the stages there are, the steps, their order and each input's connection
   /// with the steps that could feed it.
   [[nodiscard]] Json pipeline_list() const;
+  /// pipeline.timing: how long each step takes, the mean over the last `seconds` (SPEC 17.3): the live path's frame-set steps, the
+  /// slower eye's steps, the calibration's, and the rest, which add up to the process time; and the steps off the live path.
+  /// `{"tracking": false}` until tracking has started.
+  [[nodiscard]] Json step_timing(double seconds) const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
   /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it (rig.camera<N>.sees), its region
@@ -913,6 +922,26 @@ class Tracker {
   // The steps that read ahead (PLUGINS-SPEC 23.3): the live path hands them each sample it
   // publishes (an empty reference: finish what waits now); they run on their own thread.
   Lookaheads ahead_;
+  // How long each step takes (step_timing.hpp): made with the live side; each thread writes its own lane (the live thread's, the
+  // read-ahead steps', the analysis's), anyone reads. The plan says where each part of the live loop's record goes: the ring and
+  // columns are the threads', set while they are stopped.
+  std::shared_ptr<StepTimings> timings_;  // replaced by make_live_side; guarded by timings_mutex_
+  mutable std::mutex timings_mutex_;
+  struct TimingPlan {
+    static constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    TimingRing* live = nullptr;
+    std::size_t process = 0, eyes = 1, other = 2;
+    std::size_t source = kNone;
+    std::size_t frame_set = 0;     ///< The first frame-set step's column.
+    std::size_t calibration = 0;   ///< The first calibration's.
+    std::size_t eye = 0;           ///< Eye step i of view v: eye + v * eye_per_view + i.
+    std::size_t eye_per_view = 0;
+    std::vector<double> record;
+    TimingRing* analysis = nullptr;  ///< A column per analysis step, then the calibration procedure's per-sample work.
+    std::vector<double> analysis_record;
+  } timing_;
+  /// Makes the rings for this run, from the steps as they are, and gives each step that reads ahead its own.
+  void make_timings(std::vector<AheadStep>& ahead_steps);
   std::unique_ptr<BoundedQueue<SampleRef>> ahead_queue_;
   std::thread ahead_thread_;
   std::atomic<bool> ahead_running_{false};  // this run has steps that read ahead

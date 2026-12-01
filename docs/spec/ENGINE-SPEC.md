@@ -193,6 +193,14 @@ definitions, [5.9](#59-overlays-samples-in-full)).
   most 30; 0 stops them): one at once, then at that rate, and one at once on every state change.
   The interface asks for 4 Hz; its rate and latency figures don't need more.
 
+- **`pipeline.timing`** (a query, *changing*, [SPEC 17.3](SPEC.md#173-how-long-each-step-takes)) is not in `status`: `status` is
+  pushed four times a second to every client, and the means over ten seconds of frame sets are computed only when asked. `seconds`
+  is the window (10 by default, as much as the engine keeps). The reply: `tracking`, `frames`, `span_s`, `window_s`, `period_ms`;
+  `live` with `process_ms`, `share` and `parts` (each `kind` `source`, `frame_set`, `eyes`, `calibration` or `other`, with
+  `step`, `mean_ms`, `ran` and `share`; their shares add up to `live.share`) and `eye_steps` (each eye step on each view: `eye`,
+  `view`); `off_path` (`read_ahead`, `analysis` and `procedure` entries, with their `thread`). `{"tracking": false}` before
+  tracking has started. The recording's `summary.step_timing` is the same reply over the whole recording.
+
 ### 5.5 Settings
 
 **The schema.** `settings.describe` lists every declared setting, the core's and the plugins',
