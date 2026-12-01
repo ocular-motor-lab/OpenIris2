@@ -61,6 +61,10 @@ nav:
           - The clients: manual/user/clients.md
   - SDK manual:
       - manual/sdk/README.md
+      - Get the SDK: manual/sdk/get-the-sdk.md
+      - The first plugin: manual/sdk/first-plugin.md
+      - Write a step: manual/sdk/write-a-step.md
+      - Test, package and install: manual/sdk/test-package-install.md
   - Reference:
       - Commands: manual/reference/commands.md
       - Settings: manual/reference/settings.md

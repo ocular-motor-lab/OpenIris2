@@ -3768,9 +3768,10 @@ order, and refuses a module with the reason in the log and `plugins.list`:
 2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers and generated output
    types, made at every build. Changes to `.cpp` files don't change it. In practice: **build
    plugins with the same version of OpenIris 2 as the program that loads them**.
-3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime):
-   *"built with GCC 13, libstdc++; this core with AppleClang 17, libc++ ABI 1: build it with the
-   same compiler"*.
+3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime;
+   Apple's has no version, its major changing with each Xcode while its libc++ keeps its ABI, so any
+   Xcode's will do, not tried across versions): *"built with GCC 13, libstdc++; this core with
+   AppleClang, libc++ ABI 1: build it with the same compiler"*. [D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md)
 4. **The name:** a module whose plugin is already loaded from an earlier folder is skipped.
 
 A module the system can't load (a missing dependency such as the Spinnaker SDK, the wrong
@@ -3830,7 +3831,7 @@ indirection to calls from the programs into it, not inside it, where the live pa
 - **Windows:** built and run with Visual Studio; the modules load and the app tracks. The core
   exports every function (`WINDOWS_EXPORT_ALL_SYMBOLS`) and has no global variables, which would
   need `OI_CORE_API`; past 65,535 exported symbols it would need explicit exports. Not tested: the
-  plugin kit and the package ([building](../building.md)).
+  plugin SDK and the package ([building](../building.md)).
 - **Linux:** designed (`dlopen` with `RTLD_NOW | RTLD_LOCAL`, `$ORIGIN` search paths), not tested.
 - **Packages:** the macOS app carries its modules in `Contents/PlugIns`, with search paths that
   find the core and their dependencies there.
@@ -3992,8 +3993,8 @@ needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-th
 - **A module carries the definitions it uses** that aren't the core's (a lab's plugin reading
   `dpi/p4/minus_p1` carries that one too, and declares its family, `p4`, as the same record
   ([25.1](#251-families)): an output registers only with its family declared, whichever of the two
-  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
-  plugin kit) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
+  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` with the
+  plugin SDK) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
   core's generator; the core keeps the `oi/` library ([`docs/outputs`](../outputs/README.md)).
 - **`OI_PLUGIN` registers them when the module loads,** all or none, complete
   (ID, name, fields with types and units, size and place of each field, the fields' hash,
@@ -4448,44 +4449,69 @@ The decisions of this section are in the log: [D96](../decisions/096-plugins-on-
 ## 22. Plugins built outside OpenIris 2
 
 A lab's own plugin, an *added* plugin in the user's plugins folder ([21.1](#211-what-a-plugin-is)), is
-built in its own repository against a build of OpenIris 2, with the **plugin kit** that build
-writes: a plugin compiles against the core's headers and links the core. The shipped plugins are
-built with the same recipe, and any plugin can bring its own profiles.
+built in its own repository against the **plugin SDK** that comes with each OpenIris 2: a plugin
+compiles against the core's headers and links the core. The shipped plugins are built with the same
+recipe, and any plugin can bring its own profiles. The author's guide is the SDK manual
+([docs/manual/sdk](../manual/sdk/README.md)).
+[D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md)
 
 The plugin interface favors performance (it is still being thought about): a plugin uses the core's
 C++ classes directly and is rebuilt for each version of OpenIris 2's headers
 ([17.4](#174-built-for-this-core-or-refused)), rather than going through a stable binary interface
-that would cost on every call. [D116](../decisions/116-plugin-interface-favors-performance.md)
+that would cost on every call. What a plugin *declares as data* (its outputs, settings, components
+and profiles) follows the marks of [what is promised](../interfaces.md) and starts as changing.
+[D116](../decisions/116-plugin-interface-favors-performance.md)
 
 ### 22.1 In short
 
-- **OpenIris 2's build makes a plugin kit** (22.2).
+- **OpenIris 2's build makes the plugin SDK** (22.2): an installed tree, and an archive of it for
+  each platform that goes with the release.
 - **A plugin can bring its own profiles,** as it brings its output definitions
   ([18.10](#1810-output-definitions-load-with-their-module)) (22.4).
 - **A profile's check names no source,** so a profile from any plugin loads (22.12).
 
-### 22.2 The plugin kit
+### 22.2 The plugin SDK
 
-- **Every build of OpenIris 2 writes `OpenIris2Config.cmake`** in its build folder. An outside
-  project finds it with `find_package(OpenIris2)` and `-DOpenIris2_DIR=~/Developer/OpenIris2/build`.
-  A build with the plugins compiled into the core (`OPENIRIS_BUILTIN_PLUGINS`) writes none: a
-  static core can't share itself with a module.
-- **It gives** `OpenIris2::core`, the core and its headers (the generated ones and the JSON
-  library's included; the rendered eyes, `openiris/rendered_eye.hpp`, so a plugin's tests read
-  their exact truth); `OpenIris2::outputs_gen`, for the plugin's `outputs/` folder;
-  `OpenIris2_PLUGINS_DIR` and `OpenIris2_BIN_DIR`, that build's modules and programs, for the
-  plugin's tests; and `openiris2_add_plugin(<name> ENTRY <file> SOURCES <files…> [DESCRIPTION …]
-  [VERSION …] [LIBRARIES …] [INCLUDE_DIRECTORIES …])`: the module `openiris-<name>` with its
-  `outputs/` and `profiles/` folders, and its code as a library of its own, `oi_plugin_<name>`, for
-  its tests.
-- **The core's compiler:** configuring with another (its name or major version) stops with a
-  message, rather than building a module [17.4](#174-built-for-this-core-or-refused) would refuse.
+- **What it is:** the install component `OpenIris2_sdk` (`cmake/Sdk.cmake`):
+  `cmake --install build --component OpenIris2_sdk --prefix DIR`, and `cmake --build build --target
+  sdk_package` for `OpenIris2-sdk-<version>-<platform>.zip` (`.tar.gz` on Linux) with its SHA-256, made
+  by the same build as the app's package and attached to the same release. None when the plugins are
+  built into the core (`OPENIRIS_BUILTIN_PLUGINS`): a static core can't share itself with a module.
+  It can be moved: no path of the computer, the build or the source is in it.
+- **Its layout,** the same on every platform (Windows has the DLLs in `bin`): `include/openiris` (the
+  core's headers and the three generated ones: `outputs.hpp`, `core_abi.h`, `build_id.h`),
+  `include/nlohmann` (the JSON library) and `include/onnxruntime`; `lib` (the core, `libopeniris_core`
+  or `openiris_core.lib`, and ONNX Runtime); `bin/openiris_outputs_gen`; `lib/cmake/OpenIris2`
+  (`OpenIris2Config.cmake`, its version file, and the recipe `OpenIris2Plugin.cmake`);
+  `share/openiris2/example` (the example plugin, `tests/kit/example`) and `share/openiris2/licenses`
+  (OpenIris 2's and what the SDK carries).
+- **A project finds it** with `find_package(OpenIris2)` and `CMAKE_PREFIX_PATH` (or
+  `OpenIris2_DIR=<sdk>/lib/cmake/OpenIris2`). It gives `OpenIris2::core`, the core and its headers
+  (the generated ones and the JSON library's included; the rendered eyes,
+  `openiris/rendered_eye.hpp`, so a plugin's tests read their exact truth); `OpenIris2::onnxruntime`
+  when the build has ONNX Runtime, the copy the program runs models with, so the process has one
+  ([16.1](#161-running-networks)); `OpenIris2::outputs_gen`, for the plugin's `outputs/` folder;
+  `OpenIris2_VERSION` and `OpenIris2_BUILD` (`0.1.0+b427aaf`: the build of the headers); and
+  `openiris2_add_plugin(<name> ENTRY <file> SOURCES <files…> [DESCRIPTION …] [VERSION …]
+  [LIBRARIES …] [INCLUDE_DIRECTORIES …])`: the module `openiris-<name>` with its `outputs/` and
+  `profiles/` folders, and its code as a library of its own, `oi_plugin_<name>`, for its tests.
+- **The core and ONNX Runtime in it are for linking.** A module records them by their own names
+  (`@rpath/libopeniris_core.dylib`) and finds the program's, already loaded, so the SDK has to be of
+  the program's build (17.4). Their own libraries (OpenCV, which the core links privately) are not in
+  it: a program that links the SDK's core runs only where they are found, the computer that built
+  OpenIris 2 (22.8). The SDK carries no OpenCV, and a plugin that needs it brings its own.
+- **The core's compiler:** configuring with another (its name or major version; Apple's has no
+  version, 17.4) stops with a message naming the one the SDK was made with, rather than building a
+  module [17.4](#174-built-for-this-core-or-refused) would refuse.
 - **One recipe for every plugin:** `oi_add_plugin` is built on the same parts, plus what only a
   shipped plugin has: its TITLE, DESCRIPTION, GIVES and ON_AT_FIRST ([21.3](#213-on-and-off)), being
   built into the core, and its TESTS in `openiris_tests`.
-- **Against a build folder:** a module built with the kit loads into that build of OpenIris 2, or
-  any copy with the same fingerprint and compiler (17.4). A test builds an example plugin outside
-  the main build with the kit, loads it and tracks with it, so the kit can't break unnoticed.
+- **Tested:** the test "plugin kit: …" (`tests/kit`) installs the SDK of the build being tested,
+  moves it, builds the example plugin (`tests/kit/example`: a step with a setting, a step that
+  runs a network, outputs, a profile) outside the main build against the moved copy, loads it and
+  tracks with it, and checks that the package's files name no path of the source or the build and that
+  every header of the SDK compiles together. Not without ONNX Runtime (the example runs a network).
+  The installed app loads a plugin built so, with every other plugin off.
 
 ### 22.3 Where the module goes
 
@@ -4496,7 +4522,8 @@ that would cost on every call. [D116](../decisions/116-plugin-interface-favors-p
   (its search path, `@loader_path` or `$ORIGIN`, is set when it's built: rewriting it at install
   can break its signature on macOS). There it's an added plugin, on at first, under *Added on this
   computer* in the Plugins tab ([21.5](#215-the-plugins-tab)). While developing it,
-  `OPENIRIS_PLUGINS` points at its build folder.
+  `OPENIRIS_PLUGINS` points at its build folder, where the build puts the `models/` folder beside
+  the module, so the lookup finds it in each plugins folder.
 - **When OpenIris 2's headers change,** the module is refused with *"rebuild it"* (17.4), which the
   Plugins tab shows.
 - **OpenIris 2's own tests don't look in the user's plugins folder** (`OPENIRIS_NO_USER_PLUGINS`),
@@ -4535,46 +4562,56 @@ core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold
 
 ### 22.6 Building a plugin outside OpenIris 2
 
-With the compiler OpenIris 2 was built with: `cmake -S <plugin> -B <plugin>/build
--DOpenIris2_DIR=~/Developer/OpenIris2/build`, then `cmake --build`, `ctest` and `cmake --install`
-(into the user's plugins folder). On Windows the same with Visual Studio: not yet run (22.10).
+With the compiler the SDK was made with: `cmake -S <plugin> -B <plugin>/build
+-DCMAKE_PREFIX_PATH=<the SDK>`, then `cmake --build`, `ctest` and `cmake --install` (into the user's
+plugins folder). On Windows the same with Visual Studio, in Release: not yet run (22.10).
 
 ### 22.7 What it costs
 
 Nothing per frame: a module is a module. Building: an outside project builds only its own plugin
-and tests, in seconds.
+and tests, in seconds. The SDK is 52 MB unpacked and 16 MB zipped on macOS; ONNX Runtime is 44 MB of it.
 
 ### 22.8 Open questions
 
-2. **An installed OpenIris 2 carrying the kit,** so a lab can build a plugin without OpenIris 2's
-   source: with the packages, when OpenIris 2 is published.
-3. **Licence,** decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
+1. **License.** Decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
    OpenIris 2 is AGPL-3.0-or-later with no plugin exception, so a plugin that links the core is under
    the AGPL (or the GPL-3.0, which the AGPL's section 13 lets combine with it) too, and a closed
    plugin is not allowed. DPI's code is written from a reading of Ryan's GPL-3.0 plugin
-   ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
-4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
-   repository is private only people who can get it can use the kit (question 2 would change that).
+   ([SPEC 23.1](SPEC.md#231-in-this-specification) 3). **[open]** four items, tracked in
+   [issue 139](https://github.com/ocular-motor-lab/OpenIris2/issues/139): an exception for linking
+   the vendor SDKs (Spinnaker, Varjo), who holds the rights under a CLA, the copyright line ("The
+   OpenIris 2 authors" is a placeholder; source files carry no header), and a source offer in the
+   packages, the SDK's included.
+2. **A runnable SDK [open].** A check program of a lab's own that links the core runs only where the
+   core's libraries are found (22.2). Making the SDK's core run by itself, with its libraries bundled
+   as the app's are, or a check that runs inside the program, is not decided; until then a plugin
+   from a package is tested by loading it into the program.
+3. **OpenCV for a plugin [open].** The SDK carries none; a plugin that needs it brings its own,
+   which makes two copies in the process unless they are the same file. Not tried.
 
 ### 22.9 Decisions
 
 The decisions of this section are in the log: [D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md),
-[D116](../decisions/116-plugin-interface-favors-performance.md).
+[D116](../decisions/116-plugin-interface-favors-performance.md), [D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md).
 
 ### 22.10 What's left to build
 
-- **The kit on Windows:** the core's import library (`openiris_core.lib`) is in it, not yet run;
-  OpenIris 2 itself builds on Windows ([17.9](#179-untested)).
-- **An installed OpenIris 2 carrying the kit** (22.8, question 2).
+- **The SDK on Windows and Linux:** the import library (`openiris_core.lib`) and the DLLs in `bin`
+  are written, not run; OpenIris 2 itself builds on Windows ([17.9](#179-untested)). Linux: not
+  tried. The release's packages are made by hand on each platform
+  ([building](../building.md)).
+- **Apple's compilers across versions:** only one Xcode has been tried (17.4).
 
 ### 22.11 Where it is in the code
 
 The recipe, `openiris2_add_plugin` and its parts (`openiris2_plugin_code`, `_outputs`, `_profiles`,
 which the tests' own modules use too), is `cmake/OpenIris2Plugin.cmake`; `oi_add_plugin` is in
-`plugins/CMakeLists.txt`. `cmake/PluginKit.cmake` writes the kit (`OpenIris2Config.cmake` from
-`cmake/OpenIris2Config.cmake.in`, `OpenIris2ConfigVersion.cmake`, `OpenIris2Targets*.cmake`).
-`ProfileRegistry` and `built_in_profiles()` (the core's, then the plugins') are in
-`openiris/profiles.hpp`. The kit's test is `tests/kit/` ("plugin kit: …", `run.cmake`).
+`plugins/CMakeLists.txt`. `cmake/Sdk.cmake` makes the SDK (the install rules, `OpenIris2Config.cmake`
+from `cmake/OpenIris2Config.cmake.in`, the version file, the target `sdk_package` with
+`cmake/SdkArchive.cmake`). `ProfileRegistry` and `built_in_profiles()` (the core's, then the
+plugins') are in `openiris/profiles.hpp`. The SDK's test is `tests/kit/` ("plugin kit: …",
+`run.cmake`, the example in `example/`, the check in `kit_check.cpp`); the manual's pages excerpt
+the example, and `scripts/manual.py check` says when an excerpt is no longer in its file.
 
 ### 22.12 A profile's check names no source
 

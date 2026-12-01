@@ -1,0 +1,18 @@
+{
+  "id": "kit_example/value/doubled",
+  "name": "Kit example's doubled x",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "The pupil's horizontal position, doubled by the example's network.",
+  "developer": "Written by kit_example.value.model, a step of the SDK's example plugin: the pupil's x (oi/pupil/center, px) through models/kit_example/double.onnx, which adds it to itself.",
+  "fields": [
+    {
+      "id": "value",
+      "name": "Doubled x",
+      "type": "number",
+      "units": "px",
+      "signs": "none"
+    }
+  ]
+}

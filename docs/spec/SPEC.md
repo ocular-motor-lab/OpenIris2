@@ -145,7 +145,7 @@ These settle most design arguments.
 | **Analysis developer** | Write event detection or derived signals that run live or offline |
 | **Hardware integrator** | Add a camera, illuminator, head sensor or trigger I/O |
 | **Video analyst** | Track eyes in videos made elsewhere (a phone, OMLab Mobile, clinical clips), offline, and calibrate them as well as the video allows |
-| **Another lab's developer** | Build a plugin in its own repository, with the plugin kit, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)) |
+| **Another lab's developer** | Build a plugin in its own repository, with the plugin SDK, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)) |
 
 ## 4. Scope
 
@@ -1899,8 +1899,8 @@ Each list is the source; this is an index, as of 2026-11-15.
   - [19.7](PLUGINS-SPEC.md#197-not-in-this-draft-open): more than two processing threads, the rig's
     geometry as a model for a 3D pupil, a joint step on two views' images, the eye regions step's
     settings, batching a network over views.
-  - [22.8](PLUGINS-SPEC.md#228-open-questions): the plugin kit in an installed OpenIris 2,
-    licences, who can build a plugin while OpenIris 2's repository is private.
+  - [22.8](PLUGINS-SPEC.md#228-open-questions): the license's open items (issue 139), a runnable
+    plugin SDK, OpenCV for an outside plugin.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per

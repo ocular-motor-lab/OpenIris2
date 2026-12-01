@@ -16,6 +16,7 @@ foreach(dir IN LISTS OI_OUTPUT_DIRS)
   list(APPEND OI_DEFINITION_FILES ${_defs})
 endforeach()
 set(OI_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(OPENIRIS2_GENERATED_DIR ${OI_GENERATED_DIR} PARENT_SCOPE)  # for the SDK (cmake/Sdk.cmake)
 add_custom_command(
   OUTPUT ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
   COMMAND openiris_outputs_gen ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp

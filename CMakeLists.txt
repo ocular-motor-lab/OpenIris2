@@ -39,7 +39,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Every plugin module; the programs depend on it, so building one builds the modules it loads.
 add_custom_target(openiris_plugins)
-# How a plugin is built, here and outside OpenIris 2 with the plugin kit (PLUGINS-SPEC 22.2), with
+# How a plugin is built, here and outside OpenIris 2 with the plugin SDK (PLUGINS-SPEC 22.2), with
 # what it builds against here; and the warnings for our own targets.
 if(APPLE)
   set(OPENIRIS2_MODULE_SUFFIX .dylib)  # what the loader looks for (plugin_loader.cpp)
@@ -71,8 +71,8 @@ endif()
 
 # `cmake --install` and `package`: a copy that runs on another computer (docs/building.md).
 include(cmake/Package.cmake)
-# The plugin kit, for plugins built outside OpenIris 2 (PLUGINS-SPEC 22.2).
-include(cmake/PluginKit.cmake)
+# The plugin SDK, for plugins built outside OpenIris 2 (PLUGINS-SPEC 22.2): the component OpenIris2_sdk.
+include(cmake/Sdk.cmake)
 
 if(OPENIRIS_BUILD_TESTS)
   enable_testing()
