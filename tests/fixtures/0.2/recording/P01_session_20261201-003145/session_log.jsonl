@@ -1,0 +1,7 @@
+{"time":"2026-12-01 00:31:45.363","level":"info","category":"state","thread":"oi-remote","message":"recording","frame":0,"host_time":9.469096208}
+{"time":"2026-12-01 00:31:45.363","level":"info","category":"core","thread":"oi-remote","message":"recording started: /tmp/openiris2-fixture/data/P01_session_20261201-003145","frame":0,"host_time":9.469233708}
+{"time":"2026-12-01 00:31:45.519","level":"info","category":"command","thread":"oi-remote","message":"event.add {\"message\":\"stimulus on\",\"source\":\"client\"}","frame":15,"host_time":9.625049708}
+{"time":"2026-12-01 00:31:45.519","level":"info","category":"mark","thread":"oi-remote","message":"stimulus on","frame":15,"host_time":9.625270125,"data":{"from":"client"}}
+{"time":"2026-12-01 00:31:45.675","level":"info","category":"command","thread":"oi-remote","message":"recording.stop","frame":30,"host_time":9.780718791}
+{"time":"2026-12-01 00:31:45.675","level":"info","category":"core","thread":"oi-remote","message":"recording stopped","frame":30,"host_time":9.780934041}
+{"time":"2026-12-01 00:31:45.675","level":"info","category":"state","thread":"oi-remote","message":"tracking","frame":30,"host_time":9.781001375}

@@ -26,8 +26,8 @@ targets Windows, Linux and macOS.
 
 ## Status
 
-**Version 0.1.0**, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)),
-in development on `main`. What's next: the [roadmap](docs/roadmap.md). The design: the
+**Version 0.2.0**, the first release: its interfaces are frozen ([release notes](docs/releases/0.2.md), [what is
+promised](docs/interfaces.md); [version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on `main`. What's next: the [roadmap](docs/roadmap.md). The design: the
 [specification](docs/spec/SPEC.md), the [user interface](docs/spec/UI-SPEC.md), the
 [plugins](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 Most of it has been tested on simulated and ray-traced eyes with exact ground truth; real eyes and

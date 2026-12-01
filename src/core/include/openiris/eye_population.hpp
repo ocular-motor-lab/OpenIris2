@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cmath>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -123,6 +124,11 @@ struct EyePopulation {
   static EyePopulation from_json(const nlohmann::json& j);
   [[nodiscard]] nlohmann::json to_json() const;
 };
+
+/// The populations of one database file (`{"openiris2_eye_models": 2, "populations": [...]}`, populations/README.md): the reader of the files the
+/// program ships, a plugin brings, and the fixtures keep (tests/fixtures, docs/interfaces.md). Throws std::runtime_error, saying why, when the file
+/// can't be read, is not a database of this version or has an entry that is not one.
+[[nodiscard]] std::vector<EyePopulation> read_eye_model_database(const std::filesystem::path& file);
 
 /// The populations the program knows: the core's (the adult `human`, the schematic `le-grand` eye that the rendered
 /// eyes are drawn from) and the plugins'.

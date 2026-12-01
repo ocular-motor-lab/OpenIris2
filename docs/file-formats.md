@@ -41,7 +41,8 @@ sidecar with no number is refused too (it is from a build before recordings had 
 would break a reader (a column that means something else, a unit that changes, a file that goes) raises it by one, and later builds
 **still open the older one**. The engine's readers (playback, reprocessing, `openiris2-process`, `openiris2-convert`) and the Python
 client's `read_sidecar(folder)` check it. The binary files keep their own versions: the calibration record's, shared memory's and
-`.oivid`'s.
+`.oivid`'s. A recording from each release is kept in the program's tests (`tests/fixtures`), with a file of each other format, and every build
+opens it ([D567](decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)).
 [D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
 
 **What to rely on** (from the 0.2 freeze these only grow, and a reader ignores what it does not know):
