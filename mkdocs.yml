@@ -1,0 +1,112 @@
+# The documentation website, built from docs/ with MkDocs and published on GitHub Pages by
+# .github/workflows/docs.yml, at https://omlab.berkeley.edu/OpenIris2/ . Set up like the site of
+# OpenIris (the lab's first program). To preview it on this computer:
+#   pip install -r docs/requirements.txt
+#   mkdocs serve
+# and before pushing, the same check the workflow runs:  mkdocs build --strict
+#
+# What is published is a list, below (exclude_docs): a page that is not on it stays out of the site,
+# so a new file in docs/ (a spec, a note) is private until it is added here. The manual is the
+# source of its pages: docs/manual/ is published as it is, nothing is copied.
+site_name: OpenIris 2
+site_description: Open-source video eye tracking for research from the Ocular Motor Lab at UC Berkeley, with any camera, any eye model and any pipeline.
+site_url: https://omlab.berkeley.edu/OpenIris2/
+copyright: Ocular Motor Lab, UC Berkeley. The documentation is licensed under CC BY 4.0.
+
+# The repository is private for now, so the site links to nothing in it: a link in a page to a file
+# that is not on the site becomes plain text (scripts/site_hooks.py). When the repository is public,
+# set repository_public to true (those links then point into it) and add to this file
+#   repo_url: https://github.com/ocular-motor-lab/OpenIris2
+#   repo_name: ocular-motor-lab/OpenIris2
+#   edit_uri: edit/main/docs/
+# and, in theme.features, content.action.edit.
+extra:
+  repository: https://github.com/ocular-motor-lab/OpenIris2
+  repository_public: false
+hooks:
+  - scripts/site_hooks.py
+
+docs_dir: docs
+# Everything is out unless it is listed. A later line wins over an earlier one. (The theme's own
+# files, assets/, go through the same list.)
+exclude_docs: |
+  /*
+  !/assets/
+  !/index.md
+  !/interfaces.md
+  !/remote.md
+  !/file-formats.md
+  !/manual/
+  /manual/README.md
+  /manual/media/manifest.tsv
+  !/images/logo.svg
+  !/images/favicon.png
+  !/stylesheets/
+
+nav:
+  - Home: index.md
+  - User manual:
+      - Read the data: manual/user/recording-folder.md
+      - Script the engine: manual/user/script-the-engine.md
+      - The clients: manual/user/clients.md
+  - Reference:
+      - What is promised: interfaces.md
+      - Commands: manual/reference/commands.md
+      - Settings: manual/reference/settings.md
+      - The remote protocol: remote.md
+      - File formats: file-formats.md
+
+theme:
+  name: material
+  logo: images/logo.svg
+  favicon: images/favicon.png
+  # Helvetica, like the lab website (set in stylesheets/openiris.css), instead of Google Fonts.
+  font: false
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+plugins:
+  - search
+
+extra_css:
+  - stylesheets/openiris.css
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: info

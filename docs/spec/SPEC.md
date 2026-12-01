@@ -1601,6 +1601,7 @@ Rig and Data pipeline; Plugins; System).
 | Sync and streaming | liblsl, in its own program (`openiris2-lsl`); asio for the network |
 | Settings and JSON | nlohmann/json |
 | UI | Dear ImGui + ImPlot, on GLFW; native file dialogs (nfd) |
+| Documentation | Markdown in `docs/`; the manual (`docs/manual/`) is checked against the code by `scripts/manual.py`. The website, `https://omlab.berkeley.edu/OpenIris2/`, is MkDocs with the Material theme, made from the files `mkdocs.yml` lists (a file not on the list is not published) and published on GitHub Pages by `.github/workflows/docs.yml` ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)) |
 | Logging | OpenIris 2's own ([19.1](#191-log)) |
 | Tests | Catch2 |
 | Cameras | The makers' SDKs, each in its own plugin and an optional build target: Spinnaker's C++ API (Teledyne cameras), Varjo's Native SDK |

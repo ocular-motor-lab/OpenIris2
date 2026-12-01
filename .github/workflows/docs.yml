@@ -1,0 +1,88 @@
+# Builds the documentation website from docs/ (see mkdocs.yml) and publishes it on GitHub Pages, at
+# https://omlab.berkeley.edu/OpenIris2/ , like the site of OpenIris. Every pull request that changes
+# the site is checked (a broken link fails the build, `--strict`); a push to main that changes it
+# publishes it. It runs only when a file the site is made from changes: the files below are the
+# ones mkdocs.yml publishes (exclude_docs), so a change to a spec or a decision does not run it.
+# Add a page to mkdocs.yml and to this list together.
+#
+# This is a private repository: a run costs about two minutes of Actions time (each of the two jobs
+# is billed a minute at least). A run by hand: Actions, Docs, Run workflow.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/index.md'
+      - 'docs/interfaces.md'
+      - 'docs/remote.md'
+      - 'docs/file-formats.md'
+      - 'docs/manual/**'
+      - 'docs/images/logo.svg'
+      - 'docs/images/favicon.png'
+      - 'docs/stylesheets/**'
+      - 'docs/requirements.txt'
+      - 'mkdocs.yml'
+      - 'scripts/site_hooks.py'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'docs/index.md'
+      - 'docs/interfaces.md'
+      - 'docs/remote.md'
+      - 'docs/file-formats.md'
+      - 'docs/manual/**'
+      - 'docs/images/logo.svg'
+      - 'docs/images/favicon.png'
+      - 'docs/stylesheets/**'
+      - 'docs/requirements.txt'
+      - 'mkdocs.yml'
+      - 'scripts/site_hooks.py'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+
+      - name: Install MkDocs
+        run: pip install -r docs/requirements.txt
+
+      - name: Build the site
+        run: mkdocs build --strict
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish on GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

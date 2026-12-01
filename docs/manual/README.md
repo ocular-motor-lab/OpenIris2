@@ -82,8 +82,8 @@ app's help gets it too.
 ## Where the text lives, and the format
 
 **In this repository, in `docs/manual/`.** A change to the engine and to its page then go in one commit, `ctest`
-checks them together, and the manuals have the history of the code. The website, when there is one, is built from
-this folder: it has no copy of its own.
+checks them together, and the manuals have the history of the code. The website is built from
+this folder ([below](#the-website)): it has no copy of its own.
 
 ```
 docs/manual/
@@ -196,6 +196,33 @@ the repository: not reproducible, so only for a first release. I suggest (a) now
 **People.** Video of a real participant's eye or face is *data of a person*: a public page only shows synthetic eyes, or
 a recording of a person who has agreed to be shown, and the manifest says which.
 
+## The website
+
+The manual, with a few reference pages, is the website at <https://omlab.berkeley.edu/OpenIris2/>, made with MkDocs and the
+Material theme as the site of OpenIris is ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)).
+It reads the pages where they are: there is no copy.
+
+| File | What it is |
+|---|---|
+| `mkdocs.yml` | The theme, the menu (`nav`) and `exclude_docs`, **the list of what is public**: a file of `docs/` that is not on it is not published, so a new spec or note stays private until someone adds it |
+| `docs/index.md` | The home page, for the site only (it has HTML GitHub shows as it is); the goals are there |
+| `scripts/site_hooks.py` | What the pages, written for GitHub and the tests, need to be a site: a link to a file that is not published (a spec, a decision, a source file) becomes plain text while the repository is private, and a link into it once `repository_public` is true; the words after a code block's language (`run`, `output`) are dropped |
+| `docs/requirements.txt`, `docs/stylesheets/`, `docs/images/logo.svg`, `favicon.png` | The tools, pinned, and OpenIris's look |
+| `.github/workflows/docs.yml` | Builds the site (`--strict`) on a pull request and, on a push to main, publishes it on GitHub Pages; runs only when a file on the list changes |
+
+**Preview and check**, in a virtual environment:
+
+```bash
+pip install -r docs/requirements.txt
+mkdocs serve                 # http://127.0.0.1:8000/OpenIris2/, reloads as a page is saved
+mkdocs build --strict        # what the workflow runs: a broken link or anchor fails; writes site/ (not kept in git)
+```
+
+**Publishing is a push of main** that changes a file on the list (about two Actions minutes: the repository is private).
+Before it: `mkdocs build --strict`, `python3 scripts/manual.py check`, and a look at the preview. **To publish another
+page:** put it on the list in `mkdocs.yml` and in the menu, and in the `paths` of the workflow. **When the repository is
+public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` lines its comment gives.
+
 ## What is built, and what is next
 
 | | State |
@@ -205,6 +232,7 @@ a recording of a person who has agreed to be shown, and the manifest says which.
 | The reference: 28 commands, 12 settings | generated, current |
 | User pages: the recording folder, script the engine, the clients | written; their examples run (MATLAB's are shown, not run) |
 | Two media | made by recipes |
+| [The website](#the-website): `mkdocs.yml`, the home page, `scripts/site_hooks.py`, `.github/workflows/docs.yml` | built; `mkdocs build --strict` passes; not published until main is pushed with it |
 | [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |
 | The profile's user doc (the ledger says *not written yet*) | next: "Profiles and settings files" |
 | Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
@@ -220,8 +248,8 @@ a recording of a person who has agreed to be shown, and the manifest says which.
    them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.6 I would
    fold each into the manual (the command table becomes the generated reference; the file formats become the recording
    page's reference part; `plugins.md` becomes the generated steps), so that **each fact has one home**. Agreed?
-4. **The site generator.** The format is plain GitHub markdown, so any will read it (MkDocs, Docusaurus, Jekyll). I would
-   choose when the 0.6 pages exist, not now.
+4. **The site generator:** MkDocs with the Material theme, like OpenIris's, decided
+   ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)); the format above did not change.
 5. **Real recordings in public pages:** the rule above (synthetic, or a consenting person, said in the manifest). OK?
 6. **The license** is decided
    ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)): AGPL-3.0-or-later with no
