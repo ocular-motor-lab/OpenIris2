@@ -209,7 +209,7 @@ std::map<std::string, std::string> unwitnessed() {
   u["oi/gaze/screen_point|point|y"] = "y = d·tan V / cos H, up: test_gaze_regression.cpp";
   u["oi/gaze/conjugate_screen_point|point|x"] = u["oi/gaze/screen_point|point|x"];
   u["oi/gaze/conjugate_screen_point|point|y"] = u["oi/gaze/screen_point|point|y"];
-  u["oi/torsion/angle|angle|"] = "positive clockwise as displayed, which the pipeline's frame makes the subject's: test_rendered_eye.cpp (torsion against the truth)";
+  u["oi/torsion/angle|angle|"] = "clockwise as the subject sees, as the eye's angles: test_rendered_eye.cpp, \"rendered eyes: torsion from the iris, against the truth\" (the step run on ray-traced eyes after a calibration, which this file's witnesses do not do: its angle against their true torsion, no sign turned, and the definition's word read there)";
   u["sam/head/skin|roll|"] = "how the skin around the eye turned, clockwise as displayed: a plugin's test (plugins/sam)";
   return u;
 }

@@ -308,7 +308,7 @@ in `columns` (`units`, `signs`). In short:
   `roi_x` and `roi_y` in `_frames.tsv` are in that same frame.
 - **The head's frame** has x forward, y to the subject's right, z down. Angles are in degrees, the plain conversion of
   the quaternion: yaw and horizontal are positive to the right, pitch and vertical positive up, roll and torsion
-  positive clockwise as the subject sees (right ear down). An angle in an image is positive from x toward y,
+  positive clockwise as the subject sees (right ear down), the raw torsion (`left_torsion_angle`) too. An angle in an image is positive from x toward y,
   clockwise as displayed. The head's orientation in the world (`head_orientation_quaternion_*`) and its angles
   (`head_angles_h`, `head_angles_v`, `head_angles_t`: yaw, pitch, roll) have the same axes, from the head at its reference.
 - **Signs, per column:** `signs` is `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise`… (the direction a positive

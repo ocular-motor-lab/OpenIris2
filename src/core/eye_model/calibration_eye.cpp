@@ -884,11 +884,10 @@ class EyeModelCalibration : public Calibration {
       b.calibrated = s.layout().view_of(static_cast<Eye>(e)) >= 0;
       // The eye's torsion as the torsion step gives it (PLUGINS-SPEC 8.5.1): its deviation from
       // Listing's law in the camera's frame (the head's as it stood against the camera at the
-      // calibration), clockwise as displayed; clockwise as the subject sees it: the other way, the image being a camera
-      // facing the eye's. NaN: not measured.
+      // calibration), clockwise as the subject sees it. NaN: not measured.
       double torsion = kNaN;
       if (const int view = s.layout().view_of(static_cast<Eye>(e)); view >= 0) {
-        if (const auto t = s.get(torsion_, view); t.good()) torsion = -t->angle;
+        if (const auto t = s.get(torsion_, view); t.good()) torsion = t->angle;
       }
       const bool measured_torsion = std::isfinite(torsion);
       // The eye's orientation in the head's frame: from its pupil's axis there, the camera where the

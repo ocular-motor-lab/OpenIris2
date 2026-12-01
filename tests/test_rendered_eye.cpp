@@ -1082,8 +1082,8 @@ struct TorsionCase {
 };
 
 /// Rendered eyes tracked with oi.torsion.iris after one target (the eye model and the torsion reference), then the eyes moving: each
-/// frame's torsion against the truth (the image is a camera facing the eye's: as displayed is the other way from
-/// as the subject sees it), the torsion step's, or after a slip the eye orientation's. Returns the errors of
+/// frame's torsion against the truth (both + clockwise as the subject sees: the angle is compared as it is, with
+/// no sign turned), the torsion step's, or after a slip the eye orientation's. Returns the errors of
 /// the frames compared, the pupil's edge all in view.
 std::vector<double> torsion_against_truth(const TorsionCase& c) {
   Tracker t;
@@ -1224,14 +1224,14 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
         // eye's torsion from Listing's law there.
         const double half = c.roll * kPi / 360.0;
         const Quaternion rolled{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
-        c.camera_errors->push_back(std::abs(-m->angle - listing_torsion(quaternion_product(rolled, truth.orientation))));
+        c.camera_errors->push_back(std::abs(m->angle - listing_torsion(quaternion_product(rolled, truth.orientation))));
       }
       // The torsion step's is the camera's (PLUGINS-SPEC 8.5.1): once the goggles have slipped and
       // rolled against the head, the eye's in the head is the eye orientation's (the calibration
-      // turns the camera's into the head's), in the other sense: the image is a camera facing the eye's.
+      // turns the camera's into the head's), in the same sense: + clockwise as the subject sees.
       // The torsion step's is the eye's torsion from Listing's law (PLUGINS-SPEC 8.5.1), as the
       // rendered eye's own is.
-      double measured = -m->angle;
+      double measured = m->angle;
       double true_torsion = listing_torsion(truth.orientation);
       if (c.slip) {
         const auto o = s->read<out::EyeAngles>(eye);
@@ -1275,6 +1275,18 @@ std::array<double, 3> error_summary(std::vector<double> e) {
 }  // namespace
 
 TEST_CASE("rendered eyes: torsion from the iris, against the truth", "[rendered]") {
+  // The sign of oi/torsion/angle (tests/test_conventions.cpp sends it here): each frame's angle is compared, as it is,
+  // with the rendered eye's own torsion, + clockwise as the subject sees, within 0.5 deg while that torsion goes to
+  // ±4 deg. So the angle has that sense, and its definition states it in the eye's angles' word.
+  const OutputDef* angle = OutputCatalog::instance().find("oi/torsion/angle");
+  REQUIRE(angle);
+  REQUIRE(angle->fields.size() == 1);
+  CHECK(angle->fields.front().signs.at("") == "+ clockwise");
+  const OutputDef* eye_angles = OutputCatalog::instance().find("oi/eye/angles");
+  REQUIRE(eye_angles);
+  for (const FieldDef& f : eye_angles->fields) {
+    if (f.id == "t" || f.id == "listing_torsion") CHECK(f.signs.at("") == angle->fields.front().signs.at(""));
+  }
   // Looking straight ahead.
   const auto still = error_summary(torsion_against_truth({.motion = 0.0, .amplitude = 4.0}));
   REQUIRE(std::isfinite(still[2]));

@@ -237,7 +237,7 @@ OpenIris's data to them.
 | `oi/glints` | one output: a list of glints, each with a position and a size (the area, px²); an item for each light that reaches the eye, and slot k is light k when the lights are known |
 | `oi/eyelids` | `opening` (each lid at the pupil's column), `outline` (polygon), `landmarks` (corners, lid extremes), `profile` (no step gives it yet) |
 | `oi/iris` | `center`, `size` (diameter), `ellipse`, `contour` (radial; no step gives it yet) |
-| `oi/torsion` | `angle` (raw, in the image) |
+| `oi/torsion` | `angle` (raw, the camera's, clockwise as the subject sees) |
 | `oi/eye` | per eye `angles` (the Fick angles h, v, t and the Listing torsion, in the head), `orientation` (a quaternion, in the head), `reference` (another tracker's angles); `center` (the eye's center of rotation in the image) |
 | `oi/head` | `orientation` (a quaternion, in the world), `angles` (the Fick yaw, pitch and roll, `h`, `v`, `t`), `position`, `slip`, `tracker_pose`, `camera_pose` (the last three change; a tracker's and a camera's keep an `euler`) |
 | `oi/gaze` | per eye `screen_point`; both eyes `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` ([20](#20-gaze-each-eye-both-together-and-vergence)); no gaze in the world |
@@ -827,8 +827,8 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   So the eye's rotation, the oblique view and the cornea's bending are undone (the iris's distortion
   a simple cornea predicts, once and twice around, 1.7° at 30° on goggles, isn't left to the
   wedges): the torsion is the eye's own, its deviation from Listing's law about the line of sight
-  (the turn found about the pupil's axis, carried to the line of sight exactly), written in the
-  image's sense as `oi/torsion/angle` is defined, the iris as wide as the model was made with
+  (the turn found about the pupil's axis, carried to the line of sight exactly), written
+  clockwise as the subject sees, as `oi/torsion/angle` is defined, the iris as wide as the model was made with
   (8.13). [D229](../decisions/229-torsion-through-the-cornea-the-eye.md)
 
   **It is the camera's:** the model is there to undo the distortion, not for the eye's pose. The
@@ -934,8 +934,8 @@ model; the lids from the eyelids step ([24](#24-infrared-eyelids-the-first-step-
 #### 8.5.2 Raw torsion and torsion in 3D
 
 - **Raw torsion** (`oi.torsion.iris`, `oi/torsion/angle`): the iris read on the eye through the eye
-  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame, in
-  the image's sense. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
+  model, the eye's own twist beyond Listing's law about its line of sight, in the camera's frame,
+  positive clockwise as the subject sees. Not measured without an eye model. [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **Torsion in 3D** (`oi.gaze.eye_model`, `oi/eye/orientation` and its angles `oi/eye/angles`): the eye's orientation in the
   head, Listing's law for its line of sight and the raw torsion, its third angle (`t`) the torsion, and the part Listing's law
   doesn't explain `listing_torsion`; both are NaN without the torsion step, the quaternion keeping Listing's law's orientation.
@@ -2049,7 +2049,7 @@ long, what to ask the subject).
 camera saw the eye directly. A camera behind a hot mirror gets its frames flipped left to right before anything sees them, in the same
 pass as its `rotation` (`Frame::correct`: turned, then flipped, one copy; the frame says both in its `FrameInfo`), so no model, step or
 overlay has a mirrored branch: the pupil moves left in the image when the eye turns to the subject's right, the subject's left is the image's
-right, the torsion is clockwise as displayed in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
+right, an eye turning clockwise as the subject sees turns counterclockwise in that image, and the nasal corner of the left eye is the image's left. A camera's pose and lens
 describe the corrected image: the stored numbers are the plain camera's (its body's right is its image's right); where a mirror puts a
 virtual camera is #97's. [D519](../decisions/519-the-pipeline-never-sees-a-mirror.md)
 

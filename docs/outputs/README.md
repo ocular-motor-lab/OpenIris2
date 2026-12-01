@@ -49,7 +49,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) *(stable)* |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
-| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates): its one field *(stable)* |
+| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw: the camera's, deg, clockwise as the subject sees): its one field *(stable)* |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion: the head in the world *(draft)* |
 | [`oi/head/angles`](oi/head/angles.json) | Head angles | h, v, t (Fick, deg: yaw, pitch, roll): the head in the world *(draft)* |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
@@ -147,7 +147,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `name` | Display name, for people; can be reworded freely. |
 | `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 3.3; kept by the core, not in the sample: its fields describe its values), `image` (pixels for one frame, never in the sample: a camera's frame, an eye's image, its colors), `region` (where each eye's image is in a whole frame, for one frame). Every kind becomes a C++ type, declared, provided and connected alike (`oi::out::PupilCenter`, `oi::out::EyeModel`, `oi::out::ImageEye`, `oi::out::EyesRegions`: the ID after its library, in camel case); only measures have fields and a scope. The kind is said here and nowhere else: nothing reads it from the ID. |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
-| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
+| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids) or its frame (raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |
