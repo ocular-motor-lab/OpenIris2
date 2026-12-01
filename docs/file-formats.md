@@ -291,6 +291,12 @@ sidecar's `summary.frames_lost.not_recorded`). `roi_x`, `roi_y`, `width` and `he
 the sensor's image **as turned and flipped** (the frame the pipeline sees, [SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data));
 a Teledyne camera's hardware ROI settings are in the sensor's own axes.
 
+**To come** ([D556](decisions/556-the-set-time-is-on-the-computers-clock.md), not built): a `time` column, each frame's mapped time
+(its `hw_timestamp` through its camera's fitted line onto the engine's clock, so the camera's precision at the computer's pace), and
+the sidecar's `source.cameras[].clock_fit` with the fit's pieces (from, offset, rate) and how it was made (`latch` or `arrivals`). When
+the cameras aren't triggered together, every frame is still recorded, and a frame in no set (the faster camera's extra one, every few
+minutes) has an empty `set`. The format's version changes with it.
+
 **Lost frames.** `frame_number` is the camera's own count (with FLIR cameras, the frame ID the
 camera gives each exposure, counted from the first frame the session saw), so every frame the
 camera took and the recording doesn't have is a gap in it, whatever lost it: the camera, cable or

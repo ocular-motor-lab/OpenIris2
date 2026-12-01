@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-29
 - **Who:** the PI ("neither clock is more right than any other"; the Monitor must plot on the frame set's time, and the engine must define one)
+- **Revised by:** [D556](556-the-set-time-is-on-the-computers-clock.md) (the set time on the computer's clock; how a set is made when the cameras aren't triggered together), not built
 - **Spec:** [SPEC 9.5](../spec/SPEC.md#95-clocks), [file-formats.md](../file-formats.md), [ENGINE-SPEC 5.10](../spec/ENGINE-SPEC.md#510-history-and-the-rest), [UI-SPEC 6.1](../spec/UI-SPEC.md#61-trace-panels)
 
 **Why.** [D543](543-the-monitor-draws-in-the-cameras-time-never-the-arrivals.md) put the Monitor on the camera's time, but a sample's

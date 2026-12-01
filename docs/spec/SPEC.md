@@ -587,6 +587,12 @@ Each camera has a clock of its own, and the data's time is one the engine define
   kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
+- **Each camera's clock is mapped onto the computer's** ([D556](../decisions/556-the-set-time-is-on-the-computers-clock.md), not
+  built): a line from the camera's `hw_timestamp` to the engine's clock, fitted on the earliest arrivals (the lower envelope, less the
+  frame's transfer time) or, for a camera that can latch its clock, on latched pairs of its clock and the computer's. A frame's mapped
+  time is its own `hw_timestamp` through the line, so it has the camera's precision and the computer's pace; a new fit changes the rate
+  from then on and never makes the time jump. The set time below will be the mean of the mapped times; until this is built it is the
+  mean of the cameras' own times.
 - **The set time (`time`)** is the time of a frame set: the mean over the set's cameras of each camera's `hw_timestamp` less its
   value at the source's first set, in seconds. The engine defines it where it pairs the cameras' frames (by `frame_number`); a
   source delivers its frames and nothing more. The cameras' epochs cancel, so no camera's clock is taken as more right than another's
@@ -598,8 +604,14 @@ Each camera has a clock of its own, and the data's time is one the engine define
   camera's raw `hw_timestamp` at zero (`source.cameras[].hw_timestamp_zero`), so a recording played again, and a seek in it, give the
   same set times as the recording's samples file.
 - **The frames of a set must have been taken within one frame interval of each other:** the source's part of the bargain. The engine
-  watches the cameras' times in each set and, when the spread passes the longest camera period, says so (a `cameras` entry in the log,
-  at most once a second, counting the sets); it corrects nothing.
+  watches the cameras' times in each set and, when a frame is more than the longest camera period from its partners beyond the
+  cameras' clocks' slow drift (each camera's lag behind the first camera's clock, followed over about a second), says so (a `cameras`
+  entry in the log, at most once a second, counting the sets); it corrects nothing.
+- **Cameras not triggered together** ([D556](../decisions/556-the-set-time-is-on-the-computers-clock.md), not built): a source says
+  whether its cameras are triggered together. When they aren't, a set is made by mapped time, not by frame number: each frame of the
+  first camera takes from each other camera the frame nearest in mapped time within half a period. The faster camera's extra frame,
+  every few minutes at a few ppm, is in no set: it is in the video and in `_frames.tsv` with an empty `set`, and counted as unpaired.
+  The spread of such a set is expected, not warned of. Rates are not locked in software (no phase-locked loop on the cameras' rates).
 - **`host_time`** is the engine's own clock: seconds since the program started, not since the recording began and not the time of
   day. It is when something *arrived* or was *done* by the program, never the time of a measurement: it is for debugging
   (latency, drops), and is in `_frames.tsv`, the log and the events' `host_time`. A frame set's arrival is also `latency`'s start.
