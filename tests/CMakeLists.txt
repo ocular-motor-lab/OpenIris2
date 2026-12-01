@@ -17,6 +17,7 @@ add_executable(openiris_tests
   test_frame.cpp
   test_trace_time.cpp
   test_set_time.cpp
+  test_fixtures.cpp
   test_frameset_stages.cpp
   test_gaze_regression.cpp
   test_calibration_file.cpp
@@ -107,7 +108,9 @@ endif()
 # The plugins' tests share the tests' own headers (rendered_support.hpp, rig_support.hpp).
 target_include_directories(openiris_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-  OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>")  # a test starts it again (test_plugins_on.cpp)
+  OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>"  # a test starts it again (test_plugins_on.cpp)
+  OPENIRIS_OUTPUTS_GEN="$<TARGET_FILE:openiris_outputs_gen>")  # the fixtures' output definition files go through it (test_fixtures.cpp)
+add_dependencies(openiris_tests openiris_outputs_gen)
 
 # The plugin kit (PLUGINS-SPEC 22.2): a plugin outside this build (tests/kit), built with the kit
 # and loaded. Not when the plugins are built in: there's no kit then.

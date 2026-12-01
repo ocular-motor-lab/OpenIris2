@@ -191,7 +191,8 @@ this recording is format version 2, newer than the version 1 this client reads. 
 
 The rule: **as long as the files only grow** (a new column, a new key in the sidecar, a new file, a new status) the
 number stays, and a script that reads by name keeps working. A change that would break one (a column that means
-something else, a unit that changes) raises the number, and later builds still open the older recordings. A recording
+something else, a unit that changes) raises the number, and later builds still open the older recordings (a recording from each
+release is kept in the program's tests, and every build opens it). A recording
 with no number, from a build before there was one, is refused too. The binary files carry their own versions
 (`session_calibration.json`'s, the shared memory's and an `.oivid`'s).
 

@@ -1,0 +1,187 @@
+{
+  "tag": "0.2",
+  "made": "2026-12-01",
+  "commit": "ca985c622d26990b21611c732d2e79482deebd5e",
+  "engine": {
+    "build": "0.1.0+ca985c6",
+    "commit": "ca985c6",
+    "dirty": false,
+    "version": "0.1.0"
+  },
+  "command": "python3 scripts/make-fixtures.py --serve build/bin/openiris2-serve --out tests/fixtures/0.2",
+  "expect": {
+    "recording": {
+      "folder": "recording/P01_session_20261201-003145",
+      "name": "session",
+      "version": 1,
+      "frame_sets": 32,
+      "samples": 31,
+      "column_count": 129,
+      "stable_columns": [
+        "left_glints_status",
+        "left_glints_1_position_x",
+        "left_glints_1_position_y",
+        "left_glints_1_size",
+        "left_glints_2_position_x",
+        "left_glints_2_position_y",
+        "left_glints_2_size",
+        "right_glints_status",
+        "right_glints_1_position_x",
+        "right_glints_1_position_y",
+        "right_glints_1_size",
+        "right_glints_2_position_x",
+        "right_glints_2_position_y",
+        "right_glints_2_size",
+        "left_pupil_center_status",
+        "left_pupil_center_quality",
+        "left_pupil_center_x",
+        "left_pupil_center_y",
+        "right_pupil_center_status",
+        "right_pupil_center_quality",
+        "right_pupil_center_x",
+        "right_pupil_center_y",
+        "left_pupil_size_status",
+        "left_pupil_size_area",
+        "right_pupil_size_status",
+        "right_pupil_size_area",
+        "left_eye_angles_status",
+        "left_eye_angles_h",
+        "left_eye_angles_v",
+        "left_eye_angles_t",
+        "left_eye_angles_listing_torsion",
+        "right_eye_angles_status",
+        "right_eye_angles_h",
+        "right_eye_angles_v",
+        "right_eye_angles_t",
+        "right_eye_angles_listing_torsion",
+        "left_eye_orientation_status",
+        "left_eye_orientation_quaternion_w",
+        "left_eye_orientation_quaternion_x",
+        "left_eye_orientation_quaternion_y",
+        "left_eye_orientation_quaternion_z",
+        "right_eye_orientation_status",
+        "right_eye_orientation_quaternion_w",
+        "right_eye_orientation_quaternion_x",
+        "right_eye_orientation_quaternion_y",
+        "right_eye_orientation_quaternion_z",
+        "left_gaze_screen_point_status",
+        "left_gaze_screen_point_point_x",
+        "left_gaze_screen_point_point_y",
+        "right_gaze_screen_point_status",
+        "right_gaze_screen_point_point_x",
+        "right_gaze_screen_point_point_y",
+        "gaze_conjugate_angles_status",
+        "gaze_conjugate_angles_quality",
+        "gaze_conjugate_angles_h",
+        "gaze_conjugate_angles_v",
+        "gaze_conjugate_angles_t",
+        "gaze_conjugate_angles_listing_torsion",
+        "gaze_vergence_status",
+        "gaze_vergence_h",
+        "gaze_vergence_v",
+        "gaze_vergence_t",
+        "gaze_vergence_listing_torsion",
+        "gaze_conjugate_screen_point_status",
+        "gaze_conjugate_screen_point_point_x",
+        "gaze_conjugate_screen_point_point_y"
+      ],
+      "events": 1,
+      "frame_rows": 64,
+      "cameras": 2,
+      "log_lines": 7,
+      "marks": [
+        "stimulus on"
+      ],
+      "calibration_sha256": "79f134ff6860d29a7b9f19a5afe7feb43752c834793fa9bf69672e2a7f77489b",
+      "calibration": {
+        "format": "openiris2-calibration",
+        "version": 9,
+        "models": [
+          "oi/eye/model",
+          "oi/head/model",
+          "oi/torsion/reference"
+        ],
+        "runs": [
+          {
+            "component": "oi.gaze.eye_model",
+            "procedure": "grid",
+            "targets": 10,
+            "rows": 193,
+            "ok": true
+          }
+        ]
+      },
+      "videos": [
+        "session_cam0.avi",
+        "session_cam1.avi"
+      ],
+      "software_version": "0.1.0"
+    },
+    "calibration": {
+      "file": "regression_calibration.json",
+      "format": "openiris2-calibration",
+      "version": 9,
+      "models": [
+        "oi/gaze/regression_model"
+      ],
+      "runs": [
+        {
+          "component": "oi.gaze.regression",
+          "procedure": "grid",
+          "targets": 10,
+          "rows": 194,
+          "ok": true
+        }
+      ]
+    },
+    "profile": {
+      "file": "profiles/Synthetic eyes 100 Hz.json",
+      "version": 6,
+      "name": "Synthetic eyes 100 Hz",
+      "source": "oi.cameras.synthetic",
+      "settings": {
+        "source.cameras.synthetic.frame_rate": 100.0,
+        "recording.participant": "P01"
+      }
+    },
+    "settings": {
+      "version": 1,
+      "values": {
+        "recording.participant": "P01",
+        "source.cameras.synthetic.frame_rate": 100.0
+      },
+      "count": 468
+    },
+    "populations": {
+      "version": 2,
+      "names": [
+        "human",
+        "le-grand"
+      ]
+    },
+    "outputs": {
+      "core/oi/eye/angles.json": "oi/eye/angles",
+      "core/oi/glints.json": "oi/glints",
+      "core/oi/pupil/center.json": "oi/pupil/center",
+      "plugin/dpi/p4.json": "dpi/p4"
+    }
+  },
+  "files": {
+    "outputs/core/oi/eye/angles.json": "1e76dd17c5ce1ead01e5b4e2ed7f1f8d8514c195209081ac1a2cf8a2bf05b4dc",
+    "outputs/core/oi/glints.json": "f6038a4cc55809d104e6fb90f6b2772e04b6f148bf091f0e44bbbcd1f8f22252",
+    "outputs/core/oi/pupil/center.json": "b36e6505f9b61dcf8ffa4ff9c79d087fea4ee89cc617f6afb07295477a63dc21",
+    "outputs/plugin/dpi/p4.json": "204dfc7ffca8d4315366c82a7251012a9e3c343e37b72297ebb9829234cbfd32",
+    "populations/eye-models.json": "9976c7b7cd37c9fef2582dc4a8c2c3898036b4143ff79383e4db2865ac85e43c",
+    "profiles/Synthetic eyes 100 Hz.json": "69482f2a86a3244bcdafca60002d2defd3e9c4aa00207ce73eb258920ac1ab2e",
+    "recording/P01_session_20261201-003145/session_calibration.json": "79f134ff6860d29a7b9f19a5afe7feb43752c834793fa9bf69672e2a7f77489b",
+    "recording/P01_session_20261201-003145/session_cam0.avi": "6d37315fd0e02e501e70108ce0d82c6b72f2dc132d81b669670459dfbc17969e",
+    "recording/P01_session_20261201-003145/session_cam1.avi": "dc383f0f0ba45b1052afeebf4f308e56df25992d1fcc5f56ca26af98073f0ccd",
+    "recording/P01_session_20261201-003145/session_events.tsv": "1522b25a4a50735b8684b775705d403d9dc7362fb7f7c555a8b0094858d22aec",
+    "recording/P01_session_20261201-003145/session_frames.tsv": "820957bd98721cd3dd4c84f9d23123b1a5e7219e1026c79cda7b6417b59f81d5",
+    "recording/P01_session_20261201-003145/session_log.jsonl": "ebb7001789070c4af0d20cc2df71561732a16d84de5f2f278bf08e9b15c4c819",
+    "recording/P01_session_20261201-003145/session_samples.json": "4232080c4027ff2d20f72b5bf2116dc0ac7642a9b993e6635a2855b829d0b870",
+    "recording/P01_session_20261201-003145/session_samples.tsv": "f3e13eec1599527b9ef8f5fcfc31ac3580a856f4cb8f77c72face1efca4ea715",
+    "regression_calibration.json": "97403ea9bd592ed49da5a2b30f835cfb772058f996572f80b1704781469126ed",
+    "settings.json": "c58014ae5d17907b3a91892a97fc7118625da9bffdcbec4948eccae111f562b3"
+  }
+}

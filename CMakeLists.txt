@@ -8,7 +8,7 @@ foreach(_policy CMP0156 CMP0179)
   endif()
 endforeach()
 
-project(OpenIris2 VERSION 0.1.0 LANGUAGES C CXX)
+project(OpenIris2 VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
