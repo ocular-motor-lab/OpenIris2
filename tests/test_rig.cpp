@@ -570,3 +570,26 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
   CHECK(find("source.cameras.rendered.population").is_null());
   CHECK(find("subject.population").is_object());
 }
+
+TEST_CASE("a camera's Aim: the eye chosen is on its optical axis, whatever its roll, and the angles read back as the choice") {
+  // Two cameras on the sides of the face, as a FLIR system has them (yaw about 180 faces the subject), one rolled.
+  const double places[2][4] = {{70, -60, 25, 0}, {70, 60, 25, 30}};  // x, y, z, roll
+  for (const auto& p : places) {
+    for (const AimAt target : {AimAt::LeftEye, AimAt::RightEye, AimAt::Between}) {
+      const Vec3 from{.x = p[0], .y = p[1], .z = p[2]};
+      const AimAngles a = aim_angles(from, aim_place(target));
+      CameraRig rig;
+      rig.x = p[0], rig.y = p[1], rig.z = p[2];
+      rig.yaw = a.yaw, rig.pitch = a.pitch, rig.roll = p[3];
+      CHECK(aim_target_of(from, a.yaw, a.pitch) == target);
+      // In the camera's frame (x right, y down, z forward) the place is straight ahead: on the principal point, in front.
+      const Vec3 in_camera = inverse(rig_from_camera(rig))(aim_place(target));
+      CHECK_THAT(in_camera.x, WithinAbs(0.0, 1e-6));
+      CHECK_THAT(in_camera.y, WithinAbs(0.0, 1e-6));
+      CHECK(in_camera.z > 0);
+    }
+  }
+  // Which is which: the left eye is the subject's, at -y, from either side.
+  CHECK(aim_target_of({.x = 70, .y = -60, .z = 25}, aim_angles({.x = 70, .y = -60, .z = 25}, aim_place(AimAt::LeftEye)).yaw,
+                      aim_angles({.x = 70, .y = -60, .z = 25}, aim_place(AimAt::LeftEye)).pitch) == AimAt::LeftEye);
+}
