@@ -25,6 +25,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# Visual Studio's generator compiles a target's files one at a time unless asked: /MP compiles them
+# in parallel, a compiler per processor, ours and the downloaded dependencies' (docs/building.md,
+# "Windows"). Ninja schedules every file itself.
+if(MSVC AND CMAKE_GENERATOR MATCHES "^Visual Studio")
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+endif()
+
 option(OPENIRIS_BUILD_APP "Build the user interface (needs OpenGL)" ON)
 option(OPENIRIS_BUILD_TESTS "Build the tests" ON)
 option(OPENIRIS_WITH_OPENCV "Enable video file sources through OpenCV, if OpenCV is found" ON)
