@@ -4876,7 +4876,7 @@ void Tracker::sync_loop() {
   constexpr double kDriftSeconds = 1.0;
   std::array<double, kMaxCameras> clock_lag{};
   clock_lag.fill(std::numeric_limits<double>::quiet_NaN());
-  // D556. Live cameras with clocks of their own have them mapped onto the engine's (CameraClockMap), so the set time runs at the
+  // D560. Live cameras with clocks of their own have them mapped onto the engine's (CameraClockMap), so the set time runs at the
   // computer's pace with the cameras' precision; a frame's `time` is the engine's clock until its set takes off the run's zero. A
   // simulation, a file and a webcam keep their own times (they have no physical clock to map, or are on the engine's already), as
   // does a recording played again (its frames carry their recorded times). Cameras on their own triggers are paired by time.
@@ -4948,7 +4948,7 @@ void Tracker::sync_loop() {
     }
   };
   // The oldest frame of a camera's queue goes into no set: counted, and given to the recording on its own, with its time, so the
-  // videos keep every frame (D556). Before the run's first set it has no time yet, and no recording has begun.
+  // videos keep every frame (D560). Before the run's first set it has no time yet, and no recording has begun.
   auto drop_lone = [&](Ring<FrameRef>& q) {
     FrameRef f = std::move(q.front());
     q.pop_front();
@@ -5708,7 +5708,7 @@ TimeZero Tracker::time_zero() const {
       if (side.contains("time_zero") && side["time_zero"].is_string()) z.wall = side["time_zero"].get<std::string>();
     }
   }
-  // With the cameras' clocks mapped onto the engine's (D556), set time 0 is a moment of the engine's clock, exactly.
+  // With the cameras' clocks mapped onto the engine's (D560), set time 0 is a moment of the engine's clock, exactly.
   if (z.wall.empty() && std::isfinite(z.host)) z.wall = wall_clock_text(z.host);
   if (z.wall.empty() && clock_fit_.line().known) z.wall = wall_clock_text(clock_fit_.host_of(0.0));
   if (clocks_mapped_.load(std::memory_order_relaxed)) {

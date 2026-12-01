@@ -579,7 +579,7 @@ no reader libraries ([15.3](#153-data-files)).
 
 Each camera has a clock of its own, and the data's time is one the engine defines from them: the set time
 ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md),
-[D556](../decisions/556-the-set-time-is-on-the-computers-clock.md)):
+[D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)):
 
 - **`hw_timestamp`** is a camera's own clock, in seconds, and what it measures differs by source; each camera's `clock` in the
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
@@ -588,7 +588,7 @@ Each camera has a clock of its own, and the data's time is one the engine define
   kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
-- **Live cameras' clocks are mapped onto the computer's** ([D556](../decisions/556-the-set-time-is-on-the-computers-clock.md)): for a
+- **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a
   live source whose cameras have `hardware` or `varjo` clocks, the engine fits each camera a line from its `hw_timestamp` to the
   engine's clock (`CameraClockMap`): on the camera's clock latches when its source gives them (`FrameSource::clock_latch`: the
   camera's clock read at a known moment of the computer's, free of the transfer delay; Teledyne cameras do, once a second), else on
@@ -598,7 +598,7 @@ Each camera has a clock of its own, and the data's time is one the engine define
 - **A frame's time** (`time` in `_frames.tsv`, `FrameInfo::time`) is its time from set time 0: its mapped time less set time 0's
   moment on the engine's clock (the sidecar's `source.set_time_zero_host`); for a camera whose clock isn't mapped (a simulation, a
   file, a webcam), its own `hw_timestamp` less its value at the source's first set; for a recording played again, the recorded `time`
-  (a recording from before D556 has none, and gets its own time less the recorded zero).
+  (a recording from before D560 has none, and gets its own time less the recorded zero).
 - **The set time (`time`)** is the time of a frame set: the mean of its frames' times, in seconds. The engine defines it where it
   pairs the cameras' frames; a source delivers its frames (and, if it can, says how its cameras are triggered and gives its clock
   latches). With mapped clocks it runs at the computer's pace, and other programs convert by one constant (`clock` in `status`:
@@ -614,7 +614,7 @@ Each camera has a clock of its own, and the data's time is one the engine define
   watches the cameras' times in each set and, when a frame is more than the longest camera period from its partners beyond the
   cameras' clocks' slow drift (each camera's lag behind the first camera's clock, followed over about a second), says so (a `cameras`
   entry in the log, at most once a second, counting the sets); it corrects nothing.
-- **Cameras not triggered together** ([D556](../decisions/556-the-set-time-is-on-the-computers-clock.md)): a source says whether its
+- **Cameras not triggered together** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): a source says whether its
   cameras are triggered together (`FrameSource::cameras_triggered_together`, yes unless it says not; the Spinnaker plugin's `trigger`
   setting). When they aren't, a set is made by time, not by frame number: each frame of the first camera takes from each other camera
   the frame nearest in time within half a period. The faster camera's extra frame, every few minutes at a few ppm, is in no set. The

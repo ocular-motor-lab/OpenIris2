@@ -108,7 +108,7 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     if (mine != rows.end()) {
       for (const auto& r : mine->second) sets.push_back(r.set);
     }
-    // A frame in no set (D556) takes the next set's number, the last ones the set before: the numbers stay increasing.
+    // A frame in no set (D560) takes the next set's number, the last ones the set before: the numbers stay increasing.
     std::uint64_t next = RecordedFrameRow::kNoSet;
     for (std::size_t i = sets.size(); i-- > 0;) {
       if (sets[i] == RecordedFrameRow::kNoSet) sets[i] = next;

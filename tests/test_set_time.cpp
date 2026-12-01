@@ -34,7 +34,7 @@ TEST_CASE("the zero of a camera's time: given, else by its clock, else its first
 
 namespace {
 // Two cameras at 200 Hz on clocks of their own epochs (1000 s and 52 s), the second taking each frame `skew(k)` after the first.
-// Their clocks are `arkit`'s: epochs of their own that the engine doesn't map onto its clock (D556 maps live `hardware` and
+// Their clocks are `arkit`'s: epochs of their own that the engine doesn't map onto its clock (D560 maps live `hardware` and
 // `varjo` clocks), so the set time is D544's, each camera's own time less its zero, exactly.
 class EpochSource : public FrameSource {
  public:
@@ -259,7 +259,7 @@ TEST_CASE("the engine's clock against the set time is in status, and a set's tim
   CHECK(checked > 50);
 }
 
-TEST_CASE("a camera's clock mapped onto the engine's: the camera's precision at the engine's pace, never jumping (D556)") {
+TEST_CASE("a camera's clock mapped onto the engine's: the camera's precision at the engine's pace, never jumping (D560)") {
   // A camera clock 50 ppm fast on an epoch of its own; frames at 500 Hz for two minutes, each reaching the engine 2 ms after it was
   // taken (readout and transfer) and up to 10 ms more in bursts. With latches (the clock read once a second, asked 0.2 ms before
   // the moment and answered 0.3 ms after) the mapping is the moment the frame was taken (to the latch's midpoint, 0.05 ms late);
@@ -301,7 +301,7 @@ TEST_CASE("a camera's clock mapped onto the engine's: the camera's precision at 
 }
 
 namespace {
-// Live cameras on hardware clocks of their own, mapped onto the engine's (D556). Camera c takes frame k at start + offset_c +
+// Live cameras on hardware clocks of their own, mapped onto the engine's (D560). Camera c takes frame k at start + offset_c +
 // k / rate_c on the engine's clock; its clock reads epoch_c + (1 + drift_c) times the time since start, and it gives a clock latch
 // read exactly when asked. Triggered together unless `free` (then each runs at its own rate).
 class LiveClocksSource : public FrameSource {
@@ -365,7 +365,7 @@ class LiveClocksSource : public FrameSource {
 };
 }  // namespace
 
-TEST_CASE("live cameras' clocks are mapped onto the engine's: the set time is the moment on the engine's clock less set time 0 (D556)",
+TEST_CASE("live cameras' clocks are mapped onto the engine's: the set time is the moment on the engine's clock less set time 0 (D560)",
           "[realtime]") {
   Tracker t;
   // Triggered together at 200 Hz; their clocks 200 ppm fast and 100 ppm slow, on epochs of 1000 s and 52 s.
@@ -400,7 +400,7 @@ TEST_CASE("live cameras' clocks are mapped onto the engine's: the set time is th
   for (const auto& e : t.recent_events()) CHECK(e.message.find("not in step") == std::string::npos);
 }
 
-TEST_CASE("cameras on their own clocks are paired by time; the faster one's extra frames are recorded in no set (D556)", "[realtime]") {
+TEST_CASE("cameras on their own clocks are paired by time; the faster one's extra frames are recorded in no set (D560)", "[realtime]") {
   namespace fs = std::filesystem;
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-free-" + std::to_string(std::random_device{}()));
   fs::create_directories(data);

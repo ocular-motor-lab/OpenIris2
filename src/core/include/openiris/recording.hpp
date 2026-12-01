@@ -122,7 +122,7 @@ class OividReader {
     std::int32_t lines = -1;
     double exposure_ms = std::numeric_limits<double>::quiet_NaN();
     double gain_db = std::numeric_limits<double>::quiet_NaN();
-    double time = std::numeric_limits<double>::quiet_NaN();  // the frame's time from set time 0 (D556)
+    double time = std::numeric_limits<double>::quiet_NaN();  // the frame's time from set time 0 (D560)
   };
   void read_rows();  ///< The camera's rows of _frames.tsv beside the file, once; none outside a session folder.
 
@@ -306,7 +306,7 @@ class Recorder {
   /// Queues a FrameSet's frames. Never blocks the caller; a full queue counts a drop. The first
   /// one given is where the recording starts.
   void push(const FrameSet& set);
-  /// Queues one camera's frame that went into no frame set (D556): its video gets it and `_frames.tsv` a row with an empty `set`,
+  /// Queues one camera's frame that went into no frame set (D560): its video gets it and `_frames.tsv` a row with an empty `set`,
   /// so the videos keep every frame. Left out before the recording's first set. Never blocks; a full queue drops it.
   void push_lone(const FrameRef& frame, int camera_count);
   /// Queues a sample (shared, not copied) or an event. A full queue counts a drop, or waits with
@@ -420,7 +420,7 @@ inline constexpr std::array<const char*, 3> kTimingColumns = {"frame_number", "t
 /// `_events.tsv`'s columns, in order.
 inline constexpr std::array<const char*, 7> kEventColumns = {"host_time", "time",    "frame_number", "source",
                                                              "type",      "message", "data"};
-/// `_frames.tsv`'s columns, in order. `time` came later (D556): a reader takes a file without it, as the recordings before.
+/// `_frames.tsv`'s columns, in order. `time` came later (D560): a reader takes a file without it, as the recordings before.
 inline constexpr std::array<const char*, 14> kFrameColumns = {"camera",    "frame_number", "source_position", "hw_timestamp",
                                                               "host_time", "roi_x",        "roi_y",           "width",
                                                               "height",    "lines",        "exposure_ms",     "gain_db",

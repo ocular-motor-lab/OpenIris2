@@ -53,7 +53,7 @@ partner some camera lost is unpaired. With the cameras wired correctly, unpaired
 **Without the trigger.** `--free` (the setting `source.spinnaker.cameras.trigger` off) runs each camera on
 its own clock at the frame rate, the trigger wire unused. Their frames are then taken at different
 moments, up to half a period apart, and OpenIris pairs them by time, on each camera's clock mapped onto
-the computer's ([D556](decisions/556-the-set-time-is-on-the-computers-clock.md)); the cameras' first frames
+the computer's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)); the cameras' first frames
 and the faster camera's extra frame every few minutes (their crystals differ by a few ppm) go into no
 frame set, and are recorded all the same. For binocular work at high speed keep the trigger: the eyes are
 then seen at the same moment.

@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
       "usage: openiris2-spinnaker [--cameras N] [--leader N] [--free] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]\n"
       "  --cameras  how many cameras (1 to " + most + "; default: every camera connected, at most " + most + ")\n"
       "  --leader   the camera that triggers the others (default: the setting, camera 0 at first)\n"
-      "  --free     each camera on its own clock, not triggered (their frames paired by time; D556)\n";
+      "  --free     each camera on its own clock, not triggered (their frames paired by time; D560)\n";
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--cameras" && i + 1 < argc) cameras = std::atoi(argv[++i]);

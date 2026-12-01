@@ -1406,7 +1406,7 @@ void Recorder::refresh_time_zero() {
   }
   // The time of day at set time 0, once: written at the first set, when the engine's clock against the set time is closest to it.
   if (sidecar_["time_zero"].is_null() && !z.wall.empty()) sidecar_["time_zero"] = z.wall;
-  // Each camera's clock mapped onto the engine's (D556), as the mapping is now: a frame's `time` in `_frames.tsv` is its
+  // Each camera's clock mapped onto the engine's (D560), as the mapping is now: a frame's `time` in `_frames.tsv` is its
   // hw_timestamp through it, less `set_time_zero_host`. Null where a camera's clock isn't mapped.
   for (std::size_t i = 0; i < cameras.size() && i < z.map.size(); ++i) {
     const auto& m = z.map[i];
@@ -1528,7 +1528,7 @@ class RecordingSource : public FrameSource {
         for (std::size_t i = 0; i < mine->second.size(); ++i) {
           const std::uint64_t set = mine->second[i].set;
           if (c == 0) sets_.push_back(set);
-          else if (set != RecordedFrameRow::kNoSet) cams_[c]->by_set[set] = i;  // a frame in no set (D556) is never another's partner
+          else if (set != RecordedFrameRow::kNoSet) cams_[c]->by_set[set] = i;  // a frame in no set (D560) is never another's partner
         }
       }
       // Camera 0's frames in no set still have their places (its video's frames): they play with the next set's frames, the

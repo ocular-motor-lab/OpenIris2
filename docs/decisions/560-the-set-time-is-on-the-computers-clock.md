@@ -1,4 +1,4 @@
-# D556. The set time is on the computer's clock, with the cameras' precision
+# D560. The set time is on the computer's clock, with the cameras' precision
 
 - **Date:** 2026-11-30
 - **Who:** the PI ("can we get the precision of the hardware time but the accuracy of the computer time?"; "I do not like the idea of having different number of frames for different cameras"; "in the video, record everything")

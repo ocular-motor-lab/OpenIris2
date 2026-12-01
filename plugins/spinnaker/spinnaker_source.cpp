@@ -147,7 +147,7 @@ class SpinnakerSource : public FrameSource {
     return n;
   }
 
-  /// Together when the leader triggers the others (the trigger setting, D556); one camera is always in step with itself.
+  /// Together when the leader triggers the others (the trigger setting, D560); one camera is always in step with itself.
   [[nodiscard]] bool cameras_triggered_together() const override { return want_ <= 1 || trigger_; }
 
   /// The newest latch of camera `camera`'s clock (refresh_clock_latch).
@@ -186,7 +186,7 @@ class SpinnakerSource : public FrameSource {
     settings.declare_bool(settings_prefix() + "trigger", true,
                           "With several cameras: the leader triggers the others through their trigger wire, so they take each frame "
                           "together (on), or each runs on its own clock at the frame rate (off: OpenIris pairs their frames by "
-                          "time, and the faster camera's extra frame every few minutes goes into no frame set; D556).",
+                          "time, and the faster camera's extra frame every few minutes goes into no frame set; D560).",
                           Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       settings.declare_text(settings_prefix() + "camera" + std::to_string(c) + ".serial", "",
@@ -672,7 +672,7 @@ class SpinnakerSource : public FrameSource {
   }
 
   // Several cameras on their own clocks (the trigger setting off): none follows a trigger, each takes frames at the frame rate.
-  // Their frames aren't taken together: the engine pairs them by time (D556).
+  // Their frames aren't taken together: the engine pairs them by time (D560).
   void run_free() {
     for (int c = 0; c < count_; ++c) {
       Spinnaker::CameraPtr cam = cams_[static_cast<std::size_t>(c)];
@@ -686,7 +686,7 @@ class SpinnakerSource : public FrameSource {
                           }()) + " each run on their own clock, not triggered together: their frames are paired by time");
   }
 
-  // The camera's clock latched at a known moment of the engine's (D556), on the camera's own thread, once a second: the
+  // The camera's clock latched at a known moment of the engine's (D560), on the camera's own thread, once a second: the
   // engine maps the camera's clock onto its own by these, free of the frames' transfer delay. Two short questions to the
   // camera over USB (latch, then read), between frames; the moment is the one around the latch.
   void refresh_clock_latch(int c) {

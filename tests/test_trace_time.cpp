@@ -42,7 +42,7 @@ namespace {
 // Two live cameras at 200 Hz whose frames reach the program in pairs, as a computer under load delivers them: the two of a pair 2 ms
 // apart, then 8 ms to the next pair (frames taken every 5 ms: the odd one of a pair is 3 ms late, the even one on time). Pairs, not
 // longer bursts: the live path drops the frames that come while it works on the one before, and the test wants every row.
-// Its clock counts from 0, a simulation's: the engine uses it as given (D556 maps only live `hardware` and `varjo` clocks onto
+// Its clock counts from 0, a simulation's: the engine uses it as given (D560 maps only live `hardware` and `varjo` clocks onto
 // its own), so each row's time is exactly its frame's.
 class BurstySource : public FrameSource {
  public:

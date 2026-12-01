@@ -64,7 +64,7 @@ class ClockFit {
     fixed_ = false;
   }
 
-  /// The set time is on the engine's clock already, from `offset` (D556: the cameras' clocks mapped onto it): the line is that
+  /// The set time is on the engine's clock already, from `offset` (D560: the cameras' clocks mapped onto it): the line is that
   /// offset at the engine's own rate, exactly, and arrivals no longer move it. Until reset().
   void fix(double offset) {
     std::lock_guard lock(m_);
@@ -130,7 +130,7 @@ class ClockFit {
   bool fixed_ = false;
 };
 
-/// One camera's clock mapped onto the engine's (D556, SPEC 9.5): a frame's time on the engine's clock from its own `hw_timestamp`,
+/// One camera's clock mapped onto the engine's (D560, SPEC 9.5): a frame's time on the engine's clock from its own `hw_timestamp`,
 /// so it has the camera clock's precision (microseconds) at the engine's pace (the camera's crystal runs some parts per million
 /// off it). The line is fitted on clock latches when the camera gives them (its clock read at a known moment of the engine's: no
 /// transfer delay), else on the frames' earliest arrivals (ClockFit's lower envelope, which stays late by the shortest transfer).
