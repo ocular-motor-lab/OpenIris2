@@ -72,8 +72,9 @@ class Engine:
     """`openiris2-serve` on a free port, in a home folder of its own. `.shm` says whether it got the
     shared-memory channel (not while another OpenIris 2 on this computer holds the name)."""
 
-    def __init__(self, serve):
+    def __init__(self, serve, args=()):
         self.serve = pathlib.Path(serve)
+        self.args = [str(a) for a in args]  # more of openiris2-serve's arguments: --shm NAME, --profile NAME
         if not self.serve.exists():
             raise SystemExit(f"no engine at {self.serve}: build it, or say where it is with --serve")
 
@@ -84,7 +85,7 @@ class Engine:
                         PYTHONPATH=str(CLIENT_DIR))
         self.port = free_port()
         self.err = open(self.home / "engine.err", "w")
-        self.proc = subprocess.Popen([str(self.serve), "--port", str(self.port)], env=self.env,
+        self.proc = subprocess.Popen([str(self.serve), "--port", str(self.port), *self.args], env=self.env,
                                      stdout=subprocess.PIPE, stderr=self.err, text=True)
         watchdog = threading.Timer(60, self.proc.kill)
         watchdog.start()
@@ -93,6 +94,7 @@ class Engine:
         if not line.startswith("OpenIris 2:"):
             self.__exit__()
             raise SystemExit(f"the engine did not start: {line.strip()!r}")
+        self.line = line  # what it says it listens on
         self.shm = "Shared memory openiris2_samples" in line and "unavailable" not in line
         self.recordings = self.home / "OpenIris2"  # recording.folder's default, in this home
         return self

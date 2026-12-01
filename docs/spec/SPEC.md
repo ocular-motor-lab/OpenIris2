@@ -224,7 +224,8 @@ time in the [roadmap](../roadmap.md), towards 1.0: the lab running real experime
   protocol, which the app checks), raised only when an older reader couldn't read the new one.
   Readers check them and refuse versions they don't know, naming both numbers; later builds still
   open the older ones ([15.3](#153-data-files), [docs/interfaces.md](../interfaces.md)). A file of each format from each release is
-  kept in `tests/fixtures/<tag>` and every build opens it in its tests ([D567](../decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)).
+  kept in `tests/fixtures/<tag>` and every build opens it in its tests ([D567](../decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)); what each release's engine sent over the scripts' API, UDP and shared memory is kept in `tests/fixtures/channels/<tag>` and replayed against every build, so a reply only grows
+  ([D570](../decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)).
 - **Releases** get a git tag (`v0.2.0`) and a short note of what changed ([docs/releases](../releases/0.2.md)). Milestones aren't
   releases: a release can come in the middle of one.
 

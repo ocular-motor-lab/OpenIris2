@@ -1,0 +1,85 @@
+{
+ "channel": "udp",
+ "steps": [
+  {
+   "call": "profile.load",
+   "params": {
+    "name": "Basic synthetic eyes, 1000 Hz"
+   },
+   "result": {
+    "problems": []
+   }
+  },
+  {
+   "call": "settings.set",
+   "params": {
+    "path": "source.cameras.synthetic.frame_rate",
+    "value": 100
+   },
+   "result": {}
+  },
+  {
+   "call": "remote.udp",
+   "params": {
+    "host": "127.0.0.1",
+    "port": "${udp_port}"
+   },
+   "result": {
+    "enabled": "boolean",
+    "host": "string",
+    "outputs": [
+     "string"
+    ],
+    "port": "number"
+   }
+  },
+  {
+   "call": "tracking.start",
+   "params": {},
+   "result": {}
+  },
+  {
+   "datagram": {
+    "frame_number": "number",
+    "time": "number",
+    "latency": "number",
+    "left_pupil_center_status": "string",
+    "left_pupil_center_quality": "number",
+    "left_pupil_center_x": "number",
+    "left_pupil_center_y": "number",
+    "right_pupil_center_status": "string",
+    "right_pupil_center_quality": "number",
+    "right_pupil_center_x": "number",
+    "right_pupil_center_y": "number",
+    "left_pupil_size_status": "string",
+    "left_pupil_size_area": "number",
+    "right_pupil_size_status": "string",
+    "right_pupil_size_area": "number",
+    "left_eye_angles_status": "string",
+    "left_eye_angles_h": "any",
+    "left_eye_angles_v": "any",
+    "left_eye_angles_t": "any",
+    "left_eye_angles_listing_torsion": "any",
+    "right_eye_angles_status": "string",
+    "right_eye_angles_h": "any",
+    "right_eye_angles_v": "any",
+    "right_eye_angles_t": "any",
+    "right_eye_angles_listing_torsion": "any"
+   }
+  },
+  {
+   "call": "remote.udp",
+   "params": {
+    "enabled": false
+   },
+   "result": {
+    "enabled": "boolean"
+   }
+  },
+  {
+   "call": "tracking.stop",
+   "params": {},
+   "result": {}
+  }
+ ]
+}

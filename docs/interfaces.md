@@ -101,7 +101,11 @@ three ways:
 **To promote** an item: mark it, run the update, and commit the mark together with the lines it added.
 
 **Replies.** A stable command's reply keeps the fields [remote.md](remote.md#json-rpc-over-tcp) gives it
-and only grows (rule 1); `promised.txt` records the command, not its reply's fields. One reply is
+and only grows (rule 1); `promised.txt` records the command, not its reply's fields. The replies' fields are checked by the live channels'
+fixtures: every field and JSON type that the engine of a release sent, for the 28 commands, `remote.hello`, `remote.subscribe`, `remote.udp`,
+`remote.commands` and the four notifications, with what each leaves out listed in
+[the fixtures' README](../tests/fixtures/README.md#the-live-channels) (most of `status`, `settings.describe`'s entries but seven fields,
+what the ledger marks changing); a new field passes, a lost or retyped one fails. One reply is
 promised in part: `settings.describe` promises, for each setting in its `settings` list, `path`, `type`,
 `units`, `choices` (a choice setting's), `default`, `range` (when it has one) and `live`. The rest of an
 entry (`label`, `help`, `preview`, `typed`, `named`, `group`, `part`, `mark`, `value`, `profile`) and the
@@ -126,21 +130,22 @@ reader on every run ([#63](https://github.com/ocular-motor-lab/OpenIris2/issues/
 format that gets a new version (rule 2) gets a new folder for the release that brings it, and the old one must still open.
 Today each reader of a versioned file refuses every version but its own (nothing is converted before the freeze,
 [D63](decisions/063-no-backward-compatibility.md)); from the tag, a build that raises a version without keeping the reader of the old
-one fails the fixtures' test. `none` is none planned (the surface is changing or is not a file); the live channels' transcripts are later
-([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138)).
+one fails the fixtures' test. `none` is none planned (the surface is changing). The live channels are not files: their fixture is what a
+release's engine *sent*, in [`tests/fixtures/channels`](../tests/fixtures/README.md#the-live-channels), replayed against every build
+([D570](decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)); Lab Streaming Layer's is later ([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138)).
 
 ### The scripts' API (stable)
 
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
-| JSON-RPC 2.0 over TCP: the framing, `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes | `api` 1 (`remote.hello`) | [SPEC 14.2](spec/SPEC.md#142-protocols), [ENGINE-SPEC 5.3](spec/ENGINE-SPEC.md#53-hello-and-what-the-engine-is) | [Script the engine](manual/user/script-the-engine.md), [remote.md](remote.md#json-rpc-over-tcp) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
-| The commands marked stable | by name: [`promised.txt`](interfaces/promised.txt) | [SPEC 14.1](spec/SPEC.md#141-one-command-registry) | [the commands](manual/reference/commands.md), [Script the engine](manual/user/script-the-engine.md) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
-| Notifications `event`, `sample`, `settings`, `status` | `api` 1 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [Script the engine](manual/user/script-the-engine.md#the-data-live), [remote.md](remote.md#notifications) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
+| JSON-RPC 2.0 over TCP: the framing, `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes | `api` 1 (`remote.hello`) | [SPEC 14.2](spec/SPEC.md#142-protocols), [ENGINE-SPEC 5.3](spec/ENGINE-SPEC.md#53-hello-and-what-the-engine-is) | [Script the engine](manual/user/script-the-engine.md), [remote.md](remote.md#json-rpc-over-tcp) | stable | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
+| The commands marked stable | by name: [`promised.txt`](interfaces/promised.txt) | [SPEC 14.1](spec/SPEC.md#141-one-command-registry) | [the commands](manual/reference/commands.md), [Script the engine](manual/user/script-the-engine.md) | stable | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
+| Notifications `event`, `sample`, `settings`, `status` | `api` 1 | [SPEC 14.2](spec/SPEC.md#142-protocols) | [Script the engine](manual/user/script-the-engine.md#the-data-live), [remote.md](remote.md#notifications) | stable | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
 | A calibration whose targets a program draws: `calibration.start`'s `shown_by`, `calibration.status`'s `shown_by`, the `calibration` events' `data.event` (`target`, `end`) and their fields | none | [PLUGINS-SPEC 8.3](spec/PLUGINS-SPEC.md#83-targets-and-who-shows-them) | [Script the engine](manual/user/script-the-engine.md#a-calibration-your-program-draws), [remote.md](remote.md#a-calibration-whose-targets-your-program-draws) | changing (to be promised with 0.6, [#4](https://github.com/ocular-motor-lab/OpenIris2/issues/4)) | none |
 | The grid repeated and the error estimate: `calibration.<component>.repeats` (a setting beside the grid's five), `calibration.status`'s `pass` and `passes` and its `result.estimate`, the `target` events' `pass` and `passes`, the `end` event's `estimate`, `calibration.list`'s `repeats` and `repeats_setting`, a model's `quality.estimate` and a run's `target_pass` in the calibration record | none | [PLUGINS-SPEC 8.8.6](spec/PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on) | [remote.md](remote.md#the-error-estimate), [Calibrate](manual/user/calibrate.md#how-good-is-it) | changing (new in 0.6, [#5](https://github.com/ocular-motor-lab/OpenIris2/issues/5)) | none |
 | Step timing: the command `pipeline.timing` and the sidecar's `summary.step_timing` (the means per step, the parts of a frame set, the steps off the live path) | none | [SPEC 17.3](spec/SPEC.md#173-how-long-each-step-takes) | [remote.md](remote.md), [file-formats.md](file-formats.md) | changing (a new command and key start as changing, #137) | none |
-| UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
-| Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
+| UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
+| Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | stable | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
 | Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#lab-streaming-layer), [remote.md](remote.md#lab-streaming-layer) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
 
 ### The app-to-engine protocol (only `protocol` is promised)

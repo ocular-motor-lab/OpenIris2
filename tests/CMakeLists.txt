@@ -152,6 +152,20 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties("manual: ${_title}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 600 LABELS ${_label})
   endforeach()
 
+  # The live channels' fixtures (tests/fixtures/channels, #138): what each release's engine sent over JSON-RPC, UDP and shared memory,
+  # replayed against an engine of this build (scripts/channel_fixtures.py). Each engine has its own home folder, ports and
+  # shared-memory name, so these run beside the other tests. The calibration transcript runs a calibration (about 12 s): full.
+  add_test(NAME "channels: a stable reply, notification, datagram and the shared memory keep what each release sent"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/channel_fixtures.py check
+                   --serve $<TARGET_FILE:openiris2-serve>)
+  set_tests_properties("channels: a stable reply, notification, datagram and the shared memory keep what each release sent"
+                       PROPERTIES TIMEOUT 300 LABELS quick)
+  add_test(NAME "channels: the replies of a calibration run keep what each release sent"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/channel_fixtures.py check --full
+                   --serve $<TARGET_FILE:openiris2-serve>)
+  set_tests_properties("channels: the replies of a calibration run keep what each release sent"
+                       PROPERTIES TIMEOUT 600 LABELS full)
+
   # The MATLAB client's tests (clients/matlab/test_*.m), against an engine of their own. Where MATLAB is not installed
   # the script says so and exits 77, which ctest reports as skipped: a test MATLAB did not run is never one it passed.
   # Real Psychtoolbox is not needed, and not tried (stand-ins in clients/matlab/test/fake_psychtoolbox).
