@@ -78,6 +78,21 @@ StageInfo stage(std::string family, std::string method, std::function<void(Decla
   return {std::move(family), std::move(method), "For the names' tests.", [declare] { return std::make_unique<Declares>(declare); }, {}};
 }
 
+/// A calibration that declares what `declare_` says: for the refusals. No procedure, no fit.
+class DeclaresCalibration : public Calibration {
+ public:
+  explicit DeclaresCalibration(std::function<void(Declarations&)> what) : declare_(std::move(what)) {}
+  void declare(Declarations& d) override {
+    d.describe("For the names' tests", "For tests", "For a test.", "Declares what the test says.");
+    if (declare_) declare_(d);
+  }
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
+  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const Models&, const SettingsSnapshot&) override { return {}; }
+
+ private:
+  std::function<void(Declarations&)> declare_;
+};
+
 /// A source that declares what `declare_` says: for the refusals. Two cameras that give nothing.
 class DeclaringSource : public FrameSource {
  public:
@@ -688,6 +703,12 @@ TEST_CASE("names 9: a component marked stable that requires an output that is no
                   NameRefused);
   CHECK(r.create("oi.test.marked_last") == nullptr);
   CHECK(r.create("oi.test.needs_past") == nullptr);
+  // A calibration is refused the same way: every kind's registry comes to the same check.
+  auto& calibrations = CalibrationRegistry::instance();
+  CHECK_THROWS_WITH(calibrations.add({"test", "calibration_needs_changing", "For the names' tests.",
+                                      [requires_the_ellipse] { return std::make_unique<DeclaresCalibration>(requires_the_ellipse); }}),
+                    ContainsSubstring("the calibration oi.test.calibration_needs_changing") && ContainsSubstring("requires oi/pupil/ellipse"));
+  CHECK(calibrations.create("oi.test.calibration_needs_changing") == nullptr);
   // A changing component requires what it likes.
   r.add(stage("test", "changing_needs", [](Declarations& d) { (void)d.require<out::PupilEllipse>("For a test."); }));
   CHECK(r.create("oi.test.changing_needs") != nullptr);

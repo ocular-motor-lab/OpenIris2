@@ -4932,7 +4932,7 @@ ones (moved by hand); the lookahead (24.4).
 built in steps ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)). **Built:** the
 families and their registry (25.1), every output's and every component's ID (25.2), the settings'
 addresses (25.4), the calibrations' names (25.5), sources as components (25.6), the check, its
-nine points (25.7), and what a stable component promises, with the three components and two
+nine points (25.7), and what a stable component promises, with the components and the two
 outputs promoted for 0.2 (25.8). A calibration is one component, as it was (25.5). **Not built:**
 the event types' definitions (25.8). Each part below says which it is.
 
@@ -5213,8 +5213,14 @@ and a setting is promised by its own address. In the promised facts a stable com
 of those facts reads `requires` the other way from every other fact: the engine may come to have
 fewer than are recorded, never more.
 
-**Stable for 0.2** are `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`, and with them
-two outputs
+**Stable for 0.2** are three stages, `oi.pupil.centroid`, `oi.glints.blob` and `oi.torsion.iris`,
+and the eye model's calibration, `oi.gaze.eye_model`. A calibration promises as a stage does: what
+the component requires (`oi/pupil/center`) and what its every-frame part gives that is stable; its
+models are drafts and have no fact, and what one of its procedures needs is not read (the eye
+model's *From eye movements* needs `oi/pupil/ellipse`, which the component only can use). The mark
+is the core's alone: the same class with a plugin's signal is the plugin's component
+(`dpi.gaze.eye_model`), which stays changing, as every plugin's calibration does. With them, two
+outputs
 ([D548](../decisions/548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md),
 points 4 and 5):
 

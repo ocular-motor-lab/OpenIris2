@@ -202,6 +202,10 @@ class EyeModelCalibration : public Calibration {
     aspect_ = grid.aspect;
     settle_ = grid.settle;
     collect_ = grid.collect;
+    // Promised (D546), the core's own alone: its ID, the stable outputs it gives, and that it will never require more than
+    // it does here. With a plugin's signal it is the plugin's component (dpi.gaze.eye_model), which requires what the signal
+    // reads and is the plugin's to promise.
+    if (!signal_) d.mark(Mark::Stable);
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>(

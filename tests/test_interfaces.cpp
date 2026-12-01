@@ -321,7 +321,7 @@ TEST_CASE("interfaces: what a component requires is read the other way: fewer th
         std::vector<std::string>{"component  oi.torsion.iris  family  torsion", "component  oi.torsion.iris  kind  eye_stage"});
 }
 
-TEST_CASE("interfaces: a stable component requires only stable outputs, and the three of 0.2 promise what D546 lists") {
+TEST_CASE("interfaces: a stable component requires only stable outputs, and those of 0.2 promise what D546 lists") {
   Engine engine;
   const Json components = describe_components();
   std::map<std::string, std::string> status;
@@ -335,12 +335,19 @@ TEST_CASE("interfaces: a stable component requires only stable outputs, and the 
       if (in.at("required").get<bool>()) CHECK(status[in.at("id").get<std::string>()] == "stable");
     }
   }
-  // The core's: pupil, glints and torsion (D546, point 4). A plugin's own promise is its own.
+  // The core's: pupil, glints and torsion (D546, point 4), and the eye model's calibration (the PI, 2026-11-30).
   std::set<std::string> core;
   for (const auto& [id, c] : stable) {
     if (c->value("plugin", "") == "core") core.insert(id);
   }
-  CHECK(core == std::set<std::string>{"oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"});
+  CHECK(core == std::set<std::string>{"oi.gaze.eye_model", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"});
+  // No plugin's is: a plugin's own promise is its own. The eye model's calibration with a plugin's signal (dpi.gaze.eye_model)
+  // is the core's class, and the regression's base class is SaccadeJS's too (webcam.gaze.embedding): the marks do not reach
+  // them.
+  for (const auto& c : components) {
+    INFO(c.at("id").get<std::string>());
+    if (c.value("plugin", "") != "core") CHECK(c.value("mark", "") == "changing");
+  }
   const auto items = describe_interfaces(engine);
   auto facts_after = [&](const std::string& id) {
     std::vector<std::string> out;
@@ -356,6 +363,12 @@ TEST_CASE("interfaces: a stable component requires only stable outputs, and the 
   CHECK(facts_after("oi.glints.blob") == Facts{"family  glints", "kind  eye_stage", "provides  oi/glints", "requires  oi/image/eye"});
   CHECK(facts_after("oi.torsion.iris") ==
         Facts{"family  torsion", "kind  eye_stage", "provides  oi/torsion/angle", "requires  oi/image/eye", "requires  oi/pupil/center"});
+  // A calibration promises the same way: what its every-frame part gives that is stable (its models are drafts), and what
+  // the component requires. What one of its procedures needs is not read here.
+  CHECK(facts_after("oi.gaze.eye_model") ==
+        Facts{"family  gaze", "kind  calibration", "provides  oi/eye/angles", "provides  oi/eye/orientation",
+              "provides  oi/gaze/conjugate_angles", "provides  oi/gaze/conjugate_screen_point", "provides  oi/gaze/screen_point",
+              "provides  oi/gaze/vergence", "requires  oi/pupil/center"});
   // Torsion's promise is its angle alone (D548): the rings and wedges this method draws are an output of their own, changing.
   CHECK(status["oi/torsion/angle"] == "stable");
   CHECK(status["oi/torsion/rings"] == "draft");
@@ -471,14 +484,14 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   // the core's standards, D538: the five of the calibrations' grid for the two core calibrations, and the sources' frame rate and each
   // camera's device, window, size, exposure and gain: 13 of the synthetic eyes, 49 of the rendered, 1 of the demo videos, 4 of the webcam), 10 outputs (the pupil's center and size, the
   // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points, and with the components
-  // of D546 the eye's image and torsion's angle), 3 components (the pupil's centroid, the glints' blob, torsion from the iris: none of their
-  // own settings with them), and the 6
+  // of D546 the eye's image and torsion's angle), 4 components (the pupil's centroid, the glints' blob, torsion from the iris, the eye
+  // model's calibration: none of their own settings with them), and the 6
   // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable && i.source == "core" ? 1 : 0;
   CHECK(stable["command"] == 28);
   CHECK(stable["setting"] == 89);
-  CHECK(stable["component"] == 3);
+  CHECK(stable["component"] == 4);
   CHECK(stable["output"] == 12);
   CHECK(stable["format"] == 6);
   // The inventory names the stable ones and counts all five surfaces.

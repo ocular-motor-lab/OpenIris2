@@ -65,14 +65,16 @@ is there is not promised, and neither are its own settings: a setting is promise
 It may require only stable outputs, so that the IDs a profile's connections name cannot change
 under it. Its ID has the form of
 [D545](decisions/545-every-id-has-three-parts-who-family-what.md), `<who>.<family>.<method>`, and an
-output's `<library>/<family>/<what>` ([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)). Three are
-stable:
+output's `<library>/<family>/<what>` ([PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)). A
+calibration promises the same way, by what the component requires and what its every-frame part
+gives; what one of its procedures needs is not in the promise. Four are stable:
 
 | Component | Stable outputs it gives | Requires |
 |---|---|---|
 | `oi.pupil.centroid` | `oi/pupil/center`, `oi/pupil/size` | `oi/image/eye` |
 | `oi.glints.blob` | `oi/glints` | `oi/image/eye` |
 | `oi.torsion.iris` | `oi/torsion/angle` | `oi/image/eye`, `oi/pupil/center` |
+| `oi.gaze.eye_model` | `oi/eye/angles`, `oi/eye/orientation`, `oi/gaze/screen_point`, `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` | `oi/pupil/center` |
 
 Only the core's items are promised here; a plugin's start as changing (a plugin's own promise is its
 own). `promised.txt` holds the facts of the stable items, and the test compares it with the engine in
@@ -172,5 +174,5 @@ text, in `promised.txt` as `format  recording.<file>`); the rest of each file st
 | Surface | Version | Spec | User doc | Mark | Fixture |
 |---|---|---|---|---|---|
 | Output definitions: `docs/outputs/**.json` and a plugin's `outputs/` | none per file; each has a `status` | [PLUGINS-SPEC 11.1](spec/PLUGINS-SPEC.md#111-output-definitions) | [outputs/README.md](outputs/README.md) | changing, a file at a time: each file's `status` says stable ([outputs/README.md](outputs/README.md) tags them) | #63 |
-| Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing, a component at a time (one list of steps, #7; 18.12): `components.describe` gives each one's `mark`, and three are stable (above, *A stable component*) | none |
+| Components: ID, what it reads, produces and signals, its settings | none | [PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md) | [plugins.md](plugins.md) | changing, a component at a time (one list of steps, #7; 18.12): `components.describe` gives each one's `mark`, and four are stable (above, *A stable component*) | none |
 | Meaning: units, axes, signs, the clock, the status names, the event types (the sidecar's `conventions`) | none | [SPEC 9](spec/SPEC.md#9-coordinate-conventions) | [file-formats.md](file-formats.md) | changing (#85, #57) | none |

@@ -210,6 +210,16 @@ command  version  state  recording
 command  version  state  starting
 command  version  state  stopping
 command  version  state  tracking
+component  oi.gaze.eye_model
+component  oi.gaze.eye_model  family  gaze
+component  oi.gaze.eye_model  kind  calibration
+component  oi.gaze.eye_model  provides  oi/eye/angles
+component  oi.gaze.eye_model  provides  oi/eye/orientation
+component  oi.gaze.eye_model  provides  oi/gaze/conjugate_angles
+component  oi.gaze.eye_model  provides  oi/gaze/conjugate_screen_point
+component  oi.gaze.eye_model  provides  oi/gaze/screen_point
+component  oi.gaze.eye_model  provides  oi/gaze/vergence
+component  oi.gaze.eye_model  requires  oi/pupil/center
 component  oi.glints.blob
 component  oi.glints.blob  family  glints
 component  oi.glints.blob  kind  eye_stage
