@@ -45,7 +45,15 @@ exclude_docs: |
 
 nav:
   - Home: index.md
-  - User manual:
+  - Recording guide:
+      - Record a session: manual/user/record-a-session.md
+      - Calibrate: manual/user/calibrate.md
+      - When something goes wrong: manual/user/when-something-is-wrong.md
+  - Profile guide:
+      - Set up a profile: manual/user/profiles.md
+      - The rig and the eye model: manual/user/rig-and-eye-model.md
+      - The data pipeline: manual/user/data-pipeline.md
+  - Scripts and data:
       - Read the data: manual/user/recording-folder.md
       - Script the engine: manual/user/script-the-engine.md
       - The clients: manual/user/clients.md
@@ -90,6 +98,7 @@ plugins:
 
 extra_css:
   - stylesheets/openiris.css
+  - stylesheets/site.css
 
 markdown_extensions:
   - attr_list

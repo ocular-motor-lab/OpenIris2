@@ -16129,6 +16129,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
 //   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
+//   --frames DIR  with --smoke: save a picture of the window (frame_00000.ppm, …) into the existing folder DIR every
+//                 1/N s of the clock, N from --frame-rate (12), not before S seconds after tracking started, S from --frames-from (0)
 //   --cameras-grid N with --smoke --view 3: the Cameras card's With the printed dot grid open, at step N
 //                 (0 what's needed, 1 the views of the page)
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
@@ -16139,6 +16141,9 @@ int main(int argc, char** argv) {
   bool videos = false;
   bool stay_idle = false;
   std::string screenshot;
+  std::string frames_dir;      // --frames DIR: with --smoke, a screenshot every 1/frames_rate s into DIR
+  double frames_rate = 12;     // --frame-rate N
+  double frames_from = 0;      // --frames-from SECONDS: not before this long after tracking started
   std::string profile;
   std::string connect;  // --connect HOST:PORT: an engine elsewhere
   int view = -1;
@@ -16217,6 +16222,9 @@ int main(int argc, char** argv) {
     else if (a == "--eye-scroll") eye_scroll = true;
     else if (a == "--debug-open") debug_open = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+    else if (a == "--frames" && i + 1 < argc) frames_dir = argv[++i];
+    else if (a == "--frame-rate" && i + 1 < argc) frames_rate = std::atof(argv[++i]);
+    else if (a == "--frames-from" && i + 1 < argc) frames_from = std::atof(argv[++i]);
     else if (a == "--describe") {
       // The components as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
       // `openiris2 --describe [component]` prints components.describe's JSON and quits, without a window.
@@ -16332,6 +16340,9 @@ int main(int argc, char** argv) {
     if (about_window) app.show_about();
     const double t_start = oi::now();
     bool started = false;
+    int frames_saved = 0;
+    double frames_next = 0;
+    double t_tracking = -1;  // when tracking was started (smoke runs), for --frames-from
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
@@ -16343,6 +16354,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
+          t_tracking = oi::now();
           for (const auto& [name, params] : thens) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());
@@ -16396,6 +16408,15 @@ int main(int argc, char** argv) {
         glfwMakeContextCurrent(main_context);
       }
       if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+      // --frames: the app's own screens in motion, a picture every 1/frames_rate s of the clock (a movie
+      // is made from them with ffmpeg; docs/manual/media has the recipe).
+      if (smoke > 0 && !frames_dir.empty() && frames_rate > 0 && t_tracking >= 0 && oi::now() - t_tracking >= frames_from &&
+          oi::now() >= frames_next) {
+        char name[32];
+        std::snprintf(name, sizeof name, "/frame_%05d.ppm", frames_saved++);
+        save_screenshot(frames_dir + name, w, h);
+        frames_next = std::max(frames_next + 1.0 / frames_rate, oi::now());
+      }
       glfwSwapBuffers(window);
       // At most 120 frames a second, and 30 while recording. Vsync paces the window where it works;
       // where it doesn't, the window would draw as fast as it can. And where the drawing is done
