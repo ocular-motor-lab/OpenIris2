@@ -23,7 +23,8 @@ source.** The tags:
 ## 1. The entry
 
 **In the program** (2026-11-24): this is the `human` population (`src/core/eye_model/eye_population.cpp`), the default of the setting
-`subject.population`; `le-grand` is the schematic eye with one center of rotation that the rendered and synthetic eyes are drawn from. A source
+`subject.population`; `le-grand` is the schematic eye with one center of rotation that the rendered and synthetic eyes are drawn from; `berkeley-emmetropic`
+and `berkeley-myopic` are the human's with the optics of the Berkeley eye models (section 8). A source
 that draws eyes says which, and the setting follows it. Plugins add more (`EyePopulations::instance().add`).
 
 Fractions are in units of the **scale**, measured **from the eye's rest center `B`**, the center the vertical turns are about
@@ -220,7 +221,58 @@ The model turns the eye about two axes at different depths ([8.5.3](spec/PLUGINS
 - **The pupil's range** (2 and 8 mm) is the textbook figure; a source for it, and for its spread, is to be read.
 - **Other species** are a separate page each (`docs/eye-populations/`).
 
+## 8. The Berkeley populations
+
+`populations/berkeley-eye-models.json` holds two more human entries, **`berkeley-emmetropic`** and **`berkeley-myopic`**: the optics of the Berkeley
+wide-field eye models (Hastings, Tiruveedhula, Roorda, *J Vis* 2024) with the `human` entry's numbers for what those models do not hold. They are
+options of `subject.population`; the `human` stays the default.
+
+**The models.** Optical eye models (Zemax) *fitted* to wide-field wavefront aberrations that five laboratories measured earlier: 28 emmetropic right
+eyes (−0.5 to +0.5 D) and 20 myopic (−1.5 to −4.5 D), and three representative eyes made from them: the *ideal* and the *typical* emmetropic eye (the
+mean of the 28: their radii and thicknesses are the cohort's mean) and the typical −2.75 D myopic eye (the mean of the 20). Each has a biconic cornea
+(front and back), an aqueous, a lens with aspheric surfaces and a graded index (Navarro), a vitreous, a retina, and the tilts and decenters of the cornea
+and the lens. During the fit every anatomical parameter was held to the range the literature gives for it. The authors' table of all the models
+(the paper's supplement, with the Zemax files) allows its use for research and asks that publications cite the paper; it is not in this repository.
+`python3 scripts/berkeley_populations.py TABLE.xlsx --write` makes the file from it.
+
+**What an entry takes.** Lengths in mm, **P** = a number of the table, **calc** = worked out for the entry (paraxial optics; the numbers are rounded):
+
+| Part | `berkeley-emmetropic` | `berkeley-myopic` | From |
+|---|---|---|---|
+| Cornea's radius (the two meridians' mean) | 7.69 ± 0.36 | 7.80 ± 0.34 | **P**: the representative eye; the SD of the eyes |
+| Lens's front, behind the apex (cornea + aqueous) | 4.04 ± 0.42 | 4.02 ± 0.37 | **P** (0.587 + 3.453; 0.585 + 3.430) |
+| Lens: thickness | 3.96 ± 0.42 | 3.81 ± 0.36 | **P** |
+| Lens: front radius, back radius | 11.5 ± 2.0, 5.46 ± 0.51 | 11.1 ± 2.5, 5.36 ± 0.44 | **P** |
+| Lens: uniform index, cortex index | 1.4186, 1.371 | 1.4209, 1.371 | **calc**: the power the model's lens must have for the eye to focus on its retina (0 D; −2.75 D), as a uniform lens of its radii and thickness; and the model's lens-surface index at the d line |
+| Pupil, behind the limbus's plane | 0.72 ± 0.33 | 0.74 ± 0.35 | **calc**: the stop imaged through the cornea is 3.48 (3.44) mm behind the apex, the limbus's plane 2.76 (2.70) for the human's iris width; the SD is the eyes' own |
+| Globe's radius `R` | 11.40, SD 3.8 % | 11.45, SD 4.1 % | the apex as far from `B` as the human's (12.51 mm), as for the human; the SD of the axial length (24.25 ± 0.91; 25.17 ± 1.03 mm) |
+| Iris, eyes' distance, reach ratio, kappa, the pupil's range, the cornea's allowed move | the human's | the human's | the models do not hold them; the same sizes in mm |
+
+Against `human`: the cornea is 0.1 mm steeper (7.69 against 7.79 mm), the iris and the lens's front 0.44 mm deeper (4.04 against 3.6), the lens a little
+thicker (3.96 against 3.6) and flatter in front, the entrance pupil 0.4 mm deeper behind the apex (3.48 against 3.07), and **every lens number has a
+spread** where the human's (Gullstrand and Le Grand) has none.
+
+**Read before relying on a spread.**
+- **They are the spreads of fitted models, not of measured eyes.** A fit that holds each parameter to a range leaves many eyes at the range's end: the
+  aqueous is at its largest value (to 0.3 % of the cohort's range) in 19 of 28 emmetropic eyes and 12 of 20 myopic, the cornea at its thickest in 15 and
+  12, the lens's back radius at its smallest in 5 and 10. The SD of the lens's depth is largely the range's, and the means of those parts are pulled to
+  the range's end too. The paper says the same of the covariances: they are not understood.
+- **The widths are independent**, as the human's are; the paper warns that a model made of independent draws need not be a plausible eye.
+- **The cohorts are small** (28 and 20) and the myopic one spans 3 D; its lens index is matched at the typical eye's −2.75 D.
+- **What the format cannot hold stays out:** the biconic cornea (its two radii are averaged), the graded index (a uniform lens of the same power stands
+  in for it, so P3 and P4 are those of that lens), and the tilts and decenters of the cornea and lens (a lens tilt of 3 to 5° and a decenter of 0.5 mm
+  would move P3 and P4 on the eye).
+- **The rendered eye's posterior cornea is the renderer's, not the models'.** It is drawn through Le Grand's thickness and the iris's root, which
+  for these deeper irises gives a radius of 6.15 (6.17) mm, against the models' 6.61 (6.53). The entrance pupil is where the entry's `pupil_offset`
+  puts it, so a camera still sees the pupil there.
+- **The indices are the d line's** (1.376, 1.336, 1.371; the paper's Cauchy coefficients give the same). The models' indices are dispersive: at 850 nm,
+  the infrared of a tracker, the cornea, the aqueous and the lens's surface are 0.006 to 0.007 lower (calc).
+- **The borrowed parts are the human's, not these eyes':** `R` follows the human's depth of the eyeball's center, so a longer eye does not get a deeper one
+  here (a deeper `B` for the longer myopic eyes is possible: the centers of rotation sit deeper with the axial length, section 2).
+
 ## References
+
+- Hastings GD, Tiruveedhula P, Roorda A. Wide-field optical eye models for emmetropic and myopic eyes. *J Vis* 2024 (preprint and supplement: the parameters of the 51 models, Zemax files). [eScholarship](https://escholarship.org/uc/item/7dp2m4tx). Navarro R, Palos F, González L. Adaptive model of the gradient index of the human lens I. *JOSA A* 2007;24:2175 (the lens of these models); Navarro R. Adaptive model of the aging emmetropic eye and its changes with accommodation. *J Vis* 2014;14(13):21 (their media and the dispersion).
 
 - Ohlendorf A, Schaeffel F, Wahl S. Positions of the horizontal and vertical centre of rotation in eyes with different refractive errors. *Ophthalmic Physiol Opt* 2022;42:376. [PMC9303901](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9303901/)
 - Fry GA, Hill WW. The center of rotation of the eye. *Am J Optom* 1962;39:581–95. Grolman B. The sighting center. 1963 (cited in Ohlendorf).

@@ -10,6 +10,7 @@
 
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_population.hpp"
+#include "openiris/eye_surfaces.hpp"
 #include "openiris/geometry.hpp"
 #include "openiris/prior_fit.hpp"
 #include "openiris/rendered_eye.hpp"
@@ -397,6 +398,73 @@ TEST_CASE("an eye population: read from its JSON, and the sizes an eye has are s
   // And its cornea's center can sit where it does on such an eye.
   EyeShape mouse{.pupil_distance_mm = 1.29, .cornea_offset_mm = 0.7, .cornea_radius_mm = 1.0};
   CHECK(mouse.plausible());
+}
+
+TEST_CASE("the Berkeley eyes: the typical emmetropic and the -2.75 D myopic eye's optics, each with the spread of its individual eyes") {
+  // populations/berkeley-eye-models.json, made by scripts/berkeley_populations.py from the authors' table (Hastings, Tiruveedhula & Roorda, J Vis
+  // 2024: eyes fitted to measured wavefront aberrations): the means are the representative eye's, the spreads the sample SD of 28 or 20 eyes.
+  const auto& all = EyePopulations::instance();
+  const EyePopulation* human = all.find("human");
+  REQUIRE(human);
+  CHECK(all.names().front() == "human");  // the default stays the human
+  struct Eye {
+    const char* name;
+    double cornea, cornea_sd, depth, depth_sd, thickness, thickness_sd, front, front_sd, back, back_sd, axial_sd_rel;
+  };
+  // In mm, from the table: the cornea's two meridians' mean radius, the cornea's and the aqueous's thickness, the lens.
+  const Eye eyes[] = {
+      {"berkeley-emmetropic", 7.6925, 0.355, 4.040, 0.418, 3.958, 0.417, 11.545, 1.986, 5.456, 0.512, 0.0376},
+      {"berkeley-myopic", 7.7965, 0.335, 4.015, 0.365, 3.807, 0.360, 11.072, 2.540, 5.356, 0.443, 0.0408},
+  };
+  for (const Eye& want : eyes) {
+    INFO(want.name);
+    const EyePopulation* p = all.find(want.name);
+    REQUIRE(p);
+    const auto mm = [&](double fraction) { return fraction * p->radius_mm; };
+    CHECK_THAT(mm(p->cornea_radius.mean), WithinAbs(want.cornea, 0.001));
+    CHECK_THAT(mm(p->cornea_radius.sd), WithinAbs(want.cornea_sd, 0.002));
+    CHECK_THAT(mm(p->optics.lens_depth.mean), WithinAbs(want.depth, 0.001));
+    CHECK_THAT(mm(p->optics.lens_depth.sd), WithinAbs(want.depth_sd, 0.002));
+    CHECK_THAT(mm(p->optics.lens_thickness.mean), WithinAbs(want.thickness, 0.001));
+    CHECK_THAT(mm(p->optics.lens_thickness.sd), WithinAbs(want.thickness_sd, 0.002));
+    CHECK_THAT(mm(p->optics.lens_front_radius.mean), WithinAbs(want.front, 0.001));
+    CHECK_THAT(mm(p->optics.lens_front_radius.sd), WithinAbs(want.front_sd, 0.003));
+    CHECK_THAT(mm(p->optics.lens_back_radius.mean), WithinAbs(want.back, 0.001));
+    CHECK_THAT(mm(p->optics.lens_back_radius.sd), WithinAbs(want.back_sd, 0.002));
+    CHECK_THAT(p->radius_sd_rel, WithinAbs(want.axial_sd_rel, 0.0005));  // the globe's spread is the axial length's
+    CHECK(p->pupil_offset.sd > 0.0);                                      // and the pupil's depth has the spread of the eyes' own
+    // The lens's two indices: the uniform one that gives the model's lens its power (the Gullstrand and Le Grand lens has 1.42), the cortex's.
+    CHECK(p->optics.lens_index.mean > 1.41);
+    CHECK(p->optics.lens_index.mean < 1.43);
+    CHECK_THAT(p->optics.cortex_index.mean, WithinAbs(1.371, 1e-9));
+    // What the table does not hold is the human's, in mm: the iris, the eyes' distance, the pupil's range, kappa, and the cornea's apex from the center.
+    CHECK_THAT(p->iris_mm(), WithinAbs(human->iris_mm(), 1e-4));
+    CHECK_THAT(p->eye_distance_mm(), WithinAbs(human->eye_distance_mm(), 1e-3));
+    CHECK_THAT(mm(p->pupil_max.mean), WithinAbs(human->pupil_max.mean * human->radius_mm, 1e-4));
+    CHECK_THAT(p->kappa_h_deg, WithinAbs(human->kappa_h_deg, 1e-12));
+    CHECK_THAT(p->shape().cornea_offset_mm + p->shape().cornea_radius_mm, WithinAbs(human->shape().cornea_offset_mm + human->shape().cornea_radius_mm, 1e-3));
+    // It is an eye like any other: the ring on the globe, the cornea's sphere through it, the pupil a little behind the limbus's plane, and a P4.
+    const EyeShape shape = p->shape();
+    const double limbus = p->limbus_depth_mm(), half_iris = 0.5 * p->iris_mm();
+    CHECK_THAT(limbus * limbus + half_iris * half_iris, WithinAbs(p->radius_mm * p->radius_mm, 1e-9));
+    CHECK_THAT(limbus - shape.pupil_distance_mm, WithinAbs(mm(p->pupil_offset.mean), 1e-12));
+    CHECK(mm(p->pupil_offset.mean) > 0.0);
+    const Purkinje purkinje = p->purkinje();
+    CHECK(std::isfinite(purkinje.p4_depth_mm));
+    CHECK(purkinje.p4_depth_mm > 3.0);  // the image of the lens's back, a few mm behind the apex near the lens (the human's is 4.3)
+    CHECK(purkinje.p4_depth_mm < 8.0);
+    // The rendered eye of the entry has the lens as the entry says: the iris at the lens's front, the two radii, the uniform index.
+    const EyeSurfaces drawn = EyeSurfaces::from_population(*p);
+    CHECK_THAT(drawn.r3, WithinAbs(want.front, 0.001));
+    CHECK_THAT(drawn.r4, WithinAbs(want.back, 0.001));
+    CHECK_THAT(drawn.n_lens, WithinAbs(p->optics.lens_index.mean, 1e-12));
+    CHECK_THAT((drawn.c1 + drawn.r1) - drawn.iris_x, WithinAbs(want.depth, 0.001));
+    CHECK(drawn.r2 > 5.5);  // its posterior cornea is derived, not the models' (6.6): through the iris's root, about 6.15 for these deeper irises
+    CHECK(drawn.r2 < 7.5);
+    // The pupil's depth behind the apex is about 3.4 mm in these eyes, against the human entry's 3.07 (the model's lens sits 0.4 mm deeper).
+    CHECK_THAT(mm(p->pupil_offset.mean) + (p->mm(p->cornea_radius) - std::sqrt(p->mm(p->cornea_radius) * p->mm(p->cornea_radius) - half_iris * half_iris)),
+               WithinAbs(3.46, 0.05));
+  }
 }
 
 TEST_CASE("a kind of eye gives the defaults before a calibration: its typical eye and where its eyes are") {

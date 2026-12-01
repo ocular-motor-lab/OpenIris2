@@ -1312,8 +1312,10 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   the calibration's message (*"right: left out the glint at (7.8°, −6.9°), 33 px from the model's (the others 4.0 px)"*); the gaze error the
   calibration reports is still over every target, the dropped one included. **[open]** the same for the one-target fit (one observation: nothing
   to compare with) and for pupils on the wrong blob, which the limit would also catch. [D265](../decisions/265-outlier-groups-left-out-and-reported.md)
-- **Populations.** `EyePopulation`, `EyePopulations` (`eye_population.hpp`): the adult `human` (docs/eye-population.md, default) and the
-  schematic `le-grand` (one center, ρ held at 1: the rendered and synthetic eyes' truth, the tests'); `subject.population` selects one;
+- **Populations.** `EyePopulation`, `EyePopulations` (`eye_population.hpp`): the adult `human` (docs/eye-population.md, default), the
+  schematic `le-grand` (one center, ρ held at 1: the rendered and synthetic eyes' truth, the tests'), and `berkeley-emmetropic` and `berkeley-myopic`
+  (the human with the optics of the Berkeley eye models and the spreads of their individual eyes, `populations/berkeley-eye-models.json`,
+  docs/eye-population.md section 8); `subject.population` selects one;
   a profile says which its eyes are (the rendered and synthetic eyes' profiles say `le-grand`), and no source says it. Fits and placements start from the population's eye (shape, ρ, kappa, iris width).
 - **The head fit, both eyes together** (`fit_eyes`, `fit_jobs`): the head's six dimensions
   (x, y, z, yaw, pitch, roll) each a deviation from where the rig puts it, with the rig's tolerance for a width (0 holds it), and the eyes' distance,
