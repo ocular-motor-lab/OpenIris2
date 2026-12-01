@@ -1738,6 +1738,9 @@ Json Tracker::calibration_config() const {
 void Tracker::set_calibration(const Json& steps) { set_steps({{"calibration", steps}}); }
 
 Json Tracker::calibration_list() const {
+  // Not while the steps are being made again (loading a profile, set_steps): calibrations_, their
+  // settings and the snapshot are replaced there, and the interface asks as it draws, at startup too.
+  std::lock_guard lifecycle(lifecycle_mutex_);
   const auto snap = settings_.snapshot();
   bool on_file = false;
   {

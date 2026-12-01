@@ -764,7 +764,7 @@ class Tracker {
 
   // Serializes start, stop, recording and source changes: commands may come from any thread.
   // Recursive: processing.run changes the source and starts within one command.
-  std::recursive_mutex lifecycle_mutex_;
+  mutable std::recursive_mutex lifecycle_mutex_;
   Settings settings_;
   StateMachine states_;
   CommandRegistry commands_{states_};
