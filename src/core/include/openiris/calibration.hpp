@@ -149,6 +149,10 @@ struct ProcedureInfo {
   std::string count_setting;
   /// The setting that is its targets' aspect ratio, width to height, if one is: shown with it as an option.
   std::string aspect_setting;
+  /// How many times the whole grid is shown, in the same order (`targets` is one pass), and the setting that says so, if one does: shown
+  /// with it as an option. 1: one pass.
+  int repeats = 1;
+  std::string repeats_setting;
   /// A switch shown with the procedure, if it has one: a bool setting, its label for people, and a
   /// model without which the switch is on whatever the setting says (1 target's "Also set the torsion
   /// reference", on while none is in effect). Empty setting: none.
@@ -195,6 +199,9 @@ struct TaggedSample {
   /// The eyes that saw the target (PLUGINS-SPEC 20.4), as the run's mode showed it. A fit of one eye
   /// uses only the frames whose target it saw; a fit of both together, only those both saw.
   TargetEyes seen_by = TargetEyes::Both;
+  /// Which pass of the grid it was collected in (0 from the first), when the run repeated the grid (ProcedureInfo::repeats); 0 for a
+  /// run of one pass. What the error estimate leaves out together (calibration_estimate.hpp).
+  int pass = 0;
 };
 
 /// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places(), the head

@@ -73,7 +73,7 @@ function procedures() {
 function options() {   // where and how the targets go: the grid procedure's settings, and which eyes see them
   if (!list) return;
   const paths = new Set(["calibration.target_eyes", "rig.screen.distance", "rig.screen.width"]);
-  for (const c of list.calibrations || []) for (const p of c.procedures) for (const k of ["amplitude_setting", "aspect_setting", "count_setting"]) if (p[k]) paths.add(p[k]);
+  for (const c of list.calibrations || []) for (const p of c.procedures) for (const k of ["amplitude_setting", "aspect_setting", "count_setting", "repeats_setting"]) if (p[k]) paths.add(p[k]);
   const rows = [...paths].map((p) => S.settings.get(p)).filter(Boolean).map((s) => settingRow(s));
   optionsBox.replaceChildren(h("summary", {}, "Options"), ...rows);
 }
@@ -111,14 +111,19 @@ function progress() {
   const s = status;
   if (s.active) {
     const seen = s.seen_by === "left" || s.seen_by === "right" ? ` · ${s.seen_by} eye` : "";
-    progBox.replaceChildren(h("div", { textContent: s.targets > 0 ? `Target ${s.target + 1} of ${s.targets} · ${s.phase}${seen}` : `${s.name}: ${s.phase}` }),
+    const pass = s.passes > 1 ? `Pass ${s.pass + 1} of ${s.passes} · ` : "";
+    progBox.replaceChildren(h("div", { textContent: s.targets > 0 ? `${pass}Target ${s.target + 1} of ${s.targets} · ${s.phase}${seen}` : `${s.name}: ${s.phase}` }),
       h("div", { class: "bar" }, h("i", { style: { width: `${Math.round((s.progress || 0) * 100)}%` } })), h("button", { textContent: "Stop", onclick: stopRun }));
     resultBox.replaceChildren();
   } else {
     progBox.replaceChildren();
     const r = s.result;
     resultBox.className = "result" + (r?.replaced ? " old" : "") + (r && !r.ok ? " bad" : "");
-    resultBox.replaceChildren(...(r ? [r.time ? h("div", { class: "mute", textContent: `${r.time}, ${r.procedure || ""}` }) : "", h("div", { textContent: r.message || "" }),
+    // The headline is the estimate (PLUGINS-SPEC 8.8.6), what the calibration does on frames it was not fitted on; the fit's own error beside it, and
+    // when it could not be estimated, why.
+    const est = r?.ok ? r.estimate : null, estimated = !!est?.estimated;
+    resultBox.replaceChildren(...(r ? [r.time ? h("div", { class: "mute", textContent: `${r.time}, ${r.procedure || ""}` }) : "", h("div", { textContent: estimated ? est.summary : r.message || "" }),
+      estimated ? h("div", { class: "mute", textContent: `On its own targets: ${r.message || ""}` }) : est ? h("div", { class: "mute", textContent: `Not estimated: ${est.why}` }) : "",
       r.replaced ? h("div", { class: "mute", textContent: `No longer in effect: replaced by ${r.replaced}` }) : ""] : []));
   }
 }
@@ -164,15 +169,33 @@ function secondStageTable(m) {
   });
   return h("details", { open: true, class: "stagebox" }, h("summary", { textContent: "Second stage" }), blocks);
 }
+// The estimate of a model's error on frames it was not fitted on (PLUGINS-SPEC 8.8.6), of the model in effect: how it was made, a row per target (each eye's error
+// there, and whether it was scored by extrapolation), the totals, and with passes each pass's.
+function estimateTable(m) {
+  const est = m.quality?.estimate; if (!est) return "";
+  if (!est.estimated) return h("small", { class: "mute", textContent: `Error not estimated: ${est.why}` });
+  const keys = ["left", "right", "both"].filter((k) => est.error_deg?.[k] !== undefined);
+  const deg = (v) => (v === null || v === undefined ? "–" : `${fmt(v, 2)}°`), sign = (v) => `${v >= 0 ? "+" : ""}${fmt(v, 1)}`;
+  const row = (cells, cls = "") => h("tr", { class: cls }, cells.map((c, i) => h(i ? "td" : "th", { textContent: c })));
+  const rows = (est.per_target || []).map((t) => row([`${sign(t.h)}, ${sign(t.v)}°`, ...keys.map((k) => deg(t[`${k}_deg`])), t.extrapolated ? "extrapolated" : ""]));
+  rows.push(row(["All, rms", ...keys.map((k) => deg(est.error_deg[k])), ""], "mute"), row(["Largest", ...keys.map((k) => deg(est.max_deg?.[k])), ""], "mute"));
+  const passes = (est.per_pass || []).map((p) => `${p.pass + 1}: ${keys.map((k) => deg(p[`${k}_deg`])).join(", ")}`).join(" · ");
+  return h("details", { open: true, class: "stagebox" }, h("summary", { textContent: "Estimated error" }),
+    h("small", { class: "mute", textContent: `${est.label}.` }), est.note ? h("div", { class: "warn", textContent: est.note }) : "",
+    h("small", { class: "mute", textContent: "Targets as shown, from between the eyes. Each is scored on the median of the frames collected there, against where that eye should look." }),
+    h("table", { class: "stage" }, h("tr", {}, ["Target", ...keys, ""].map((t) => h("th", { textContent: t }))), rows),
+    passes ? h("small", { class: "mute", textContent: `Each pass left out (${keys.join(", ")}): ${passes}` }) : "");
+}
 function modelsList() {
   const ms = list?.models || [];
   modelsBox.replaceChildren(...(ms.length ? ms.map((m) => {
     const e = m.quality?.error_deg;
-    const q = e ? `from their targets: ${["left", "right"].filter((k) => e[k] != null).map((k) => `${k} ${fmt(e[k], 2)}°`).join(", ")}` : m.source === "typed" ? "typed in" : "";
+    const q = e ? `on its own targets: ${["left", "right"].filter((k) => e[k] != null).map((k) => `${k} ${fmt(e[k], 2)}°`).join(", ")}` : m.source === "typed" ? "typed in" : "";
+    const est = m.quality?.estimate?.estimated ? m.quality.estimate.summary : "";
     const stage = secondStageText(m.quality?.second_stage);
     return h("div", { class: "model" }, h("div", { class: "grow" }, h("div", { textContent: title(m.id) }),
-      h("small", { textContent: [m.by, m.time && `at ${m.time}`, m.source].filter(Boolean).join(" · ") }), q ? h("small", { textContent: q }) : "",
-      stage ? h("small", { textContent: stage }) : "", secondStageTable(m)),
+      h("small", { textContent: [m.by, m.time && `at ${m.time}`, m.source].filter(Boolean).join(" · ") }), est ? h("small", { textContent: est }) : "", q ? h("small", { textContent: q }) : "",
+      stage ? h("small", { textContent: stage }) : "", estimateTable(m), secondStageTable(m)),
       h("button", { class: "reset", textContent: "↺", title: "Forget this model", style: { display: "inline-block" }, onclick: () => models({ id: m.id }) }));
   }) : [h("div", { class: "mute", textContent: "No model in effect: uncalibrated." })]));
 }
@@ -244,6 +267,17 @@ function drawField() {
   for (const [tx, ty] of grid?.targets || []) {   // the targets as rings, the one shown filled
     const now = status.active && status.at && status.at[0] === tx && status.at[1] === ty;
     g.strokeStyle = css("--mute"); g.fillStyle = css("--accent"); g.beginPath(); g.arc(X(tx), Y(ty), 7, 0, 7); now ? g.fill() : g.stroke();
+  }
+  // The estimated error beside each target (PLUGINS-SPEC 8.8.6), of the calibration in effect: the larger eye's, from fits that left it out; a star where it was scored by extrapolation.
+  const est = (list?.models || []).map((m) => m.quality?.estimate).find((e) => e?.estimated);
+  if (est && !status.active) {
+    g.font = "10px system-ui"; g.fillStyle = css("--mute"); g.textAlign = "center";
+    for (const t of est.per_target || []) {
+      const worst = Math.max(...["left_deg", "right_deg", "both_deg"].map((k) => t[k]).filter((v) => typeof v === "number"));
+      if (Number.isFinite(worst)) g.fillText(`${fmt(worst, 2)}°${t.extrapolated ? "*" : ""}`, X(t.h), Y(t.v) + 19);
+    }
+    g.textAlign = "left";
+    g.fillText(`Estimated error beside each target${est.per_target?.some((t) => t.extrapolated) ? "; * extrapolated" : ""}`, 8, hh - 8);
   }
   const shown = [];
   for (const eye of ["left", "right", "both"]) {

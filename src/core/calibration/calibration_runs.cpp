@@ -68,23 +68,29 @@ CalibrationBackground background_of(const RunControl& core) {
   return snap ? CalibrationBackground::from(*snap) : CalibrationBackground{};
 }
 
-/// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`: monocular, each place
-/// twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or drifts over the
-/// run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one
-/// target, the center is shown again last (the PI, 2026-11-23: the first look at it is often late,
-/// the subject still finding it): a target of its own, both looks fitted.
-void shown_to_eyes(const std::vector<Target>& targets, const std::string& mode, std::vector<Target>& shown,
-                   std::vector<TargetEyes>& eyes) {
-  auto show = [&](const Target& t) {
+/// The targets as shown in `mode`, into `shown` and each one's eyes into `eyes`, and which pass of the grid each is in into `pass`:
+/// the whole grid `repeats` times in the same order (the PI, 2026-12-01: each pass a complete set of the places, so a pass can be left
+/// out of the fit and scored); monocular, each place twice in a row, to the left eye then the right (the PI, 2026-11-20: what slips or
+/// drifts over the run falls on both eyes alike); otherwise once, to both or to the one eye. With more than one target, the center is
+/// shown again last, once after the last pass and not at each pass's end (the PI, 2026-11-23: the first look at it is often late, the
+/// subject still finding it): a target of its own, both looks fitted, in the last pass.
+void shown_to_eyes(const std::vector<Target>& targets, int repeats, const std::string& mode, std::vector<Target>& shown,
+                   std::vector<TargetEyes>& eyes, std::vector<int>& pass) {
+  auto show = [&](const Target& t, int p) {
     shown.push_back(t);
     eyes.push_back(mode == "monocular" ? TargetEyes::Left : target_eyes(mode));
+    pass.push_back(p);
     if (mode != "monocular") return;
     shown.push_back(t);
     eyes.push_back(TargetEyes::Right);
+    pass.push_back(p);
   };
-  for (const Target& t : targets) show(t);
+  const int passes = std::max(1, repeats);
+  for (int p = 0; p < passes; ++p) {
+    for (const Target& t : targets) show(t, p);
+  }
   if (targets.size() < 2) return;
-  if (const auto center = std::find_if(targets.begin(), targets.end(), at_center); center != targets.end()) show(*center);
+  if (const auto center = std::find_if(targets.begin(), targets.end(), at_center); center != targets.end()) show(*center, passes - 1);
 }
 
 /// " (left eye)", " (right eye)", or nothing for both: a target's event.
@@ -100,7 +106,8 @@ class TargetsRun : public CalibrationRun {
       : core_(core), mode_(eyes_mode(core)), background_(background_of(core)), settle_(info.settle_seconds),
         // A varying background is shown for a whole cycle at every target, so each is collected for at least one.
         collect_(std::max(info.collect_seconds, background_.dwell_seconds())), first_settle_(first_settle(core)), cameras_(cameras_at_center) {
-    shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, mode_, targets_, eyes_);
+    shown_to_eyes(info.targets.empty() ? std::vector<Target>{{0.0, 0.0}} : info.targets, info.repeats, mode_, targets_, eyes_, pass_);
+    passes_ = pass_.empty() ? 1 : pass_.back() + 1;
     // About one sample per frame for every target: allocated here, not while collecting.
     samples_.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * collect_ * static_cast<double>(targets_.size()))));
   }
@@ -134,7 +141,7 @@ class TargetsRun : public CalibrationRun {
         if (samples_.size() < samples_.capacity()) {
           const auto k = static_cast<std::size_t>(target_);
           samples_.push_back({target_, targets_[k], std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample)),
-                              Json(), {}, f.cameras, eyes_[k]});
+                              Json(), {}, f.cameras, eyes_[k], pass_[k]});
           last_frame_ = f.sample->info.frame_number;
         }
       } else if (++target_ < n) {
@@ -181,6 +188,8 @@ class TargetsRun : public CalibrationRun {
                 {{"event", "target"},
                  {"target", show},
                  {"targets", static_cast<int>(targets_.size())},
+                 {"pass", pass_[static_cast<std::size_t>(show)]},
+                 {"passes", passes_},
                  {"at", {at.h, at.v}},
                  {"seen_by", to_string(eyes)}},
                 started);
@@ -196,6 +205,8 @@ class TargetsRun : public CalibrationRun {
     const double within = collecting_ ? settle_ + std::min(elapsed, collect_) : std::min(elapsed, settle_);
     return {{"target", k},
             {"targets", n},
+            {"pass", pass_[static_cast<std::size_t>(k)]},  // which pass of the grid this target is in, of `passes`
+            {"passes", passes_},
             {"at", {targets_[static_cast<std::size_t>(k)].h, targets_[static_cast<std::size_t>(k)].v}},
             {"eyes", mode_},  // calibration.target_eyes as it started (PLUGINS-SPEC 20.4)
             {"seen_by", to_string(eyes_[static_cast<std::size_t>(k)])},  // the eyes that see this target
@@ -214,6 +225,7 @@ class TargetsRun : public CalibrationRun {
     c.targets = targets_;
     c.eyes = mode_;
     c.target_eyes = eyes_;
+    c.target_pass = pass_;
     c.settle_seconds = settle_;
     c.collect_seconds = collect_;
     c.frame_number = last_frame_;
@@ -229,6 +241,8 @@ class TargetsRun : public CalibrationRun {
   double target_t0_ = kNaN;          // when the target on show appeared
   std::vector<Target> targets_;      // as shown: monocular, each place twice
   std::vector<TargetEyes> eyes_;     // the eyes that see each, beside targets_
+  std::vector<int> pass_;            // the pass of the grid each is in, beside targets_
+  int passes_ = 1;                   // how many passes the run has
   const double settle_, collect_;
   const double first_settle_;        // calibration.first_settle: the first target's more
   const bool cameras_;

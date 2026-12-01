@@ -98,6 +98,8 @@ struct RunCollected {
   /// eyes beside `targets` (empty: both saw every one). Its samples say theirs (TaggedSample::seen_by).
   std::string eyes = "binocular";
   std::vector<TargetEyes> target_eyes;
+  /// Which pass of the grid each target is in (the grid shown several times, ProcedureInfo::repeats), beside `targets`; empty: one pass.
+  std::vector<int> target_pass;
   double settle_seconds = 0, collect_seconds = 0;
   nlohmann::json window;     ///< One target over a stretch of a file: its first and last frames.
   nlohmann::json background;  ///< The luminance behind the targets as it was (CalibrationBackground::to_json), null when the run showed none.

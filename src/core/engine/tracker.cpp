@@ -1,4 +1,5 @@
 #include "openiris/calibration_background.hpp"
+#include "openiris/calibration_estimate.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/glint_pattern.hpp"
 #include "openiris/monitor.hpp"
@@ -1784,6 +1785,10 @@ Json Tracker::calibration_list() const {
       if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
       if (!p.count_setting.empty()) proc["count_setting"] = p.count_setting;
       if (!p.aspect_setting.empty()) proc["aspect_setting"] = p.aspect_setting;
+      if (!p.repeats_setting.empty()) {
+        proc["repeats_setting"] = p.repeats_setting;
+        proc["repeats"] = p.repeats;
+      }
       if (!p.option.setting.empty()) {
         // The procedure's switch: on regardless while its model is missing (forced).
         const bool forced = !p.option.on_without_model.empty() && models_.get(p.option.on_without_model) == nullptr;
@@ -2648,6 +2653,7 @@ Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   c.info.collect_seconds = collected.collect_seconds;
   c.info.eyes = std::move(collected.eyes);
   c.info.target_eyes = std::move(collected.target_eyes);
+  c.info.target_pass = std::move(collected.target_pass);
   c.info.models_before = std::move(run_.models_before);
   c.info.fixations = std::move(collected.fixations);
   c.info.background = std::move(collected.background);
@@ -2777,6 +2783,16 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   // Targets one eye saw (PLUGINS-SPEC 20.4): the other eye's part of each model as the fit read it.
   const std::string eyes = c.info.eyes;
   keep_unseen_eye(r, seen_by(c.samples), models_);
+  // The error on frames it was not fitted on (PLUGINS-SPEC 8.8.6): the calibration refitted without a target, or a pass, and scored on
+  // it. The first model is the calibration's own (the eye model before the head model): its quality carries it, and the one target that
+  // corrects it, having none of its own to give, carries the estimate of the model it corrects (the grid's) forward.
+  ErrorEstimate estimate;
+  if (c.calibration && r.ok) {
+    estimate = estimate_error(*c.calibration, c.procedure, c.samples, models_, *snapshot, &apply_mutex_);
+  } else {
+    estimate.why = c.calibration ? "not fitted" : "the component is gone";
+  }
+  if (!r.models.empty()) attach_estimate(r.models, estimate, models_.get(r.models.front().id).get());
   const double t = now();
   const std::string wall = wall_time_now();
   for (auto& m : r.models) {
@@ -2900,7 +2916,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"component", c.calibration ? c.calibration->id() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
-                    {"run", kept ? Json(kept->id) : Json()}, {"models", made}};
+                    {"run", kept ? Json(kept->id) : Json()}, {"models", made}, {"estimate", estimate.to_json()}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
     if (c.calibration) last_points_["signal_points"] = c.calibration->signal_points(*snapshot);
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
@@ -2930,7 +2946,8 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
               {"component", c.calibration ? c.calibration->id() : ""},
               {"procedure", c.procedure},
               {"message", r.message},
-              {"models", end_models}};
+              {"models", end_models},
+              {"estimate", estimate.to_json()}};
     add_event(std::move(e));
   }
   for (auto& m : fitted) {
@@ -3137,7 +3154,7 @@ Json Tracker::refit_calibration(const std::string& run_id, const std::string& fi
   }
   add_event("calibration", std::string(refit.result.ok ? "refit: " : "refit failed: ") + run->id + ": " + refit.result.message);
   return {{"ok", refit.result.ok}, {"message", refit.result.message}, {"run", run->id}, {"samples", refit.samples},
-          {"eyes", refit.eyes}, {"models", models}};
+          {"eyes", refit.eyes}, {"models", models}, {"estimate", refit.estimate.to_json()}};
 }
 
 void Tracker::use_source(FrameSourcePtr source) {

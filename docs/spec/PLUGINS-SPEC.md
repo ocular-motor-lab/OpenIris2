@@ -649,12 +649,14 @@ the status says it:
 
 **What a program follows.** Events of source `calibration` whose `data.event` is:
 
-- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the center
-  comes again last, and monocular shows each place twice), `at` (`[h, v]`, Fick degrees from the
+- `target`, when the engine shows one: `target` (from 0, as the status counts), `targets` (how many the run shows: the grid
+  `repeats` times, the center again last once, and monocular shows each place twice), `pass` and `passes` (which pass of the grid
+  this is in, from 0, of how many, [8.8.6](#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), `at` (`[h, v]`, Fick degrees from the
   point between the eyes, below), `seen_by` (`both`, `left` or `right`: draw it for those eyes only; the
   other is still measured). The event's `time` is when the engine showed it, in the set time, and what the settle counts from.
 - `end`, once for every run, whoever shows its targets: `ended` (`done`, `failed`, `stopped` or
-  `disconnected`), `ok`, `message`, `component`, `procedure` and `models` (the IDs it fitted).
+  `disconnected`), `ok`, `message`, `component`, `procedure`, `models` (the IDs it fitted) and `estimate` (the error on frames
+  it was not fitted on, 8.8.6).
 
 The run belongs to the connection that started it: when that closes before every target is
 collected, the run stops, fits nothing and leaves the models as they were (`ended`
@@ -1525,7 +1527,7 @@ record ([8.7](#87-the-calibration-record)) and the point on the screen
 same whatever their units), with an unpenalized intercept. Linear by default; `quadratic`, `cubic`
 and `interactions` terms are options ([8.10](#810-what-a-calibration-reads)). λ
 is the one that best predicts **targets left out** (leave-one-target-out) unless `lambda` fixes it,
-and that error is the calibration's reported quality. Frames are weighted by their inputs' quality
+and that error is how it chooses λ; the calibration's reported quality is the estimate ([8.8.6](#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)), which chooses λ again inside each fit that leaves a pass or a target out. Frames are weighted by their inputs' quality
 (`weighting`); frames far from their target's median (a saccade, a blink) are dropped.
 [D54](../decisions/054-the-regression-model-ridge-per-output.md), [D86](../decisions/086-regression-terms-linear-by-default.md)
 
@@ -1568,7 +1570,7 @@ recording's copy are one format in one place, and a record is matched to the pip
 choice when it isn't. [D268](../decisions/268-the-calibration-record.md), [D222](../decisions/222-one-kind-of-calibration-file-a.md), [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md)
 
 - **The store holds models and runs.** A procedure's run is kept with the models it fitted
-  (`ModelStore::runs`): the targets, the settings (the component's, the display's, the rig's, the
+  (`ModelStore::runs`): the targets and each one's pass (`target_pass`, the grid shown several times, 8.8.6), the settings (the component's, the display's, the rig's, the
   subject's), the models in effect when it started, each input's definition, and **every collected
   frame** (number, time, target, views, each input's numbers, status and quality), as compact rows
   of only what its calibration declares it reads. A model points to its run (`run`, the run's id: the
@@ -2059,6 +2061,54 @@ fitted when the pupil's size varies enough in the frames a fit uses, held at zer
 
 *Open:* the iris's floor measured per setup, or a typed setting; the movements' stretch live (how
 long, what to ask the subject).
+
+#### 8.8.6 The grid repeated, and the error estimated on frames it was not fitted on
+
+A gaze calibration reports what it does on frames it was **not** fitted on, by one mechanism for every calibration with targets
+(`estimate_error`, `calibration_estimate.hpp`): its own `fit()` runs again on some of the run's targets and its gaze is scored on the
+rest. A calibration has no code of its own for it; the 3D eye model's second stage and a regression's smoothing are chosen again inside
+each refit. There is no separate validation procedure. [D568](../decisions/568-the-grid-repeats-and-the-error-is-estimated-by-leaving-a-pass-or-a-target-out.md)
+
+- **Repeats.** `calibration.<component>.repeats` (1 to 10, 1 by default; beside the grid's five settings, **changing**, not promised
+  with them): the whole grid shown that many times **in the same order**, each pass a complete set of the places, then the center again
+  last **once**, not at every pass's end (8.12: the first look at it is often late). A 9-target grid with 3 repeats shows 28 targets. The settle and
+  collect times apply to every target shown; the first target of the run has `calibration.first_settle` more. Each target says its
+  pass: `pass` and `passes` in the status and the `target` events ([8.3](#83-targets-and-who-shows-them)), and the run keeps each
+  target's pass (`target_pass`, [8.7](#87-the-calibration-record)). The center's extra look belongs to the last pass. A monocular run
+  shows each place of each pass to the left eye, then the right; a run on a file has no passes.
+- **One pass: leave one target out** (`method: leave_one_target_out`). Each target in turn, with every look at it (the center's two,
+  both eyes' looks in a monocular run), is left out; the calibration is fitted on the others and scored on it. A target outside the
+  convex hull of the others' places (the four corners of a 3 × 3 grid, the tips of a cross, the ends of a row) is scored by
+  **extrapolation**, and says so (`extrapolated`), by a general rule and not by the grid's shape. The estimate reads high: a fit
+  of the other targets is worse than the fit of all, and an edge is not the middle. On the synthetic eyes of the test (a smooth
+  displacement the model has no term for) it is 0.80° against 0.59° for the fit's own error; the corners are not the only targets that
+  read high.
+- **Several passes: leave one pass out** (`method: leave_one_pass_out`). Each pass in turn is left out; the calibration is fitted on
+  the others and scored on that pass: a **new look at every place calibrated**, from a calibration of one pass fewer than the real
+  one. With two passes it is the split-half, each way round. It shows drift, slip and noise between passes (`per_pass`: the pass in
+  which something moved has the largest error); it says nothing of places between targets. On the synthetic eyes of the test it
+  agrees with the error of a calibration of two passes on a pass it was not fitted on (0.582° against 0.584°, 12 runs).
+- **A target's error** is the angle between the direction the target has for that eye (8.12: each eye's own) and the gaze the
+  fit without it gives for the **median** of the frames collected there: the calibration's accuracy, not the scatter of single frames,
+  and not moved by a blink in the frames left out, which the fits themselves are robust to. For a calibration fitted on both eyes at
+  once (`webcam.gaze.embedding`) the keys are `both` and the target is the one shown. A target looked at in every pass counts once: its
+  error is the RMS of the passes'. **The totals** are the RMS over the targets, each counting once, and the largest; the **headline** is
+  the larger of the eyes' RMS.
+- **Where it is.** The calibration's first model (the eye model before the head model; the regression's) carries it in its
+  quality, `estimate`, so it is in the calibration record ([8.7](#87-the-calibration-record)) and in `models.list`; the run's result
+  (`calibration.status`'s `result`), the run's `end` event and `calibration.refit`'s answer carry it too. Always an object that says
+  `estimated`: `method`, `passes`, `folds` (the refits made), `label` and `summary` (in words), `error_deg`, `max_deg` and `targets`
+  per eye, `per_target` (`h`, `v`, `extrapolated`, `<eye>_deg`) and, with passes, `per_pass`. One target (drift correction) has none of
+  its own and keeps the estimate of the model it corrects.
+- **Not estimated, and why**, in the estimate's place, never a missing field: `{"estimated": false, "why": …}`. One target; placed
+  by hand, refined from eye movements or taught by another tracker (no targets to leave out); a fit that cannot be made without a target
+  (`a fit without a target said: …`, the fit's own reason: the eye model needs five looks, so a row of three places cannot be fitted without one); a fit
+  that was not made (`not fitted`). When only some of the fits cannot be made, those targets are not scored and `note` says so.
+- **What it does not do.** It does not hold or refuse a fit: the models take effect as they always did, whatever the estimate.
+  It is no replacement for a check on a held-out task. The fit's own error, on its targets (the eye model's `error_deg`, the second
+  stage's left-out error in its own table, a regression's smoothing choice), is still in the model, beside it, and the second
+  stage's keep rule still decides on its own held-out error. Interfaces show the estimate as the headline: the result line, a table of
+  every target in Models in effect, and beside each target on the gaze field ([UI-SPEC 12](UI-SPEC.md#12-calibrate)).
 
 ### 8.9 The camera calibration
 

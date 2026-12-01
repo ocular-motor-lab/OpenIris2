@@ -128,7 +128,7 @@ std::string frames_text(const Json& f) {
 
 /// A run's keys in the order the file writes them (its frames last).
 constexpr const char* kRunOrder[] = {"component", "procedure", "name",    "time",     "participant", "ok",       "message",
-                                     "from",      "eyes",      "targets", "target_eyes", "eye_targets", "settle", "collect",
+                                     "from",      "eyes",      "targets", "target_eyes", "target_pass", "eye_targets", "settle", "collect",
                                      "placed",    "fixations", "images",  "settings", "models_before", "inputs"};
 
 std::string run_text(const RunRecord& r) {
@@ -237,10 +237,11 @@ RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result
     const auto* e = samples.front().sample->layout().entry(def->index);
     if (e && e->producer >= 0) used.push_back(def);
   }
-  Json targets = Json::array(), target_eyes = Json::array();
+  Json targets = Json::array(), target_eyes = Json::array(), target_pass = Json::array();
   for (std::size_t k = 0; k < run.targets.size(); ++k) {
     targets.push_back({run.targets[k].h, run.targets[k].v});
     target_eyes.push_back(to_string(k < run.target_eyes.size() ? run.target_eyes[k] : TargetEyes::Both));
+    target_pass.push_back(k < run.target_pass.size() ? run.target_pass[k] : 0);
   }
   // Each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): the left eye's
   // h and v, then the right's; null for a target no frame was collected at.
@@ -284,6 +285,8 @@ RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result
               // How the targets were shown to the eyes (PLUGINS-SPEC 20.4), and each target's eyes.
               {"eyes", run.eyes},
               {"target_eyes", target_eyes},
+              // Which pass of the grid each target is in (the grid shown `repeats` times): what an error estimate leaves out together.
+              {"target_pass", target_pass},
               {"settle", run.settle_seconds},
               {"collect", run.collect_seconds},
               {"background", run.background},
@@ -634,9 +637,12 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   std::vector<TargetEyes> seen;
   for (const auto& e : head.value("target_eyes", Json::array()))
     seen.push_back(target_eyes(e.is_string() ? e.get<std::string>() : ""));
+  std::vector<int> pass_of;  // which pass of the grid each target is in; none: one pass
+  for (const auto& p : head.value("target_pass", Json::array())) pass_of.push_back(p.is_number_integer() ? p.get<int>() : 0);
   for (auto& t : samples) {
     const auto k = static_cast<std::size_t>(t.target);
     t.seen_by = t.target >= 0 && k < seen.size() ? seen[k] : TargetEyes::Both;
+    t.pass = t.target >= 0 && k < pass_of.size() ? pass_of[k] : 0;
   }
   ModelStore models;
   for (const auto& m : head.value("models_before", Json::array())) models.set(Model::from_json(m));
@@ -646,6 +652,13 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   place_eye_targets(samples, *snapshot, models.get(out::HeadModel::kId).get());
   out.result = calibration->fit(procedure, samples, Models(&models), *snapshot);
   keep_unseen_eye(out.result, seen_by(samples), models);  // one eye's: the other's as they were then
+  // The error on frames it was not fitted on, as a run made it (PLUGINS-SPEC 8.8.6), from the same frames and settings.
+  if (out.result.ok) {
+    out.estimate = estimate_error(*calibration, procedure, samples, models, *snapshot);
+  } else {
+    out.estimate.why = "not fitted";
+  }
+  attach_estimate(out.result.models, out.estimate);
   out.component = name;
   out.procedure = procedure;
   const Json mode = head.value("eyes", Json());
