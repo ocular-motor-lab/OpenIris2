@@ -212,7 +212,8 @@ const GlobeInView& GlobeOf::operator()(const SampleBlock& sample, std::shared_pt
 const GlobeInView& GlobeOf::operator()(const SampleBlock& sample, std::shared_ptr<const Rig> rig,
                                        std::shared_ptr<const Model> model, std::shared_ptr<const Model> head_model,
                                        int eye, int camera, const HeadNow& now) {
-  if (rig != rig_ || model != model_ || head_model != head_model_ || camera != camera_) {
+  if (rig != rig_ || model != model_ || head_model != head_model_ || camera != camera_ || eye != eye_) {
+    eye_ = eye;
     rig_ = std::move(rig);
     model_ = std::move(model);
     head_model_ = std::move(head_model);
