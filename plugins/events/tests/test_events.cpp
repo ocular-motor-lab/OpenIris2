@@ -281,7 +281,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   std::this_thread::sleep_for(std::chrono::duration<double>(1.3 * slow));
   REQUIRE(saccades() == 0);  // no gaze before a calibration: no saccades
   // One target gives gaze (the 3D eye model from an average eye, PLUGINS-SPEC 8.8).
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "one_point"}});
   const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(20.0 * slow);
   while (t.calibration_status()["active"] == true && std::chrono::steady_clock::now() < until) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));

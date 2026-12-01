@@ -4,13 +4,6 @@ Everything the app does, a program can do too: start tracking, record, change a 
 mark the moment a stimulus came on. The app is a client of an engine, and so is your script. This page
 takes you from nothing to a recording made from a script, and says what you can rely on.
 
-> **What is promised.** The commands on this page are the *scripts' API*: **stable**. A later version
-> only adds to them (a parameter, a field in a reply), and a change that would break a script gets a new
-> number, `api` (it is 1 now). The other commands, the ones only the app uses, are **changing**: do not
-> script them. [The 28 stable commands](../reference/commands.md) and
-> [the stable settings](../reference/settings.md) are listed from the engine itself, so they cannot
-> be out of date.
-
 ## What you need
 
 An engine that is running. The app starts one when it opens; without a screen, `openiris2-serve` is the
@@ -93,7 +86,7 @@ state is an error that says so (`recording.start isn't allowed while idle`).
 | List the settings | `settings.describe` | | `settings`: for each, `path`, `type`, `units`, `default`, `range` (when it has one), `value`, `help`, `mark` and more |
 | Keep and load settings | `settings.save`, `settings.load` | `file`, a path on the engine's computer | `settings.load`: `problems`, a list of texts |
 | Profiles | `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` | `name`; `description`; `new_name` | `profile.list`: each profile's `name`, `description`, `built_in`; `profile.load`: `problems`; `profile.save`: `file` |
-| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "oi.gaze.model_fit", "procedure": "grid"}` | the procedure's state: `active`, `phase`, `target`, `targets`, `progress`, and `result` when it ended |
+| Calibrate | `calibration.start`, `calibration.stop`, `calibration.status` | `component` and `procedure`: `{"component": "oi.gaze.eye_model", "procedure": "grid"}` | the procedure's state: `active`, `phase`, `target`, `targets`, `progress`, and `result` when it ended |
 | Keep a calibration | `calibration.save`, `calibration.load` | `file`, a path on the engine's computer | `calibration.save`: `file`, and the `models` and `runs` it wrote; `calibration.load`: the `models` now in effect |
 | Check the disk | `recording.check` | | `level` (`ok`, `warn`, `bad`), `problems`, `free_bytes`, `bytes_per_second` |
 | What a recording will hold | `recording.columns`, `recording.outputs` | `recording.outputs`: `outputs`, a list of output IDs (`oi/pupil/*`) | `columns`: the samples file's column names; `outputs`: the list as set |
@@ -116,8 +109,8 @@ with OpenIris() as oi:
 ['pipeline.pupil.threshold.left', 'pipeline.pupil.threshold.right']
 ```
 
-(The pupil threshold is not one of the stable settings: it is here to show the form. `settings.reset`
-puts back what the profile says, or the default, and answers with what it set.)
+(Any setting works the same way; the pupil threshold is only an example. `settings.reset` puts back what the
+profile says, or the default, and answers with what it set.)
 
 ### Calibrate
 
@@ -133,11 +126,11 @@ from openiris2 import OpenIris
 with OpenIris() as oi:
     oi.call("profile.load", name="Basic synthetic eyes, 1000 Hz")
     oi.call("settings.set", path="source.cameras.synthetic.frame_rate", value=100)
-    oi.call("settings.set", path="calibration.gaze.model_fit.settle", value=0.4)   # seconds on each target
-    oi.call("settings.set", path="calibration.gaze.model_fit.collect", value=0.3)
+    oi.call("settings.set", path="calibration.gaze.eye_model.settle", value=0.4)   # seconds on each target
+    oi.call("settings.set", path="calibration.gaze.eye_model.collect", value=0.3)
     oi.call("tracking.start")
     time.sleep(1)
-    oi.call("calibration.start", component="oi.gaze.model_fit", procedure="grid")
+    oi.call("calibration.start", component="oi.gaze.eye_model", procedure="grid")
     while oi.call("calibration.status")["active"]:
         time.sleep(0.5)
     result = oi.call("calibration.status")["result"]
@@ -234,22 +227,17 @@ with OpenIris() as oi:
 -32000 recording.start isn't allowed while idle…
 ```
 
-## What is stable, and what to do about the rest
+## The reference, and the rest
 
-- **Stable, so it only grows:** the commands in [the reference](../reference/commands.md), the nine
-  settings in [the settings list](../reference/settings.md), the framing above, `remote.hello`,
-  `remote.subscribe`, `remote.udp` and `remote.commands`, the `event`, `sample`, `settings` and `status`
-  notifications, and the shared-memory layout (version 2). Every item is in [what is promised](../../interfaces.md).
+- **Build your scripts on the reference:** the commands in [the reference](../reference/commands.md), the settings in
+  [the settings list](../reference/settings.md), the framing above, `remote.hello`, `remote.subscribe`, `remote.udp` and
+  `remote.commands`, the `event`, `sample`, `settings` and `status` notifications, and the shared-memory layout (version 2).
 - **A new field may appear** in a reply or a notification: read what you need by name and ignore the rest.
-- **Changing:** every other command, every other setting, the columns the samples have (they follow
-  the steps in use), the names of the output IDs. A script that uses a setting that is not stable keeps
-  working until the setting changes: check `mark` in `settings.describe`, and read the release notes
-  when you upgrade.
-- **A way to see it:** `remote.commands` lists every command with its `mark`, and `settings.describe` every
-  setting with its `mark`.
+- **The rest** works the same way: the commands only the app uses, the other settings, the columns the samples have (they
+  follow the steps in use) and the names of the output IDs. A version may change them, so after an upgrade check them
+  with `remote.commands` and `settings.describe`, which list everything the engine has, and read the release notes.
 
 ## More
 
-[remote.md](../../remote.md) is the complete reference of the channels, including the commands of the app
-that are not promised, the eye images, and what `remote.subscribe` takes. It is a reference, not a
-tutorial, and parts of it describe what is still changing.
+[remote.md](../../remote.md) is the complete reference of the channels, including the commands only the app
+uses, the eye images, and what `remote.subscribe` takes. It is a reference, not a tutorial.

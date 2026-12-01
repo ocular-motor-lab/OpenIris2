@@ -24,8 +24,8 @@ from them.
 | Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.6 |
 | Install | Packages, building from source (from [building.md](../building.md)) | 0.6 |
 | Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.6 |
-| Set up an experiment | Source and cameras, the eyes and their settings, the steps (one page for each, generated), profiles | 0.6 |
-| Calibrate and record | The calibration procedures and the targets, recording, marks, the disk check | 0.6 |
+| **Recording guide** (for the person who runs sessions) | [Record a session](user/record-a-session.md): the start screen to a saved recording, what to watch, the disk, marks. [Calibrate](user/calibrate.md). [When something goes wrong](user/when-something-is-wrong.md) | *written*, from the app's code of 2026-11-30; no pictures yet |
+| **Profile guide** (for the person who sets up a rig or an experiment) | [Set up a profile](user/profiles.md): what it holds, New, Save as, the profiles that come with the program. [The rig and the eye model](user/rig-and-eye-model.md), with the cameras' calibration. [The data pipeline](user/data-pipeline.md), plugins and system settings. One generated page for each step comes at 0.6 | *written*, same |
 | **Read the data** | [The recording folder](user/recording-folder.md): its files, the samples, the sidecar, events and marks, frames and videos, the calibration. Units, axes and clocks (after [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96) lands). Reprocessing | *written*, one section to complete |
 | **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.6 |
 | Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.6 | 2 *generated*; the rest 0.6 |
@@ -103,8 +103,8 @@ scripts/manual.py      generate, check, examples, media
 3. Every code block says its language: `python`, `bash`, `matlab`, `c`, `cpp`, `cmake`, `json`, `text`…
 4. Every image has alt text, and is in `media/`.
 5. A link to another page is relative and ends in `.md` with an anchor where it points into the page. `check` follows each one.
-6. A page about an interface opens with a **What is promised** box (the mark from the ledger, in words), and says
-   which facts are stable and which changing, never both under one word.
+6. A page does not talk about promises: what the reference lists is what scripts and recordings can rely on, and
+   that is not said on the page (the ledger, [interfaces.md](../interfaces.md), is not on the website).
 7. Titles and the first paragraph say what the page is for in the reader's words. The page does not retell the specs: it links.
 
 ## How a page is checked against the code
@@ -165,6 +165,7 @@ exist, and are in the pages:
 |---|---|---|
 | ![Both synthetic eyes, with the pupil the tracker found drawn on each](media/eye-tracking.gif) | [eye-tracking.py](media/eye-tracking.py): 4 s of both synthetic eyes with the pupil's circle and center from each frame's sample, 192 kB | [clients](user/clients.md) |
 | ![A pupil position trace with two marks](media/samples-and-events.png) | [samples-and-events.py](media/samples-and-events.py): records, marks two moments, reads the folder back, plots it, 39 kB | [the recording folder](user/recording-folder.md) |
+| [app-monitor.mp4](media/app-monitor.mp4) (6 s, 500 kB) | [app-monitor.py](media/app-monitor.py): starts **the app** on the Demo video profile on its Monitor tab, which saves its window twelve times a second (`--frames`), and ffmpeg makes the movie: the eyelids and the iris pattern on each eye and the horizontal, vertical and torsion traces, on the stretch of the demo video where the head rolls (the torsion oscillates like a sine wave) and the eyes make saccades. **The eyes are a real person's** (the demo video) | [the home page](../index.md) |
 
 **Regenerating when the app changes.** A synthetic run is not byte-identical (the eyes move in real time, a GIF encoder differs by version),
 so the check is not "the same bytes". `media/manifest.tsv` has, for each file, its recipe, the commit it was made at,
@@ -177,24 +178,26 @@ missing, a page that shows an image that is not there, or a size over the limit.
 
 | What | Kept | Limit |
 |---|---|---|
-| A gif, a still (png, svg) | **In the repository**, beside its recipe | 1 MB a file, 10 MB all; 640 px wide or less, 12 pictures a second or fewer, a few seconds; no sensor noise (it costs a GIF 3 MB: the recipe turns it off, and says so) |
-| A movie (mp4) of the app, or a long run | **Outside it**, with the website; the page shows a small gif or still in the repository as its poster and links to the movie; the manifest has the URL | none in git |
+| A gif, a still (png, svg), a short movie (mp4, H.264) | **In the repository**, beside its recipe | 1 MB a file, 10 MB all; a gif 640 px wide or less, 12 pictures a second or fewer, a few seconds; no sensor noise (it costs a GIF 3 MB: the recipe turns it off, and says so). A movie of the app is 1280 px wide, 12 a second, 6 s: 500 kB |
+| A long movie, or a long run | **Outside it**, with the website; the page shows a small gif or still in the repository as its poster and links to the movie; the manifest has the URL | none in git |
 | A real recording | **Never in the repository**: they live in `~/Developer/OpenIris2-recordings`. A recipe may use one only if it skips cleanly when it is absent | |
 
 **Which pages need one first.** *Getting started* (a movie: the app tracking the synthetic eyes, then recording); the
 calibration page (the targets, the eye following them); *the recording folder* and *the clients* (done: the two above);
 and each step's help page (the setting's preview moving on an eye).
 
-**What I cannot script today: the app's own screens in motion.** The headless engine and the Python client give
-everything the app *measures*; the app's windows are another matter. `OpenIris2 --smoke N --screenshot /absolute/path.ppm` writes one
-still of the app's own window (`--view`, `--settings`, `--step` and the other flags open a screen first), which a recipe can call, but a movie of a calibration or a dragged slider needs
-the app to save its own frames, which it does not. Options, for the PI to choose: (a) stills only from the app, motion
-only from the engine's gifs; (b) a small app option that saves frames as it runs (`--record-frames DIR`), then
-`ffmpeg` makes the movie: reproducible, and a change in the app, so not done here; (c) screen recordings by hand, kept outside
-the repository: not reproducible, so only for a first release. I suggest (a) now and (b) before 0.6.
+**The app's own screens in motion: built.** The headless engine and the Python client give everything the app *measures*;
+the app's windows come from the app itself: `OpenIris2 --smoke N --frames DIR` saves a picture of its window into `DIR`
+twelve times a second (`--frame-rate`, `--frames-from` to skip the first seconds of tracking), after `--profile`, `--view`, `--settings`, `--step`
+and the other flags have opened the screen; a recipe runs it in a home folder of its own and `ffmpeg` makes the movie
+(`# runs: app` in the recipe's header, `manual.py media --app PATH`). `--screenshot FILE.ppm` still writes the last still.
+A calibration or a dragged slider in motion is the same recipe with the flags that open it (the targets are another window, not in the pictures).
+The plan's (b) of 2026-11-28, taken up when the home page needed a movie ([D556](../decisions/556-the-app-saves-frames-and-the-home-page-shows-it-on-the-demo-video.md)).
 
-**People.** Video of a real participant's eye or face is *data of a person*: a public page only shows synthetic eyes, or
-a recording of a person who has agreed to be shown, and the manifest says which.
+**People.** Video of a real participant's eye or face is *data of a person*: a public page shows synthetic eyes, or
+a recording of a person who has agreed to be shown, and the manifest's `people` column says which (a recipe's `# people:` line).
+The one exception is the demo video, a real person's eyes (the sample videos, [CC BY 4.0](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)),
+which the PI asked to show on the home page on 2026-11-30; who is in it and that they agree is the PI's to confirm.
 
 ## The website
 
@@ -234,15 +237,16 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 | Two media | made by recipes |
 | [The website](#the-website): `mkdocs.yml`, the home page, `scripts/site_hooks.py`, `.github/workflows/docs.yml` | built; `mkdocs build --strict` passes; not published until main is pushed with it |
 | [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |
-| The profile's user doc (the ledger says *not written yet*) | next: "Profiles and settings files" |
+| The profile's user doc | [Set up a profile](user/profiles.md), written (the ledger points to it); the file's own keys are not written down yet |
 | Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
 | Everything marked 0.6 above, the SDK manual, the site | milestone 0.6 |
 
 ## Questions for the PI
 
-1. **Movies:** where do they live (a website's media folder, release assets of the repository, a bucket)? I suggest the
-   website's, linked from the manifest; the repository only ever holds posters under 1 MB.
-2. **The app's motion** (above): (a) now and (b) before 0.6?
+1. **Movies:** a short one (an mp4 up to 1 MB) is kept in the repository like a gif ([D556](../decisions/556-the-app-saves-frames-and-the-home-page-shows-it-on-the-demo-video.md));
+   where do the longer ones live (a website's media folder, release assets of the repository, a bucket)? I suggest the
+   website's, linked from the manifest.
+2. **The app's motion:** (b) is built (above), taken up for the home page's movie.
 3. **The old reference pages.** [remote.md](../remote.md), [file-formats.md](../file-formats.md),
    [plugins.md](../plugins.md) and [building.md](../building.md) are the lab's reference as it grew. I did not touch
    them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.6 I would

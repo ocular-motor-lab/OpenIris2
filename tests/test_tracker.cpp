@@ -966,14 +966,14 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
   REQUIRE(list["in_use"]["eye"][1]["step"] == "oi.glints.blob");
   REQUIRE(list["steps"]["oi.glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "oi.pupil_approx.blob");
   // The eye model reads the glints, from the step that produces them (PLUGINS-SPEC 18.3).
-  REQUIRE(list["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
-  REQUIRE(list["steps"]["oi.gaze.model_fit"]["list"] == "calibration");
+  REQUIRE(list["steps"]["oi.gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  REQUIRE(list["steps"]["oi.gaze.eye_model"]["list"] == "calibration");
   t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}});
   REQUIRE(t.pipeline_config()["eye"].size() == 2);
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "oi.glints.blob"}}), CommandError);
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.add", {{"component", "no.such"}}), CommandError);
   // A plugin of another kind goes in its own list.
-  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"oi.gaze.model_fit"}}}), CommandError);
+  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"oi.gaze.eye_model"}}}), CommandError);
   REQUIRE(t.commands().invoke("pipeline.add", {{"component", "oi.glints.blob"}})["step"] == "oi.glints.blob");
   // Added at the end, it runs where its connections say: after the first pass it reads. The eye
   // model reads its glints again.
@@ -981,17 +981,17 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
   REQUIRE(again["order"][0] == "source");  // first: it gives the cameras' model (PLUGINS-SPEC 8.14)
   REQUIRE(again["order"][1] == "oi.pupil_approx.blob");
   REQUIRE(again["steps"]["oi.glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "oi.pupil_approx.blob");
-  REQUIRE(again["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  REQUIRE(again["steps"]["oi.gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
   // A second copy of a plugin is a step of its own, with its own settings.
   REQUIRE(t.add_step("oi.glints.blob") == "oi.glints.blob-2");
   REQUIRE(t.settings().index_of("pipeline.glints.blob-2.max_count") >= 0);
   REQUIRE(t.plugin_problems().empty());
   // The eye model still reads the first one's glints; connected to the second, it reads those.
-  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
-  t.connect_step("oi.gaze.model_fit", "oi/glints", "oi.glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob-2");
-  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.model_fit", "oi/glints", "oi.pupil.centroid"), CommandError);  // no glints
-  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.model_fit", "oi/nothing", "oi.glints.blob"), CommandError);
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  t.connect_step("oi.gaze.eye_model", "oi/glints", "oi.glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob-2");
+  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.eye_model", "oi/glints", "oi.pupil.centroid"), CommandError);  // no glints
+  REQUIRE_THROWS_AS(t.connect_step("oi.gaze.eye_model", "oi/nothing", "oi.glints.blob"), CommandError);
   // The recording names each one's columns after its step (PLUGINS-SPEC 18.8), none twice.
   {
     const auto columns = t.record_columns();
@@ -1010,7 +1010,7 @@ TEST_CASE("pipeline steps are added and removed, while idle or tracking (the liv
   }
   // Removed: what it fed connects to the first again.
   t.remove_step("oi.glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.model_fit"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
+  REQUIRE(t.pipeline_list()["steps"]["oi.gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "oi.glints.blob");
   // While tracking they change too (the tests below); while recording they don't.
   const auto dir = fs::temp_directory_path() / "openiris2-test-pipeline-recording";
   fs::remove_all(dir);
@@ -1050,19 +1050,19 @@ TEST_CASE("steps that don't fit together: tracking doesn't start, and says why (
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
   // Two plugins that provide the gaze fit (PLUGINS-SPEC 18.6): each its own.
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit", "oi.gaze.model_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression", "oi.gaze.eye_model"})}});
   REQUIRE(t.plugin_problems().empty());
   // A step whose input nothing produces: the problem is noted, and tracking waits for the fix.
-  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.pupil_fit"})}});
+  t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.regression"})}});
   t.remove_step("oi.pupil.centroid");
   REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"oi.gaze.pupil_fit needs oi/pupil/center: no step in the profile provides it",
+          std::vector<std::string>{"oi.gaze.regression needs oi/pupil/center: no step in the profile provides it",
                                    "events.blinks.status needs oi/pupil/center: no step in the profile provides it"});
   try {
     t.commands().invoke("tracking.start");
     FAIL("tracking started");
   } catch (const CommandError& e) {
-    CHECK(std::string(e.what()).find("oi.gaze.pupil_fit needs oi/pupil/center") != std::string::npos);
+    CHECK(std::string(e.what()).find("oi.gaze.regression needs oi/pupil/center") != std::string::npos);
   }
   REQUIRE(t.state() != State::Tracking);
   t.add_step("oi.pupil.centroid");
@@ -1072,7 +1072,7 @@ TEST_CASE("steps that don't fit together: tracking doesn't start, and says why (
   CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/contour") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/eye/angles") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/iris/center") == produced.end());
-  REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, oi.gaze.pupil_fit, saccades, blinks
+  REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, oi.gaze.regression, saccades, blinks
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 5.0));
   t.commands().invoke("tracking.stop");

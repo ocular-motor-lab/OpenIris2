@@ -2,7 +2,7 @@
 
 # The commands of the scripts' API
 
-These 28 commands are **stable**: a later version only adds to them (a new parameter, a new field in a reply, a new state to run in), and a break gets a new `api` number ([what is promised](../../interfaces.md)). Every other command of `remote.commands` belongs to the app-to-engine protocol, marked `changing`: scripts should not use them. [Script the engine](../user/script-the-engine.md) says how to call these.
+These 28 commands are the scripts' API. The app uses others, which `remote.commands` lists too. [Script the engine](../user/script-the-engine.md) says how to call these.
 
 Each entry is what the engine says about the command (`remote.commands`): where it is allowed, whether it is a query (asked without parameters it changes nothing), and its help. A command refused in the wrong state answers with error `-32000` and says why.
 
@@ -22,7 +22,7 @@ Writes the calibration in effect to a calibration record: {"file": path}, over w
 
 **Allowed while:** idle, starting, tracking, calibrating, stopping, error. **Changes something.**
 
-Start a procedure: {"component": "oi.gaze.model_fit", "procedure": "grid"}. Its targets are shown one after another (events "calibration target k at (h, v) deg"), to the eyes calibration.target_eyes says when it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or one eye only, keeping the other's model); at the end the component fits its models. One taught by a reference tracker ("reference" in calibration.list) runs the file open from start to end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's fixations (PLUGINS-SPEC 8.8.3): {"window": [first, last]} the file's frames (default: from the frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and calibration.place {targets}. One target on a file takes the next frame, or with {"window": [first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). Not while recording.
+Start a procedure: {"component": "oi.gaze.eye_model", "procedure": "grid"}. Its targets are shown one after another (events "calibration target k at (h, v) deg"), to the eyes calibration.target_eyes says when it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or one eye only, keeping the other's model); at the end the component fits its models. One taught by a reference tracker ("reference" in calibration.list) runs the file open from start to end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's fixations (PLUGINS-SPEC 8.8.3): {"window": [first, last]} the file's frames (default: from the frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and calibration.place {targets}. One target on a file takes the next frame, or with {"window": [first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). Not while recording.
 
 ## `calibration.status`
 

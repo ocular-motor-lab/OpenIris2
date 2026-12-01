@@ -14,24 +14,28 @@ hide:
 <a href="https://omlab.berkeley.edu/">Ocular Motor Lab</a> at UC Berkeley: any camera, any eye model,
 any tracking and calibration pipeline.</p>
 
-[Script the engine](manual/user/script-the-engine.md){ .md-button .md-button--primary }
-[Read the data](manual/user/recording-folder.md){ .md-button }
-[What is promised](interfaces.md){ .md-button }
+[Get started](manual/user/get-started.md){ .md-button .md-button--primary }
+[User manual](manual/user/README.md){ .md-button }
+[Write a plugin](manual/sdk/README.md){ .md-button }
+[Report a bug](https://github.com/ocular-motor-lab/OpenIris2/issues){ .md-button }
 
 </div>
 
-<div class="oi-pictures" markdown>
-
-![Both synthetic eyes, with the pupil the tracker found drawn on each](manual/media/eye-tracking.gif)
-
-![A pupil position trace with two marks](manual/media/samples-and-events.png)
-
+<div class="oi-movie">
+<video autoplay loop muted playsinline controls preload="auto" width="1280" height="800">
+  <source src="manual/media/app-monitor.mp4" type="video/mp4">
+  The OpenIris 2 app tracking both eyes of its demo video.
+</video>
+<p class="oi-caption">The app on its demo video as the head rolls: the iris pattern drawn on each eye turns with it, the
+torsion trace oscillates like a sine wave under the horizontal and vertical traces, and the saccades are shaded.</p>
 </div>
 
 OpenIris 2 is a redesign of [OpenIris](https://omlab.berkeley.edu/OpenIris/) in C++. It is in
-development (version 0.1) and has not had its first release. These pages cover what a lab writes
-against and can rely on: the files of a recording, the engine's commands, the clients, and which of
-them are promised not to change. Installing, a first run and the plugin guide come with the release.
+development (version 0.1) and has not had its first release. These pages are the
+[user manual](manual/user/README.md): how to install it, a guide to
+[recording sessions](manual/user/record-a-session.md), one to
+[setting up profiles](manual/user/profiles.md), and what a lab writes against and can rely on (the files of a recording,
+the engine's commands, the clients), and the start of the [SDK manual](manual/sdk/README.md).
 
 <div class="grid cards" markdown>
 

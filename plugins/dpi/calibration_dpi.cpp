@@ -1,4 +1,4 @@
-// dpi.gaze.model_fit (DPI-SPEC 9, PLUGINS-SPEC 8.8.2): gaze from P1 and P4 with the core's 3D eye model. The
+// dpi.gaze.eye_model (DPI-SPEC 9, PLUGINS-SPEC 8.8.2): gaze from P1 and P4 with the core's 3D eye model. The
 // eye model does everything it does for the pupil (placing by hand, one target, the grid, the globe,
 // the head, the slip); this adds its signal: P1 and P4, two inputs, and
 //
@@ -63,7 +63,7 @@ class DpiSignal : public EyeModelSignal {
                "Grand's); a grid of targets fits P4's sphere to the subject. Or Calibrate "
                "by hand, with no targets. Gaze is from P1 and P4 on every frame: where P4 isn't seen (beyond about "
                "±10°, behind the iris), there's no gaze.",
-               "DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's 3D eye model (oi.gaze.model_fit's procedures, the globe from "
+               "DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's 3D eye model (oi.gaze.eye_model's procedures, the globe from "
                "the pupil, the head and the slip) with the DPI signal. Per eye, P4 = zero + R u + w P1, u the eye's "
                "turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
                "size). One target and by hand: the zero, R and w kept (the subject's kind of eye's R, from its cornea and lens, and 1 before a grid). A "
@@ -204,7 +204,7 @@ class DpiSignal : public EyeModelSignal {
 
 void register_dpi_calibration() {
   CalibrationRegistry::instance().add(
-      {"gaze", "model_fit", "Gaze from P1 and P4 (DPI) with the 3D eye model.",
+      {"gaze", "eye_model", "Gaze from P1 and P4 (DPI) with the 3D eye model.",
        [] { return make_eye_model_calibration(std::make_unique<DpiSignal>()); }});
 }
 

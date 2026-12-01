@@ -2,7 +2,7 @@
 #   - MediaPipe's networks (models/mediapipe) run by OpenCV's dnn module: webcam.face.mediapipe (the face,
 #     its mesh and the head's pose; calib3d), webcam.eyes.mediapipe (each eye's image), webcam.iris.mediapipe.
 #   - SaccadeJS's eye network (models/saccadejs) run by ONNX Runtime: webcam.eyes.saccadejs and its
-#     calibration webcam.gaze.model_fit, for gaze on the screen (PLUGINS-SPEC 16). Only with ONNX Runtime.
+#     calibration webcam.gaze.embedding, for gaze on the screen (PLUGINS-SPEC 16). Only with ONNX Runtime.
 # Minimal OpenCV builds leave dnn and calib3d out: then there's no plugin, and no face tracking.
 set(_oi_webcam_opencv "")
 if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
@@ -30,7 +30,7 @@ set(_libraries ${_oi_webcam_opencv})
 set(_tests tests/test_face.cpp)
 if(OPENIRIS_HAVE_ONNXRUNTIME)
   message(STATUS "OpenIris 2: webcam plugin, with SaccadeJS (ONNX Runtime)")
-  list(APPEND _gives webcam.eyes.saccadejs webcam.gaze.model_fit)
+  list(APPEND _gives webcam.eyes.saccadejs webcam.gaze.embedding)
   list(APPEND _sources stages_saccadejs.cpp calibration_saccadejs.cpp register_saccadejs.cpp)
   list(APPEND _libraries onnxruntime::onnxruntime)
   list(APPEND _tests tests/test_saccadejs.cpp)

@@ -16,7 +16,7 @@ rewritten with a summary when it stops.
   <name>_cam0.avi        raw frames of camera 0 (one file per camera): uncompressed AVI, the
   <name>_cam1.avi          default (recording.video_format avi); opens everywhere
   <name>_cam0.oivid      or OpenIris's own compressed frames (recording.video_format oivid), for
-                         cameras faster than the disk takes uncompressed; changing (below)
+                         cameras faster than the disk takes uncompressed; may change (below)
   <name>_cam0.mkv        or standard videos of the same frames: FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
   <name>_calibration.json  the calibration record in effect when it started (the last section)
@@ -41,15 +41,14 @@ sidecar with no number is refused too (it is from a build before recordings had 
 would break a reader (a column that means something else, a unit that changes, a file that goes) raises it by one, and later builds
 **still open the older one**. The engine's readers (playback, reprocessing, `openiris2-process`, `openiris2-convert`) and the Python
 client's `read_sidecar(folder)` check it. The binary files keep their own versions: the calibration record's, shared memory's and
-`.oivid`'s (the ledger, [docs/interfaces.md](interfaces.md), lists them).
+`.oivid`'s.
 [D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
 
-**What is promised** ([D535](decisions/535-the-recordings-text-files-promise-their-keys-and-columns.md); the ledger,
-[docs/interfaces.md](interfaces.md), marks it): from the 0.2 freeze these only grow, and a reader ignores what it does not know.
+**What to rely on** (from the 0.2 freeze these only grow, and a reader ignores what it does not know):
 The sidecar's keys `openiris2_recording`, `software`, `session`, `started`, `finished`, `host_time_zero`, `time_zero`, `conventions`, `source`, `columns`,
 `record`, `outputs`, `calibration_record` and `summary` (the last two on a recording that stopped cleanly; what is inside `source`
 beyond `cameras` and inside `software` beyond its keys is not). The samples file's form and its timing columns. `_events.tsv`'s and
-`_frames.tsv`'s columns, in order. `_log.jsonl`'s keys. **Not promised:** the sidecar's other keys (`plugins`, `model_files`, `files`, `settings`, `pacing`,
+`_frames.tsv`'s columns, in order. `_log.jsonl`'s keys. **Not to rely on:** the sidecar's other keys (`plugins`, `model_files`, `files`, `settings`, `pacing`,
 `profile`, `analysis`, `lookaheads`, `derived_from`), the contents of `data` in an event or a log line, the names of the log's categories, the
 event types, every `message` text, the number of decimals, and the columns of outputs that are not stable.
 
@@ -197,7 +196,7 @@ each column (`step`).
 - **Precision.** The samples file holds **rounded numbers, not the exact doubles**: each column is written with a fixed number of
   decimals set by its unit: `px` 4, `deg` 4, `px²` and `mm²` 2, `mm` and `ms` 3, `s` 6 (a microsecond), a rating (a quality) 3, a view's
   corner 2, and 6 for everything else (a unit vector, a quaternion, a score). A status, a label, a count and a frame number have none:
-  they are text or integers. The sidecar's `columns[].decimals` says each number column's. The decimals are **stated, not promised**: a later build
+  they are text or integers. The sidecar's `columns[].decimals` says each number column's. The decimals are **stated, and may change**: a later build
   may write more or fewer, so read the column's `decimals` rather than assuming; the quaternion columns (6 decimals) are the
   record to convert angles from.
 
@@ -220,7 +219,7 @@ object a line, no header.
 
 ```json
 {"time": "2026-11-23 15:43:45.123", "level": "info", "category": "model", "thread": "main",
- "message": "model fitted: oi/eye/model (oi.gaze.model_fit)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/eye/model", …}}
+ "message": "model fitted: oi/eye/model (oi.gaze.eye_model)", "frame": 1006, "host_time": 4.54, "data": {"id": "oi/eye/model", …}}
 ```
 
 | Key | |
@@ -339,7 +338,7 @@ with `lines` -1 and `NaN`).
 
 ## Raw frames: `.oivid`
 
-**Changing: `.oivid` is not promised.** It is a choice (`recording.video_format` `oivid`) for capture
+**`.oivid` may change.** It is a choice (`recording.video_format` `oivid`) for capture
 at rates an uncompressed AVI cannot keep up with, the default being the `.avi` (below); the layout
 here is what this build writes, and no later build owes it a reader. To keep a recording for the long
 term, convert it afterwards (`openiris2-convert`, to `.mkv` or `.mp4`: see
@@ -505,7 +504,7 @@ models and runs an item per line, a run's frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 8 (an output's ID is `<library>/<family>/<what>`: a model is `oi/eye/model`; a component's ID is `<who>.<family>.<method>`; x forward, y right, z down; version 7 and before are refused) |
+| `format`, `version` | `"openiris2-calibration"`, 9 (a gaze calibration is named by its method: `oi.gaze.eye_model`, `oi.gaze.regression`; an output's ID is `<library>/<family>/<what>`: a model is `oi/eye/model`; a component's ID is `<who>.<family>.<method>`; x forward, y right, z down; version 8 and before are refused) |
 | `time` | local time it was written (`2026-11-24T14:22:33`) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `component`, `name`, `version`, `sha256` |
 | `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration steps, as `pipeline.set` and `calibration.set` take them. Loading compares them with the steps in use |
@@ -517,8 +516,8 @@ A run:
 
 | Key | |
 |---|---|
-| `id` | `P01_20261124-142233_oi.gaze.pupil_fit_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
-| `component`, `procedure`, `name` | `oi.gaze.pupil_fit`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
+| `id` | `P01_20261124-142233_oi.gaze.regression_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
+| `component`, `procedure`, `name` | `oi.gaze.regression`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
 | `time`, `participant` | local time it ended, `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the id of the run whose model it moved on from: one target on a calibration in effect (`null` otherwise); that run is in the record too |

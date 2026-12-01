@@ -1,6 +1,6 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
-// and the core's thin component oi.gaze.pupil_fit (the pupil center; a glint when there is one). The others
-// are their plugins': dpi.gaze.model_fit in plugins/dpi, webcam.gaze.model_fit (a webcam network's numbers) in
+// and the core's thin component oi.gaze.regression (the pupil center; a glint when there is one). The others
+// are their plugins': dpi.gaze.eye_model in plugins/dpi, webcam.gaze.embedding (a webcam network's numbers) in
 // plugins/webcam.
 #include "openiris/calibration_grid.hpp"
 #include "openiris/eye_population.hpp"
@@ -946,13 +946,13 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   return result;
 }
 
-// ---- oi.gaze.pupil_fit: the pupil center, and a glint when there is one ----
+// ---- oi.gaze.regression: the pupil center, and a glint when there is one ----
 
 namespace {
 
 GazeRegressionSetup pupil_setup() {
   GazeRegressionSetup s;
-  s.model = &out::GazePupilModel::def();
+  s.model = &out::GazeRegressionModel::def();
   s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
   s.average_radius_mm = EyeShape{}.pupil_distance_mm;  // the default eye's: its entrance pupil turns on this sphere
@@ -1007,8 +1007,8 @@ class GazePupil : public GazeRegression {
 
 void register_regression_calibrations() {
   auto& r = CalibrationRegistry::instance();
-  // An interim ID: the regression moves to the webcam plugin and is named there (D548, #116).
-  r.add({"gaze", "pupil_fit", "Gaze from the pupil (and a glint), by regression on targets.",
+  // The core's other gaze calibration, the alternative to the eye model (D552), named by its method (D553).
+  r.add({"gaze", "regression", "Gaze from the pupil (and a glint), by regression on targets.",
          [] { return std::make_unique<GazePupil>(); }});
 }
 

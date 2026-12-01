@@ -90,12 +90,12 @@ TEST_CASE("parallax: each eye's own direction to a target, and where its line of
 
 namespace {
 
-/// A gaze calibration (`component`: "oi.gaze.pupil_fit", "oi.gaze.model_fit") on the synthetic eyes, a grid at 600 mm, then the
+/// A gaze calibration (`component`: "oi.gaze.regression", "oi.gaze.eye_model") on the synthetic eyes, a grid at 600 mm, then the
 /// subject looks at a place on the screen, each eye from its own place: each eye's gaze and its point on the screen, the vergence and
 /// both eyes together, against the place looked at. One measure for every calibration that gives a point, so they can be compared:
 /// it says how far each eye's point and both eyes' are from the place, in mm.
 void gaze_and_point_on_synthetic_eyes(const std::string& component) {
-  const std::string settings = "calibration." + component.substr(component.find('.') + 1) + ".";  // "calibration.gaze.pupil_fit."
+  const std::string settings = "calibration." + component.substr(component.find('.') + 1) + ".";  // "calibration.gaze.regression."
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({component})}});
@@ -156,12 +156,12 @@ void gaze_and_point_on_synthetic_eyes(const std::string& component) {
 }  // namespace
 
 TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen", "[slow]") {
-  gaze_and_point_on_synthetic_eyes("oi.gaze.pupil_fit");
+  gaze_and_point_on_synthetic_eyes("oi.gaze.regression");
 }
 
 TEST_CASE("parallax: the 3D eye model on synthetic eyes, each eye's gaze and its point on the screen, as the regression's is measured (issue #117)",
           "[slow]") {
-  gaze_and_point_on_synthetic_eyes("oi.gaze.model_fit");
+  gaze_and_point_on_synthetic_eyes("oi.gaze.eye_model");
 }
 
 TEST_CASE("the rig's camera: where an eye shows in its image, and back to where the eye is") {
@@ -211,8 +211,8 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   where.eyes_wider = -3.0;
   for (const int c : {0, 1}) REQUIRE(oi::test::window_about_eye(t, where, c));
   set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
-  set(t, "calibration.gaze.model_fit.settle", 0.4);
-  set(t, "calibration.gaze.model_fit.collect", 0.3);
+  set(t, "calibration.gaze.eye_model.settle", 0.4);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
   set(t, "rig.screen.distance", 600.0);
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
@@ -242,9 +242,9 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
     CHECK_THAT(head["eye_distance_mm"].get<double>(), WithinAbs(true_apart, 2 * tolerance_mm));
   };
 
-  run(t, "oi.gaze.model_fit", "one_point");
+  run(t, "oi.gaze.eye_model", "one_point");
   check_places("one target", 0.6);
-  run(t, "oi.gaze.model_fit", "grid");
+  run(t, "oi.gaze.eye_model", "grid");
   check_places("a grid", 0.4);
   // The fit of the two eyes together reports the head (PLUGINS-SPEC 8.5.3): the eyes' distance (a multiple of the radius,
   // the data's), the head's left, up and roll moved; its depth, yaw and pitch held (the rig's tolerance for them is 0).
@@ -354,7 +354,7 @@ TEST_CASE("the head in the rig from the eye models placed by hand: each globe li
   REQUIRE(source);
   const RenderedEyeParams p = source->params();
   source->subject()->look_at({0, 0}, kFarAway);
-  t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
   for (const Eye eye : kEyes) {
@@ -449,7 +449,7 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
     settle();
     const RenderedEyeParams placed_at = source->params();
     source->subject()->look_at({0, 0}, kFarAway);
-    t.commands().invoke("calibration.start", {{"component", "oi.gaze.model_fit"}, {"procedure", "by_hand"}});
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
     REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
     Json placed = Json::object();
     std::array<Point, kEyeCount> placed_px{};
@@ -522,13 +522,13 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
 TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its truth at 40 and 60 cm", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
-  set(t, "calibration.gaze.model_fit.settle", 0.4);
-  set(t, "calibration.gaze.model_fit.collect", 0.3);
+  set(t, "calibration.gaze.eye_model.settle", 0.4);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
   set(t, "rig.screen.distance", 600.0);
   set(t, "source.cameras.rendered.frame_rate", 30.0);  // half the profile's: half the rendering, 9 frames a target
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});  // in the frames' own time
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  run(t, "oi.gaze.model_fit", "grid");
+  run(t, "oi.gaze.eye_model", "grid");
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
 

@@ -1,5 +1,5 @@
 // sam.head.skin: how the head moved in the image, from the skin around each eye, for close-ups of the
-// eyes where no face is found (sam.gaze.model_fit then takes the head's movement out of the iris's).
+// eyes where no face is found (sam.gaze.iris then takes the head's movement out of the iris's).
 //
 // Per view: the first frame (after tracking starts or a seek) gives the reference, the view's
 // region without the ellipse in its middle, where the eye's opening is (the eye moves there; the
@@ -23,7 +23,7 @@ class HeadSkinStage : public Stage {
     d.describe("Head, from the skin around the eye", "Head movement from the skin around each eye (close-ups)",
                "How the head moved in the image (or the camera), from the skin around each eye: for close-ups of the "
                "eyes, where there's no face to say where the head is. The eye's region without its middle, where the "
-               "eye's opening is, is followed from the first frame on; gaze from the iris (sam.gaze.model_fit) then takes the "
+               "eye's opening is, is followed from the first frame on; gaze from the iris (sam.gaze.iris) then takes the "
                "head's movement out of the eye's. Set each eye's region around the eye, the eye in its middle, with "
                "some skin around it.",
                "Per view, the reference is the first frame after tracking starts or a seek: the view's region (a "

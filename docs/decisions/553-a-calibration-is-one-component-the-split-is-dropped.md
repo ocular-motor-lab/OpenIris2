@@ -5,7 +5,7 @@
 - **Spec:** [PLUGINS-SPEC 8.4](../spec/PLUGINS-SPEC.md#84-component-roles), [PLUGINS-SPEC 25.5](../spec/PLUGINS-SPEC.md#255-a-calibration-is-one-component), [PLUGINS-SPEC 25.8](../spec/PLUGINS-SPEC.md#258-not-built-and-open)
 - **Revises:** [D545](545-every-id-has-three-parts-who-family-what.md) (rule 8), [D548](548-an-estimator-is-a-whole-frame-stage-the-regression-moves-to-the-webcam-plugin.md) (point 1), [D546](546-a-stable-component-promises-its-stable-outputs-and-no-new-need.md) (point 5: one component, not a pair)
 - **Follows:** [D552](552-the-regression-stays-in-the-core-an-alternative-to-the-eye-model.md)
-- **Build:** nothing to build for the decision itself: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names, chosen the same day (below), are a rename to build, not built.
+- **Build:** nothing to build for the decision itself: the split (part 4 of [#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115)) was never started, and the code is as this decision says. The calibrations' names, chosen the same day (below), were a rename to build: built on 2026-11-30 (`7761b882`, on the branch `claude/quirky-yalow-4049e0`), with a profile at version 6 and a calibration record at version 9.
 
 ## As it is
 

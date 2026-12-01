@@ -4,11 +4,6 @@ A client is a program or a file you put in your own program to talk to the engin
 (start, record, mark) and receive what it measures, live. OpenIris 2 comes with three, one for each
 language labs use, and speaks plain JSON, so any other language can do the same.
 
-> **What is promised.** The *channels* are stable and only grow: JSON-RPC commands, one JSON object a
-> sample over UDP, the shared-memory layout (version 2) and the Lab Streaming Layer streams. The *client
-> files* below are thin wrappers over them, marked `changing`: a later version may rename one of their
-> methods. [What is promised](../../interfaces.md) lists both.
-
 ## Which one
 
 | You are writing | Use | Why |
@@ -41,7 +36,7 @@ with OpenIris() as oi:                      # 127.0.0.1, port 9010
 tracking
 ```
 
-`oi.call(command, **parameters)` is every command there is ([the 28 stable ones](../reference/commands.md));
+`oi.call(command, **parameters)` is every command there is ([the reference](../reference/commands.md) lists them);
 it raises `OpenIrisError` when the engine refuses. [Script the engine](script-the-engine.md) goes through them.
 
 **Samples as they are made** come by UDP: `oi.samples()` tells the engine to send them to this computer and gives

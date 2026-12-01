@@ -83,9 +83,9 @@ struct Pipeline {
       center = d.provide<out::PupilCenter>();
       contour = d.provide<out::PupilContour>();
     });
-    profile.add("oi.gaze.pupil_fit", [&](Declarations& d) {
+    profile.add("oi.gaze.regression", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
-      (void)d.can_use<out::GazePupilModel>();
+      (void)d.can_use<out::GazeRegressionModel>();
       gaze = d.provide<out::EyeAngles>();
     });
     layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
@@ -321,14 +321,14 @@ TEST_CASE("the load check names every problem in the profile") {
   SECTION("a model: from the step that fits it, one that runs later too; one step fits each (PLUGINS-SPEC 3.3)") {
     TestProfile p;
     p.add("oi.pupil.centroid", [](Declarations& d) { (void)d.can_use<out::EyeModel>(); });
-    p.add("oi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
+    p.add("oi.gaze.eye_model", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
     REQUIRE(problems_of(p).empty());
     // Not in the sample: no slot, no column.
     const auto layout = SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
     for (const auto& e : layout->entries()) CHECK(e.def->in_sample());
-    p.add("dpi.gaze.model_fit", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
+    p.add("dpi.gaze.eye_model", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
     REQUIRE(problems_of(p) ==
-            std::vector<std::string>{"oi.gaze.model_fit and dpi.gaze.model_fit both fit Eye model (oi/eye/model): one step in a profile fits a model"});
+            std::vector<std::string>{"oi.gaze.eye_model and dpi.gaze.eye_model both fit Eye model (oi/eye/model): one step in a profile fits a model"});
   }
   SECTION("a model a step needs that nothing fits") {
     TestProfile p;
@@ -510,5 +510,5 @@ TEST_CASE("declarations keep what the help shows") {
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");
   REQUIRE(glints.provides.at(0).def == &out::Glints::def());
-  REQUIRE(p.profile.plugins.at(4).inputs.at(1).def == &out::GazePupilModel::def());
+  REQUIRE(p.profile.plugins.at(4).inputs.at(1).def == &out::GazeRegressionModel::def());
 }

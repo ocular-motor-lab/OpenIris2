@@ -2818,7 +2818,7 @@ CalibrationPtr make_eye_model_calibration(std::unique_ptr<EyeModelSignal> signal
 }
 
 void register_eye_model_calibration() {
-  CalibrationRegistry::instance().add({"gaze", "model_fit",
+  CalibrationRegistry::instance().add({"gaze", "eye_model",
                                        "Gaze from a model of the eye: targets, or placed by hand.",
                                        [] { return std::make_unique<EyeModelCalibration>(); }});
 }

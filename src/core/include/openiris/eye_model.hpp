@@ -365,10 +365,10 @@ struct EyeCameraAxes {
 class Models;
 struct Model;
 /// The width a model was made with, for eye `eye`: `iris_mm` beside the pixel size it gave, in that
-/// eye's values (the eye model, sam.gaze.model_fit) or its group's (an average eye's map). NaN when it wasn't
+/// eye's values (the eye model, sam.gaze.iris) or its group's (an average eye's map). NaN when it wasn't
 /// made with one (a regression's grid, an average eye scaled by the rig).
 [[nodiscard]] double model_iris_mm(const Model& m, int eye);
-/// The width a calibration other than the eye model uses for eye `eye` (sam.gaze.model_fit, an average eye's
+/// The width a calibration other than the eye model uses for eye `eye` (sam.gaze.iris, an average eye's
 /// map): the eye model's in effect, so the models share one ruler, else the typical width.
 [[nodiscard]] double iris_width(const Models& models, int eye);
 /// The iris's radius in eye `eye`'s image from camera `camera` (px): the largest pupil that image can

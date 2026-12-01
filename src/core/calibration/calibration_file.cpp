@@ -35,8 +35,11 @@ constexpr const char* kFormat = "openiris2-calibration";
 // 7: a component's ID is <who>.<family>.<method> and its settings follow it (D545): the runs' `component`, the models' `by`,
 // the steps and the settings' paths.
 // 8: an output's ID is <library>/<family>/<what> (D545): the models' `id` (oi/eye/model, a model in its family), the
-// steps' inputs (oi/image/eye) and the runs' inputs. Nothing earlier is read or converted.
-constexpr int kVersion = 8;
+// steps' inputs (oi/image/eye) and the runs' inputs.
+// 9: a gaze calibration is named by its method (D553): oi.gaze.eye_model, oi.gaze.regression, dpi.gaze.eye_model,
+// sam.gaze.iris, webcam.gaze.embedding, in the runs' `component`, the models' `by`, the steps and the settings' paths; the
+// regression's model is oi/gaze/regression_model. Nothing earlier is read or converted.
+constexpr int kVersion = 9;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -348,7 +351,8 @@ Json read_calibration_record(const fs::path& path) {
     throw std::runtime_error(path.filename().string() + " is a calibration record of version " +
                              std::to_string(j.value("version", 0)) + "; this OpenIris 2 reads version " +
                              std::to_string(kVersion) +
-                             ", where a component's ID is <who>.<family>.<method> and an output's <library>/<family>/<what> "
+                             ", where a component's ID is <who>.<family>.<method>, a gaze calibration's method saying what it "
+                             "is (oi.gaze.eye_model, oi.gaze.regression), and an output's <library>/<family>/<what> "
                              "(PLUGINS-SPEC 25), and the frame is x forward, y right, z down. An older record names its models and "
                              "its components another way (and, before version 6, has its positions and directions in the earlier "
                              "frame, y left, z up) and isn't read: calibrate again");

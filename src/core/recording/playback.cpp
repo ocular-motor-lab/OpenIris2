@@ -48,7 +48,7 @@ bool describes_source(const std::string& path) {
 
 namespace {
 
-// The component a model's `by` names: "oi.gaze.model_fit: Start calibration" → "oi.gaze.model_fit".
+// The component a model's `by` names: "oi.gaze.eye_model: Start calibration" → "oi.gaze.eye_model".
 std::string fitter_of(const Model& m) { return m.by.substr(0, m.by.find(':')); }
 
 }  // namespace

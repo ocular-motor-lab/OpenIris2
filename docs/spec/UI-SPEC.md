@@ -1172,7 +1172,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   **Run** ([PLUGINS-SPEC 8.1.1](PLUGINS-SPEC.md#811-calibration-runs)): the 3D eye
   model's one target, *Calibrate, 1 target* while no model is in effect and *Drift correction* once
   one is (below), has **Also set the torsion reference**
-  (`calibration.gaze.model_fit.torsion_with_one_target`), checked and greyed while no torsion
+  (`calibration.gaze.eye_model.torsion_with_one_target`), checked and greyed while no torsion
   reference is in effect (its tooltip: "On: no Torsion reference is in effect, so this procedure sets
   one."), off by default once one is. Every procedure of the 3D eye model sets the torsion
   reference ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)), so there is no
@@ -1232,7 +1232,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   [D283](../decisions/283-the-luminance-behind-the-calibrations-targets.md)
 - **The head model says how far the head has moved** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
   under the head model in *Models in effect*, when and by which procedure the head was calibrated
-  ("Calibrated 14:31:30 · oi.gaze.model_fit: Start calibration"), then "The head is where it was calibrated" or, after a
+  ("Calibrated 14:31:30 · oi.gaze.eye_model: Start calibration"), then "The head is where it was calibrated" or, after a
   correction, "Corrected 14:32:21: the head moved 1.5 mm left, 0.3 mm down, 0.4 mm forward, roll +0.5° since the
   calibration" (always from the calibration's head, never from the correction before), and **Corrections (N)**, closed:
   each one's time, its move since the calibration and how closely the slip step had predicted it. The lines come
@@ -1253,7 +1253,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why. [D412](../decisions/412-the-gaze-field-one-view.md)
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)):
-  *Calibrate by hand*, the third procedure of the *3D eye model* (`oi.gaze.model_fit`,
+  *Calibrate by hand*, the third procedure of the *3D eye model* (`oi.gaze.eye_model`,
   beside *Drift correction* and *Start calibration*), an
   alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the

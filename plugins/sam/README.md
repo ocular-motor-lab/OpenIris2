@@ -15,7 +15,7 @@ face for it to find. Three pieces:
   from the first frame on: the similarity (shift, roll, scale) that carries that skin onto each
   frame, by Lucas-Kanade alignment, coarse to fine, with robust weights. Gives `sam/head/skin`. No
   network: about 20–40 ms per eye and frame on the CPU, next to SAM's 200 ms or more.
-- **`sam.gaze.model_fit`** (calibration): rough eye angles from the iris alone. The iris's width in the
+- **`sam.gaze.iris`** (calibration): rough eye angles from the iris alone. The iris's width in the
   image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
   gives straight ahead: a moment of looking at the center, or the median over a whole file. The
   head's place, when a step gives it, keeps the head's movement out (the angles are the eye's in
@@ -64,7 +64,7 @@ with `regions.json` such as
 }
 ```
 
-`--reference` first runs `sam.gaze.model_fit`'s whole-file procedure (straight ahead = the median iris
+`--reference` first runs `sam.gaze.iris`'s whole-file procedure (straight ahead = the median iris
 position), then processes the file with it: `left_eye_angles_h`, `_v` and the others in the
 samples file.
 

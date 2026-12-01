@@ -61,7 +61,7 @@ class TorsionIrisStage : public Stage {
                "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
                "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
-               "about its line of sight from Listing's law there, which oi.gaze.model_fit turns into the head's). Without "
+               "about its line of sight from Listing's law there, which oi.gaze.eye_model turns into the head's). Without "
                "the eye model, not measured. Glints, lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
                "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
@@ -284,7 +284,7 @@ class TorsionIrisStage : public Stage {
   /// the head's as it stood against the camera at the calibration: the camera back where it was, the
   /// eye moved the other way. Where the image is sampled doesn't change, only the frame the eye's
   /// orientation is read in, so torsion is the camera's; the calibration turns it into the head's
-  /// (oi.gaze.model_fit, PLUGINS-SPEC 8.5.1). Not usable here when the globe isn't the calibration's in
+  /// (oi.gaze.eye_model, PLUGINS-SPEC 8.5.1). Not usable here when the globe isn't the calibration's in
   /// this camera.
   void place_model(const ViewContext& v) {
     geometry_ok_ = false;

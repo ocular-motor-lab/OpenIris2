@@ -783,7 +783,7 @@ class Tracker {
   Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
   std::vector<AnalysisPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
-  Json calibration_config_ = Json::array({"oi.gaze.model_fit"});
+  Json calibration_config_ = Json::array({"oi.gaze.eye_model"});
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPtr> calibrations_;

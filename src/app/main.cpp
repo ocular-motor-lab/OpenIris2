@@ -1329,7 +1329,7 @@ class App {
     return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
   }
   /// The folder a step's own setting is in, below the step's prefix: "prior" for
-  /// calibration.gaze.model_fit.prior.depth; empty for one at the prefix, or not its own.
+  /// calibration.gaze.eye_model.prior.depth; empty for one at the prefix, or not its own.
   static std::string step_folder(const StepView& s, const std::string& path) {
     const std::string own = step_prefix(s);
     if (path.rfind(own, 0) != 0) return {};
@@ -4984,7 +4984,7 @@ class App {
             if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) whose += (whose.empty() ? "" : ", ") + st.id;
           }
         } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
-          // Named after the component: analysis.events.saccades.velocity., calibration.gaze.model_fit.
+          // Named after the component: analysis.events.saccades.velocity., calibration.gaze.eye_model.
           whose = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           whose = "source." + prefix.substr(7, prefix.size() - 8);
@@ -10597,7 +10597,7 @@ class App {
       }
     }
     // A step's block, then one under it for each folder of its own settings that holds two or more
-    // (calibration.gaze.model_fit.prior.*): titled after the folder, with what the step says it is.
+    // (calibration.gaze.eye_model.prior.*): titled after the folder, with what the step says it is.
     auto step_blocks = [&](const StepView& st) {
       const oi::Json* e = catalog_entry(st.component);
       std::string name = e ? e->value("name", st.component) : st.component;
@@ -11289,7 +11289,7 @@ class App {
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the component
     // that uses its model and its line from the bottom lane goes up and to the right. Unless the
-    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.model_fit's procedures
+    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.eye_model's procedures
     // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
     // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
@@ -15568,7 +15568,7 @@ class App {
         if (const auto m = sample->read<oi::out::HeadSlip>(); m.good()) {
           // How far is too far: the slip step's range setting against the farthest eye's move (the output carries neither).
           const bool beyond = m->moved > number("pipeline.head.slip.range");
-          const oi::Value follow = value_of("calibration.gaze.model_fit.follow_head");
+          const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
           const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
           // The rig says which moved (the eyes' cameras' fixed_to): the head in front of cameras on
           // the world, or cameras on the head slipping on it.
@@ -15585,7 +15585,7 @@ class App {
                         std::abs(m->left), m->left >= 0 ? "left" : "right", std::abs(m->up), m->up >= 0 ? "up" : "down",
                         m->roll, m->moved,
                         following ? "Gaze follows it."
-                                  : "Following is off (calibration.gaze.model_fit.follow_head): gaze doesn't follow it.",
+                                  : "Following is off (calibration.gaze.eye_model.follow_head): gaze doesn't follow it.",
                         slipped ? " The eyes didn't move against the screen." : "",
                         beyond ? " Beyond the range set (pipeline.head.slip.range): calibrating again is "
                                  "better."
@@ -16129,6 +16129,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
 //   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
+//   --frames DIR  with --smoke: save a picture of the window (frame_00000.ppm, …) into the existing folder DIR every
+//                 1/N s of the clock, N from --frame-rate (12), not before S seconds after tracking started, S from --frames-from (0)
 //   --cameras-grid N with --smoke --view 3: the Cameras card's With the printed dot grid open, at step N
 //                 (0 what's needed, 1 the views of the page)
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
@@ -16139,6 +16141,9 @@ int main(int argc, char** argv) {
   bool videos = false;
   bool stay_idle = false;
   std::string screenshot;
+  std::string frames_dir;      // --frames DIR: with --smoke, a screenshot every 1/frames_rate s into DIR
+  double frames_rate = 12;     // --frame-rate N
+  double frames_from = 0;      // --frames-from SECONDS: not before this long after tracking started
   std::string profile;
   std::string connect;  // --connect HOST:PORT: an engine elsewhere
   int view = -1;
@@ -16217,6 +16222,9 @@ int main(int argc, char** argv) {
     else if (a == "--eye-scroll") eye_scroll = true;
     else if (a == "--debug-open") debug_open = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+    else if (a == "--frames" && i + 1 < argc) frames_dir = argv[++i];
+    else if (a == "--frame-rate" && i + 1 < argc) frames_rate = std::atof(argv[++i]);
+    else if (a == "--frames-from" && i + 1 < argc) frames_from = std::atof(argv[++i]);
     else if (a == "--describe") {
       // The components as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
       // `openiris2 --describe [component]` prints components.describe's JSON and quits, without a window.
@@ -16332,6 +16340,9 @@ int main(int argc, char** argv) {
     if (about_window) app.show_about();
     const double t_start = oi::now();
     bool started = false;
+    int frames_saved = 0;
+    double frames_next = 0;
+    double t_tracking = -1;  // when tracking was started (smoke runs), for --frames-from
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
@@ -16343,6 +16354,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
+          t_tracking = oi::now();
           for (const auto& [name, params] : thens) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());
@@ -16396,6 +16408,15 @@ int main(int argc, char** argv) {
         glfwMakeContextCurrent(main_context);
       }
       if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+      // --frames: the app's own screens in motion, a picture every 1/frames_rate s of the clock (a movie
+      // is made from them with ffmpeg; docs/manual/media has the recipe).
+      if (smoke > 0 && !frames_dir.empty() && frames_rate > 0 && t_tracking >= 0 && oi::now() - t_tracking >= frames_from &&
+          oi::now() >= frames_next) {
+        char name[32];
+        std::snprintf(name, sizeof name, "/frame_%05d.ppm", frames_saved++);
+        save_screenshot(frames_dir + name, w, h);
+        frames_next = std::max(frames_next + 1.0 / frames_rate, oi::now());
+      }
       glfwSwapBuffers(window);
       // At most 120 frames a second, and 30 while recording. Vsync paces the window where it works;
       // where it doesn't, the window would draw as fast as it can. And where the drawing is done
