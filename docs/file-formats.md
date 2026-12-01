@@ -78,7 +78,7 @@ before anything saw them ([SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data)
 turned and flipped, and undoing the flip and then the turn maps it to the sensor. A session made from a recording has 0 and `false`; the
 recording's sidecar has the camera's. `clock` is what `hw_timestamp` measures: `hardware` (the camera's own counter), `simulated`
 (a simulation's time), `file` (a video file's), `arrival` (when the frame reached the program), `arkit` (ARKit's) or `varjo` (the
-headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): the samples' `time` is the mean over the cameras of `hw_timestamp` less it, and a recording played again reads it, so its sets have the same times.
+headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): an unmapped camera's frames' `time` is their `hw_timestamp` less it, and a recording from before D560, played again, reads it, so its sets have the same times. `clock_map` is how a live camera's clock was mapped onto the engine's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)), as it was when the recording stopped: `method` (`latch`, the camera's clock latches, or `arrivals`, the frames' earliest arrivals) and the line through `hw` (the camera's clock) and `host` (the engine's) at `rate` (engine seconds per camera second); null for a camera whose clock isn't mapped. `source.set_time_zero_host` is set time 0 on the engine's clock when the clocks are mapped (null otherwise): a frame's `time` is its mapped time less it.
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
@@ -145,8 +145,8 @@ each column (`step`).
 
 - Timing, always: `frame_number` (the frame set's number, from 0 at the recording's first set: the rows of each camera's `_frames.tsv`
   whose `set` is it are its frames, and row *i* of a camera is frame *i* of its video; a set the live path skipped, or the recorder dropped, leaves a gap), `time` (the set's time, s from the source's first set:
-  the mean over its cameras of each one's own `hw_timestamp` less its value at zero, the sidecar's `source.cameras[].hw_timestamp_zero`;
-  the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
+  the mean of its frames' `time` in `_frames.tsv`, so for live cameras with clocks of their own on the computer's clock at their own
+  precision; the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
   cameras' own times, the frames' arrival and where a frame is in the file that plays are per frame, in `_frames.tsv`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `not_tracked` when the
   eye's camera had no frame;
@@ -281,10 +281,15 @@ its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
 ## Frame timing: `_frames.tsv`
 
 One row per camera per recorded frame: `camera`, `frame_number` (the camera's own), `source_position`,
-`hw_timestamp` (the camera's own clock, raw: what a set's `time` is made from, with the sidecar's `hw_timestamp_zero`), `host_time` (when the frame arrived,
+`hw_timestamp` (the camera's own clock, raw: what the frame's `time` is made from), `host_time` (when the frame arrived,
 the engine's clock: for debugging, never the time of the measurement), `roi_x`, `roi_y`, `width`, `height`, `lines`, `exposure_ms`,
-`gain_db`, `set`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
-`frame_number` (and the log's `frame`), counted from the recording's first set. The frames of a set are the rows whose `set` is its
+`gain_db`, `set`, `time`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
+`frame_number` (and the log's `frame`), counted from the recording's first set; empty for a frame in no set (cameras on their own
+clocks: the faster one's extra frame; or a frame whose partner was lost), which is in the video all the same
+([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)). `time` is the frame's time from set time 0 (s): its camera's clock
+mapped onto the engine's less set time 0 for a live camera with a clock of its own (the sidecar's `clock_map`), else its
+`hw_timestamp` less its zero; a set's `time` in the samples is the mean of its frames'. It came later: a recording from before
+D560 has no `time` column, and is read without it (the format only grew, so its version is still 1). The frames of a set are the rows whose `set` is its
 number, from every camera; a row's place is not its set's number, because the recorder can drop a set (a gap in `set`, counted in the
 sidecar's `summary.frames_lost.not_recorded`). `roi_x`, `roi_y`, `width` and `height` are the frame's window on
 the sensor's image **as turned and flipped** (the frame the pipeline sees, [SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data));

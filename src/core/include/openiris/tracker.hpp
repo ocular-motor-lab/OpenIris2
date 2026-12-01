@@ -995,6 +995,10 @@ class Tracker {
   mutable std::mutex data_mutex_;
   TimeZero time_zero_;  // the run's: set by the sync thread at the first set; guarded by data_mutex_
   ClockFit clock_fit_;  // the engine's clock against the set time: fed by the sync thread at each set
+  // Each camera's clock mapped onto the engine's (D560): live cameras with clocks of their own. Fed by the sync thread; their
+  // lines are read for the recording's sidecar (time_zero()).
+  std::array<CameraClockMap, kMaxCameras> clock_maps_;
+  std::atomic<bool> clocks_mapped_{false};  // this run's cameras' clocks are mapped
   // Fixed rings, allocated once: publishing never allocates.
   // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
   // says which column each channel holds, and where the live path finds it in a sample.

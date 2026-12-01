@@ -147,6 +147,18 @@ class SpinnakerSource : public FrameSource {
     return n;
   }
 
+  /// Together when the leader triggers the others (the trigger setting, D560); one camera is always in step with itself.
+  [[nodiscard]] bool cameras_triggered_together() const override { return want_ <= 1 || trigger_; }
+
+  /// The newest latch of camera `camera`'s clock (refresh_clock_latch).
+  [[nodiscard]] std::optional<ClockLatch> clock_latch(int camera) const override {
+    if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
+    std::lock_guard lock(latch_mutex_);
+    const ClockLatch& l = latch_[static_cast<std::size_t>(camera)];
+    if (l.count == 0) return std::nullopt;
+    return l;
+  }
+
   [[nodiscard]] Capabilities capabilities() const override {
     Capabilities c;
     c.movable_roi = true;
@@ -171,6 +183,11 @@ class SpinnakerSource : public FrameSource {
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
                             Live::Idle);
+    settings.declare_bool(settings_prefix() + "trigger", true,
+                          "With several cameras: the leader triggers the others through their trigger wire, so they take each frame "
+                          "together (on), or each runs on its own clock at the frame rate (off: OpenIris pairs their frames by "
+                          "time, and the faster camera's extra frame every few minutes goes into no frame set; D560).",
+                          Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       settings.declare_text(settings_prefix() + "camera" + std::to_string(c) + ".serial", "",
                             "Serial number of this camera: it wins over the device number when it is not empty (empty: the device "
@@ -231,7 +248,10 @@ class SpinnakerSource : public FrameSource {
       }
       count_ = want_;
       for (int c = 0; c < count_; ++c) configure(c);
-      if (count_ > 1) configure_triggers();
+      if (count_ > 1) {
+        if (trigger_) configure_triggers();
+        else run_free();
+      }
       report_links();
     } catch (const Spinnaker::Exception& e) {
       release_cameras();
@@ -268,6 +288,7 @@ class SpinnakerSource : public FrameSource {
     Spinnaker::CameraPtr cam = cams_[c];
     apply_live_settings(camera);  // between frames, on this camera's own thread
     refresh_loss_counts(camera);
+    refresh_clock_latch(camera);
     while (!stopping_) {
       Spinnaker::ImagePtr image;
       try {
@@ -344,6 +365,8 @@ class SpinnakerSource : public FrameSource {
     const Value v = settings_->snapshot()->value(i);
     if constexpr (std::is_same_v<T, std::string>) {
       if (const auto* s = std::get_if<std::string>(&v)) return *s;
+    } else if constexpr (std::is_same_v<T, bool>) {
+      if (const auto* b = std::get_if<bool>(&v)) return *b;
     } else {
       if (const auto* d = std::get_if<double>(&v)) return static_cast<T>(*d);
       if (const auto* n = std::get_if<std::int64_t>(&v)) return static_cast<T>(*n);
@@ -357,6 +380,7 @@ class SpinnakerSource : public FrameSource {
   void read_settings() {
     frame_rate_ = get<double>(settings_prefix() + "frame_rate", 500);
     leader_ = spinnaker::leader_index(get<std::string>(settings_prefix() + "leader", "camera 0"), want_);
+    trigger_ = get<bool>(settings_prefix() + "trigger", true);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       auto& s = cfg_[static_cast<std::size_t>(c)];
       s.serial = get<std::string>(settings_prefix() + "camera" + std::to_string(c) + ".serial", "");
@@ -456,7 +480,7 @@ class SpinnakerSource : public FrameSource {
     info_[cc].model = model;
     info_[cc].serial = serial;
     log_info("spinnaker", "camera " + std::to_string(c) + ": " + model + ", serial " + serial + ", firmware " + firmware +
-                              (count_ > 1 ? (c == leader_ ? " (leader)" : " (follower)") : ""));
+                              (count_ > 1 && trigger_ ? (c == leader_ ? " (leader)" : " (follower)") : ""));
     if (settings_ && cfg_[cc].serial != serial) {
       (void)settings_->set(settings_prefix() + "camera" + std::to_string(c) + ".serial", serial, ChangeOrigin::Code);
     }
@@ -593,6 +617,11 @@ class SpinnakerSource : public FrameSource {
     stream_dropped_[cc] = 0;
     stream_overflow_[cc] = 0;
     loss_read_at_[cc] = 0;
+    {
+      std::lock_guard latch_lock(latch_mutex_);
+      latch_[cc] = {};
+    }
+    latch_at_[cc] = 0;
     overflow_read_at_[cc] = 0;
     camera_overflow_base_[cc] = read_overflow(cam);  // the camera keeps counting across streams: from here
   }
@@ -640,6 +669,42 @@ class SpinnakerSource : public FrameSource {
     log_info("spinnaker", "camera " + std::to_string(leader_) + " leads; camera" + (followers.size() > 1 ? "s " : " ") +
                               spinnaker::camera_list(followers) + " follow" + (followers.size() > 1 ? "" : "s") +
                               " its triggers on " + kTriggerLine);
+  }
+
+  // Several cameras on their own clocks (the trigger setting off): none follows a trigger, each takes frames at the frame rate.
+  // Their frames aren't taken together: the engine pairs them by time (D560).
+  void run_free() {
+    for (int c = 0; c < count_; ++c) {
+      Spinnaker::CameraPtr cam = cams_[static_cast<std::size_t>(c)];
+      try_node("TriggerMode Off", [&] { cam->TriggerMode.FromString("Off"); });
+      try_node("frame rate", [&] { cam->AcquisitionFrameRate.SetValue(std::min(frame_rate_, cam->AcquisitionFrameRate.GetMax())); });
+    }
+    log_info("spinnaker", "cameras " + spinnaker::camera_list([&] {
+                            std::vector<int> all;
+                            for (int c = 0; c < count_; ++c) all.push_back(c);
+                            return all;
+                          }()) + " each run on their own clock, not triggered together: their frames are paired by time");
+  }
+
+  // The camera's clock latched at a known moment of the engine's (D560), on the camera's own thread, once a second: the
+  // engine maps the camera's clock onto its own by these, free of the frames' transfer delay. Two short questions to the
+  // camera over USB (latch, then read), between frames; the moment is the one around the latch.
+  void refresh_clock_latch(int c) {
+    const auto cc = static_cast<std::size_t>(c);
+    const double t = now();
+    if (t - latch_at_[cc] < 1.0) return;
+    latch_at_[cc] = t;
+    Spinnaker::CameraPtr cam = cams_[cc];
+    try {
+      if (!Spinnaker::GenApi::IsAvailable(cam->TimestampLatch) || !Spinnaker::GenApi::IsReadable(cam->TimestampLatchValue)) return;
+      const double before = now();
+      cam->TimestampLatch.Execute();
+      const double after = now();
+      const auto ns = static_cast<std::int64_t>(cam->TimestampLatchValue.GetValue());
+      std::lock_guard lock(latch_mutex_);
+      latch_[cc] = {static_cast<double>(ns) * 1e-9, before, after, latch_[cc].count + 1};
+    } catch (const Spinnaker::Exception&) {
+    }
   }
 
   // What the cameras send on each USB link (Spinnaker's interfaces), against what one USB 3 host
@@ -812,12 +877,16 @@ class SpinnakerSource : public FrameSource {
   std::array<std::int64_t, kMaxSpinCameras> camera_overflow_base_{};
   std::array<double, kMaxSpinCameras> loss_read_at_{};
   std::array<double, kMaxSpinCameras> overflow_read_at_{};
+  mutable std::mutex latch_mutex_;  // latch_: written by a camera's thread, read by the engine's sync thread
+  std::array<ClockLatch, kMaxSpinCameras> latch_{};
+  std::array<double, kMaxSpinCameras> latch_at_{};  // when each camera's clock was last latched (its thread's)
   std::array<double, kMaxSpinCameras> need_{};  // bytes per second each camera sends
   std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};
   int count_ = 0;  // cameras opened
   const int want_;  // the rig's cameras: with more than one, they're wired so that one (the leader) triggers all the others (docs/hardware.md)
   int leader_ = 0;
+  std::atomic<bool> trigger_{true};  // several cameras: the leader triggers the others (else each on its own clock); read by the engine
   double frame_rate_ = 500;
 };
 
