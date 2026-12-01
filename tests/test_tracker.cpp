@@ -1978,3 +1978,36 @@ TEST_CASE("swapping which eye each camera sees while tracking: the views, their 
   }, 10.0));
   t.commands().invoke("tracking.stop");
 }
+
+TEST_CASE("swapping which eye each camera sees while idle: tracking starts with the views swapped") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
+  t.commands().invoke("settings.set", {{"path", "rig.camera1.sees"}, {"value", "left eye"}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] {
+    const auto s = t.latest_sample();
+    const auto* l = s ? s->view_info(Eye::Left) : nullptr;
+    const auto* r = s ? s->view_info(Eye::Right) : nullptr;
+    return l && r && l->camera == 1 && r->camera == 0 && s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good();
+  }, 10.0));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("what a camera sees changed while idle: the recording's columns and the eyes' declarations follow at once") {
+  Tracker t;
+  auto has_eye = [&](int eye) {
+    for (const auto& c : t.record_columns()) {
+      if (c.eye == eye && c.output == "oi/pupil/center") return true;  // a view's output: an eye with no view has none
+    }
+    return false;
+  };
+  REQUIRE(has_eye(0));
+  REQUIRE(has_eye(1));
+  t.commands().invoke("settings.set", {{"path", "rig.camera1.sees"}, {"value", "nothing"}});
+  CHECK(has_eye(0));
+  CHECK_FALSE(has_eye(1));
+  t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
+  CHECK_FALSE(has_eye(0));
+  CHECK(has_eye(1));
+}
