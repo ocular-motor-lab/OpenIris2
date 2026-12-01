@@ -192,9 +192,15 @@ Declarations::Declarations(Settings& settings, std::string prefix, std::string s
   declaration_.analysis = analysis;
 }
 
-void Declarations::mark(Mark mark) {
-  declaration_.mark = mark;
-  settings_.mark(prefix_, mark);
+void Declarations::mark(Mark mark) { declaration_.mark = mark; }
+
+void Declarations::mark_procedure(const std::string& id, Mark mark) {
+  for (auto& p : declaration_.procedures) {
+    if (p.id != id) continue;
+    p.mark = mark;
+    return;
+  }
+  throw NameRefused(declaration_.step + " marks the procedure \"" + id + "\", which it has not declared");
 }
 
 namespace {
@@ -649,6 +655,11 @@ OutputDef output_def_from_json(const nlohmann::json& j) {
   for (const auto& f : j.at("fields")) d.fields.push_back(field_from_json(f));
   d.json = j.value("definition", "");
   return d;
+}
+
+Mark mark_of(const OutputDef& def) {
+  const nlohmann::json file = nlohmann::json::parse(def.json, nullptr, false);
+  return file.is_object() && file.value("status", "") == "stable" ? Mark::Stable : Mark::Changing;
 }
 
 const std::string& ModelOut::id() const {

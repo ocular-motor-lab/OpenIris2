@@ -123,6 +123,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` (light 2 with the lights known) | `left_glints_2_position_x` |
+| `oi/torsion/angle`, `angle` (the raw torsion; the field is named like its ID's last part, so it is left out) | `left_torsion_angle` |
 | `oi/eye/angles`, `h` | `left_eye_angles_h` |
 | `oi/eye/angles`, `t` (the third Fick angle) | `left_eye_angles_t` |
 | `oi/eye/angles`, `listing_torsion` | `left_eye_angles_listing_torsion` |
@@ -189,7 +190,7 @@ each column (`step`).
   positive up; x roll or torsion, positive clockwise); the sidecar's conventions say so.
 - **Each column's unit and sign** are in the sidecar's `columns`: `units` (`px`, `deg`, `mm`, `s`… or empty for a unit vector, a
   score or a count) and `signs`, which says what a positive value means: `+ right`, `+ down`, `+ up`, `+ forward`, `+ clockwise` (as the
-  subject sees, for an angle of an eye or head; as displayed, for an angle in an image), or a word for what grows (`+ converge`,
+  subject sees, for an angle of an eye or head, the raw torsion `oi/torsion/angle` among them; as displayed, for an angle in an image), or a word for what grows (`+ converge`,
   `+ open`), or `none` for a size, a count, a time or a rating, which have no direction. A quaternion's `x`, `y` and `z` carry
   the sign of the turn about that axis when `w` is positive (`q` and `-q` are one rotation). An ellipse's angle is in degrees and its
   center and axes in pixels: the unit is that of the column, not of the field.

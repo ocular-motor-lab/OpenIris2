@@ -66,8 +66,8 @@ class TorsionIrisStage : public Stage {
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
                "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
                "distortion once and twice around the iris (the pupil off the iris's center, the oblique view, the "
-               "cornea). Quality: the whole iris's peak correlation. In the image's sense (clockwise as displayed), as "
-               "oi/torsion/angle is defined. The reference (oi/torsion/reference) is the 3D eye model's "
+               "cornea). Quality: the whole iris's peak correlation. Positive clockwise as the subject sees (the top of "
+               "the eye toward the subject's right shoulder), as oi/torsion/angle is defined. The reference (oi/torsion/reference) is the 3D eye model's "
                "calibration's: a frame (the iris, the pupil, the glints) and its pattern read through the eye model "
                "fitted with it; the pattern is used while that eye model is in effect at this step's rings and step, "
                "else the frame is read again, once, through the eye model in effect.");
@@ -83,6 +83,8 @@ class TorsionIrisStage : public Stage {
         "a camera on the world, or goggles have slipped. Wider costs more, and lets a poor frame match farther off.")};
     min_quality_ = Param<double>{s.declare_double(p + "min_quality", 0.3, 0, 1, "",
                                                   "The least correlation with the reference that counts as measured.")};
+    // Promised (D546): its ID, the stable outputs it gives, and that it will never require more than it does here.
+    d.mark(Mark::Stable);
     (void)d.require<out::ImageEye>("The eye's image: the iris pattern.");
     pupil_ = d.require<out::PupilCenter>("The center the iris is unwrapped around.");
     edge_ = d.can_use<out::PupilEllipse>(
@@ -95,12 +97,14 @@ class TorsionIrisStage : public Stage {
     reference_model_ = d.can_use<out::TorsionReference>(
         "The iris at zero torsion (the 3D eye model's calibration's: a frame and its pattern); without one, torsion "
         "isn't measured.");
-    torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
+    torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as the subject sees.");
+    rings_out_ = d.provide<out::TorsionRings>("The ring of iris it read and the wedges the torsion was fitted from, with their weights: on the frames where the torsion is measured.");
     pattern_out_ = d.provide<out::TorsionIrisPattern>("This frame's iris pattern, as compared: what a reference is made of.");
     // Nothing drawn on the eye (PLUGINS-SPEC 10): the eye model's grids on the sclera and the cornea
     // turn with the torsion (the PI, 2026-11-21: "the red torsion line can go. The cornea and sclera
     // already shows the torsion quite well"); the Monitor has the number. The ring of iris it reads
-    // (inner, outer) and its wedges with their weights stay in its output, for debug images.
+    // (inner, outer) and its wedges with their weights are an output of their own (oi/torsion/rings,
+    // D548: this method's, where oi/torsion/angle is any method's), for debug images.
     // Debug images (PLUGINS-SPEC 10): the iris as it reads it, made only while debug mode is on and
     // one is open in the Debug tab (the PI, 2026-11-21: "a debug image to see the undistorted iris").
     constexpr const char* kAcross =
@@ -185,15 +189,15 @@ class TorsionIrisStage : public Stage {
     }
     // The shift is the torsion in the eye's frame, clockwise for the subject about the pupil's axis
     // from Listing's law's orientation, which makes the eye's torsion about its line of sight from
-    // Listing's law's there (the camera's frame, PLUGINS-SPEC 8.5.1). The output is in the image's
-    // sense (SPEC 10.6).
+    // Listing's law's there (the camera's frame, PLUGINS-SPEC 8.5.1). The output has that sense, the
+    // one every torsion has (SPEC 10.6): + clockwise as the subject sees.
     const double half = shift * (360.0 / angles_n_) * kPi / 360.0;
     const Quaternion about_axis{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
     const Quaternion turned = quaternion_product(quaternion_product(iris_.pupil_frame(), about_axis),
                                                  quaternion_inverse(kappa_turn(eye_.kappa_h, eye_.kappa_v)));
-    const double angle = -listing_torsion(turned);
-    out::TorsionAngle t{.angle = angle};
+    v.set(torsion_, out::TorsionAngle{.angle = listing_torsion(turned)}, Status::Good, std::clamp(peak, 0.0, 1.0));
     // The ring read.
+    out::TorsionRings t;
     auto edge = [&](auto& polygon, double rho) {
       polygon.count = static_cast<std::int32_t>(polygon.points.size());
       for (std::size_t i = 0; i < polygon.points.size(); ++i) {
@@ -217,7 +221,7 @@ class TorsionIrisStage : public Stage {
       t.wedges.points[wi] = {(in.x + out.x) / 2, (in.y + out.y) / 2};
       t.wedge_size.values[wi] = static_cast<float>(0.6 * std::hypot(out.x - in.x, out.y - in.y) * std::sqrt(weight[wi] / most));
     }
-    v.set(torsion_, t, Status::Good, std::clamp(peak, 0.0, 1.0));
+    v.set(rings_out_, t, Status::Good);
   }
 
  private:
@@ -336,6 +340,7 @@ class TorsionIrisStage : public Stage {
   In<out::PupilEllipse> edge_;
   In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
+  Out<out::TorsionRings> rings_out_;
   ImageOut pattern_out_;
   DebugImageOut gray_image_, pattern_image_, reference_image_;
   ModelIn reference_model_;  // the 3D eye model's calibration's

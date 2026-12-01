@@ -5,7 +5,10 @@
 //     wants, follow #80 (a new integer version) and edit promised.txt by hand;
 //   - a stable fact the file doesn't have is NEW: record it with
 //       OI_UPDATE_GOLDEN=1 build/bin/openiris_tests "interfaces*"
-//     which only adds lines, never takes one away.
+//     which only adds lines, never takes one away;
+//   - an input a stable component requires is read the other way (D546): the engine may come to have
+//     fewer than the file, never more. One the file doesn't have, of a component it already promises,
+//     is a BREAK too, and the update does not record it.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -26,6 +29,7 @@
 
 #include "openiris/calibration_file.hpp"
 #include "openiris/commands.hpp"
+#include "openiris/component_catalog.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/interfaces.hpp"
 #include "openiris/output_store.hpp"
@@ -82,6 +86,9 @@ TEST_CASE("interfaces: what is promised only grows") {
   CHECK(diff.broken.empty());
   INFO("NEW, stable now and not recorded (OI_UPDATE_GOLDEN=1 records it; it only adds):" << lines_of(diff.added));
   CHECK(diff.added.empty());
+  INFO("BREAKING, an input a promised component has come to require (D546: it promised never to; the update does not record it):"
+       << lines_of(diff.new_needs));
+  CHECK(diff.new_needs.empty());
 }
 
 TEST_CASE("interfaces: every command says whether it is stable; only the scripts' API is") {
@@ -202,7 +209,7 @@ TEST_CASE("interfaces: a setting's facts are its name, type, units and choices; 
   CHECK(grown.added == std::vector<std::string>{"setting  recording.video_format  choice  mkv"});
 }
 
-TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a component's declaration marks its own") {
+TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a component's mark is not its settings'") {
   Settings s;
   CHECK(s.mark_of("recording.folder") == Mark::Changing);  // nothing is promised by accident
   s.mark("recording.", Mark::Stable);
@@ -216,38 +223,228 @@ TEST_CASE("interfaces: a setting's mark is its longest marked prefix, and a comp
   CHECK(s.mark_of("recording.raw_video") == Mark::Changing);
   CHECK(s.marks().size() == 2);
 
-  // A component: its own mark and everything under its prefix, whether its settings are declared before or after.
+  // A component's mark is the component's alone (D546): its settings are settings, each promised by its own address.
   Declarations d(s, "pipeline.pupil.centroid.", "oi.pupil.centroid", 0);
   CHECK(d.declaration().mark == Mark::Changing);
   d.mark(Mark::Stable);
-  s.declare_double("pipeline.pupil.centroid.threshold", 40, 0, 255, "", "");
+  s.declare_double("pipeline.pupil.centroid.angles", 40, 0, 255, "", "");
   CHECK(d.declaration().mark == Mark::Stable);
-  CHECK(s.mark_of("pipeline.pupil.centroid.threshold") == Mark::Stable);
-  CHECK(s.mark_of("pipeline.pupil.other.threshold") == Mark::Changing);
+  CHECK(s.mark_of("pipeline.pupil.centroid.angles") == Mark::Changing);
+  s.mark("pipeline.pupil.centroid.angles", Mark::Stable);
+  CHECK(s.mark_of("pipeline.pupil.centroid.angles") == Mark::Stable);
+  CHECK(s.mark_of("pipeline.pupil.centroid.harmonics") == Mark::Changing);
 }
 
-TEST_CASE("interfaces: a component's facts are its ID, kind, what it reads and what it gives; a plugin's are not promised") {
+TEST_CASE("interfaces: a component's facts are its ID, kind and family, the stable outputs it gives and the inputs it requires; a plugin's are not promised") {
+  const Json definitions = Json::array({{{"id", "oi/image/eye"}, {"status", "stable"}}, {{"id", "oi/pupil/center"}, {"status", "stable"}},
+                                        {{"id", "oi/pupil/ellipse"}, {"status", "proposed"}}, {{"id", "oi/pupil_approx/center"}, {"status", "stable"}},
+                                        {{"id", "oi/pupil/shape"}}});
   const Json components = Json::array(
-      {{{"id", "oi.pupil.centroid"}, {"kind", "eye_stage"}, {"mark", "stable"}, {"plugin", "core"},
+      {{{"id", "oi.pupil.centroid"}, {"kind", "eye_stage"}, {"family", "pupil"}, {"mark", "stable"}, {"plugin", "core"},
         {"inputs", {{{"id", "oi/image/eye"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}},
-        {"outputs", {{{"id", "oi/pupil/center"}}, {{"id", "pupil.found"}}}}, {"settings", Json::array({1, 2, 3})}},
-       {{"id", "webcam.face.mediapipe"}, {"kind", "frame_set_stage"}, {"mark", "stable"}, {"plugin", "webcam"}, {"inputs", Json::array()},
-        {"outputs", {{{"id", "mediapipe/face/detection"}}}}}});
-  const auto items = component_items(components);
-  REQUIRE(items.size() == 2);
+        {"outputs", {{{"id", "oi/pupil/center"}}, {{"id", "oi/pupil/ellipse"}}, {{"id", "oi/pupil/shape"}}, {{"id", "pupil.found"}}}},
+        {"settings", Json::array({1, 2, 3})}},
+       {{"id", "webcam.face.mediapipe"}, {"kind", "frame_set_stage"}, {"family", "face"}, {"mark", "stable"}, {"plugin", "webcam"},
+        {"inputs", Json::array()}, {"outputs", {{{"id", "mediapipe/face/detection"}}}}},
+       // A calibration: its procedures have marks of their own.
+       {{"id", "oi.gaze.eye_model"}, {"kind", "calibration"}, {"family", "gaze"}, {"mark", "stable"}, {"plugin", "core"},
+        {"inputs", {{{"id", "oi/pupil/center"}, {"required", true}}, {{"id", "oi/pupil/ellipse"}, {"required", false}}}},
+        {"outputs", Json::array()},
+        {"procedures",
+         {{{"id", "grid"}, {"mark", "stable"},
+           {"inputs", {{{"id", "oi/pupil/center"}, {"required", true}}, {{"id", "oi/pupil_approx/center"}, {"required", false}}}}},
+          {{"id", "movements"}, {"mark", "changing"},
+           {"inputs", {{{"id", "oi/pupil/center"}, {"required", true}}, {{"id", "oi/pupil/ellipse"}, {"required", true}}}}},
+          {{"id", "by_hand"}, {"inputs", {{{"id", "oi/pupil/center"}, {"required", true}}}}}}}}});
+  const auto items = component_items(components, definitions);
+  REQUIRE(items.size() == 3);
   const auto& centroid = item_named(items, "component", "oi.pupil.centroid");
   CHECK(centroid.area == "eye_stage");
   CHECK(centroid.mark == Mark::Stable);
-  CHECK(centroid.facts == std::vector<std::string>{"component  oi.pupil.centroid", "component  oi.pupil.centroid  kind  eye_stage",
+  // What it can use (a stable output or not) has no fact, nor has what it gives that is still changing, has no definition
+  // here, or is an event.
+  CHECK(centroid.facts == std::vector<std::string>{"component  oi.pupil.centroid", "component  oi.pupil.centroid  family  pupil",
+                                                   "component  oi.pupil.centroid  kind  eye_stage",
                                                    "component  oi.pupil.centroid  provides  oi/pupil/center",
-                                                   "component  oi.pupil.centroid  provides  pupil.found",
-                                                   "component  oi.pupil.centroid  reads  oi/image/eye",
-                                                   "component  oi.pupil.centroid  reads  oi/pupil_approx/center"});
+                                                   "component  oi.pupil.centroid  requires  oi/image/eye"});
+  CHECK(centroid.detail == "eye_stage: requires 1 of 2 inputs, gives 4 (1 stable), 3 settings");
   CHECK(item_named(items, "component", "webcam.face.mediapipe").source == "webcam");
   // Stable, but a plugin's: its facts are not the core's to promise.
   const std::string promised = promised_facts(items);
   CHECK(promised.find("oi.pupil.centroid") != std::string::npos);
   CHECK(promised.find("webcam.face.mediapipe") == std::string::npos);
+
+  // An output it gives is promoted: its list of stable outputs grows, and that is new.
+  Json later = definitions;
+  later[2]["status"] = "stable";
+  const FactsDiff promoted = compare_facts(promised, promised_facts(component_items(components, later)));
+  CHECK(promoted.broken.empty());
+  CHECK(promoted.new_needs.empty());
+  CHECK(promoted.added == std::vector<std::string>{"component  oi.pupil.centroid  provides  oi/pupil/ellipse"});
+  // It stops giving a stable output: a break.
+  Json fewer = components;
+  fewer[0]["outputs"].erase(0);
+  CHECK(compare_facts(promised, promised_facts(component_items(fewer, definitions))).broken ==
+        std::vector<std::string>{"component  oi.pupil.centroid  provides  oi/pupil/center"});
+
+  // A calibration's procedure marked stable: its ID under its component, and each input it needs. What it can do without has
+  // no fact, and a procedure that is not marked has none at all (whatever its calibration's mark).
+  const auto& eye_model = item_named(items, "component", "oi.gaze.eye_model");
+  CHECK(eye_model.facts == std::vector<std::string>{"component  oi.gaze.eye_model", "component  oi.gaze.eye_model  family  gaze",
+                                                    "component  oi.gaze.eye_model  kind  calibration",
+                                                    "component  oi.gaze.eye_model  procedure  grid",
+                                                    "component  oi.gaze.eye_model  procedure  grid  requires  oi/pupil/center",
+                                                    "component  oi.gaze.eye_model  requires  oi/pupil/center"});
+  CHECK(eye_model.detail == "calibration: requires 1 of 2 inputs, gives 0 (0 stable), 0 settings, 3 procedures (1 stable)");
+  // The procedure is promoted after its component: new, with what it needs. Then it comes to need more: a break the update
+  // does not record. It stops needing: no break. It is taken away: a break.
+  Json unmarked = components;
+  unmarked[2]["procedures"][0]["mark"] = "changing";
+  const std::string before = promised_facts(component_items(unmarked, definitions));
+  CHECK(before.find("procedure") == std::string::npos);
+  const FactsDiff marked = compare_facts(before, promised);
+  CHECK(marked.new_needs.empty());
+  CHECK(marked.added == std::vector<std::string>{"component  oi.gaze.eye_model  procedure  grid",
+                                                 "component  oi.gaze.eye_model  procedure  grid  requires  oi/pupil/center"});
+  Json needs_more = components;
+  needs_more[2]["procedures"][0]["inputs"][1]["required"] = true;
+  const std::string more = promised_facts(component_items(needs_more, definitions));
+  CHECK(compare_facts(promised, more).new_needs ==
+        std::vector<std::string>{"component  oi.gaze.eye_model  procedure  grid  requires  oi/pupil_approx/center"});
+  CHECK(merge_facts(promised, more) == promised);
+  Json needs_less = components;
+  needs_less[2]["procedures"][0]["inputs"][0]["required"] = false;
+  CHECK(compare_facts(promised, promised_facts(component_items(needs_less, definitions))).same());
+  Json gone = components;
+  gone[2]["procedures"].erase(0);
+  CHECK(compare_facts(promised, promised_facts(component_items(gone, definitions))).broken ==
+        std::vector<std::string>{"component  oi.gaze.eye_model  procedure  grid"});
+}
+
+TEST_CASE("interfaces: what a component requires is read the other way: fewer than recorded, never more, and never added by the update") {
+  const Json definitions = Json::array({{{"id", "oi/image/eye"}, {"status", "stable"}}, {{"id", "oi/pupil/center"}, {"status", "stable"}}});
+  auto torsion = [&](const Json& inputs) {
+    return promised_facts(component_items(Json::array({{{"id", "oi.torsion.iris"}, {"kind", "eye_stage"}, {"family", "torsion"}, {"mark", "stable"},
+                                                       {"plugin", "core"}, {"inputs", inputs}, {"outputs", Json::array()}}}),
+                                         definitions));
+  };
+  const Json image = {{"id", "oi/image/eye"}, {"required", true}};
+  const std::string recorded = "# header\n" + torsion(Json::array({image, {{"id", "oi/pupil/center"}, {"required", true}}}));
+  REQUIRE(recorded.find("component  oi.torsion.iris  requires  oi/pupil/center\n") != std::string::npos);
+
+  // It stops requiring an input (it can use it, or does not read it): no break, nothing new, and the file keeps its line.
+  for (const Json& inputs : {Json::array({image, {{"id", "oi/pupil/center"}, {"required", false}}}), Json::array({image})}) {
+    const std::string fewer = torsion(inputs);
+    CHECK(fewer.find("oi/pupil/center") == std::string::npos);
+    CHECK(compare_facts(recorded, fewer).same());
+    CHECK(merge_facts(recorded, fewer) == recorded);
+  }
+  // It comes to require one, another input or one it only used: a break of its own kind, which the update does not record.
+  const std::string more = torsion(Json::array({image, {{"id", "oi/pupil/center"}, {"required", true}}, {{"id", "oi/glints"}, {"required", true}}}));
+  const FactsDiff need = compare_facts(recorded, more);
+  CHECK(need.broken.empty());
+  CHECK(need.added.empty());
+  CHECK(need.new_needs == std::vector<std::string>{"component  oi.torsion.iris  requires  oi/glints"});
+  CHECK_FALSE(need.same());
+  CHECK(merge_facts(recorded, more) == recorded);
+  CHECK(compare_facts(merge_facts(recorded, more), more).new_needs.size() == 1);  // still a break after the update
+  // Dropped and required again: the file has the line, so the engine has no more than the file.
+  CHECK(compare_facts(recorded, torsion(Json::array({image, {{"id", "oi/pupil/center"}, {"required", true}}}))).same());
+
+  // A component the file does not promise yet: what it requires is new with it, and the update records it.
+  const FactsDiff promoted = compare_facts("# header\ncommand  status\n", more);
+  CHECK(promoted.new_needs.empty());
+  CHECK(promoted.added.size() == 6);  // its ID, family and kind, and the three it requires
+  const std::string merged = merge_facts("# header\ncommand  status\n", more);
+  CHECK(merged.find("component  oi.torsion.iris  requires  oi/glints\n") != std::string::npos);
+  CHECK(compare_facts(merged, more).added.empty());
+  CHECK(compare_facts(merged, more).new_needs.empty());
+  // Only a component's need goes this way: any other fact that is gone is a break.
+  CHECK(compare_facts(recorded, "component  oi.torsion.iris\n").broken ==
+        std::vector<std::string>{"component  oi.torsion.iris  family  torsion", "component  oi.torsion.iris  kind  eye_stage"});
+}
+
+TEST_CASE("interfaces: a stable component requires only stable outputs, and those of 0.2 promise what D546 lists") {
+  Engine engine;
+  const Json components = describe_components();
+  std::map<std::string, std::string> status;
+  for (const auto& d : output_definitions()) status[d.at("id").get<std::string>()] = d.value("status", "draft");
+  std::map<std::string, const Json*> stable;
+  for (const auto& c : components) {
+    if (c.value("mark", "changing") != "stable") continue;
+    stable[c.at("id").get<std::string>()] = &c;
+    for (const auto& in : c.at("inputs")) {
+      INFO(c.at("id").get<std::string>() << " requires " << in.at("id").get<std::string>());
+      if (in.at("required").get<bool>()) CHECK(status[in.at("id").get<std::string>()] == "stable");
+    }
+  }
+  // The core's: pupil, glints and torsion (D546, point 4), and the two gaze calibrations (the PI, 2026-11-30).
+  std::set<std::string> core;
+  for (const auto& [id, c] : stable) {
+    if (c->value("plugin", "") == "core") core.insert(id);
+  }
+  CHECK(core == std::set<std::string>{"oi.gaze.eye_model", "oi.gaze.regression", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"});
+  // No plugin's is: a plugin's own promise is its own. The eye model's calibration with a plugin's signal (dpi.gaze.eye_model)
+  // is the core's class, and the regression's base class is SaccadeJS's too (webcam.gaze.embedding): the marks do not reach
+  // them.
+  for (const auto& c : components) {
+    INFO(c.at("id").get<std::string>());
+    if (c.value("plugin", "") != "core") CHECK(c.value("mark", "") == "changing");
+  }
+  // The procedures with a mark of their own: the two by targets of each of the core's gaze calibrations. By hand and from
+  // eye movements are changing, and so is every procedure of a plugin's calibration and of a changing one. A stable
+  // procedure is its stable calibration's, and what it needs is stable.
+  std::set<std::string> procedures;
+  for (const auto& c : components) {
+    for (const auto& p : c.value("procedures", Json::array())) {
+      INFO(c.at("id").get<std::string>() << ", " << p.at("id").get<std::string>());
+      if (p.at("mark") != "stable") continue;
+      procedures.insert(c.at("id").get<std::string>() + " " + p.at("id").get<std::string>());
+      CHECK(c.at("mark") == "stable");
+      for (const auto& in : p.at("inputs")) {
+        if (in.at("required").get<bool>()) CHECK(status[in.at("id").get<std::string>()] == "stable");
+      }
+    }
+  }
+  CHECK(procedures == std::set<std::string>{"oi.gaze.eye_model grid", "oi.gaze.eye_model one_point", "oi.gaze.regression grid",
+                                            "oi.gaze.regression one_point"});
+  const auto items = describe_interfaces(engine);
+  auto facts_after = [&](const std::string& id) {
+    std::vector<std::string> out;
+    const std::string start = "component  " + id + "  ";
+    for (const auto& f : item_named(items, "component", id).facts) {
+      if (f.rfind(start, 0) == 0) out.push_back(f.substr(start.size()));
+    }
+    return out;
+  };
+  using Facts = std::vector<std::string>;
+  CHECK(facts_after("oi.pupil.centroid") ==
+        Facts{"family  pupil", "kind  eye_stage", "provides  oi/pupil/center", "provides  oi/pupil/size", "requires  oi/image/eye"});
+  CHECK(facts_after("oi.glints.blob") == Facts{"family  glints", "kind  eye_stage", "provides  oi/glints", "requires  oi/image/eye"});
+  CHECK(facts_after("oi.torsion.iris") ==
+        Facts{"family  torsion", "kind  eye_stage", "provides  oi/torsion/angle", "requires  oi/image/eye", "requires  oi/pupil/center"});
+  // A calibration promises the same way: what its every-frame part gives that is stable (its models are drafts), and what
+  // the component requires; and its procedures by targets, each with what it needs.
+  CHECK(facts_after("oi.gaze.eye_model") ==
+        Facts{"family  gaze", "kind  calibration", "procedure  grid", "procedure  grid  requires  oi/pupil/center",
+              "procedure  one_point", "procedure  one_point  requires  oi/pupil/center", "provides  oi/eye/angles",
+              "provides  oi/eye/orientation", "provides  oi/gaze/conjugate_angles", "provides  oi/gaze/conjugate_screen_point",
+              "provides  oi/gaze/screen_point", "provides  oi/gaze/vergence", "requires  oi/pupil/center"});
+  // The regression gives both eyes' angles, vergence and point through the code it shares with the eye model's calibration.
+  CHECK(facts_after("oi.gaze.regression") ==
+        Facts{"family  gaze", "kind  calibration", "procedure  grid", "procedure  grid  requires  oi/pupil/center",
+              "procedure  one_point", "procedure  one_point  requires  oi/pupil/center", "provides  oi/eye/angles",
+              "provides  oi/gaze/conjugate_angles", "provides  oi/gaze/conjugate_screen_point", "provides  oi/gaze/screen_point",
+              "provides  oi/gaze/vergence", "requires  oi/pupil/center"});
+  // Torsion's promise is its angle alone (D548): the rings and wedges this method draws are an output of their own, changing.
+  CHECK(status["oi/torsion/angle"] == "stable");
+  CHECK(status["oi/torsion/rings"] == "draft");
+  const auto& angle = item_named(items, "output", "oi/torsion/angle");
+  CHECK(angle.facts == Facts{"output  oi/torsion/angle", "output  oi/torsion/angle  field  angle  number  deg",
+                             "output  oi/torsion/angle  field  angle  signs  + clockwise", "output  oi/torsion/angle  kind  measure",
+                             "output  oi/torsion/angle  scope  view"});
+  // The eye's image promises its ID and that it is an image: its depth is what its source gives (D548).
+  CHECK(item_named(items, "output", "oi/image/eye").facts == Facts{"output  oi/image/eye", "output  oi/image/eye  kind  image"});
 }
 
 TEST_CASE("interfaces: an output's mark is its status, its facts are its fields as defined") {
@@ -353,14 +550,16 @@ TEST_CASE("interfaces: the engine describes all five surfaces, each item once, e
   // name, participant, keep-free space and raw video, the pupil's and the glints' thresholds, the profiles' folder, the four remote.*, and
   // the core's standards, D538: the five of the calibrations' grid for the two core calibrations, and the sources' frame rate and each
   // camera's device, window, size, exposure and gain: 13 of the synthetic eyes, 49 of the rendered, 1 of the demo videos, 4 of the webcam), 10 outputs (the pupil's center and size, the
-  // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points), no component yet, and the 6
+  // glints, the iris's center, the eye's quaternion and angles, the conjugate angles, the vergence, the screen points, and with the components
+  // of D546 the eye's image and torsion's angle), 5 components (the pupil's centroid, the glints' blob, torsion from the iris, the eye
+  // model's calibration and the regression: none of their own settings with them), and the 6
   // formats: the recording's text files (the key of their version, the sidecar's keys, the samples' timing columns, the events', frames' and log's).
   std::map<std::string, int> stable;
   for (const auto& i : items) stable[i.surface] += i.mark == Mark::Stable && i.source == "core" ? 1 : 0;
   CHECK(stable["command"] == 28);
   CHECK(stable["setting"] == 89);
-  CHECK(stable["component"] == 0);
-  CHECK(stable["output"] == 10);
+  CHECK(stable["component"] == 5);
+  CHECK(stable["output"] == 12);
   CHECK(stable["format"] == 6);
   // The inventory names the stable ones and counts all five surfaces.
   const std::string text = inventory_text(items);

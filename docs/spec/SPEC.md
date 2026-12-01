@@ -667,7 +667,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/glints` | A list: position, size (area), one for each light that reaches the eye ([10.3](#103-glints)) | — |
 | `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | — (the true width is set by hand, [10.4](#104-iris)) |
 | `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
-| `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
+| `oi/torsion` | `angle`: raw, the camera's, clockwise as the subject sees ([10.6](#106-torsion)) | Reference pattern |
 | `oi/head` | `orientation` (a quaternion) and `angles` (yaw, pitch, roll as `h`, `v`, `t`), `position` (the head in the world), `slip` (moved against its cameras), `tracker_pose`, `camera_pose` (as a tracker or a camera gives it) | Head model (each eye's place), head reference (a tracker's rest) |
 | `oi/eye` | Each eye's `angles` (h, v, t and the Listing torsion) and `orientation` (a quaternion) in the head; `model_angles` (h, v of the eye model alone, before its optional second stage, [PLUGINS-SPEC 8.5.3](PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)); `reference` (another tracker's angles, in the head); `center`: where the eye's center of rotation is in the image | Eye model, gaze maps |
 | `oi/gaze` | Each eye's `screen_point`; both eyes' `conjugate_angles` (in the head), `conjugate_screen_point`, `vergence` | Eye model, gaze maps |
@@ -785,12 +785,13 @@ and eye, the first step to read its past through the core's window
 
 ### 10.6 Torsion
 
-- **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, **in image
-  coordinates** (positive = clockwise as displayed). The image is as a camera facing the eye sees it (a mirror's flip is undone in the frames), so
-  raw values follow it.
+- **Raw:** the rotation of the iris pattern relative to the reference image, in degrees, about the line of sight, **positive
+  clockwise as the subject sees** (the top of the eye toward the subject's right shoulder: the right-hand rule about the forward axis),
+  the sense every torsion has. It does not depend on how an image is displayed: the image is as a camera facing the eye sees it (a
+  mirror's flip is undone in the frames), where that turn shows counterclockwise, and the step reads the iris in the eye's own frame.
 - **Calibrated:** part of the eye's orientation (the quaternion, `oi/eye/orientation`), as the Fick T angle and the Listing
   torsion of `oi/eye/angles` (T has the false torsion Listing's law has at oblique gaze, the Listing torsion has not), with the
-  subject's-view sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
+  same sign (positive = clockwise for the subject). Without a torsion measurement they are NaN: the quaternion keeps Listing's law's orientation, an assumption and not a measure.
 - **As built:** `oi.torsion.iris`, against a reference pattern every procedure of the 3D eye model takes
   with the model (1 target when there's none, or by its switch): on the
   ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off

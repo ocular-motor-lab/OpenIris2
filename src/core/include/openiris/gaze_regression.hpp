@@ -72,6 +72,10 @@ class GazeRegression : public Calibration {
  protected:
   /// describe(), and the inputs in setup's order: require<…>() or can_use<…>() (optional ones).
   virtual void declare_inputs(Declarations& d) = 0;
+  /// What this calibration promises (docs/interfaces.md), called when everything is declared: its component's mark and
+  /// its procedures' (Declarations::mark, mark_procedure). Nothing by default: a mark is each calibration's own, never
+  /// this class's, which several register.
+  virtual void declare_promise(Declarations& d) { (void)d; }
   /// Input k for an eye (group 0 left, 1 right) or both (2): appends its numbers to `x`, multiplies
   /// `quality` by its own, and is false when it isn't there or isn't good. No allocation once `x`
   /// has room (the base reserves it).

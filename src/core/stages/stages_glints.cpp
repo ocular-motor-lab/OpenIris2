@@ -64,6 +64,8 @@ class GlintBlobStage : public Stage {
         "light above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
         "all of them, as Ryan's plugin does.")};
     search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", kGlintSearchCenter);
+    // Promised (D546): its ID, the stable outputs it gives, and that it will never require more than it does here.
+    d.mark(Mark::Stable);
     (void)d.require<out::ImageEye>("The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     head_.declare(d, "Where the eye's globe is, for where the lights put the glints and for the scale in mm (PLUGINS-SPEC 8.12 part 4).");
