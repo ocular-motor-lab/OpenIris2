@@ -134,7 +134,8 @@ target_sources(openiris_core PRIVATE ${OI_VERSION_CPP})
 # The core's fingerprint, which a plugin module must match (PLUGINS-SPEC 17.4), refreshed at every
 # build from the headers.
 add_custom_target(openiris_core_abi
-  COMMAND ${CMAKE_COMMAND} -DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include
+  COMMAND ${CMAKE_COMMAND} -DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include/openiris
+          -DLIST=${CMAKE_CURRENT_SOURCE_DIR}/include/public_headers.txt
           -DGENERATED=${OI_GENERATED_DIR}/openiris/outputs.hpp
           -DOUTPUT=${OI_GENERATED_DIR}/openiris/core_abi.h -P ${PROJECT_SOURCE_DIR}/cmake/CoreAbi.cmake
   BYPRODUCTS ${OI_GENERATED_DIR}/openiris/core_abi.h

@@ -4,7 +4,7 @@
 #   cmake --install build --component OpenIris2_sdk --prefix DIR    the SDK, in DIR
 #   cmake --build build --target sdk_package                        the same, zipped (in build)
 # Layout (the same on every platform; Windows puts the DLLs in bin):
-#   include/openiris         the core's headers, with the three generated ones (outputs.hpp, core_abi.h, build_id.h)
+#   include/openiris         the public headers of the core, with the three generated ones (outputs.hpp, core_abi.h, build_id.h)
 #   include/nlohmann         the JSON library the headers use
 #   include/onnxruntime      ONNX Runtime's headers, when this build has it
 #   lib/                     the core (libopeniris_core, openiris_core.lib) and ONNX Runtime, to link
@@ -23,9 +23,14 @@ include(CMakePackageConfigHelpers)
 
 set(_oi_sdk_component OpenIris2_sdk)
 
-# The headers a plugin compiles against: the core's, the generated ones and the JSON library's.
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/core/include/openiris DESTINATION include
-        COMPONENT ${_oi_sdk_component} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
+# The headers a plugin compiles against: the public ones (src/core/include/public_headers.txt), the generated ones
+# and the JSON library's. The core's own headers are not carried: a plugin cannot include them.
+include(${CMAKE_CURRENT_LIST_DIR}/PublicHeaders.cmake)
+oi_public_headers(_oi_public_headers ${PROJECT_SOURCE_DIR}/src/core/include/public_headers.txt)
+foreach(_h IN LISTS _oi_public_headers)
+  install(FILES ${PROJECT_SOURCE_DIR}/src/core/include/openiris/${_h} DESTINATION include/openiris
+          COMPONENT ${_oi_sdk_component})
+endforeach()
 install(DIRECTORY ${OPENIRIS2_GENERATED_DIR}/openiris DESTINATION include
         COMPONENT ${_oi_sdk_component} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
 install(DIRECTORY ${nlohmann_json_SOURCE_DIR}/include/nlohmann DESTINATION include COMPONENT ${_oi_sdk_component})

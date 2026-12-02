@@ -3765,9 +3765,10 @@ order, and refuses a module with the reason in the log and `plugins.list`:
 
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, 2, raised when the entry points or
    `OiPluginInfo` change).
-2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers and generated output
-   types, made at every build. Changes to `.cpp` files don't change it. In practice: **build
-   plugins with the same version of OpenIris 2 as the program that loads them**.
+2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's **public headers** (the list in
+   `src/core/include/public_headers.txt`, 22.2) and generated output types, made at every build.
+   Changes to `.cpp` files and to the core's own headers don't change it. In practice: **build
+   plugins with the same version of OpenIris 2 as the program that loads them**. [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md)
 3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime;
    Apple's has no version, its major changing with each Xcode while its libc++ keeps its ABI, so any
    Xcode's will do, not tried across versions): *"built with GCC 13, libstdc++; this core with
@@ -4478,8 +4479,16 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   by the same build as the app's package and attached to the same release. None when the plugins are
   built into the core (`OPENIRIS_BUILTIN_PLUGINS`): a static core can't share itself with a module.
   It can be moved: no path of the computer, the build or the source is in it.
+- **The plugin interface is a list of headers** (`src/core/include/public_headers.txt`, one header a
+  line with what it is, in groups): the SDK installs those and the fingerprint (17.4) hashes those, so a
+  plugin cannot include another header, and changing another does not make plugins be built again. The
+  list is closed (a listed header includes only listed ones and the three the build generates) and the
+  plugins of this repository include only them: `scripts/check-public-headers.py`, a quick test. Its
+  first form is the headers the shipped plugins include, each with what it includes, and the rendered
+  eyes for a plugin's tests (61 of the 80); it says nothing about what stays unchanged between versions.
+  [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md)
 - **Its layout,** the same on every platform (Windows has the DLLs in `bin`): `include/openiris` (the
-  core's headers and the three generated ones: `outputs.hpp`, `core_abi.h`, `build_id.h`),
+  public headers and the three generated ones: `outputs.hpp`, `core_abi.h`, `build_id.h`),
   `include/nlohmann` (the JSON library) and `include/onnxruntime`; `lib` (the core, `libopeniris_core`
   or `openiris_core.lib`, and ONNX Runtime); `bin/openiris_outputs_gen`; `lib/cmake/OpenIris2`
   (`OpenIris2Config.cmake`, its version file, and the recipe `OpenIris2Plugin.cmake`);

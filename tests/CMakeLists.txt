@@ -130,6 +130,14 @@ if(Python3_Interpreter_FOUND)
     OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
 endif()
 
+# The plugin interface (src/core/include/public_headers.txt): the list is closed (a public header includes only public
+# ones) and the plugins of this repository include only them.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME "public headers: the plugin interface's list is closed and the plugins use only it"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check-public-headers.py)
+  set_tests_properties("public headers: the plugin interface's list is closed and the plugins use only it" PROPERTIES LABELS quick)
+endif()
+
 # The manual (docs/manual): its reference pages are made from the engine's own declarations and must
 # be current; the names it uses must exist; every example in it runs, against an engine of its own
 # (scripts/manual.py). Serial: the examples use the shared-memory channel's default name, and the

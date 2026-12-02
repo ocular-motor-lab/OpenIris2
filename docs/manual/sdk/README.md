@@ -10,9 +10,9 @@ policy below first: it decides how you keep a plugin working.
   it favors speed over staying the same, so it changes when a faster way is found. A plugin uses the core's classes
   directly, and a plugin built for another version may not work with this one.
 - **The program checks, and refuses.** When it starts, it compares what the plugin was built with: the plugin
-  interface's number, a fingerprint of the core's headers, and the compiler. A plugin built for another is not
-  loaded, and the log and *Settings, Plugins* say why (*rebuild it*). The fingerprint is of the headers, so a new
-  version whose headers did not change loads an old plugin; do not rely on it.
+  interface's number, a fingerprint of the core's public headers, and the compiler. A plugin built for another is not
+  loaded, and the log and *Settings, Plugins* say why (*rebuild it*). The fingerprint is of the public headers, so a new
+  version whose public headers did not change loads an old plugin; do not rely on it.
 - **The compiler must be the SDK's.** On macOS any version of Xcode does (not tried across versions yet); on Windows Visual Studio 2015 to 2022 are one;
   elsewhere it is the same compiler with the same major version. [Get the SDK](get-the-sdk.md) says how to see which.
 - **What a plugin declares as data is kept compatible once the reference lists it.** Its outputs, settings, components
