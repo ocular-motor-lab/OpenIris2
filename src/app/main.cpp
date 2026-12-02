@@ -6117,7 +6117,7 @@ class App {
         if (words) {
           std::snprintf(fmt, sizeof fmt, "%s", literal(*words).c_str());
         } else {
-          std::snprintf(fmt, sizeof fmt, "%s%s%s", slider ? digits : "%g", d.units.empty() ? "" : " ", literal(d.units).c_str());
+          std::snprintf(fmt, sizeof fmt, "%s%s%s", slider ? digits : "%.6g", d.units.empty() ? "" : " ", literal(d.units).c_str());
         }
         if (slider) {
           changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &lo, &hi, fmt);
