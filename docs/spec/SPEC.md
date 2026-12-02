@@ -1021,6 +1021,9 @@ analysis components and all their settings.
   a profile starts uncalibrated. The *Demo video* profile loads the demo videos' eye models, then
   their torsion reference. Saving a profile doesn't write one: models belong to the subject.
   [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md), [D228](../decisions/228-torsion-only-with-an-eye-model.md)
+- **A profile moves as one JSON file**: Export writes the profile in use to a file, Load adds one to yours
+  (`profile.export`, `profile.import`); nothing is bundled, because a saved profile names no calibration
+  file. [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 
