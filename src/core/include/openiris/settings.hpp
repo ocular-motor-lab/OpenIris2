@@ -222,6 +222,9 @@ struct ParamDesc {
   /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
   /// side, each an up arrow turned by it, in place of a drop-down.
   bool turns = false;
+  /// For a Bool: how its two values are said, {false, true} ("directly", "through a mirror"). The interface draws it as a
+  /// drop-down of the two in place of a check box, and a camera's (`with_image`) joins the sentence "Camera N sees … …" in the Cameras tab.
+  std::vector<std::string> words;
   /// A setting of the simulated world (a simulator's subject, its look and its image: not the device), the interface keeps in the
   /// Rig, folded, grouped under `section` (the PI, 2026-11-25). A camera's own controls (region, exposure, gain) are the device's.
   bool simulation = false;
@@ -408,7 +411,7 @@ class Settings {
                      std::string help, Live live = Live::Recording);
   int declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
                   std::string units, std::string help, Live live = Live::Recording);
-  int declare_bool(std::string path, bool def, std::string help, Live live = Live::Recording);
+  int declare_bool(std::string path, bool def, std::string help, Live live = Live::Recording, std::vector<std::string> words = {});
   int declare_choice(std::string path, std::string def, std::vector<std::string> choices,
                      std::string help, Live live = Live::Recording);
   int declare_text(std::string path, std::string def, std::string help, Live live = Live::Recording);

@@ -7146,6 +7146,39 @@ std::vector<std::string> Tracker::unsaved_changes() const {
   return out;
 }
 
+Json Tracker::center_rois() {
+  int count = 0;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    if (!source_) throw CommandError("no source");
+    count = static_cast<int>(source_->cameras().size());
+  }
+  Json out = Json::array();
+  for (int c = 0; c < count; ++c) {
+    Json one = {{"camera", c}};
+    bool shows_eye = false;
+    for (const auto& v : views()) shows_eye = shows_eye || (v.camera == c && !v.both);
+    bool moves = false;
+    {
+      std::shared_lock source_lock(source_mutex_);
+      moves = source_ && settings_.index_of(camera_setting_path(source_->id(), c, "roi.x")) >= 0;
+    }
+    if (!shows_eye) {
+      one["skipped"] = "it shows no single eye";
+    } else if (!moves) {
+      one["skipped"] = "its ROI can't move";
+    } else {
+      try {
+        one.update(center_roi(c));
+      } catch (const CommandError& e) {
+        one["error"] = e.what();  // the others are centered all the same
+      }
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"cameras", std::move(out)}};
+}
+
 Json Tracker::center_roi(int camera) {
   std::shared_lock source_lock(source_mutex_);
   if (!source_) throw CommandError("no source");
@@ -7161,15 +7194,17 @@ Json Tracker::center_roi(int camera) {
     const Value& v = snap->value(i);
     return v.index() == 1 ? static_cast<double>(std::get<std::int64_t>(v)) : std::get<double>(v);
   };
-  // The eye this camera shows (the first, if it shows both).
+  // The eye this camera shows alone (its first view's); a camera that shows none can't be centered.
   Eye eye = Eye::Left;
-  const auto mapping = eye_mapping();
-  for (Eye e : kEyes) {
-    if (mapping[static_cast<std::size_t>(index(e))].camera == camera) {
-      eye = e;
+  bool shows_eye = false;
+  for (const auto& v : views()) {
+    if (v.camera == camera && !v.both) {
+      eye = v.eye;
+      shows_eye = true;
       break;
     }
   }
+  if (!shows_eye) throw CommandError("camera " + std::to_string(camera) + " shows no single eye");
   const std::string suffix = eye == Eye::Left ? ".left" : ".right";
 
   // Where the eye is, in sensor coordinates: from a full-sensor frame if the source can take one
@@ -7768,9 +7803,11 @@ void Tracker::register_commands() {
                    return Json::object();
                  }});
   commands_.add({"camera.center_roi",
-                 "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}. Uses a full-sensor "
+                 "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}; without \"camera\", every "
+                 "camera's, answering {\"cameras\": [...]} with what was done for each (a camera that shows no single eye or "
+                 "whose ROI can't move is \"skipped\", one that could not be centered has an \"error\"). Uses a full-sensor "
                  "frame if the source can take one, else the last tracked pupil.",
-                 StateSet::all(), [this](const Json& p) { return center_roi(p.value("camera", 0)); }});
+                 StateSet::all(), [this](const Json& p) { return p.contains("camera") ? center_roi(p.value("camera", 0)) : center_rois(); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
                  [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
   commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {
