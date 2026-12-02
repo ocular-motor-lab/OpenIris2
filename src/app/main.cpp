@@ -14060,7 +14060,7 @@ class App {
     const std::size_t rows = (n + per_row - 1) / per_row;
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    avail.x -= ImGui::GetStyle().ScrollbarSize;  // the tab scrolls when the cards do not fit
+    avail.x -= ImGui::GetStyle().ScrollbarSize + ImGui::GetStyle().ItemSpacing.x * 2;  // the tab scrolls when the cards do not fit; a little room so the last card's slider buttons are not cut
     // What a camera's controls took under its image last frame (measured, as the rows wrap and stack with the width), and some room.
     const float controls_h = camera_controls_h_ > 0 ? camera_controls_h_ + 6 : ImGui::GetTextLineHeightWithSpacing() * 3 + 5 * ImGui::GetFrameHeightWithSpacing();
     float controls_used = 0, region_used = 0;
