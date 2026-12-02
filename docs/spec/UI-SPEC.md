@@ -202,7 +202,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
-- **Details** (after Data pipeline; [D579](../decisions/579-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
+- **Details** (after Data pipeline; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
   what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
   profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
   it is the start screen's hover help, an unsaved change like any other, and written by Save (a built-in profile's copy keeps

@@ -525,7 +525,7 @@ TEST_CASE("settings are named after their component, with no old names") {
   remove_folder(dir);
 }
 
-TEST_CASE("a profile's description is written live, unsaved until saved, kept by Save and by Rename, and a built-in one's goes to its copy (D579)") {
+TEST_CASE("a profile's description is written live, unsaved until saved, kept by Save and by Rename, and a built-in one's goes to its copy (D580)") {
   const fs::path folder = temp_folder("describe");
   Tracker t;
   t.settings().set("profiles.folder", folder.string());

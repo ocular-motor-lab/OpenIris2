@@ -1,4 +1,4 @@
-# D579: A profile has a fourth view, Details: its name and its description, written in the app
+# D580: A profile has a fourth view, Details: its name and its description, written in the app
 
 2026-12-01. The PI: "maybe we need a 4th tab in a profile: rig, eye model, pipeline and then details
 or something like that. That's where the description lives, so someone creating a new profile can

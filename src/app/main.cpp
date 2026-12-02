@@ -4243,7 +4243,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// Settings · Profile · Details (UI-SPEC 13, D579): what the profile is, not how it tracks. Its name (renamed here, yours only),
+  /// Settings · Profile · Details (UI-SPEC 13, D580): what the profile is, not how it tracks. Its name (renamed here, yours only),
   /// its description (written here: it is the start screen's hover help; an unsaved change like any other, so a built-in
   /// profile's copy keeps it), and what the person can't change: who brings it and its camera type.
   void draw_profile_details() {
