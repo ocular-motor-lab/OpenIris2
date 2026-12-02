@@ -25,8 +25,6 @@ struct PupilShapeFit {
   std::array<double, kMaxShapeTerms> b{};  ///< Sine coefficients, px.
   double gap = kNaN;             ///< deg: the longest stretch of the edge with no ray that saw it.
   int rejected = 0;              ///< Rays the robust weights gave less than half their say.
-  bool positive = false;         ///< The curve's smallest radius is above 0.
-  bool convex = false;           ///< The curve never turns the wrong way.
 
   /// The fitted radius at angle `theta` (rad).
   [[nodiscard]] double radius_at(double theta) const;
