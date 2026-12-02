@@ -6954,6 +6954,44 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   return file.string();
 }
 
+Json Tracker::export_profile() const {
+  const std::string name = current_profile();
+  std::string description;
+  for (const auto& info : profiles()) {
+    if (info.name == name) description = info.description;
+  }
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name.empty() ? "Exported profile" : name}, {"description", description}};
+  const Json content = profile_content();
+  for (const auto& [key, value] : content.items()) profile[key] = value;
+  return profile;
+}
+
+std::string Tracker::import_profile(Json profile, const std::string& name, bool replace) {
+  if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
+  if (!name.empty()) profile["name"] = name;
+  const std::string kept = profile["name"];
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == kept) throw CommandError("\"" + kept + "\" is a built-in profile: choose another name");
+  }
+  if (kept == kAsRecordedProfile) throw CommandError("\"" + kept + "\" is a recording's own profile: choose another name");
+  const std::string file_name = profile_file_name(kept);
+  if (file_name.empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  const auto snap = settings_.snapshot();
+  const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
+  const fs::path file = folder / file_name;
+  std::error_code ec;
+  if (fs::exists(file, ec) && !replace) throw CommandError("a profile named \"" + kept + "\" already exists");
+  fs::create_directories(folder);
+  {
+    std::ofstream out(file);
+    if (!out) throw CommandError("can't write " + file.string());
+    out << profile.dump(2) << '\n';
+  }
+  add_event("core", "profile imported: " + kept);
+  changed({"profile"});
+  return file.string();
+}
+
 std::string Tracker::new_profile(const std::string& name, const std::string& type) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   if (const State s = states_.state(); s != State::Idle && s != State::Error) throw CommandError("stop tracking before making a new profile");
@@ -7699,6 +7737,18 @@ void Tracker::register_commands() {
                  "is kept}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
+                 }});
+  commands_.add({"profile.export",
+                 "The setup in use as a profile file's content, unsaved changes included: {\"profile\": {...}}. Writes nothing; "
+                 "a client saves it to a file.",
+                 StateSet::all(), [this](const Json&) { return Json{{"profile", export_profile()}}; }});
+  commands_.add({"profile.import",
+                 "Add a profile read from a file to yours: {\"profile\": its content, \"name\": the name to keep it under (optional), "
+                 "\"replace\": true to overwrite one of yours of that name}. Refused when its version is not read, its name is a "
+                 "built-in one, or it exists and replace isn't set. Does not load it: profile.load does.",
+                 StateSet::all(), [this](const Json& p) {
+                   const std::string file = import_profile(p.at("profile"), p.value("name", std::string()), p.value("replace", false));
+                   return Json{{"file", file}, {"name", fs::path(file).stem().string()}};
                  }});
   commands_.add({"profile.delete", "Delete a user profile: {\"name\": ...}.", StateSet::all(), [this](const Json& p) {
                    delete_profile(p.at("name").get<std::string>());
