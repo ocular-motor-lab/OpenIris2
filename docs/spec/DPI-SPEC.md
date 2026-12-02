@@ -212,7 +212,7 @@ Changed, on purpose:
     it draws. [D479](../decisions/479-p1-looks-where-the-light-puts-it.md)
   - **The first glint can be the largest region** (`pick` = `largest`), not the centroid of every bright pixel (`all`, Ryan's rule, a choice):
     any other reflection above the threshold (a saturated P4, a second light) pulls Ryan's centroid away from P1. By light, not by blocks: P1 saturates, where a lit fleck of skin or iris barely passes the threshold.
-  - **A size range** (`min_diameter`, `max_diameter`, per eye, one range on the Eyes tab: *Glint size*). Ryan's has only the smallest. On a camera that
+  - **A size range** (`min_diameter`, `max_diameter`, per eye, one range in Show all settings: *Glint size*). Ryan's has only the smallest. On a camera that
     sees the lids (the goggles; phone videos) the light saturates the skin and patches of the sclera, the largest bright regions near the pupil, so a
     region wider than the largest glint isn't one. The regions are seen whole: blocks a lash apart join, and blocks beyond the search
     circle count (a region it cuts isn't judged by its part inside). On the rendered goggles P1 is about 10 px (0.45 mm) across and lit skin up to 30 (1.3 mm), so 20 px

@@ -3423,7 +3423,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
     selects (below, above, or a band around it, optionally on the image smoothed as the step does),
     a **circle** (the setting as radius, diameter or area), or a **range**'s two circles. Values
     come from the setting or other settings by path; circles are centered on a point output
-    (`oi/pupil/center`) or the image's center. It's data the component catalog carries, so the Help and
+    (`oi/pupil/center`) or the image's center, optionally with a `label` written beside each (a glint search's: "P1", "P4"). It's data the component catalog carries, so the Help and
     remote clients see it, and a new stage brings its previews with no change to the interface
     ([D40](../decisions/040-a-settings-preview-is-declared-as.md));
   - a **typed** number (a port, a camera's index: a box, never a slider), **named values** shown
@@ -3464,11 +3464,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
-  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). **Lights** is the other
-  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye (`model`: the eye
-  model), from the rough pupil's center, the models and the head and slip by name (`GlintPlacesOnImage`), whether or not a glint was
-  found; the glint stage's, as P4's predicted place is drawn from `dpi/p4/predicted`, in the stage's own color. The search round it is not part of the mark:
-  it is the search radius setting's own preview. Each has an output, a field by
+  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
   "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
   a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's

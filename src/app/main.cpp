@@ -2466,10 +2466,12 @@ class App {
         ui::caption("%s", p.description.c_str());
       }
     }
-    ImGui::Spacing();
-    if (busy_ || stats_.playback.empty()) {
-      ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_line()).c_str());
-    } else {
+    // What is happening while it opens, or the file played in place of the cameras; not which source the profile has (the PI, 2026-12-01).
+    if (busy_) {
+      ImGui::Spacing();
+      ui::dot_text(col::kWarn, "%s", busy_text().c_str());
+    } else if (!stats_.playback.empty()) {
+      ImGui::Spacing();
       draw_playback_status();  // a file in place of the cameras: Reprocess, Back to the cameras
     }
     if (const std::string why = missing_steps_text(); !why.empty() && !busy_) {
@@ -10469,7 +10471,11 @@ class App {
     const float gap = 16;
     const float col_w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(std::max(columns, 1) - 1)) /
                         static_cast<float>(std::max(columns, 1));
-    const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, std::max(200.0f, col_w * 0.75f));
+    // The images take the room that is left over what is under them (measured last frame: eyes_chrome_h_); with every setting listed below, they take less, so the list has room.
+    const float eyes_top_y = ImGui::GetCursorPosY();
+    const float room_y = ImGui::GetContentRegionAvail().y;
+    const float img_want = adjust_all_ ? room_y * 0.36f : eyes_chrome_h_ > 0 ? room_y - eyes_chrome_h_ - 6.0f : room_y * 0.52f;
+    const float img_h = std::clamp(img_want, 200.0f, std::max(200.0f, col_w * 0.75f));
     ShownPreview next_preview;
 
     // Images of both eyes together: the whole width, above the eyes' own.
@@ -10653,6 +10659,7 @@ class App {
         ImGui::EndPopup();
       }
     }
+    if (!adjust_all_) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - img_h);
     if (adjust_all_) draw_adjust_all();
     preview_ = next_preview;
     if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
@@ -10913,7 +10920,8 @@ class App {
     }
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
-    ImGui::BeginChild("##adjustall", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+    // Its own scrolling area, the rest of the tab's height: the eyes above stay in view while the settings scroll (the PI, 2026-12-01).
+    ImGui::BeginChild("##adjustall", ImVec2(0, std::max(160.0f, ImGui::GetContentRegionAvail().y)), ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleColor();
     if (blocks.empty()) ui::caption("%s", "The tracking steps have no other settings.");
     // Two columns, as even as they can be.
@@ -13757,6 +13765,12 @@ class App {
         if (std::isnan(at.x) || std::isnan(at.y) || !(radius > 0)) continue;
         const ImVec2 cc(p0.x + static_cast<float>((at.x - r.x + 0.5) * scale), p0.y + static_cast<float>((at.y - r.y + 0.5) * scale));
         dl->AddCircle(cc, static_cast<float>(radius * scale), color, 0, 2.0f);
+        dl->AddLine(ImVec2(cc.x - 7, cc.y), ImVec2(cc.x + 7, cc.y), color, 1.5f);  // the place the ring is round
+        dl->AddLine(ImVec2(cc.x, cc.y - 7), ImVec2(cc.x, cc.y + 7), color, 1.5f);
+        if (!pv.label.empty()) {  // numbered by the light when there are several
+          const std::string text = pv.label + (by_model && centers.size() > 1 ? "." + std::to_string(&at - centers.data() + 1) : "");
+          dl->AddText(ImVec2(cc.x + 9, cc.y - 18), color, text.c_str());
+        }
       }
       return;
     }
@@ -13765,11 +13779,16 @@ class App {
       if (!pc) return;
       c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
     }
-    // A size in millimeters at the eye (a search radius) is drawn in pixels at the rig's scale for this camera, where the rig expects the eye: close to the
-    // globe's where the head is, which the step itself uses (its own ring, drawn from what it found, is exact).
+    // A size in millimeters at the eye (a search radius) is drawn in pixels at the scale the step itself uses.
     double mm_per_px = 0.0;
     if (sample && d.units == "mm" && view >= 0 && view < static_cast<int>(sample->info.views.size())) {
-      if (const auto rig = snap->rig_ptr(); rig) mm_per_px = oi::eye_view(rig->camera(sample->info.views[static_cast<std::size_t>(view)].camera), oi::index(eye)).mm_per_px;
+      // The globe's scale, as the step itself uses it, so the ring is the size of the search; the rig's where no globe is in view.
+      oi::GlintPlaces places;
+      if (glint_places_of(*sample, view, "oi/eye/model", places) && places.mm_per_px > 0) {
+        mm_per_px = places.mm_per_px;
+      } else if (const auto rig = snap->rig_ptr(); rig) {
+        mm_per_px = oi::eye_view(rig->camera(sample->info.views[static_cast<std::size_t>(view)].camera), oi::index(eye)).mm_per_px;
+      }
     }
     auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
       double v = value(k.setting);  // a range's other end is a setting of the same unit
@@ -13784,6 +13803,11 @@ class App {
     };
     if (pv.kind == Kind::Circle) {
       circle(pv.circle, color, 2.0f);
+      if (!pv.center.empty()) {  // a search round a predicted place (P4's): the place too
+        dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), color, 1.5f);
+        dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), color, 1.5f);
+        if (!pv.label.empty()) dl->AddText(ImVec2(c.x + 9, c.y - 18), color, pv.label.c_str());
+      }
       return;
     }
     // A range: the end in use bold, the other faint.
@@ -13884,7 +13908,8 @@ class App {
     const float img_w = static_cast<float>(r.width) * scale, img_h = static_cast<float>(r.height) * scale;
     const float size = 0.3f * std::min(img_w, img_h);
     const float margin = 10.0f;
-    const ImVec2 q0(p0.x + img_w - margin - size, p0.y + img_h - margin - size);
+    const float scale_row = 34.0f;  // the scale bar and the nose's N are in the bottom corners: the zoom is above them
+    const ImVec2 q0(p0.x + img_w - margin - size, p0.y + img_h - scale_row - size);
     const ImVec2 q1(q0.x + size, q0.y + size);
     dl->AddImage(t.im(), q0, q1);
     dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
@@ -14492,6 +14517,7 @@ class App {
     int move_from = -1;
     int move_to = -1;
     int remove = -1;
+    const bool aligned = ImPlot::BeginAlignedPlots("##monitor_plots");  // the plots' left edges line up whatever their tick labels' widths
     for (std::size_t pi = 0; pi < panels.size(); ++pi) {
       const auto k = panel_info(panels[pi]);
       if (!k) continue;
@@ -14761,6 +14787,7 @@ class App {
       ImGui::PopID();
       if (!last) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + panel_gap - head_gap);
     }
+    if (aligned) ImPlot::EndAlignedPlots();
     ImPlot::PopStyleVar();
     ImGui::PopStyleVar();
     if (area_top > 0 && area_bottom > 0) time_axis_h_ = std::clamp(time_axis_h_ + area_top - area_bottom, 0.0f, 200.0f);
@@ -15159,10 +15186,6 @@ class App {
   void draw_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, int camera, const oi::Json& m) {
     const oi::OutputDef* def = oi::OutputCatalog::instance().find(m.value("output", ""));
     if (!def || (def->scope == oi::Scope::Frame) != (view < 0)) return;
-    if (m.value("mark", "") == "lights") {  // where the model expects the glints: most wanted on a frame with none found
-      draw_lights_mark(dl, map, sample, view, m);
-      return;
-    }
     const auto value = oi::read_output_of_view(sample, m.value("output", ""), view, false);
     if (!value) return;  // no step in use gives it
     auto number_of = [&](const std::string& name) {
@@ -15426,20 +15449,6 @@ class App {
 
   /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint, as P4's predicted place is drawn
   /// (`dpi/p4/predicted`), from no output. The search radius is drawn with its setting's preview, not here.
-  void draw_lights_mark(ImDrawList* dl, ImageMap& map, const oi::SampleBlock& sample, int view, const oi::Json& m) {
-    if (view < 0) return;
-    oi::GlintPlaces places;
-    if (!glint_places_of(sample, view, m.value("model", ""), places)) return;
-    const ImU32 cross = mark_color(m);
-    for (int k = 0; k < places.lights.lights; ++k) {
-      const oi::Point p = places.lights.at[static_cast<std::size_t>(k)];
-      if (std::isnan(p.x) || std::isnan(p.y)) continue;
-      const ImVec2 c = map.to_screen(p.x, p.y);
-      dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), cross, 1.5f);
-      dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), cross, 1.5f);
-    }
-  }
-
   /// The eye mark (PLUGINS-SPEC 10): the 3D eye model on the view its gaze is from, worked out here,
   /// where it's drawn, from the models in effect and the gaze given (oi::EyeModelOnImage): nothing
   /// of it is in the sample.
@@ -16408,6 +16417,7 @@ class App {
   std::size_t log_shown_count_ = 0;
   double trace_window_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
+  float eyes_chrome_h_ = 0;  // Eyes: the height of all that is under the images (their settings, the switch row), measured on the last frame, so the images take the rest
   std::map<std::string, std::pair<double, double>> last_view_;  // Monitor: each panel's y range last drawn
   // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
   std::vector<std::array<char, 512>> video_paths_;

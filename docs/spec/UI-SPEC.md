@@ -435,9 +435,8 @@ For checking the rig and fitting the subject: the first two tabs.
 │                              │                              │
 ├──────────────────────────────┼──────────────────────────────┤
 │  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
-│  Pupil smoothing   [|      ] │  Pupil smoothing   [|      ] │
-│  Smallest pupil    [=|     ] │  Smallest pupil    [=|     ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
+│  Glint search radius [==|   ]│  Glint search radius [==|   ]│
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
    (Settings: the ☰ menu opens a separate window)
@@ -552,8 +551,8 @@ something to draw on the eye while they change; nothing else. Profiles don't cho
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
-| Pupil smoothing | `pipeline.pupil.blur` | How grainy the eye's image is: the light on it, the camera's gain, how dark the pupil is against the iris [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md) |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
+| Glint search radius, P4 search radius | `pipeline.glints.blob.search_radius`, `pipeline.dpi.p4.blob.search_radius` | How far the eye model's prediction may be off: its ring, the crosses at the predicted places and their names (P1, P1.2, P4) are the preview |
 
 How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
 hand, not here; its typical width is a constant, not a setting ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
@@ -565,7 +564,7 @@ paths.
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
 the Settings view has them ([13.2](#132-the-settings-view)), in two columns when the window is wide enough.
 Which settings change from subject to subject isn't always known in advance: this way any of them
-can be tried while watching the eyes. Off when the app starts.
+can be tried while watching the eyes: the pupil's smoothing and edge tolerance and the glint size are only here, their effect showing in the threshold's tint and the contour. The eyes stay in view while the list scrolls in its own area under them. Off when the app starts.
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md), [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
@@ -1021,7 +1020,7 @@ without knowing the stage:
   image before the threshold: the interface smooths the image the same way first, so the tint
   shows what the step sees (the pupil's threshold and smoothing: `pipeline.pupil.blur`, per eye
   and read for the eye shown). [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md)
-- **Circle:** the setting as a circle's radius, diameter or area.
+- **Circle:** the setting as a circle's radius, diameter or area. A glint search's radius (P1's, P4's) is the only place the glints' predicted places are drawn: a cross at each, the circle round it, and the glint's name beside it (*P4*; *P1*, or *P1.1*, *P1.2* … by light when the rig has several lights reaching the eye); the overlay of the glints carries only the glints found, and P4's mark has no text.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
 - **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
@@ -1473,7 +1472,6 @@ pipeline is built. Each setting appears in one place only.
 
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
-  Pupil smoothing             − ●━━━━━━━ +  0 px         − ●━━━━━━━ +  0 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 

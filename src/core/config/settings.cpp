@@ -293,12 +293,13 @@ Preview Preview::tint(Test test, std::string level, std::string width, std::uint
   return p;
 }
 
-Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting) {
+Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting, std::string label) {
   Preview p;
   p.kind = Kind::Circle;
   p.circle = {std::move(setting), size};
   p.center = std::move(center);
   p.color = color;
+  p.label = std::move(label);
   return p;
 }
 
@@ -370,7 +371,10 @@ nlohmann::json to_json(const Preview& p) {
       if (p.test == Preview::Test::Band && !p.width.empty()) j["width"] = p.width;
       if (!p.blur.empty()) j["blur"] = p.blur;
       break;
-    case Preview::Kind::Circle: j["circle"] = circle(p.circle); break;
+    case Preview::Kind::Circle:
+      j["circle"] = circle(p.circle);
+      if (!p.label.empty()) j["label"] = p.label;
+      break;
     case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
     case Preview::Kind::Zoom:
       j["zoom"] = {{"window_mm", p.window_mm}, {"level", {{"output", p.level_output}, {"field", p.level_field}}}};
@@ -411,6 +415,7 @@ Preview preview_from_json(const nlohmann::json& j) {
   } else if (j.contains("circle")) {
     p.kind = Preview::Kind::Circle;
     p.circle = circle(j["circle"]);
+    p.label = j.value("label", std::string());
   } else if (j.contains("range")) {
     p.kind = Preview::Kind::Range;
     p.min = circle(j["range"].value("min", nlohmann::json()));

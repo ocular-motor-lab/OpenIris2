@@ -31,7 +31,7 @@ struct GlintSearchParams {
 /// eye's center are found from, keeps `pupil` until the lights' glints are found together, the arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not
 /// take the other blob for P1.
 [[nodiscard]] GlintSearchParams declare_glint_search(Settings& settings, const std::string& prefix, const std::string& default_mode, const std::string& what,
-                                                     const std::string& center, double default_radius_mm = 3.0);
+                                                     const std::string& label, const std::string& center, double default_radius_mm = 3.0);
 
 enum class GlintSearchKind : std::uint8_t {
   Model,     ///< Around the model's prediction.
