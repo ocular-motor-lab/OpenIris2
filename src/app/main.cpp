@@ -16652,6 +16652,50 @@ int main(int argc, char** argv) {
     int frames_saved = 0;
     double frames_next = 0;
     double t_tracking = -1;  // when tracking was started (smoke runs), for --frames-from
+    // One frame: the loop draws it, and so does the window system's own loop while a window is being
+    // resized or moved (macOS, Windows): glfwPollEvents does not return during a drag, and without this
+    // the last frame would only be stretched until the mouse is released.
+    bool in_frame = false;
+    auto draw_frame = [&] {
+      if (in_frame) return;
+      in_frame = true;
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+    app.draw();
+    if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
+    ImGui::Render();
+    int w = 0;
+    int h = 0;
+    glfwGetFramebufferSize(window, &w, &h);
+    glViewport(0, 0, w, h);
+    const ImVec4 bg = col::vec(col::kBackground);
+    glClearColor(bg.x, bg.y, bg.z, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+      GLFWwindow* main_context = glfwGetCurrentContext();
+      ImGui::UpdatePlatformWindows();
+      ImGui::RenderPlatformWindowsDefault();
+      glfwMakeContextCurrent(main_context);
+    }
+    if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+    // --frames: the app's own screens in motion, a picture every 1/frames_rate s of the clock (a movie
+    // is made from them with ffmpeg; docs/manual/media has the recipe).
+    if (smoke > 0 && !frames_dir.empty() && frames_rate > 0 && t_tracking >= 0 && oi::now() - t_tracking >= frames_from &&
+        oi::now() >= frames_next) {
+      char name[32];
+      std::snprintf(name, sizeof name, "/frame_%05d.ppm", frames_saved++);
+      save_screenshot(frames_dir + name, w, h);
+      frames_next = std::max(frames_next + 1.0 / frames_rate, oi::now());
+    }
+    glfwSwapBuffers(window);
+      in_frame = false;
+    };
+    static std::function<void()> s_draw;
+    s_draw = draw_frame;
+    glfwSetWindowRefreshCallback(window, [](GLFWwindow*) { s_draw(); });
+    glfwSetFramebufferSizeCallback(window, [](GLFWwindow*, int, int) { s_draw(); });
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
@@ -16698,37 +16742,7 @@ int main(int argc, char** argv) {
       glfwPollEvents();
       // Closing (the window's button, Cmd+Q): with unsaved changes, ask first.
       if (glfwWindowShouldClose(window) && smoke <= 0 && !app.may_quit()) glfwSetWindowShouldClose(window, 0);
-      ImGui_ImplOpenGL3_NewFrame();
-      ImGui_ImplGlfw_NewFrame();
-      ImGui::NewFrame();
-      app.draw();
-      if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
-      ImGui::Render();
-      int w = 0;
-      int h = 0;
-      glfwGetFramebufferSize(window, &w, &h);
-      glViewport(0, 0, w, h);
-      const ImVec4 bg = col::vec(col::kBackground);
-      glClearColor(bg.x, bg.y, bg.z, 1.0f);
-      glClear(GL_COLOR_BUFFER_BIT);
-      ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-      if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
-        GLFWwindow* main_context = glfwGetCurrentContext();
-        ImGui::UpdatePlatformWindows();
-        ImGui::RenderPlatformWindowsDefault();
-        glfwMakeContextCurrent(main_context);
-      }
-      if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
-      // --frames: the app's own screens in motion, a picture every 1/frames_rate s of the clock (a movie
-      // is made from them with ffmpeg; docs/manual/media has the recipe).
-      if (smoke > 0 && !frames_dir.empty() && frames_rate > 0 && t_tracking >= 0 && oi::now() - t_tracking >= frames_from &&
-          oi::now() >= frames_next) {
-        char name[32];
-        std::snprintf(name, sizeof name, "/frame_%05d.ppm", frames_saved++);
-        save_screenshot(frames_dir + name, w, h);
-        frames_next = std::max(frames_next + 1.0 / frames_rate, oi::now());
-      }
-      glfwSwapBuffers(window);
+      draw_frame();
       // At most 120 frames a second, and 30 while recording. Vsync paces the window where it works;
       // where it doesn't, the window would draw as fast as it can. And where the drawing is done
       // without a graphics card (a remote desktop draws in software), 60 frames a second take a
