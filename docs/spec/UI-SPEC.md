@@ -543,25 +543,31 @@ Used for:
   ignores one wholly outside it (the automatic region is used instead); the Cameras view says so when it does ([D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
 - **Camera settings:** under each camera's image, one card that reads top down:
-  1. The sentence **Camera N sees [left eye] [directly]**: what it sees (above), and how, a drop-down of the words its
-     mirror setting declares (`rig.camera<N>.mirror`: *directly* or *through a mirror*, PLUGINS-SPEC 8.14). A setting says
-     it is one of these words by declaring `words` (a Bool: its false word, its true word); a Bool with `with_image` and
-     `words` joins the sentence, and in a table a Bool with `words` is the same drop-down, not a check box.
+  1. The sentence **Camera N sees [left eye] [directly] with up pointing [↑ 0°]**: what it sees (above), how
+     (a drop-down of the words its mirror setting declares, `rig.camera<N>.mirror`: *directly* or *through a mirror*,
+     PLUGINS-SPEC 8.14), and how it is mounted (a drop-down of the rotation's arrows, an up arrow turned by 0, 90, 180
+     or 270°, `rig.camera<N>.rotation`). A setting joins the sentence by declaring it: a Bool with `words`
+     (its false word, its true word) and a choice of turns, with `lead`, the words that lead into it
+     (*with up pointing*); each follows on the same line, or on the next when it does not fit. In a table a Bool with
+     `words` is the same drop-down, not a check box, and a choice of turns is buttons side by side.
   2. The frame size and the rate the camera reaches (*320 × 240 of 640 × 480 · 30 Hz*), and a Teledyne (FLIR) camera's
      input line 0, high or low at the end of the exposure, to check a sync signal
      ([hardware.md](../hardware.md#synchronizing-with-other-hardware)).
-  3. One table with **one column of labels** (the same width for every row, so the controls line up): the **rotation**
-     (0, 90, 180 or 270°, buttons side by side, each an up arrow turned by it) first, as a choice of turns
-     declares itself; the **ROI** (below); then the **numbers** (exposure and gain) two to a row, each with its
-     units in it. The rows are not a list typed by hand: every setting the engine declares `with_image` shows here
-     (exposure and gain from the source, the mounting from the rig), as a setting with a `preview` shows beside the
-     eye in Eyes. The rotation turns the frames before anything sees them (PLUGINS-SPEC 8.14). The exposure's
-     automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words
-     in its slider; the synthetic cameras declare none and show a plain slider.
-  The ROI is **not dragged**: what lies outside it can't be seen, so dragging it would be blind. One block in the
-  table, the numbers *x y width height* in a row and under them:
-  - **arrow buttons** that move it by a chosen step (2, 8 or 32 px), watching the live image;
-  - **Full sensor**, which restores it (width and height are in the numbers: change them to resize).
+  3. One table with **one column of labels** (the same width for every row, so the controls line up): **Move ROI**,
+     then the **numbers** (exposure and gain) two to a row, each with its units in it. The rows are not a list typed
+     by hand: every setting the engine declares `with_image` shows here (exposure and gain from the source, the
+     mounting from the rig), as a setting with a `preview` shows beside the eye in Eyes. The mounting turns and flips
+     the frames before anything sees them (PLUGINS-SPEC 8.14). The exposure's automatic value, where the source declares
+     one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras
+     declare none and show a plain slider.
+  4. Last, **Eye region**, with one line saying what it is: where the eye is looked for; it does not change the
+     recorded video, only what is analyzed (*Set region* / *Full frame*, and what the ROI takes away of it,
+     [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
+  The ROI is **not dragged** (what lies outside it can't be seen, so dragging it would be blind) and **its size is not
+  set here**: that is the Rig's (each camera's card there has the source's ROI row: its numbers, typed). The card has **arrow buttons** that move it by a chosen step (8, 32 or 128 px, the
+  sensor's pixels), watching the live image. The picture shows the sensor as the pipeline sees it, so for a camera
+  behind a mirror the sensor is flipped back, the arrows move the box as it is drawn, and the setting, which is the
+  camera's own, gets the rectangle turned back through the mounting.
   **Center eyes** is one button for the whole tab, at its top: it moves every camera's ROI so its eye is in the middle
   of it (command `camera.center_roi` without `camera`; with one it moves that camera's). How the eye is found is up
   to the camera source: one that can takes a single full-sensor frame (`FrameSource::grab_full_frame`) and the core
@@ -569,7 +575,7 @@ Used for:
   pupil is used. A camera that shows no single eye (a face, a scene, both eyes at once) or whose ROI can't move is
   left out without a word; one it could not center (rotated, no eye found) is named in a notice, and the others are
   centered all the same.
-  A rotated camera has none of the ROI's controls: its ROI is in the sensor's own axes, so it can't be
+  A rotated camera has no arrows: its ROI is in the sensor's own axes, so it can't be
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names

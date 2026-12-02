@@ -144,6 +144,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (!d.standard.empty()) j["standard"] = d.standard;
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
+  if (!d.lead.empty()) j["lead"] = d.lead;
   if (!d.words.empty()) j["words"] = d.words;
   if (d.simulation) j["simulation"] = true;
   if (!d.section.empty()) j["section"] = d.section;
@@ -197,6 +198,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.standard = j.value("standard", std::string());
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
+  d.lead = j.value("lead", std::string());
   d.words = j.value("words", std::vector<std::string>());
   d.simulation = j.value("simulation", false);
   d.section = j.value("section", std::string());
@@ -486,6 +488,7 @@ Settings::~Settings() = default;
 namespace {
 thread_local bool scope_with_image = false;  // Settings::WithImage
 thread_local bool scope_turns = false;       // Settings::AsTurns
+thread_local std::string scope_lead;         // Settings::AsTurns, its lead
 thread_local bool scope_simulation = false;  // Settings::AsSimulation
 thread_local std::string scope_section;      // Settings::section
 }  // namespace
@@ -500,7 +503,10 @@ int Settings::declare(ParamDesc desc) {
   const bool standard = !desc.standard.empty();
   const std::string standard_path = standard ? desc.path : std::string();
   if (scope_with_image) desc.with_image = true;
-  if (scope_turns && desc.type == ParamType::Choice) desc.turns = true;
+  if (scope_turns && desc.type == ParamType::Choice) {
+    desc.turns = true;
+    desc.lead = scope_lead;
+  }
   if (scope_simulation && !desc.with_image) {
     desc.simulation = true;
     if (desc.section.empty()) desc.section = scope_section;
@@ -551,8 +557,14 @@ thread_local int scope_rank = 0;
 Settings::WithImage::WithImage() : was_(scope_with_image) { scope_with_image = true; }
 Settings::WithImage::~WithImage() { scope_with_image = was_; }
 
-Settings::AsTurns::AsTurns() : was_(scope_turns) { scope_turns = true; }
-Settings::AsTurns::~AsTurns() { scope_turns = was_; }
+Settings::AsTurns::AsTurns(std::string lead) : was_(scope_turns), was_lead_(scope_lead) {
+  scope_turns = true;
+  scope_lead = std::move(lead);
+}
+Settings::AsTurns::~AsTurns() {
+  scope_turns = was_;
+  scope_lead = was_lead_;
+}
 
 Settings::AsSimulation::AsSimulation() : was_(scope_simulation), was_section_(scope_section) { scope_simulation = true; }
 Settings::AsSimulation::~AsSimulation() {

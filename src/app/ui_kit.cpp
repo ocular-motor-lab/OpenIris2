@@ -264,6 +264,57 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
   return changed;
 }
 
+/// An up arrow turned clockwise by `degrees`, centered on `c`: its tail, its tip and the two corners of its head.
+static void draw_turned_arrow(ImDrawList* dl, ImVec2 c, float arrow, int degrees, ImU32 ink) {
+  const float th = static_cast<float>(degrees) * 3.14159265f / 180.0f;
+  const ImVec2 d(std::sin(th), -std::cos(th)), n(std::cos(th), std::sin(th));
+  const float len = arrow * 0.36f, head = arrow * 0.26f;
+  const ImVec2 tail(c.x - d.x * len, c.y - d.y * len), tip(c.x + d.x * len, c.y + d.y * len);
+  const ImVec2 base(tip.x - d.x * head, tip.y - d.y * head);
+  dl->AddLine(tail, base, ink, 2.0f);
+  dl->AddTriangleFilled(tip, ImVec2(base.x + n.x * head * 0.75f, base.y + n.y * head * 0.75f),
+                        ImVec2(base.x - n.x * head * 0.75f, base.y - n.y * head * 0.75f), ink);
+}
+
+bool turns_combo(const char* id, const int* degrees, int count, int* current, float width) {
+  const float h = ImGui::GetFrameHeight();
+  const float arrow = h * 0.85f;
+  ImGui::PushID(id);
+  ImGui::SetNextItemWidth(width);
+  char preview[8];
+  std::snprintf(preview, sizeof preview, "%d°", degrees[*current]);
+  bool changed = false;
+  ImDrawList* parent = ImGui::GetWindowDrawList();  // before BeginCombo: once it is open, the window's list is the popup's
+  const bool open = ImGui::BeginCombo("##turns", "", ImGuiComboFlags_None);
+  // The closed box: the arrow and its degrees, drawn over the empty preview.
+  {
+    const ImVec2 a = ImGui::GetItemRectMin();
+    ImDrawList* dl = parent;
+    draw_turned_arrow(dl, ImVec2(a.x + 8 + arrow * 0.5f, a.y + h * 0.5f), arrow, degrees[*current], color::kText);
+    dl->AddText(ImVec2(a.x + 12 + arrow, a.y + (h - ImGui::GetTextLineHeight()) * 0.5f), color::kText, preview);
+  }
+  if (ImGui::IsItemHovered()) ui::tooltip("How the camera is mounted: the arrow is where the top of its sensor ends up (clockwise degrees).");
+  if (open) {
+    for (int i = 0; i < count; ++i) {
+      ImGui::PushID(i);
+      const ImVec2 a = ImGui::GetCursorScreenPos();
+      if (ImGui::Selectable("##t", i == *current, 0, ImVec2(0, h))) {
+        if (*current != i) changed = true;
+        *current = i;
+      }
+      char text[8];
+      std::snprintf(text, sizeof text, "%d°", degrees[i]);
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      draw_turned_arrow(dl, ImVec2(a.x + 4 + arrow * 0.5f, a.y + h * 0.5f), arrow, degrees[i], color::kText);
+      dl->AddText(ImVec2(a.x + 8 + arrow, a.y + (h - ImGui::GetTextLineHeight()) * 0.5f), color::kText, text);
+      ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 bool turns(const char* id, const int* degrees, int count, int* current, float height) {
   using namespace color;
   if (height <= 0) height = ImGui::GetFrameHeight();

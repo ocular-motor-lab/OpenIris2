@@ -4045,6 +4045,13 @@ class App {
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
+      // What the camera sends: the source's ROI on it (its size is set here; the Cameras tab moves it).
+      if (const auto roi = roi_group(c.n); roi && ImGui::BeginTable("##roi", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+        draw_group_row(*roi);
+        ImGui::EndTable();
+      }
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
         ImGui::TreePop();
@@ -12913,8 +12920,8 @@ class App {
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("What each camera sees, its eye regions and controls: the Cameras tab. Its place and lens, the lights and a "
-                "simulated world: the Rig.");
+    ui::caption("What each camera sees, its eye regions, where its ROI is and its exposure: the Cameras tab. Its place, lens and ROI size, the "
+                "lights and a simulated world: the Rig.");
     ImGui::PopTextWrapPos();
   }
 
@@ -14045,6 +14052,7 @@ class App {
     const auto cams = cameras();
     const auto reports = camera_reports();
     draw_cameras_top(frames.size());
+    ImGui::BeginChild("##cameras_scroll", ImVec2(0, 0), false);  // a window too short for the cards scrolls them
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it. Up to
     // three in a row (six cameras: two rows).
     const std::size_t n = frames.size();
@@ -14200,7 +14208,7 @@ class App {
       for (int i = 0; i < snap->size() && i < static_cast<int>(descs.size()); ++i) {
         const auto& d = descs[static_cast<std::size_t>(i)];
         if (!d.with_image || camera_of_setting(d.path) != static_cast<int>(c) || !in_use(d.path)) continue;
-        if (d.type == oi::ParamType::Bool && !d.words.empty()) sentence.push_back(i);
+        if ((d.type == oi::ParamType::Bool && !d.words.empty()) || d.turns) sentence.push_back(i);
         else if (d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) numbers.push_back(i);
         else mounting.push_back(i);
       }
@@ -14232,10 +14240,32 @@ class App {
         }
       }
       // How, in the declaration's words (a Bool's `words`): "directly", "through a mirror".
+      // The rest of the sentence, in the declarations' words ("directly", "with up pointing [arrow]"): on the next line
+      // when it doesn't fit.
       for (const int i : sentence) {
         const auto& d = descs[static_cast<std::size_t>(i)];
-        ImGui::SameLine(0, 6);
-        draw_words_combo(d, snap->value(i), 150);
+        const float lead_w = d.lead.empty() ? 0.0f : ImGui::CalcTextSize(d.lead.c_str()).x + 6;
+        const float control_w = d.turns ? 96.0f : 150.0f;
+        if (ImGui::GetItemRectMax().x + 6 + lead_w + control_w <= cell0.x + cell_w) ImGui::SameLine(0, 6);
+        ImGui::AlignTextToFramePadding();
+        if (!d.lead.empty()) {
+          ImGui::TextColored(col::vec(col::kTextDim), "%s", d.lead.c_str());
+          ImGui::SameLine(0, 6);
+        }
+        if (d.turns) {
+          std::vector<int> degrees;
+          int at = 0;
+          const std::string cur = std::holds_alternative<std::string>(snap->value(i)) ? std::get<std::string>(snap->value(i)) : std::string("0");
+          for (std::size_t k = 0; k < d.choices.size(); ++k) {
+            degrees.push_back(std::atoi(d.choices[k].c_str()));
+            if (d.choices[k] == cur) at = static_cast<int>(k);
+          }
+          ImGui::PushID(d.path.c_str());
+          if (ui::turns_combo("turns", degrees.data(), static_cast<int>(degrees.size()), &at, control_w)) set_setting(d.path, d.choices[static_cast<std::size_t>(at)]);
+          ImGui::PopID();
+        } else {
+          draw_words_combo(d, snap->value(i), control_w);
+        }
       }
       ImGui::TextColored(col::vec(col::kTextDim), "%d × %d of %d × %d · %.0f Hz", roi.width, roi.height, sensor_w, sensor_h,
                          c < cams.size() ? cams[c].frame_rate : 0.0);
@@ -14251,7 +14281,6 @@ class App {
       }
       // Where the camera cut what was asked (the exposure by the frame rate, a window by the sensor): what it says.
       if (report && !report->note.empty()) ui::caption("%s", report->note.c_str());
-      if (!face_camera) draw_region_controls(static_cast<int>(c), sees_name, views, roi);
       const oi::Value turn = value_of(oi::camera_rig_prefix(static_cast<int>(c)) + "rotation");
       const bool turned = std::holds_alternative<std::string>(turn) && std::get<std::string>(turn) != "0";
       // One table, one column of labels for every row, so the controls line up.
@@ -14271,11 +14300,15 @@ class App {
           ui::caption("The ROI is the camera's own, in its sensor's axes: with the images rotated it can't be moved here: set the rotation to 0 to move it.");
           ImGui::PopTextWrapPos();
         } else if (has_roi) {
-          draw_roi_controls(*roi_g, roi, sensor);
+          draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor);
         }
         // The numbers (exposure, gain), two to a row, each with its units in it.
-        for (std::size_t k = 0; k < numbers.size(); k += 2) {
-          const std::size_t n_in_row = std::min<std::size_t>(2, numbers.size() - k);
+        // Two sliders with their − + and reset need room: one to a row when the column is too narrow.
+        const float value_w = cell_w - ImGui::GetFontSize() * 7.5f - 2 * ImGui::GetStyle().CellPadding.x;
+        const float two_need = 2 * (60.0f + 2 * (ImGui::GetFrameHeight() + 2) + ui::reset_button_width() + 16);
+        const std::size_t per_row = value_w >= two_need ? 2 : 1;
+        for (std::size_t k = 0; k < numbers.size(); k += per_row) {
+          const std::size_t n_in_row = std::min<std::size_t>(per_row, numbers.size() - k);
           std::string label;
           for (std::size_t j = 0; j < n_in_row; ++j) {
             const auto& d = descs[static_cast<std::size_t>(numbers[k + j])];
@@ -14305,6 +14338,8 @@ class App {
         }
         ImGui::EndTable();
       }
+      // Last: where the eye is looked for, which leaves the recorded video as it is.
+      if (!face_camera) draw_region_controls(static_cast<int>(c), sees_name, views, roi);
       if (mounting.empty() && numbers.empty() && !has_roi) ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
       ImGui::PopID();
       ImGui::EndGroup();
@@ -14313,6 +14348,7 @@ class App {
       client_->end_edit(drag_.prefix.substr(0, drag_.prefix.size() - 1));  // the region's group: all four
       drag_ = {};
     }
+    ImGui::EndChild();
   }
 
   /// The camera a setting belongs to: "rig.camera<N>.…" or "<a source's address>camera<N>.…" give N; -1 for any other.
@@ -14412,21 +14448,24 @@ class App {
     return changed;
   }
 
-  /// A camera's hardware ROI (UI-SPEC 5.2, 13.3), two rows of the camera's table: its rectangle's numbers, and under them the
-  /// arrows, their step and Full sensor.
-  void draw_roi_controls(const oi::GroupDesc& g, const oi::Rect& roi, const oi::Rect& sensor) {
-    auto set_roi = [&](int x, int y, int w, int h) {
-      w = std::clamp(w, 16, sensor.width);
-      h = std::clamp(h, 16, sensor.height);
-      set_group(g, {std::int64_t{std::clamp(x, 0, sensor.width - w)}, std::int64_t{std::clamp(y, 0, sensor.height - h)},
-                    std::int64_t{w}, std::int64_t{h}});
+  /// A camera's hardware ROI (UI-SPEC 5.2), one row of the camera's table: arrows that move it by a step. Its size is the rig's, not set here.
+  void draw_roi_controls(int camera, const oi::GroupDesc& g, const oi::Rect& roi, const oi::Rect& sensor) {
+    // `roi` is where the frame is on the sensor as the pipeline sees it (flipped back when the camera is behind a mirror), and the arrows move it on
+    // that picture; the setting is the camera's own, on the sensor as it sends it: the moved rectangle goes back through the mounting.
+    const oi::Value mirror = value_of(oi::camera_rig_prefix(camera) + "mirror");
+    const bool mirrored = std::holds_alternative<bool>(mirror) && std::get<bool>(mirror);
+    auto move = [&](int dx, int dy) {
+      const oi::Rect moved{std::clamp(roi.x + dx, 0, sensor.width - roi.width), std::clamp(roi.y + dy, 0, sensor.height - roi.height), roi.width,
+                           roi.height};
+      const oi::Rect raw = oi::uncorrected_rect(moved, sensor.width, sensor.height, 0, mirrored);
+      set_group(g, {std::int64_t{raw.x}, std::int64_t{raw.y}, std::int64_t{raw.width}, std::int64_t{raw.height}});
     };
-    draw_group_row(g);  // its numbers, typed or dragged, under the row's label
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "Move ROI");
     ImGui::TableNextColumn();
     const float bs = ImGui::GetFrameHeight();
-    // Arrows: the image follows live, so you see where the ROI goes.
     const int step = roi_step_;
     const struct {
       const char* id;
@@ -14438,8 +14477,8 @@ class App {
                   {"down", Icon::Down, 0, step, "Move the ROI down"},
                   {"right", Icon::Right, step, 0, "Move the ROI right"}};
     for (const auto& a : arrows) {
-      if (ui::icon_button(a.id, a.icon, nullptr, Tone::Neutral, true, bs)) set_roi(roi.x + a.dx, roi.y + a.dy, roi.width, roi.height);
-      if (ImGui::IsItemHovered()) ui::tooltip("%s by %d px", a.help, step);
+      if (ui::icon_button(a.id, a.icon, nullptr, Tone::Neutral, true, bs)) move(a.dx, a.dy);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s by %d px, on the sensor", a.help, step);
       ImGui::SameLine(0, 4);
     }
     ImGui::SameLine(0, 4);
@@ -14447,17 +14486,14 @@ class App {
     char cur[16];
     std::snprintf(cur, sizeof cur, "%d px", step);
     if (ImGui::BeginCombo("##step", cur)) {
-      for (int s : {2, 8, 32}) {
+      for (int s : {8, 32, 128}) {
         char l[16];
         std::snprintf(l, sizeof l, "%d px", s);
         if (ImGui::Selectable(l, s == step)) roi_step_ = s;
       }
       ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("How far each arrow moves the ROI.");
-    const bool full = roi.width == sensor.width && roi.height == sensor.height;
-    ImGui::SameLine(0, 8);
-    if (ui::icon_button("full", Icon::None, "Full sensor", Tone::Ghost, !full)) set_roi(0, 0, sensor.width, sensor.height);
+    if (ImGui::IsItemHovered()) ui::tooltip("How far each arrow moves the ROI. Its size is set in the Rig.");
   }
 
   /// Whether an eye's region is set (all four parts are not 0: otherwise it is automatic).
@@ -14469,6 +14505,15 @@ class App {
   /// Under a camera (D579): *Set region* for an eye on a one-eye camera that has none, *Full frame* for one that has,
   /// and what the ROI takes away of a region (said, never moved).
   void draw_region_controls(int camera, const std::string& sees, const std::vector<oi::EyeRegion>& views, const oi::Rect& roi) {
+    bool any = false;
+    for (const auto& m : views) {
+      if (m.both || m.camera != camera) continue;
+      if (eye_mapping()[static_cast<std::size_t>(oi::index(m.eye))].camera != camera) continue;
+      any = any || region_is_set(m.eye) || oi::sees_one_eye(sees);
+    }
+    if (!any) return;
+    ImGui::Spacing();
+    ui::caption("Eye region: where the eye is looked for. It does not change the recorded video, only what is analyzed.");
     for (const auto& m : views) {
       if (m.both || m.camera != camera) continue;
       const oi::Eye eye = m.eye;
@@ -16582,7 +16627,7 @@ class App {
   ShownPreview preview_;
   std::string forced_preview_;
   Drag drag_;
-  int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
+  int roi_step_ = 32;  // Cameras view: how far the ROI arrows move it, px
   bool show_details_ = false;
   bool select_timing_tab_ = false;  // --details: Details opens on its Timing tab
   oi::Json step_timing_;           // the Details window's Timing tab: pipeline.timing's last reply

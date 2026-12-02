@@ -222,6 +222,9 @@ struct ParamDesc {
   /// For Choice: its values are clockwise turns in degrees ("0", "90", "180", "270"). The interface draws them as buttons side by
   /// side, each an up arrow turned by it, in place of a drop-down.
   bool turns = false;
+  /// For a setting that joins the camera's sentence in the Cameras tab ("Camera 0 sees the left eye directly with up pointing ↑"): the words
+  /// that lead into it ("with up pointing"). Empty: it follows without any.
+  std::string lead;
   /// For a Bool: how its two values are said, {false, true} ("directly", "through a mirror"). The interface draws it as a
   /// drop-down of the two in place of a check box, and a camera's (`with_image`) joins the sentence "Camera N sees … …" in the Cameras tab.
   std::vector<std::string> words;
@@ -373,13 +376,14 @@ class Settings {
   /// Choices declared while one exists on this thread are ParamDesc::turns (a camera's rotation).
   class AsTurns {
    public:
-    AsTurns();
+    explicit AsTurns(std::string lead = {});  ///< `lead`: ParamDesc::lead of the choices declared.
     ~AsTurns();
     AsTurns(const AsTurns&) = delete;
     AsTurns& operator=(const AsTurns&) = delete;
 
    private:
     bool was_;
+    std::string was_lead_;
   };
   /// Declares a per-eye setting: desc.path + ".left" and + ".right", with the same default.
   /// Setting desc.path itself sets both eyes (UI-SPEC 8.1), and every view of them. Inside a
