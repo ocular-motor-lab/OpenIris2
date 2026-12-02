@@ -61,7 +61,8 @@ main ones:
 | `calibration.refit` | `run` (a run behind the models in effect), or `file` (a calibration record) and `run` when it holds several; `settings` (`{path: value}`): fit a run's frames again with settings changed; answers the fit and its `estimate`, the models in effect don't change |
 | `calibration.check` | `file`: what loading it would do (its models, runs and steps; `problems`, why the steps in use can't use it, and `differences`, a note on how the steps that fed it differ from those in use) |
 | `models.list`, `models.reset` | the models in effect; `id`: forget one, or all without it |
-| `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
+| `profile.list`, `profile.load`, `profile.save` | `name`; `description` (save: sets it; absent, the one in use is kept) |
+| `profile.describe` | `description`: the profile in use's description, an unsaved change until `profile.save` |
 | `profile.new` | `name`, `type` (a camera type, as `engine.describe`'s `camera_types` list them): a profile from scratch, loaded and saved as yours: that camera type with the rig it gives when it is chosen, no steps, every other setting at its default; nothing of the setup in use carries over. Idle only, and not while a file plays |
 | `profile.rename`, `profile.delete` | `name`, `new_name`; `name` (your profiles only) |
 | `settings.save`, `settings.load` | `file`: every setting to or from a JSON file (a path on the engine's computer) |

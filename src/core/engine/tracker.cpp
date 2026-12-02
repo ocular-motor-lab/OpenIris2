@@ -6879,6 +6879,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
+    current_description_ = profile.value("description", std::string());
     profile_settings_ = values;
     monitor_panels_ = {"horizontal", "vertical"};
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
@@ -6936,8 +6937,9 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
+  if (!description.empty()) describe_profile(description);  // given with the save: it is the profile's
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -7040,6 +7042,19 @@ void Tracker::rename_profile(const std::string& name, const std::string& new_nam
   throw CommandError("no profile named \"" + name + "\"");
 }
 
+void Tracker::describe_profile(const std::string& description) {
+  {
+    std::lock_guard lock(profile_mutex_);
+    current_description_ = description;
+  }
+  changed({"profile"});
+}
+
+std::string Tracker::current_description() const {
+  std::lock_guard lock(profile_mutex_);
+  return current_description_;
+}
+
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
@@ -7063,7 +7078,8 @@ Json Tracker::profile_content() const {
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
-  return {{"source", source_spec_},
+  return {{"description", current_description_},
+          {"source", source_spec_},
           {"pipeline", pipeline_config_},
           {"analysis", analysis_config_},
           {"calibration", calibration_config_},
@@ -7673,7 +7689,16 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) {
                    return Json{{"file", new_profile(p.at("name").get<std::string>(), p.at("type").get<std::string>())}};
                  }});
-  commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
+  commands_.add({"profile.describe",
+                 "Set the description of the profile in use: {\"description\": text, may be empty}. An unsaved change, like any other "
+                 "(profile.save keeps it); a built-in profile's description is kept by the copy that is saved.",
+                 StateSet::all(), [this](const Json& p) {
+                   describe_profile(p.at("description").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"profile.save",
+                 "Save the current setup as a user profile: {\"name\": ..., \"description\": optional, sets it; absent, the one in use "
+                 "is kept}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
                  }});
@@ -7920,7 +7945,7 @@ void Tracker::register_commands() {
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
                  "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
-                 "sets: what reset goes back to)}.",
+                 "sets: what reset goes back to), \"description\" (as written now)}.",
                  StateSet::all(), [this](const Json&) {
                    const std::string current = current_profile();
                    bool built_in = current == kAsRecordedProfile;  // read-only, like the built-in ones
@@ -7930,7 +7955,8 @@ void Tracker::register_commands() {
                                {"unsaved", unsaved_changes()},
                                {"adjust", adjust_parameters()},
                                {"monitor_panels", monitor_panels()},
-                               {"values", profile_values()}};
+                               {"values", profile_values()},
+                               {"description", current_description()}};
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile), "
