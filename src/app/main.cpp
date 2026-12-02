@@ -436,6 +436,9 @@ class App {
 
   /// The engine is in this process (not --connect).
   [[nodiscard]] bool local() const { return client_->local(); }
+  /// A remote engine that can't be reached now: what the window shows is the last state it sent. Controls that
+  /// need the engine are disabled and a cover says so (UI-SPEC 3); the client looks for the engine again by itself.
+  [[nodiscard]] bool engine_lost() const { return !local() && client_->connection() != oi::Client::Connection::Ready; }
 
   /// What the engine can do (engine.describe): video files, face tracking, the sample videos. Video
   /// files default to the sample videos, wherever they are. Read once the engine can be reached.
@@ -456,6 +459,85 @@ class App {
     sample_videos_ = samples;
     capabilities_read_ = true;
     if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
+  }
+
+  /// The band across the top of a window whose engine is elsewhere: where, and Disconnect. Teal while connected, red
+  /// when the engine can't be reached (the colors of no other part of the window).
+  void draw_remote_banner(const ImGuiViewport* vp, float h) {
+    const bool lost = engine_lost();
+    const ImU32 bg = lost ? col::kBad : col::kLines[0];
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, h));
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 0));
+    ImGui::Begin("##remote", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    const bool refused = client_->connection() == oi::Client::Connection::Refused;  // came back as another version
+    const std::string text = refused ? "The engine on " + client_->address() + " is another version: not connected"
+                             : lost  ? "No connection to the engine on " + client_->address() + ": reconnecting…"
+                                     : "Remote: this window controls the engine on " + client_->address();
+    ImGui::PushFont(ui::fonts().small);
+    ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_Text, lost ? col::kText : col::kOnAccent);
+    ImGui::TextUnformatted(text.c_str());
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("%s", lost ? client_->connection_message().c_str()
+                             : "The engine, its cameras and its files are on that computer. Closing this window leaves it running.");
+    }
+    const char* label = "Disconnect";
+    const float bw = ImGui::CalcTextSize(label).x + 24;
+    ImGui::SameLine(ImGui::GetWindowWidth() - bw - 8);
+    ImGui::SetCursorPosY(3);
+    ImGui::PushStyleColor(ImGuiCol_Button, lost ? col::kRecordHover : col::kAccent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col::kText);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, col::kText);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kOnAccent);
+    if (ImGui::Button(label, ImVec2(bw, h - 6))) quit_confirmed_ = true;
+    ImGui::PopStyleColor(4);
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Let go of the engine and close this window. Tracking and recording go on there; connect again with --connect %s.",
+                  client_->address().c_str());
+    }
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::End();
+  }
+
+  /// Over the body while the engine can't be reached: what is under it is the last state received, dimmed, and out
+  /// of reach.
+  void draw_lost_cover(ImVec2 pos, ImVec2 size) {
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.08f, 0.075f, 0.86f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::Begin("##lost", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    const bool refused = client_->connection() == oi::Client::Connection::Refused;
+    const std::string title = (refused ? "Not connected to " : "No connection to ") + client_->address();
+    const char* sub = refused ? "What is shown is the last state received. The engine came back speaking another protocol, so this window does not talk to it."
+                              : "What is shown is the last state received. Looking for the engine again every second; this window carries on by itself when it answers.";
+    ImGui::PushFont(ui::fonts().title);
+    const ImVec2 ts = ImGui::CalcTextSize(title.c_str());
+    ImGui::SetCursorPos(ImVec2((size.x - ts.x) * 0.5f, size.y * 0.4f));
+    ImGui::TextUnformatted(title.c_str());
+    ImGui::PopFont();
+    const float width = std::min(size.x * 0.7f, 640.0f);
+    ImGui::SetCursorPos(ImVec2((size.x - width) * 0.5f, size.y * 0.4f + ts.y + 12));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", sub);
+    const std::string why = client_->connection_message();
+    if (!why.empty()) {
+      ImGui::SetCursorPosX((size.x - width) * 0.5f);
+      ImGui::TextColored(col::vec(col::kTextFaint), "%s", why.c_str());
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::End();
   }
 
   /// Until a remote engine has been reached once: where it is, and why it isn't yet.
@@ -667,8 +749,11 @@ class App {
     draw_reprocess_dialog();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const ImVec2 origin = vp->WorkPos;
-    const ImVec2 size = vp->WorkSize;
+    // A window on another computer's engine says so in a band across the top (UI-SPEC 3).
+    const float banner_h = local() ? 0.0f : 28.0f;
+    if (!local()) draw_remote_banner(vp, banner_h);
+    const ImVec2 origin(vp->WorkPos.x, vp->WorkPos.y + banner_h);
+    const ImVec2 size(vp->WorkSize.x, vp->WorkSize.y - banner_h);
     const float top_h = 60.0f;
     // At least the minimum window size (32), or the bar is taller than its space and, with
     // multi-viewports, pokes out of the main window and becomes a window of its own.
@@ -701,6 +786,7 @@ class App {
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    if (engine_lost()) draw_lost_cover(ImVec2(origin.x, origin.y + top_h), ImVec2(size.x, size.y - top_h - status_h));
 
     ImGui::SetNextWindowPos(ImVec2(origin.x, origin.y + size.y - status_h));
     ImGui::SetNextWindowSize(ImVec2(size.x, status_h));
@@ -1430,7 +1516,7 @@ class App {
     }
   }
 
-  bool can(const std::string& command) { return client_->available(command); }
+  bool can(const std::string& command) { return !engine_lost() && client_->available(command); }
 
   /// calibration.load, with what happened as a notice; `pipeline` "use" to change to the steps the file was made with.
   void load_calibration_file(const std::string& file, const std::string& pipeline = "") {
@@ -1793,6 +1879,7 @@ class App {
   void handle_shortcuts() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
+    if (engine_lost()) return;  // nothing to send the keys to
     if (reprocess_dialog_open_) return;  // Enter or Space would act behind the dialog
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
@@ -1920,6 +2007,8 @@ class App {
   void draw_top_bar(float h) {
     const float fh = ImGui::GetFrameHeight();
     const float big = 36.0f;
+    const bool lost = engine_lost();
+    ImGui::BeginDisabled(lost);  // all but the menu: the engine isn't there to do any of it
     ImGui::SetCursorPosY((h - 22.0f) * 0.5f);
     {
       const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1946,6 +2035,11 @@ class App {
       case oi::State::Calibrating: dot = col::kAccent; label = "Calibrating"; break;
       case oi::State::Stopping: dot = col::kWarn; label = "Stopping…"; break;
       case oi::State::Error: dot = col::kBad; label = "Error"; break;
+    }
+    if (lost) {
+      dot = col::kBad;
+      label = "Offline";
+      pulsing = false;
     }
     ui::pill(label, dot, pulsing);
     const float actions_w = 130 + 10 + 150 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
@@ -1976,7 +2070,7 @@ class App {
                           can_start(), big, 130)) {
         start_tracking();
       }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (!lost && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         const std::string why = missing_steps_text();
         ui::tooltip("%s", why.empty() ? "Start tracking with the current source and settings (Space or Enter)" : why.c_str());
       }
@@ -1999,7 +2093,7 @@ class App {
       // red or amber, always in view however narrow the window; the problems when hovered.
       const oi::Json check = recording_check();
       const std::string check_level = check.is_object() ? check.value("level", "ok") : "ok";
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (!lost && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         std::string tip = running() ? "Record a session (R)" : "Start tracking first, then record (R)";
         if (check_level != "ok") {
           tip += "\n";
@@ -2063,8 +2157,8 @@ class App {
 
     char rate[32];
     char lat[32];
-    std::snprintf(rate, sizeof rate, running() ? "%.0f Hz" : "–", stats_.live_rate);
-    if (running() && stats_.latency.count > 0) {
+    std::snprintf(rate, sizeof rate, running() && !lost ? "%.0f Hz" : "–", stats_.live_rate);
+    if (running() && !lost && stats_.latency.count > 0) {
       std::snprintf(lat, sizeof lat, "%.2f ms", stats_.latency.median * 1e3);
     } else {
       std::snprintf(lat, sizeof lat, "–");
@@ -2075,6 +2169,10 @@ class App {
     metric("Rate", rate, col_w, h, "Samples per second published by the live path.");
     ImGui::SameLine(0, 0);
     metric("Latency", lat, col_w, h, "Median time from a frame's arrival to its sample being published.");
+    ImGui::EndDisabled();
+    if (lost && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+      ui::tooltip("No connection to %s: these work again when the engine answers.", client_->address().c_str());
+    }
     ImGui::SameLine(0, 12);
     draw_main_menu(h, menu_w);
   }
@@ -6349,7 +6447,7 @@ class App {
       if (!component.empty()) break;
     }
     const bool recording = stats_.state == oi::State::Recording;  // nothing calibrates while recording
-    const bool startable = running() && !recording && !component.empty() && ready;
+    const bool startable = !engine_lost() && running() && !recording && !component.empty() && ready;
     if (ui::icon_button("calibrate", Icon::Play, "Calibrate", Tone::Neutral, startable, big, 150)) {
       run("calibration.start", {{"component", component}, {"procedure", procedure}});
     }
@@ -15532,16 +15630,6 @@ class App {
       ImGui::SameLine(0, 22);
     };
     char buf[128];
-    if (!local()) {
-      // Where the engine is, and whether it can be reached (ENGINE-SPEC 6.3).
-      const bool ready = client_->connection() == oi::Client::Connection::Ready;
-      const bool refused = client_->connection() == oi::Client::Connection::Refused;
-      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : refused ? "Engine of another protocol: %s" : "Connection lost: %s, reconnecting",
-                    client_->address().c_str());
-      item(ready ? col::kGood : col::kBad, buf,
-           ready ? "This window controls an engine on another computer (or in another program)."
-                 : client_->connection_message().c_str());
-    }
     std::snprintf(buf, sizeof buf, "Source: %s", source_line().c_str());
     item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
     if (running()) {
@@ -16508,7 +16596,8 @@ int main(int argc, char** argv) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 #endif
   // The title says which build is running (SPEC 5.1): "OpenIris 2 0.1.0+b427aaf".
-  const std::string title = "OpenIris 2  " + oi::build_id();
+  // A window on another computer's engine says where (UI-SPEC 3).
+  const std::string title = "OpenIris 2  " + oi::build_id() + (connect.empty() ? std::string() : "  ·  remote: " + connect);
   if (smoke > 0) {
     // A smoke run (tests, screenshots) never takes the keyboard: keys typed in another app must not
     // reach it (R would start a recording).

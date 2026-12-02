@@ -566,17 +566,16 @@ The local client holds the engine and reads the tracker directly underneath:
   its own pool, laid out as `samples.layout` says. The interface gets `FrameRef` and `SampleRef`
   exactly as from the local client.
 - When the connection drops, the client says so (`connection()`) and tries again every second; the
-  interface shows *Connection lost, reconnecting…* and disables its controls. On reconnecting it
+  interface says so and disables its controls ([UI-SPEC 3](UI-SPEC.md#3-screens)). On reconnecting it
   fetches everything again.
 - **As built** (`src/client/remote_client.cpp`, and `openiris2 --connect host:port`):
   - Until the engine has been reached once, the app shows *Connecting to host:port…* and nothing
     else; then everything is fetched (every query `remote.commands` marks, the events, the traces),
-    and it's ready. When the connection drops, the status bar says so in red and the app keeps
-    showing the last state; commands fail with a notice until it's back. Its controls stay
-    enabled (disabling them is still to do).
+    and it's ready. When the connection drops, the app keeps showing the last state, dimmed and
+    marked, with its controls disabled until it's back ([UI-SPEC 3](UI-SPEC.md#3-screens)).
   - An engine of another `protocol` ([8](#8-versions-and-compatibility)): the screen says *This app and
     the engine are different versions* and what each speaks, and which to use; once it has been
-    reached before, the status bar says *Engine of another protocol*. Nothing but `remote.hello` is
+    reached before, the window says so as it does for a lost connection. Nothing but `remote.hello` is
     sent to it, the connection is closed and not tried again by itself.
   - The settings are a mirror: a `Settings` object declared from `settings.describe` (previews
     included), its values kept by `settings` notifications. A change from this interface applies
