@@ -14052,7 +14052,7 @@ class App {
     const std::size_t rows = (n + per_row - 1) / per_row;
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 5 * ImGui::GetFrameHeightWithSpacing() + 40;
+    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 3 + 7 * ImGui::GetFrameHeightWithSpacing() + 40;  // the sentence, size, region, rotation, ROI (two rows), numbers
     const float cell_w = (avail.x - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
     const float cell_h = std::max(120.0f, avail.y / static_cast<float>(std::max<std::size_t>(rows, 1)) - controls_h);
     if (textures_.size() < n) textures_.resize(n);

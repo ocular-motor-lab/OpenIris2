@@ -11,6 +11,10 @@
 - **Exposure and gain one row, side by side (chosen)**, each slider with its units in it; the *applied* line stays under the row. Not taken: an Auto/Manual switch. Where a source declares an automatic exposure it reads in words in the slider already; a switch would have meant a mode that only some cameras have, and the same rule for all is simpler.
 - **One Center eyes button at the top of the Cameras tab (chosen; Full sensor stays per camera)**, replacing the one per camera. `camera.center_roi` without `camera` centers every camera and answers per camera: done (the new ROI), left out (no single eye, ROI can't move: nothing said), or an error (rotated, eye not found: named in a notice). One camera's failure does not stop the others. With `camera` it is the old command. The eye a camera is centered on is its first view's eye whichever camera it is.
 
+Also (the PI, later the same day): the *Camera ROI* chip on the image is gone (the outline stays); an eye's name chip sits just outside its region (above, else below) when the region is smaller than about 1.6 chips wide or 3 high, inside otherwise.
+
+The PI answered the two questions in the session (exposure and gain on one row; Center eyes only, Full sensor per camera); the card's other choices (two-line ROI block, label column 7.5 em, "through a mirror" as the word) are the session's, for the PI to change.
+
 Not built: a Full sensors button for all; Center eyes for a camera that sees both eyes (it has no one eye to center on).
 
 Changes UI-SPEC 5.2.
