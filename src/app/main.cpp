@@ -808,7 +808,6 @@ class App {
       close_camera_tool();
     }
     draw_iris_popup();
-    if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
     poll_log();
     if (show_log_) draw_log_window();
@@ -1024,9 +1023,11 @@ class App {
     std::snprintf(all_filter_, sizeof all_filter_, "%s", text.c_str());
     std::snprintf(add_filter_, sizeof add_filter_, "%s", text.c_str());
   }
-  void show_help(const std::string& page = {}) {
-    show_help_ = true;
-    if (!page.empty()) help_selected_ = page;
+  /// Settings, Plugins, at a page (--plugin-page, "What's this?", "About this step"): a component ID,
+  /// "plugin:<name>" ("plugin:core"), "kind:<kind>" or "about".
+  void show_plugin_page(const std::string& page = {}) {
+    open_settings(static_cast<int>(Tab::Plugins));
+    if (!page.empty()) select_help(page);
   }
   void show_log() { show_log_ = true; }
   /// Details open on its Timing tab (--details, for screenshots).
@@ -2569,13 +2570,21 @@ class App {
     });
   }
 
-  /// Settings, Plugins (PLUGINS-SPEC 21.5): every plugin found, shipped with OpenIris 2 or added
-  /// on this computer, with a switch. A change takes effect at once, not while tracking; one the
-  /// profile uses can't be turned off. A row opens to show what it gives, its version, where it
-  /// came from and, when it didn't load, why.
+  /// Settings, Plugins (PLUGINS-SPEC 21.5): on the left, the core and every plugin found, shipped
+  /// with OpenIris 2 or added on this computer, each with a switch; on the right, the page of what
+  /// is chosen: a plugin's (what it is, whether it loaded and from where, its components by kind), a
+  /// component's, a kind's, or the overview. A change takes effect at once, not while tracking; one
+  /// the profile uses can't be turned off. help_selected_: a component's ID, "plugin:<name>" (or
+  /// "plugin:core"), "kind:<kind>" or "about".
   void draw_plugins_tab(bool can_change) {
+    if (help_selected_.empty()) help_selected_ = "about";
     const oi::Json modules = plugin_modules();  // a copy: a switch below may read them again
-    ImGui::SetNextItemWidth(std::min(420.0f, ImGui::GetContentRegionAvail().x));
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float list_w = std::clamp(avail * 0.34f, 250.0f, 340.0f);
+    const std::string on_group = selected_group();
+
+    ImGui::BeginChild("##list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     ImGui::InputTextWithHint("##search", "Search plugins", plugins_search_, sizeof plugins_search_);
     const std::string query = plugins_search_;
     int on = 0, total = 0;
@@ -2584,16 +2593,10 @@ class App {
       ++total;
       on += m.value("on", true) ? 1 : 0;
     }
-    ImGui::SameLine(0, 14);
-    ImGui::AlignTextToFramePadding();
     ui::caption("%d of %d on", on, total);
-    ImGui::PushTextWrapPos(0);
-    ui::caption("%s", "What's on is chosen for this computer. A plugin that's off isn't loaded, and nothing of it is "
-                      "offered anywhere. The core is always on: the engine, the files it plays, and one infrared "
-                      "path that tracks, calibrates and measures torsion.");
-    ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    ImGui::BeginChild("##plugins", ImVec2(0, 0), ImGuiChildFlags_FrameStyle);
+    if (ImGui::Selectable("About plugins and components", help_selected_ == "about")) select_help("about");
+    if (ImGui::Selectable("Core", help_selected_ == "plugin:core" || on_group == "core")) select_help("plugin:core");
+    if (ImGui::IsItemHovered()) ui::tooltip("%s.", kCoreLine);
     for (int pass = 0; pass < 2; ++pass) {
       ui::group_header(pass == 0 ? "Shipped with OpenIris 2" : "Added on this computer", pass == 0);
       bool any = false, any_at_all = false;
@@ -2602,7 +2605,7 @@ class App {
         any_at_all = true;
         if (!plugin_matches(m, query)) continue;
         any = true;
-        draw_plugin_row(m, can_change);
+        draw_plugin_row(m, can_change, on_group);
       }
       if (!any) {
         ui::caption("%s", any_at_all ? "None matches."
@@ -2611,9 +2614,40 @@ class App {
       }
     }
     ImGui::EndChild();
+    ImGui::SameLine(0, 16);
+
+    ImGui::BeginChild("##detail", ImVec2(0, 0));
+    if (help_scroll_top_) {
+      ImGui::SetScrollY(0);
+      help_scroll_top_ = false;
+    }
+    if (help_selected_ == "about") {
+      draw_help_overview();
+    } else if (help_selected_.rfind("plugin:", 0) == 0) {
+      draw_group_help(help_selected_.substr(7));
+    } else if (help_selected_.rfind("kind:", 0) == 0) {
+      if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
+    } else {
+      for (const auto& p : component_catalog_) {
+        if (p.value("id", "") == help_selected_) draw_component_help(p);
+      }
+    }
+    ImGui::EndChild();
   }
 
-  void draw_plugin_row(const oi::Json& m, bool can_change) {
+  /// The plugin ("core" for the core's) whose page is open, or that the open component is from; empty
+  /// for the overview and a kind.
+  std::string selected_group() {
+    if (help_selected_.rfind("plugin:", 0) == 0) return help_selected_.substr(7);
+    if (help_selected_ == "about" || help_selected_.rfind("kind:", 0) == 0) return {};
+    for (const auto& p : catalog()) {
+      if (p.value("id", "") == help_selected_) return p.value("plugin", "core");
+    }
+    return {};
+  }
+
+  /// A plugin in the list: its switch, its title (click: its page), amber when it can't load.
+  void draw_plugin_row(const oi::Json& m, bool can_change, const std::string& on_group) {
     const std::string name = m.value("name", "");
     const std::string title = m.value("title", name);
     const bool is_on = m.value("on", true);
@@ -2621,7 +2655,6 @@ class App {
     const auto in_use = m.value("in_use", std::vector<std::string>{});
     const bool locked = is_on && !in_use.empty();
     ImGui::PushID(name.c_str());
-    const float line = ImGui::GetTextLineHeight();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
     if (ui::toggle("on", is_on, can_change && !locked && !busy_)) set_plugin(name, !is_on);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -2635,54 +2668,13 @@ class App {
         ui::tooltip("%s", is_on ? "On: click to turn it off." : "Off: click to turn it on.");
       }
     }
-    ImGui::SameLine(0, 12);
-    ImGui::PushStyleColor(ImGuiCol_Text, is_on ? col::kText : col::kTextDim);
-    const bool open = ImGui::TreeNodeEx("##row", ImGuiTreeNodeFlags_None, "%s", title.c_str());
-    ImGui::PopStyleColor();
-    // Its line, or why it didn't load (an off one that can't load says nothing: PLUGINS-SPEC 21.5).
-    ImGui::SameLine(0, 14);
+    ImGui::SameLine(0, 10);
     const bool failed = is_on && (status == "refused" || status == "failed");
-    ImFont* small = ui::fonts().small;
-    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
-    const std::string text = failed ? "Can't load: " + m.value("reason", "") : m.value("description", "");
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const std::string fitted = fit_text(small, small_px, text, ImGui::GetContentRegionAvail().x - 8);
-    ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(p0.x, p0.y + (line - small_px) * 0.5f),
-                                        failed ? col::kWarn : col::kTextDim, fitted.c_str());
-    ImGui::NewLine();
-    if (open) {
-      ImGui::Indent(line * 1.9f + 12);
-      ImGui::PushTextWrapPos(0);
-      if (!text.empty() && fitted != text) ui::caption("%s", text.c_str());
-      // What it gives, by name where it's on (its components declare their names).
-      std::string gives;
-      for (const auto& id_json : m.value("components", oi::Json::array())) {
-        const std::string id = id_json.get<std::string>();
-        std::string label = id;
-        if (const oi::Json* p = catalog_entry(id); p != nullptr && p->value("name", id) != id) {
-          label = p->value("name", id) + " (" + id + ")";
-        }
-        gives += (gives.empty() ? "" : ", ") + label;
-      }
-      ui::caption("Gives: %s", gives.empty() ? "nothing yet" : gives.c_str());
-      if (locked) {
-        std::string uses;
-        for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
-        ui::caption("Used by the profile: %s", uses.c_str());
-      }
-      const std::string version = m.value("version", "");
-      const std::string file = m.value("file", "");
-      const std::string state = status == "loaded" || status == "built in"
-                                    ? (is_on ? "Loaded" : "Loaded, off: it isn't loaded at the next start")
-                                : status == "not loaded" ? "Not loaded: it was off when OpenIris started"
-                                : status == "refused"    ? "Refused: " + m.value("reason", "")
-                                : status == "failed"     ? "Failed to load: " + m.value("reason", "")
-                                                         : status;
-      ui::caption("%s%s", state.c_str(), version.empty() ? "" : ("  ·  version " + version).c_str());
-      ui::caption("From: %s", file.empty() ? "built into this program" : file.c_str());
-      ImGui::PopTextWrapPos();
-      ImGui::Unindent(line * 1.9f + 12);
-      ImGui::TreePop();
+    ImGui::PushStyleColor(ImGuiCol_Text, failed ? col::kWarn : is_on ? col::kText : col::kTextDim);
+    if (ImGui::Selectable(title.c_str(), help_selected_ == "plugin:" + name || on_group == name)) select_help("plugin:" + name);
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("%s", failed ? ("Can't load: " + m.value("reason", "")).c_str() : m.value("description", "").c_str());
     }
     ImGui::PopID();
   }
@@ -4481,8 +4473,6 @@ class App {
       if (local() && ImGui::MenuItem("Open recordings folder")) open_recordings_folder();
       if (ImGui::IsItemHovered()) ui::tooltip("%s", recordings_folder().c_str());
       ImGui::Separator();
-      if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
-      if (ImGui::IsItemHovered()) ui::tooltip("Every plugin and its components: what each does, what it reads and produces, its settings.");
       if (ImGui::MenuItem("Log…", log_has_new_error() ? "error" : nullptr, show_log_)) show_log_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("What happened in this run: state changes, commands, settings, warnings and errors.");
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
@@ -12584,7 +12574,7 @@ class App {
 
   /// About a step, at the bottom of its card (Settings · Data pipeline): collapsed at first; open,
   /// a box that scrolls past a height, with what kind of component it is, what it reads and produces
-  /// (outputs open their definitions), and how it works. The rest is in Plugins help.
+  /// (outputs open their definitions), and how it works. The rest is in Settings, Plugins.
   void draw_step_help(const oi::Json* entry) {
     if (!entry) return;
     const std::string id = entry->value("id", "");
@@ -12605,9 +12595,9 @@ class App {
       ImGui::TextColored(col::vec(col::kTextDim), "%s", k->value("one", kind).c_str());
       ImGui::SameLine(0, 12);
       ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
-      if (ImGui::Selectable("What's this?", false, 0, ImVec2(ImGui::CalcTextSize("What's this?").x, 0))) show_help("kind:" + kind);
+      if (ImGui::Selectable("What's this?", false, 0, ImVec2(ImGui::CalcTextSize("What's this?").x, 0))) show_plugin_page("kind:" + kind);
       ImGui::PopStyleColor();
-      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s. Opens Plugins help.", k->value("name", kind).c_str(), k->value("short", "").c_str());
+      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s. Opens it in Settings, Plugins.", k->value("name", kind).c_str(), k->value("short", "").c_str());
     }
     std::string& open_output = step_help_output_[id];
     draw_component_io(*entry, open_output);
@@ -12621,8 +12611,8 @@ class App {
     }
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
-    if (ImGui::Selectable("All plugins: Plugins help", false, 0, ImVec2(ImGui::CalcTextSize("All plugins: Plugins help").x, 0))) {
-      show_help(id);
+    if (ImGui::Selectable("Its page in Plugins", false, 0, ImVec2(ImGui::CalcTextSize("Its page in Plugins").x, 0))) {
+      show_plugin_page(id);
     }
     ImGui::PopStyleColor();
     ImGui::EndChild();
@@ -13029,91 +13019,17 @@ class App {
     ImGui::Spacing();
   }
 
-  /// Help (Tools → Plugins help…): every plugin found and the core, each with its components (PLUGINS-SPEC
-  /// 18.1): what each does, what it reads and produces, and its settings (PLUGINS-SPEC 10); what each
-  /// kind of component is, and how they fit together. Outputs open their definition. help_selected_:
-  /// a component's ID, "plugin:<name>" (a plugin's page, or "plugin:core"), "kind:<kind>", or
-  /// "about" (the overview).
-  void draw_help_window() {
-    if (help_selected_.empty()) help_selected_ = "about";
-    catalog();
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(900, vp->WorkSize.y * 0.8f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver,
-                            ImVec2(0.5f, 0));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-    if (ImGui::Begin("Plugins help", &show_help_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      // Left: the overview, then the core and each plugin with its components, by kind in the order
-      // frames go through them. A plugin's header opens its page; an off plugin's components aren't
-      // loaded, so they aren't listed.
-      ImGui::BeginChild("##list", ImVec2(280, 0), ImGuiChildFlags_FrameStyle);
-      if (ImGui::Selectable("About plugins and components", help_selected_ == "about")) select_help("about");
-      for (const auto& g : help_groups()) {
-        const oi::Json* m = plugin_module(g);
-        if (ui::group_header_button(group_title(g).c_str(), false, help_selected_ == "plugin:" + g)) {
-          select_help("plugin:" + g);
-        }
-        if (ImGui::IsItemHovered()) {
-          ui::tooltip("%s. Click: its page.", m != nullptr ? m->value("description", g).c_str() : kCoreLine);
-        }
-        if (m != nullptr && !m->value("on", true)) {
-          ui::caption("%s", "Off on this computer");
-          continue;
-        }
-        for (const oi::Json* p : components_of(g)) help_list_item(*p, true);
-        if (const std::string more = undescribed(m); !more.empty()) ui::caption("Not described here yet: %s", more.c_str());
-      }
-      ImGui::Spacing();
-      ui::dot_text(col::kGood, "%s", "in use");
-      ImGui::EndChild();
-      ImGui::SameLine(0, 16);
-
-      // Right: the overview, a plugin, a kind, or the selected component.
-      ImGui::BeginChild("##detail", ImVec2(0, 0));
-      if (help_selected_ == "about") {
-        draw_help_overview();
-      } else if (help_selected_.rfind("plugin:", 0) == 0) {
-        draw_group_help(help_selected_.substr(7));
-      } else if (help_selected_.rfind("kind:", 0) == 0) {
-        if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
-      } else {
-        for (const auto& p : component_catalog_) {
-          if (p.value("id", "") == help_selected_) draw_component_help(p);
-        }
-      }
-      ImGui::EndChild();
-    }
-    ImGui::End();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-  }
-
   void select_help(const std::string& what) {
     help_selected_ = what;
     help_output_.clear();
+    help_scroll_top_ = true;
   }
 
-  /// What the core is, in a line (Plugins help: the core's page and its header's tooltip).
+  /// What the core is, in a line (its page in Plugins and its row's tooltip).
   static constexpr const char* kCoreLine =
       "Always there: the engine, the files it plays, the synthetic eyes, and one infrared path that tracks, "
       "calibrates and measures torsion";
 
-  /// The groups Plugins help lists components by (PLUGINS-SPEC 18.1): the core first, then every
-  /// plugin found, on or off, by name; a component from anything else under its own name.
-  std::vector<std::string> help_groups() {
-    std::vector<std::string> names;
-    for (const auto& m : plugin_modules()) {
-      if (m.value("status", "") != "skipped") names.push_back(m.value("name", ""));
-    }
-    for (const auto& p : catalog()) {
-      const std::string g = p.value("plugin", "core");
-      if (g != "core" && std::find(names.begin(), names.end(), g) == names.end()) names.push_back(g);
-    }
-    std::sort(names.begin(), names.end());
-    names.insert(names.begin(), "core");
-    return names;
-  }
   /// A plugin found, as plugins.list gives it; nullptr for the core.
   const oi::Json* plugin_module(const std::string& name) {
     for (const auto& m : plugin_modules()) {
@@ -13148,7 +13064,7 @@ class App {
     return out;
   }
 
-  /// A component in a help list: its name, a dot when it's in use, and with `with_kind` its kind,
+  /// A component in a list of the Plugins tab: its name, a dot when it's in use, and with `with_kind` its kind,
   /// faint at the right where the name leaves room; click to open it.
   void help_list_item(const oi::Json& p, bool with_kind = false) {
     const std::string id = p.value("id", "");
@@ -13199,9 +13115,25 @@ class App {
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(m != nullptr ? m->value("description", "").c_str() : (std::string(kCoreLine) + ".").c_str());
-    const std::string status = m != nullptr ? m->value("status", "") : "";
-    if (m != nullptr && m->value("on", true) && (status == "refused" || status == "failed")) {
-      ImGui::TextColored(col::vec(col::kWarn), "Can't load: %s", m->value("reason", "").c_str());
+    if (m != nullptr) {
+      const bool is_on = m->value("on", true);
+      const std::string status = m->value("status", "");
+      if (is_on && (status == "refused" || status == "failed")) {
+        ImGui::TextColored(col::vec(col::kWarn), "Can't load: %s", m->value("reason", "").c_str());
+      }
+      const std::string state = status == "loaded" || status == "built in"
+                                    ? (is_on ? "Loaded" : "Loaded, off: it isn't loaded at the next start")
+                                : status == "not loaded" ? "Not loaded: it was off when OpenIris started"
+                                                         : "";
+      if (!state.empty()) ui::caption("%s", state.c_str());
+      const std::string file = m->value("file", "");
+      ui::caption("From: %s", file.empty() ? "built into this program" : file.c_str());
+      const auto in_use = m->value("in_use", std::vector<std::string>{});
+      if (is_on && !in_use.empty()) {
+        std::string uses;
+        for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
+        ui::caption("Used by the profile: %s", uses.c_str());
+      }
     }
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
@@ -13209,7 +13141,7 @@ class App {
     if (m != nullptr && !m->value("on", true)) {
       ImGui::PushTextWrapPos(0);
       ui::caption("%s", "Off on this computer: it isn't loaded, so its components aren't described or offered. Turn it "
-                        "on in Settings, Plugins.");
+                        "on with its switch in the list.");
       std::string gives;
       for (const auto& id : m->value("components", std::vector<std::string>{})) gives += (gives.empty() ? "" : ", ") + id;
       if (!gives.empty()) ImGui::TextColored(col::vec(col::kTextDim), "It gives %s.", gives.c_str());
@@ -13240,6 +13172,8 @@ class App {
     } else if (components.empty()) {
       ui::caption("%s", "None described here.");
     }
+    ImGui::Spacing();
+    ui::dot_text(col::kGood, "%s", "in use in this profile");
   }
 
   /// The overview: plugins and components, the order frames go through the kinds of components,
@@ -16321,7 +16255,6 @@ class App {
   oi::Json step_timing_;           // the Details window's Timing tab: pipeline.timing's last reply
   double step_timing_asked_ = -1e9;  // when it was asked, the engine's clock
   bool show_settings_ = false;
-  bool show_help_ = false;
   bool show_about_ = false;
   std::shared_ptr<const oi::Json> components_described_;  // components.describe, as last read
   std::string plugins_on_;       // which plugins were on and loaded then
@@ -16335,6 +16268,7 @@ class App {
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown
+  bool help_scroll_top_ = false;  // a page was chosen: the right side starts at its top
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   std::string loading_profile_;     // being loaded in the background: the start screen marks it
@@ -16482,9 +16416,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //                 shorthand (threshold-below…) for the first subject setting that declares it
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
-//   --help-window open the Plugins help window
 //   --about       open About OpenIris 2 (the version and build)
-//   --help-page P open it at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
+//   --plugin-page P open Settings, Plugins at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
@@ -16546,9 +16479,8 @@ int main(int argc, char** argv) {
   int eye_part = -1;        // --eye-part
   bool eye_scroll = false;  // --eye-scroll
   bool debug_open = false;  // --debug-open
-  bool help_window = false;
   bool step_help = false;  // --step-help
-  std::string help_page;  // --help-page: a component ID, "kind:<kind>" or "about"
+  std::string plugin_page;  // --plugin-page: a component ID, "plugin:<name>", "kind:<kind>" or "about"
   bool log_window = false;
   bool details_window = false;  // --details
   bool about_window = false;
@@ -16581,12 +16513,8 @@ int main(int argc, char** argv) {
     else if (a == "--close-settings") close_settings = true;
     else if (a == "--main-menu") main_menu = true;
     else if (a == "--reprocess-dialog") reprocess_dialog = true;
-    else if (a == "--help-window") help_window = true;
     else if (a == "--step-help") step_help = true;
-    else if (a == "--help-page" && i + 1 < argc) {
-      help_window = true;
-      help_page = argv[++i];
-    }
+    else if (a == "--plugin-page" && i + 1 < argc) plugin_page = argv[++i];
     else if (a == "--log-window") log_window = true;
     else if (a == "--details") details_window = true;
     else if (a == "--about") about_window = true;
@@ -16715,7 +16643,7 @@ int main(int argc, char** argv) {
     if (!step.empty()) app.select_step(step);
     if (step_help) app.open_step_help();
     if (!search.empty()) app.search_settings(search);
-    if (help_window) app.show_help(help_page);
+    if (!plugin_page.empty()) app.show_plugin_page(plugin_page);
     if (log_window) app.show_log();
     if (details_window) app.show_details_timing();
     if (about_window) app.show_about();
