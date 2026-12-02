@@ -14051,7 +14051,7 @@ class App {
     const auto mapping = first_views(views);
     const auto cams = cameras();
     const auto reports = camera_reports();
-    draw_cameras_top(frames.size());
+    draw_cameras_top(frames, cams);
     ImGui::BeginChild("##cameras_scroll", ImVec2(0, 0), false);  // a window too short for the cards scrolls them
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it. Up to
     // three in a row (six cameras: two rows).
@@ -14392,10 +14392,17 @@ class App {
   }
 
   /// The top of the Cameras tab: one Center eyes for every camera, and what a drag does (UI-SPEC 5.2).
-  void draw_cameras_top(std::size_t count) {
+  template <class Cams>
+  void draw_cameras_top(const std::vector<oi::FrameRef>& frames, const Cams& cams) {
+    // Center eyes has something to do only for a camera whose ROI is smaller than its sensor: on a full frame it is left out.
     bool any_roi = false, any_regions = false;
-    for (std::size_t c = 0; c < count; ++c) {
-      any_roi = any_roi || roi_group(static_cast<int>(c)) != nullptr;
+    for (std::size_t c = 0; c < frames.size(); ++c) {
+      if (frames[c] && roi_group(static_cast<int>(c)) != nullptr) {
+        const oi::Rect& r = frames[c]->info().roi;
+        const int sw = c < cams.size() && cams[c].width > 0 ? cams[c].width : r.x + r.width;
+        const int sh = c < cams.size() && cams[c].height > 0 ? cams[c].height : r.y + r.height;
+        any_roi = any_roi || r.width < sw || r.height < sh;
+      }
       const oi::Value v = value_of(oi::camera_sees_path(static_cast<int>(c)));
       any_regions = any_regions || !(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face");
     }
