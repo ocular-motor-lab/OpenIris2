@@ -597,3 +597,58 @@ TEST_CASE("a built-in profile exports as a copy that loads; one naming a missing
   REQUIRE(problems[0].find("gone.json") != std::string::npos);
   remove_folder(folder);
 }
+
+TEST_CASE("a profile's description is written live, unsaved until saved, kept by Save and by Rename, and a built-in one's goes to its copy (D580)") {
+  const fs::path folder = temp_folder("describe");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  auto status = [&] { return t.commands().invoke("profile.status", Json::object()); };
+  auto listed = [&](const std::string& name) {
+    for (const auto& p : t.profiles()) {
+      if (p.name == name) return p.description;
+    }
+    return std::string("(not listed)");
+  };
+
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  const std::string built_in_text = status().at("description").get<std::string>();
+  REQUIRE_FALSE(built_in_text.empty());  // a built-in profile's own
+  REQUIRE(status().at("unsaved").empty());
+
+  t.commands().invoke("profile.describe", {{"description", "Two eyes,\nfor the bench."}});
+  CHECK(status().at("description") == "Two eyes,\nfor the bench.");
+  REQUIRE(status().at("unsaved").size() == 1);
+  CHECK(status().at("unsaved")[0] == "description");
+
+  // Save as: the copy has the description written, not the built-in's.
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine") == "Two eyes,\nfor the bench.");
+  CHECK(status().at("unsaved").empty());
+
+  // Save again with nothing said: the description stays (it was erased before).
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine") == "Two eyes,\nfor the bench.");
+
+  // Loaded back, and an edit to it is a change; Save writes it.
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  t.load_profile("Mine");
+  CHECK(status().at("description") == "Two eyes,\nfor the bench.");
+  t.commands().invoke("profile.describe", {{"description", ""}});
+  CHECK(status().at("unsaved").size() == 1);
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine").empty());
+
+  // Given with the save, it is set.
+  t.save_profile("Mine", "Given with the save");
+  CHECK(listed("Mine") == "Given with the save");
+
+  // Renamed: the description goes with the file.
+  t.rename_profile("Mine", "Yours");
+  CHECK(listed("Yours") == "Given with the save");
+  t.load_profile("Yours");
+  CHECK(status().at("description") == "Given with the save");
+
+  // The built-in profile is as it was.
+  CHECK(listed("Basic synthetic eyes, 1000 Hz") == built_in_text);
+  remove_folder(folder);
+}

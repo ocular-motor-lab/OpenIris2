@@ -26,7 +26,8 @@ use and copy but not overwrite. Which are listed depends on the plugins that are
 ## Make one
 
 Open **☰, Settings…**, tab **Profile**. The row at the top has the profile list and the buttons **New**, **Save**, **Save
-as…** and, for your own, **Rename…** and **Delete…**.
+as…** and, for your own, **Delete…**. Under it are four views of the profile; the last, **Details**, is where you write its
+description (shown when you hover it in the list) and, for your own, rename it.
 
 - **New** asks for a name and a **camera type**, then *Create*: the profile is saved at once, loaded, and the *Data
   pipeline* view opens. It has that type's cameras at their default places, no lights, and **no steps**: you add them.

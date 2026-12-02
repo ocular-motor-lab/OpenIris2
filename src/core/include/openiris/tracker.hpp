@@ -300,6 +300,9 @@ class Tracker {
   void delete_profile(const std::string& name);
   /// Renames a user profile (and its file).
   void rename_profile(const std::string& name, const std::string& new_name);
+  /// The description of the profile in use, as written now (profile.describe): saved with it.
+  void describe_profile(const std::string& description);
+  [[nodiscard]] std::string current_description() const;
   [[nodiscard]] std::string current_profile() const;
   /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
   /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
@@ -307,7 +310,7 @@ class Tracker {
   [[nodiscard]] std::vector<std::string> unsaved_changes() const;
 
  private:
-  /// What a profile holds, as it is now (no name or description).
+  /// What a profile holds, as it is now (no name).
   [[nodiscard]] Json profile_content() const;
 
  public:
@@ -872,6 +875,7 @@ class Tracker {
   std::mutex run_cameras_mutex_;
   std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
+  std::string current_description_;  // the one in use: loaded with the profile, edited live, saved with it
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data
   Json profile_settings_ = Json::object();

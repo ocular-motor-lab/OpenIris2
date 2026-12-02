@@ -194,9 +194,9 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 /// cameras' places and lenses, PLUGINS-SPEC 8.9) and Data pipeline (Processing: sources and every
 /// step). Acquiring is the sources' group of settings, shown in the pipeline when the source box is
 /// selected; Recording's are in System. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel };
+enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel, Details };
 // Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Rig, Eye model, Data
-// pipeline: Tab::Rig, Tab::EyeModel, Tab::Processing), then what belongs to this computer.
+// pipeline, Details: Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details), then what belongs to this computer.
 constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System};
 constexpr const char* kShownTabNames[] = {"Profile", "Plugins", "System"};
 
@@ -4144,14 +4144,14 @@ class App {
     }
     const bool can_load = idle() && !busy_;
     const bool yours = info && !built_in;
-    // The row: the list, then New, Save, Save as, and for yours Rename and Delete.
+    // The row: the list, then New, Save, Save as, and for yours Delete (its name and description are in Details).
     auto width_of = [](const char* label, bool icon) {
       return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
     };
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
     if (kHaveFileDialog) buttons += width_of("Export…", false) + width_of("Load…", false) + 2 * gap;
-    if (yours) buttons += width_of("Rename…", false) + width_of("Delete…", false) + 2 * gap;
+    if (yours) buttons += width_of("Delete…", false) + gap;
     ImGui::BeginDisabled(!can_load);
     draw_profile_picker("##profile_in_settings", list, selected,
                         std::max(220.0f, ImGui::GetContentRegionAvail().x - buttons - gap), false);
@@ -4194,11 +4194,6 @@ class App {
     }
     if (yours) {
       ImGui::SameLine();
-      if (ui::icon_button("rename", Icon::None, "Rename…", Tone::Neutral, true, 0, width_of("Rename…", false))) {
-        std::snprintf(profile_name_, sizeof profile_name_, "%s", current.c_str());
-        ImGui::OpenPopup("Rename");
-      }
-      ImGui::SameLine();
       if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, true, 0, width_of("Delete…", false))) {
         ImGui::OpenPopup("Delete");
       }
@@ -4227,9 +4222,6 @@ class App {
     name_popup("Save as", "Save", [&](const std::string& name) {
       if (run("profile.save", {{"name", name}})) notify("Profile saved: " + name);
     });
-    name_popup("Rename", "Rename", [&](const std::string& name) {
-      if (run("profile.rename", {{"name", current}, {"new_name", name}})) notify("Profile renamed: " + name);
-    });
     if (ImGui::BeginPopup("Delete")) {
       ImGui::Text("Delete \"%s\"? Its file is removed.", current.c_str());
       if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
@@ -4244,14 +4236,14 @@ class App {
     draw_profile_needs_popup(list);
     draw_import_clash_popup();
 
-    // Its three views (the PI: "inside the options to see the rig or to see the data pipeline").
-    const char* views[] = {"Rig", "Eye model", "Data pipeline"};
-    static constexpr Tab kViews[] = {Tab::Rig, Tab::EyeModel, Tab::Processing};
+    // Its four views (the PI: "inside the options to see the rig or to see the data pipeline"; Details 2026-12-01).
+    const char* views[] = {"Rig", "Eye model", "Data pipeline", "Details"};
+    static constexpr Tab kViews[] = {Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details};
     int v = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
       if (kViews[i] == profile_view_) v = i;
     }
-    if (ui::segmented("profile_views", views, 3, &v)) profile_view_ = kViews[v];
+    if (ui::segmented("profile_views", views, 4, &v)) profile_view_ = kViews[v];
     profile_view_shown_ = profile_view_;
     ImGui::Spacing();
     ImGui::BeginChild("##view");
@@ -4354,6 +4346,73 @@ class App {
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
+  }
+
+  /// Settings · Profile · Details (UI-SPEC 13, D580): what the profile is, not how it tracks. Its name (renamed here, yours only),
+  /// its description (written here: it is the start screen's hover help; an unsaved change like any other, so a built-in
+  /// profile's copy keeps it), and what the person can't change: who brings it and its camera type.
+  void draw_profile_details() {
+    const auto status = client_->query("profile.status");
+    if (!status) return;
+    const std::string current = status->value("current", std::string());
+    const bool built_in = status->value("built_in", false) || current.empty();
+    const std::string live = status->value("description", std::string());
+    std::string plugin;
+    for (const auto& p : profiles()) {
+      if (p.name == current) plugin = p.plugin;
+    }
+    ImGui::BeginChild("##details");
+    ui::begin_card("details_name");
+    ui::card_title("Name");
+    if (built_in) {
+      ImGui::TextUnformatted(current.empty() ? "Default setup" : current.c_str());
+      ui::caption(current.empty() ? "The default setup can't be saved over: Save as… keeps its changes as a profile of yours."
+                                  : "Built in: it stays as it is. Save as… keeps its changes, and the description written here, "
+                                    "as a profile of yours, which can be renamed.");
+    } else {
+      if (details_name_for_ != current) {
+        std::snprintf(details_name_, sizeof details_name_, "%s", current.c_str());
+        details_name_for_ = current;
+      }
+      ImGui::SetNextItemWidth(std::min(360.0f, ImGui::GetContentRegionAvail().x - 120));
+      const bool enter = ImGui::InputText("##details_name", details_name_, sizeof details_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+      ImGui::SameLine();
+      const bool can_rename = details_name_[0] != 0 && current != details_name_;
+      if ((ui::icon_button("rename", Icon::None, "Rename", Tone::Neutral, can_rename) || (enter && can_rename)) &&
+          run("profile.rename", {{"name", current}, {"new_name", std::string(details_name_)}})) {
+        notify("Profile renamed: " + std::string(details_name_));
+      }
+      ui::caption("Its file is renamed with it.");
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("details_description");
+    ui::card_title("Description");
+    ui::caption("What this profile is for, in a few lines. The start screen shows it on hover. Saved with the profile.");
+    if (!details_desc_active_ && live != details_desc_) {
+      std::snprintf(details_desc_, sizeof details_desc_, "%s", live.c_str());  // the engine's, when not being typed
+    }
+    ImGui::InputTextMultiline("##details_desc", details_desc_, sizeof details_desc_,
+                              ImVec2(-1, ImGui::GetTextLineHeight() * 9), ImGuiInputTextFlags_None);
+    details_desc_active_ = ImGui::IsItemActive();
+    if (ImGui::IsItemDeactivatedAfterEdit() && live != details_desc_) {
+      run("profile.describe", {{"description", std::string(details_desc_)}});
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("details_facts");
+    ui::card_title("About");
+    const SourceEntry* s = source_entry(stats_.source);
+    ImGui::TextColored(col::vec(col::kTextDim), "Brought by");
+    ImGui::SameLine(110);
+    ImGui::TextUnformatted(!built_in ? "You (a file in your profiles folder)"
+                           : plugin.empty() ? "OpenIris 2 (built in)"
+                                            : (plugin_title(plugin) + " (built in)").c_str());
+    ImGui::TextColored(col::vec(col::kTextDim), "Camera type");
+    ImGui::SameLine(110);
+    ImGui::TextUnformatted(s != nullptr ? s->title.c_str() : stats_.source.c_str());
+    ui::end_card();
+    ImGui::EndChild();
   }
 
   /// The question when a profile chosen needs plugins that are off (PLUGINS-SPEC 21.4): turn them
@@ -4624,7 +4683,7 @@ class App {
   /// A change for people: "Webcam · Camera", "Glints (blob) · Threshold", "Data pipeline steps".
   std::string change_label(const std::string& what) {
     static const std::pair<const char*, const char*> kParts[] = {
-        {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
+        {"description", "The description"}, {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
         {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"}};
     for (const auto& [key, label] : kParts) {
       if (what == key) return label;
@@ -11146,6 +11205,7 @@ class App {
           case Tab::Rig:
           case Tab::EyeModel:
           case Tab::Processing:
+          case Tab::Details:
             profile_view_ = static_cast<Tab>(asked);
             asked = static_cast<int>(Tab::Main);
             break;
@@ -11205,6 +11265,9 @@ class App {
         return;
       case Tab::EyeModel:
         draw_eye_model_tab();
+        return;
+      case Tab::Details:
+        draw_profile_details();
         return;
       case Tab::Recording:
       case Tab::System:
@@ -16500,6 +16563,10 @@ class App {
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
   float profile_right_w_ = 0;  // the settings column's width in a Profile view, dragged (0: the default)
+  char details_name_[128] = "";           // Settings · Profile · Details: the name being typed, and the profile it is for
+  std::string details_name_for_;
+  char details_desc_[4096] = "";          // the description being typed, applied when the box is left
+  bool details_desc_active_ = false;
   Tab profile_view_ = Tab::Processing;  // Settings · Profile: Data pipeline, Rig or Eye model
   EyePart eye_hot_ = EyePart::None, eye_hot_next_ = EyePart::None;  // Eye model: the part whose row is hovered, last frame's and this's
   std::string eye_edit_error_;  // Eye model: why the last edit was refused

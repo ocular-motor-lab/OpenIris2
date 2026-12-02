@@ -185,9 +185,9 @@ the card of the last step that uses it. Steps change while idle or tracking (whi
 in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
 a plugin that's off, keeps its values but isn't shown; so do the *Eye regions* (each eye's region by
 hand) when a step finds the eyes every frame (a webcam's face step). The tabs
-([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and three
+([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and four
 views of it: **Settings**, every setting of what's in use, for anyone, with a search
-([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**; Settings opens
+([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**, and **Details**; Settings opens
 on it. Settings that are one thing (a rectangle, a range) are one row
 ([13.3](#133-setting-controls)).
 [D392](../decisions/392-settings-profile-plugins-system.md), [D317](../decisions/317-only-the-settings-of-what-is.md), [D323](../decisions/323-a-live-camera-never-ends-a.md)
@@ -196,8 +196,8 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   use) and its description cut to fit, all of it on hover and, for the one selected, under the
   list; a **search** above (every word, in the name or the description) with how many match.
   Double-click loads. **Load**, **Save** (into the
-  loaded profile), **Save as…**, **Export…**, **Load…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
-  `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
+  loaded profile), **Save as…**, **Export…**, **Load…**, **Delete…** (commands `profile.load`, `profile.save`,
+  `profile.delete`; renaming is in Details). Editing a profile is: load it, change things in the other
   tabs, Save. **Export…** writes the profile in use, unsaved changes included, to one JSON file chosen in
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
   yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
@@ -207,6 +207,12 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+- **Details** (after Data pipeline; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
+  what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
+  profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
+  it is the start screen's hover help, an unsaved change like any other, and written by Save (a built-in profile's copy keeps
+  it). **About**, read only: who brings it (you, OpenIris 2, a plugin) and its camera type. Nothing else of a profile is typed
+  here: its steps, settings, rig, record list and Monitor panels have their own places.
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)), before Data pipeline:
   the hardware's geometry, drawn in 3D with its measurements, and edited there: the rig drawn in 3D
   on the left (the head and the eyes, dashed, where eyes
@@ -1430,11 +1436,11 @@ this computer, whatever the profile, in the other two. [D392](../decisions/392-s
 
 - **Profile:** on top, the same list as the start screen ([4](#4-setup)), to change the profile
   (idle only), with **New**, **Save** (yours only: a built-in profile stays as it is), **Save
-  as…**, and for yours **Rename…** and **Delete…**; under it its description, and how many
-  changes aren't saved in it. Then three **views** of it, side by side in this order: **Rig** (the
+  as…**, and for yours **Delete…**; under it how many changes aren't saved in it (its description is on hover
+  in the list). Then four **views** of it, side by side in this order: **Rig** (the
   cameras' places and lenses, the lights and the screen, drawn in 3D, [4](#4-setup)), **Eye model**
   (below) and **Data pipeline** (how things fit together: the steps are added, removed and set
-  there). There is
+  there), then **Details** (its name and description, [4](#4-setup)). There is
   no view of every setting at once: every setting is in a step of the Data pipeline, in the Rig, in
   the Eye model or in System. In the Data pipeline the add buttons are above the diagram, and with
   no box clicked the right panel shows every step's settings, in the order the steps run; a click
