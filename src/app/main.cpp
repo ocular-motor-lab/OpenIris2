@@ -4251,73 +4251,6 @@ class App {
     ImGui::EndChild();
   }
 
-  /// Settings · Profile · Details (UI-SPEC 13, D580): what the profile is, not how it tracks. Its name (renamed here, yours only),
-  /// its description (written here: it is the start screen's hover help; an unsaved change like any other, so a built-in
-  /// profile's copy keeps it), and what the person can't change: who brings it and its camera type.
-  void draw_profile_details() {
-    const auto status = client_->query("profile.status");
-    if (!status) return;
-    const std::string current = status->value("current", std::string());
-    const bool built_in = status->value("built_in", false) || current.empty();
-    const std::string live = status->value("description", std::string());
-    std::string plugin;
-    for (const auto& p : profiles()) {
-      if (p.name == current) plugin = p.plugin;
-    }
-    ImGui::BeginChild("##details");
-    ui::begin_card("details_name");
-    ui::card_title("Name");
-    if (built_in) {
-      ImGui::TextUnformatted(current.empty() ? "Default setup" : current.c_str());
-      ui::caption(current.empty() ? "The default setup can't be saved over: Save as… keeps its changes as a profile of yours."
-                                  : "Built in: it stays as it is. Save as… keeps its changes, and the description written here, "
-                                    "as a profile of yours, which can be renamed.");
-    } else {
-      if (details_name_for_ != current) {
-        std::snprintf(details_name_, sizeof details_name_, "%s", current.c_str());
-        details_name_for_ = current;
-      }
-      ImGui::SetNextItemWidth(std::min(360.0f, ImGui::GetContentRegionAvail().x - 120));
-      const bool enter = ImGui::InputText("##details_name", details_name_, sizeof details_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-      ImGui::SameLine();
-      const bool can_rename = details_name_[0] != 0 && current != details_name_;
-      if ((ui::icon_button("rename", Icon::None, "Rename", Tone::Neutral, can_rename) || (enter && can_rename)) &&
-          run("profile.rename", {{"name", current}, {"new_name", std::string(details_name_)}})) {
-        notify("Profile renamed: " + std::string(details_name_));
-      }
-      ui::caption("Its file is renamed with it.");
-    }
-    ui::end_card();
-    ImGui::Spacing();
-    ui::begin_card("details_description");
-    ui::card_title("Description");
-    ui::caption("What this profile is for, in a few lines. The start screen shows it on hover. Saved with the profile.");
-    if (!details_desc_active_ && live != details_desc_) {
-      std::snprintf(details_desc_, sizeof details_desc_, "%s", live.c_str());  // the engine's, when not being typed
-    }
-    ImGui::InputTextMultiline("##details_desc", details_desc_, sizeof details_desc_,
-                              ImVec2(-1, ImGui::GetTextLineHeight() * 9), ImGuiInputTextFlags_None);
-    details_desc_active_ = ImGui::IsItemActive();
-    if (ImGui::IsItemDeactivatedAfterEdit() && live != details_desc_) {
-      run("profile.describe", {{"description", std::string(details_desc_)}});
-    }
-    ui::end_card();
-    ImGui::Spacing();
-    ui::begin_card("details_facts");
-    ui::card_title("About");
-    const SourceEntry* s = source_entry(stats_.source);
-    ImGui::TextColored(col::vec(col::kTextDim), "Brought by");
-    ImGui::SameLine(110);
-    ImGui::TextUnformatted(!built_in ? "You (a file in your profiles folder)"
-                           : plugin.empty() ? "OpenIris 2 (built in)"
-                                            : (plugin_title(plugin) + " (built in)").c_str());
-    ImGui::TextColored(col::vec(col::kTextDim), "Camera type");
-    ImGui::SameLine(110);
-    ImGui::TextUnformatted(s != nullptr ? s->title.c_str() : stats_.source.c_str());
-    ui::end_card();
-    ImGui::EndChild();
-  }
-
   /// Export… (UI-SPEC 13, D581): the engine gives the profile's content, this window writes it where the person chooses
   /// (the file is on this computer, the engine may be on another).
   void export_profile_ui() {
@@ -4413,6 +4346,73 @@ class App {
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
+  }
+
+  /// Settings · Profile · Details (UI-SPEC 13, D580): what the profile is, not how it tracks. Its name (renamed here, yours only),
+  /// its description (written here: it is the start screen's hover help; an unsaved change like any other, so a built-in
+  /// profile's copy keeps it), and what the person can't change: who brings it and its camera type.
+  void draw_profile_details() {
+    const auto status = client_->query("profile.status");
+    if (!status) return;
+    const std::string current = status->value("current", std::string());
+    const bool built_in = status->value("built_in", false) || current.empty();
+    const std::string live = status->value("description", std::string());
+    std::string plugin;
+    for (const auto& p : profiles()) {
+      if (p.name == current) plugin = p.plugin;
+    }
+    ImGui::BeginChild("##details");
+    ui::begin_card("details_name");
+    ui::card_title("Name");
+    if (built_in) {
+      ImGui::TextUnformatted(current.empty() ? "Default setup" : current.c_str());
+      ui::caption(current.empty() ? "The default setup can't be saved over: Save as… keeps its changes as a profile of yours."
+                                  : "Built in: it stays as it is. Save as… keeps its changes, and the description written here, "
+                                    "as a profile of yours, which can be renamed.");
+    } else {
+      if (details_name_for_ != current) {
+        std::snprintf(details_name_, sizeof details_name_, "%s", current.c_str());
+        details_name_for_ = current;
+      }
+      ImGui::SetNextItemWidth(std::min(360.0f, ImGui::GetContentRegionAvail().x - 120));
+      const bool enter = ImGui::InputText("##details_name", details_name_, sizeof details_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+      ImGui::SameLine();
+      const bool can_rename = details_name_[0] != 0 && current != details_name_;
+      if ((ui::icon_button("rename", Icon::None, "Rename", Tone::Neutral, can_rename) || (enter && can_rename)) &&
+          run("profile.rename", {{"name", current}, {"new_name", std::string(details_name_)}})) {
+        notify("Profile renamed: " + std::string(details_name_));
+      }
+      ui::caption("Its file is renamed with it.");
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("details_description");
+    ui::card_title("Description");
+    ui::caption("What this profile is for, in a few lines. The start screen shows it on hover. Saved with the profile.");
+    if (!details_desc_active_ && live != details_desc_) {
+      std::snprintf(details_desc_, sizeof details_desc_, "%s", live.c_str());  // the engine's, when not being typed
+    }
+    ImGui::InputTextMultiline("##details_desc", details_desc_, sizeof details_desc_,
+                              ImVec2(-1, ImGui::GetTextLineHeight() * 9), ImGuiInputTextFlags_None);
+    details_desc_active_ = ImGui::IsItemActive();
+    if (ImGui::IsItemDeactivatedAfterEdit() && live != details_desc_) {
+      run("profile.describe", {{"description", std::string(details_desc_)}});
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("details_facts");
+    ui::card_title("About");
+    const SourceEntry* s = source_entry(stats_.source);
+    ImGui::TextColored(col::vec(col::kTextDim), "Brought by");
+    ImGui::SameLine(110);
+    ImGui::TextUnformatted(!built_in ? "You (a file in your profiles folder)"
+                           : plugin.empty() ? "OpenIris 2 (built in)"
+                                            : (plugin_title(plugin) + " (built in)").c_str());
+    ImGui::TextColored(col::vec(col::kTextDim), "Camera type");
+    ImGui::SameLine(110);
+    ImGui::TextUnformatted(s != nullptr ? s->title.c_str() : stats_.source.c_str());
+    ui::end_card();
+    ImGui::EndChild();
   }
 
   /// The question when a profile chosen needs plugins that are off (PLUGINS-SPEC 21.4): turn them
