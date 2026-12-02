@@ -1,3 +1,4 @@
+#include "openiris/eye_region.hpp"
 #include "openiris/calibration_background.hpp"
 #include "openiris/calibration_estimate.hpp"
 #include "openiris/euler.hpp"
@@ -1440,10 +1441,7 @@ std::vector<EyeRegion> Tracker::views() const {
       }
       const Rect sent = sends(c);
       if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
-        const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
-        const int x1 = std::min(set.x + set.width, sent.x + sent.width);
-        const int y1 = std::min(set.y + set.height, sent.y + sent.height);
-        set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+        set = intersection(set, sent);
       }
       const EyeRegion* src = nullptr;
       for (const auto& v : from_source) {
