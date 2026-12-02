@@ -1,4 +1,4 @@
-# D579: A profile is exported to one JSON file and loaded from one
+# D581: A profile is exported to one JSON file and loaded from one
 
 2026-12-01. The PI: "profiles should have options to load and export". The PI moves profiles
 between a Mac laptop, a Varjo Windows machine, a Windows dev machine and two DPI rigs.

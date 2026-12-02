@@ -525,7 +525,7 @@ TEST_CASE("settings are named after their component, with no old names") {
   remove_folder(dir);
 }
 
-TEST_CASE("a profile is exported as its content and imported on another computer (D579)") {
+TEST_CASE("a profile is exported as its content and imported on another computer (D581)") {
   const fs::path from = temp_folder("export_from"), to = temp_folder("export_to");
   nlohmann::json exported;
   {
@@ -579,7 +579,7 @@ TEST_CASE("a profile is exported as its content and imported on another computer
   remove_folder(to);
 }
 
-TEST_CASE("a built-in profile exports as a copy that loads; one naming a missing calibration file says so (D579)") {
+TEST_CASE("a built-in profile exports as a copy that loads; one naming a missing calibration file says so (D581)") {
   const fs::path folder = temp_folder("export_builtin");
   Tracker t;
   t.settings().set("profiles.folder", folder.string());

@@ -202,7 +202,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
   yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
   *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
-  this one (`profile.export`, `profile.import`). [D579](../decisions/579-profiles-export-to-one-json-file-and-load-from-one.md)
+  this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
   Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first

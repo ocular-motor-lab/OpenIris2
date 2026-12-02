@@ -4263,7 +4263,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// Export… (UI-SPEC 13, D579): the engine gives the profile's content, this window writes it where the person chooses
+  /// Export… (UI-SPEC 13, D581): the engine gives the profile's content, this window writes it where the person chooses
   /// (the file is on this computer, the engine may be on another).
   void export_profile_ui() {
     try {
@@ -4280,7 +4280,7 @@ class App {
     }
   }
 
-  /// Load… (D579): reads a profile file and adds it to yours; a name already there is asked about.
+  /// Load… (D581): reads a profile file and adds it to yours; a name already there is asked about.
   void load_profile_file_ui() {
     const std::string where = choose_path(false, "", {"json"});
     if (where.empty()) return;
