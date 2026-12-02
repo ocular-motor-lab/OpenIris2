@@ -14162,7 +14162,7 @@ class App {
         }
         // A camera on one eye with no region set is the whole frame: nothing to drag (D579). Set region, under the camera, makes one.
         if (oi::sees_one_eye(sees_name) && !region_is_set(eye)) {
-          chip(ImVec2(a.x + 8, a.y + 8), (std::string(eye_name(eye)) + " \xC2\xB7 whole frame").c_str(), eye_color(eye));
+          chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
           continue;
         }
         handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
