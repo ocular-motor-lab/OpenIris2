@@ -1,8 +1,10 @@
 # The spinnaker plugin: Teledyne cameras (one, or several triggered together) through Teledyne's
 # Spinnaker SDK, which is proprietary and needs a login to download. Built only where the SDK is
 # installed; on a computer without it the module doesn't load, and the log says so. How the cameras
-# are arranged (spinnaker_plan.hpp) needs no SDK: its test runs on every computer.
-set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_spinnaker_plan.cpp)
+# are arranged (spinnaker_plan.hpp) and how the whole sensor is taken in tiles (spinnaker_scan.hpp) need no SDK: their tests run on every
+# computer.
+set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_spinnaker_plan.cpp
+                                                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_spinnaker_scan.cpp)
 set(OPENIRIS_SPINNAKER_DIR "" CACHE PATH "Where the Spinnaker SDK is (if not in a usual place)")
 find_path(SPINNAKER_INCLUDE_DIR Spinnaker.h
   PATHS ${OPENIRIS_SPINNAKER_DIR}/include /usr/local/include/spinnaker /Applications/Spinnaker/include

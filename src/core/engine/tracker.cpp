@@ -7207,47 +7207,78 @@ Json Tracker::center_roi(int camera) {
   if (!shows_eye) throw CommandError("camera " + std::to_string(camera) + " shows no single eye");
   const std::string suffix = eye == Eye::Left ? ".left" : ".right";
 
-  // Where the eye is, in sensor coordinates: from a full-sensor frame if the source can take one
-  // (found with the pupil's quick first pass and this eye's own parameters), else the last sample.
+  // Where the eye is, in the sensor's axes. Found with find_pupil, which takes its level from the picture and never reads the pupil's
+  // threshold (the camera's gain, exposure or light moved it): in the frame the camera streams now, if the eye is in it, with no gap in
+  // the stream; else in a full-sensor frame, if the source can take one; else it is where the last tracked sample had the pupil.
+  PupilParams pp;
+  {
+    pp.min_radius = num("pipeline.pupil.min_radius" + suffix);  // mm at the eye: in pixels at the rig's scale for this camera
+    pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));
+    if (pp.min_radius <= 0) {
+      pp = PupilParams{};  // no pupil step: its defaults
+    } else {
+      const auto rig = snap->rig_ptr();
+      const double mm_per_px = rig ? eye_view(rig->camera(camera), index(eye)).mm_per_px : 0.0;
+      pp.min_radius = mm_per_px > 0 ? std::max(1.0, pp.min_radius / mm_per_px) : 1.0;
+      // The largest pupil the picture can show is the iris's radius, as the pupil step takes it (the eye model's, else the typical).
+      if (mm_per_px > 0) pp.max_radius = std::max(pp.min_radius, 0.5 * iris_width(Models(&models_), index(eye)) / mm_per_px);
+    }
+  }
+  const int sw = cams[static_cast<std::size_t>(camera)].width;
+  const int sh = cams[static_cast<std::size_t>(camera)].height;
   double cx = kNaN;
   double cy = kNaN;
+  double level = kNaN;
   std::string how;
+  std::vector<std::string> not_found;  // each way tried that found nothing, and why
+  // `frame` is as the camera sent it, or as the pipeline sees it (`flipped`: behind a mirror, the sensor's columns the other way).
+  auto look = [&](const Frame& frame, bool flipped, const std::string& name) {
+    const PupilFound found = find_pupil(EyeImage{&frame, eye, frame.info().roi, {}}, pp);
+    if (!found.measure.good()) {
+      not_found.push_back(name + ": " + found.why);
+      return false;
+    }
+    if (found.at_edge && name == "ROI frame") {  // some of it may be outside the ROI: the whole sensor says
+      not_found.push_back(name + ": the pupil reaches the edge of the ROI");
+      return false;
+    }
+    cx = flipped ? sw - 1 - found.measure.cx : found.measure.cx;
+    cy = found.measure.cy;
+    level = found.level;
+    how = name;
+    return true;
+  };
   {
-    FramePool pool(1, cams[static_cast<std::size_t>(camera)].width, cams[static_cast<std::size_t>(camera)].height);
+    const auto streamed = latest_frames();
+    const auto c = static_cast<std::size_t>(camera);
+    if (c < streamed.size() && streamed[c]) look(*streamed[c], camera_mirror(camera), "ROI frame");
+  }
+  if (std::isnan(cx)) {
+    FramePool pool(1, sw, sh);
     FrameRef f = pool.acquire();
-    if (f && source_->grab_full_frame(camera, *f.writable())) {
-      PupilParams pp;
-      pp.threshold = num("pipeline.pupil.threshold" + suffix);
-      pp.min_radius = num("pipeline.pupil.min_radius" + suffix);  // mm at the eye: in pixels at the rig's scale for this camera
-      pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));
-      if (pp.min_radius <= 0) {
-        pp = PupilParams{};  // no pupil step: its defaults
-      } else {
-        const auto rig = snap->rig_ptr();
-        const double mm_per_px = rig ? eye_view(rig->camera(camera), index(eye)).mm_per_px : 0.0;
-        pp.min_radius = mm_per_px > 0 ? std::max(1.0, pp.min_radius / mm_per_px) : 1.0;
-      }
-      const EyeImage image{f.get(), eye, f->info().roi, {}};
-      const PupilMeasure m = approximate_pupil(image, pp);
-      if (m.good()) {
-        cx = m.cx;
-        cy = m.cy;
-        how = "full-sensor frame";
-      }
+    try {
+      if (f && source_->grab_full_frame(camera, *f.writable())) look(*f, false, "full-sensor frame");
+      else not_found.push_back("full-sensor frame: the source can't take one");
+    } catch (const std::exception& e) {  // it tried and failed: its own reason
+      not_found.push_back(std::string("full-sensor frame: ") + e.what());
     }
   }
   if (std::isnan(cx)) {
     const SampleRef s = latest_sample();
     if (const auto c = s ? s->read<out::PupilCenter>(eye) : Output<out::PupilCenter>{}; c.good()) {
-      cx = camera_mirror(camera) ? cams[static_cast<std::size_t>(camera)].width - 1 - c->center.x : c->center.x;  // the sample's image is flipped
+      cx = camera_mirror(camera) ? sw - 1 - c->center.x : c->center.x;  // the sample's image is flipped
       cy = c->center.y;
       how = "last sample";
+    } else {
+      not_found.push_back("last sample: no pupil tracked");
     }
   }
-  if (std::isnan(cx)) throw CommandError("can't find the eye: no pupil found on camera " + std::to_string(camera));
+  if (std::isnan(cx)) {
+    std::string why;
+    for (const auto& one : not_found) why += (why.empty() ? "" : "; ") + one;
+    throw CommandError("can't find the eye (" + why + ")");
+  }
 
-  const int sw = cams[static_cast<std::size_t>(camera)].width;
-  const int sh = cams[static_cast<std::size_t>(camera)].height;
   int w = static_cast<int>(num(prefix + "width"));
   int h = static_cast<int>(num(prefix + "height"));
   if (w <= 0 || w > sw) w = sw;
@@ -7258,7 +7289,10 @@ Json Tracker::center_roi(int camera) {
   for (const auto& [k, v] : {std::pair<const char*, int>{"x", x}, {"y", y}, {"width", w}, {"height", h}}) {
     if (auto err = settings_.set(prefix + k, static_cast<std::int64_t>(v), ChangeOrigin::Code); !err.empty()) throw CommandError(err);
   }
-  return Json{{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
+  Json out = {{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
+  if (!std::isnan(level)) out["level"] = level;  // the gray level the eye was found at (the picture's own, not the pupil step's threshold)
+  if (!not_found.empty()) out["missed"] = not_found;  // the places looked in before that one, and why each gave nothing
+  return out;
 }
 
 // The subject parameters (UI-SPEC 5.3, 8.2): the settings that declare a preview, something to
