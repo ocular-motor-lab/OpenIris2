@@ -48,7 +48,7 @@ namespace fs = std::filesystem;
 namespace {
 
 /// Why a calibration that needs the cameras waits (PLUGINS-SPEC 8.14 (d)).
-constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Calibrate, Cameras).";
+constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Settings, Rig).";
 
 constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists): a

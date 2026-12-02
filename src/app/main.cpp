@@ -652,10 +652,10 @@ class App {
       view_request_ = -1;
     }
     // Tracking over (stopped, or it never started): no camera procedure stays open for a view that isn't there.
-    if (!tracking_now && (cams_.open || grid_cal_.open)) {
-      cams_.open = false;
-      grid_close();
-    }
+    if (!tracking_now && (cams_.open || grid_cal_.open)) close_camera_tool();
+    // The Rig's tools live in Settings: closed with it. Nothing stays half open for a view that isn't there.
+    if (!show_settings_ && (grid_cal_.open || (cams_.open && !iris_popup_))) close_camera_tool();
+    if (!show_settings_ && !cams_.open && !grid_cal_.open) cams_from_calibrate_ = false;
     was_tracking_ = tracking_now;
     if (forced_view_ >= 0 && tracking_now && !forced_applied_) {
       view_ = static_cast<View>(forced_view_);
@@ -717,6 +717,7 @@ class App {
     if (show_settings_) draw_settings_window();
     watch_settings_closing();
     open_pending_camera_calibration();
+    draw_iris_popup();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
     poll_log();
@@ -850,11 +851,22 @@ class App {
       }
     }
   }
-  /// --cameras-grid: the Cameras card's With the printed dot grid open at a step.
+  /// --cameras-grid: Settings, Rig's tool with the printed dot grid open at a step.
+  /// --cameras-iris popup|rig: the quick popup over Calibrate, or Settings, Rig's tool, by the iris.
+  void open_cameras_iris(bool popup) {
+    if (popup) {
+      iris_popup_ = true;
+      cameras_hold();
+    } else {
+      open_settings(static_cast<int>(Tab::Rig));
+      cameras_hold();
+    }
+  }
   void open_cameras_grid(int step) {
     grid_close();
     grid_cal_.open = true;
     grid_cal_.step = std::clamp(step, 0, 1);
+    open_settings(static_cast<int>(Tab::Rig));
   }
   void load_profile(const std::string& name) {
     if (!capabilities_read_) {
@@ -3112,8 +3124,8 @@ class App {
 
   /// The rig's cameras calibrated, all of them at once (the PI, 2026-11-23: "add the camera calibration
   /// options for using iris, or dot pattern to the rig window ... it should be the entire rig"): how
-  /// they're known, the two ways to measure them (each opens its steps in Calibrate; typed in is the
-  /// numbers below), and forgetting it.
+  /// they're known, the two ways to measure them (each opens its tool in place of the 3D view; typed in is
+  /// the numbers below), and forgetting it (D573).
   void draw_rig_calibration(const std::vector<RigCamera>& cams) {
     if (cams.empty()) return;
     std::vector<std::string> known;
@@ -3146,25 +3158,21 @@ class App {
     // Not tracking: it starts tracking and then opens (the PI, 2026-11-24).
     const bool can_run = (running() || can_start()) && !active && !open && camera_way_pending_.empty();
     for (const CameraWay& w : kCameraWays) {
-      if (std::string_view(w.id) == "typed") continue;  // typed in: the numbers below
       ImGui::PushID(w.id);
       if (ui::icon_button("run", Icon::Play, w.name, can_run ? Tone::Primary : Tone::Neutral, can_run)) {
-        close_settings();
         if (running()) {
           calibrate_cameras(w.id);
         } else {
-          // Starting tracking opens Eyes unless a view is asked for: ask for Calibrate, where the steps open.
-          view_request_ = static_cast<int>(View::Calibrate);
-          camera_way_pending_ = w.id;
+          camera_way_pending_ = w.id;  // opens once tracking, started for it, has a frame
           start_tracking();
         }
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s\n\n%s",
-                    !running() ? "Starts tracking, then opens in Calibrate: it needs the cameras live."
+                    !running() ? "Starts tracking, then opens here: it needs the cameras live."
                     : active   ? "A calibration is running."
-                    : open     ? "Already open, in Calibrate."
-                               : "Every camera at once; its steps open in Calibrate.",
+                    : open     ? "Already open, in place of the rig's view."
+                               : "Every camera at once; its tool takes the place of the rig's view.",
                     w.what);
       }
       ImGui::PopID();
@@ -3851,38 +3859,48 @@ class App {
     // camera would see, scrolled to (the PI: keep the drawing large, "ok if we have to scroll to see
     // the eye previews"). Ctrl (Cmd) and the wheel over the drawing zoom it; the wheel alone scrolls the column.
     ImGui::BeginChild("##rigleft", ImVec2(left_w, 0));
-    const float drawing_h = std::max(360.0f, ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing());
-    ImGui::BeginChild("##rigview", ImVec2(left_w, drawing_h), ImGuiChildFlags_FrameStyle,
-                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
-    const ImVec2 view0 = ImGui::GetCursorScreenPos();
-    draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
-    // Buttons to find the view again, over its corner (a zoom or a turn can lose it).
-    {
-      struct Preset {
-        const char* name;
-        float yaw, pitch;
-        const char* tip;
-      };
-      static constexpr Preset kViews[] = {{"Reset", 35.0f, 20.0f, "The view it opens with, all of it in sight."},
-                                          {"Front", 0.0f, 0.0f, "From in front of the subject: its left on the right."},
-                                          {"Side", 90.0f, 0.0f, "From the subject's left: forward to the right."},
-                                          {"Top", 0.0f, 89.0f, "From above: forward down."}};
-      ImGui::SetCursorScreenPos(ImVec2(view0.x + 8, view0.y + 8));
-      for (const auto& v : kViews) {
-        ImGui::PushID(v.name);
-        if (ui::icon_button("view", Icon::None, v.name, Tone::Neutral)) {
-          rig_yaw_ = v.yaw;
-          rig_pitch_ = v.pitch;
-          rig_zoom_ = 1;  // each one shows all of it
-          rig_target_set_ = false;
-        }
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", v.tip);
-        ImGui::PopID();
-        ImGui::SameLine(0, 4);
+    // A camera calibration's tool takes the place of the drawing and the previews while it is open (D573).
+    const bool tool = grid_cal_.open || (cams_.open && !iris_popup_);
+    if (tool) {
+      if (cams_.open) {
+        draw_cameras_iris();
+      } else {
+        draw_cameras_grid();
       }
+    } else {
+      const float drawing_h = std::max(360.0f, ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing());
+      ImGui::BeginChild("##rigview", ImVec2(left_w, drawing_h), ImGuiChildFlags_FrameStyle,
+                        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
+      const ImVec2 view0 = ImGui::GetCursorScreenPos();
+      draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
+      // Buttons to find the view again, over its corner (a zoom or a turn can lose it).
+      {
+        struct Preset {
+          const char* name;
+          float yaw, pitch;
+          const char* tip;
+        };
+        static constexpr Preset kViews[] = {{"Reset", 35.0f, 20.0f, "The view it opens with, all of it in sight."},
+                                            {"Front", 0.0f, 0.0f, "From in front of the subject: its left on the right."},
+                                            {"Side", 90.0f, 0.0f, "From the subject's left: forward to the right."},
+                                            {"Top", 0.0f, 89.0f, "From above: forward down."}};
+        ImGui::SetCursorScreenPos(ImVec2(view0.x + 8, view0.y + 8));
+        for (const auto& v : kViews) {
+          ImGui::PushID(v.name);
+          if (ui::icon_button("view", Icon::None, v.name, Tone::Neutral)) {
+            rig_yaw_ = v.yaw;
+            rig_pitch_ = v.pitch;
+            rig_zoom_ = 1;  // each one shows all of it
+            rig_target_set_ = false;
+          }
+          if (ImGui::IsItemHovered()) ui::tooltip("%s", v.tip);
+          ImGui::PopID();
+          ImGui::SameLine(0, 4);
+        }
+      }
+      ImGui::EndChild();
+      draw_rig_views(cams, shared, left_w);
     }
-    ImGui::EndChild();
-    draw_rig_views(cams, shared, left_w);
     ImGui::EndChild();
     profile_splitter(avail, left_w);
     ImGui::BeginChild("##rigcards");
@@ -4553,8 +4571,7 @@ class App {
     ImGui::SetNextWindowSize(ImVec2(520, 0));
     if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
     const std::string current = current_profile();
-    const bool for_cameras = save_dialog_for_cameras_;
-    const bool for_settings = save_dialog_for_settings_ || for_cameras;
+    const bool for_settings = save_dialog_for_settings_;
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted(!for_settings ? "Save your changes before quitting?"
                            : quit_built_in_ ? "Save your changes as a new profile?"
@@ -4593,41 +4610,32 @@ class App {
     if (ui::icon_button("quitsave", Icon::None, save_label.c_str(), Tone::Primary, !quit_built_in_ || profile_name_[0] != 0)) {
       const std::string name = quit_built_in_ ? std::string(profile_name_) : current;
       if (run("profile.save", {{"name", name}})) {
-        if (for_cameras) {
-          notify("Profile saved: " + name);
-          grid_close();
-        } else if (for_settings) {
+        if (for_settings) {
           notify("Profile saved: " + name);
           close_settings_confirmed();
         } else {
           quit_confirmed_ = true;
         }
         save_dialog_for_settings_ = false;
-        save_dialog_for_cameras_ = false;
         ImGui::CloseCurrentPopup();
       }
     }
     ImGui::SameLine();
     if (ui::icon_button("quitdiscard", Icon::None, for_settings ? "Keep unsaved" : "Quit without saving", Tone::Neutral)) {
-      if (for_cameras) {
-        grid_close();  // the calibration stays in use; quitting asks again
-      } else if (for_settings) {
+      if (for_settings) {
         close_settings_confirmed();  // the changes stay in use; quitting asks again
       } else {
         quit_confirmed_ = true;
       }
       save_dialog_for_settings_ = false;
-      save_dialog_for_cameras_ = false;
       ImGui::CloseCurrentPopup();
     }
     if (for_settings && ImGui::IsItemHovered()) {
-      ui::tooltip(for_cameras ? "The calibration stays in use, not in the profile, and quitting asks again."
-                              : "Close Settings: the changes stay in use, not in the profile, and quitting asks again.");
+      ui::tooltip("Close Settings: the changes stay in use, not in the profile, and quitting asks again.");
     }
     ImGui::SameLine();
     if (ui::icon_button("quitcancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
       save_dialog_for_settings_ = false;  // back to Settings, still open
-      save_dialog_for_cameras_ = false;   // or to the cameras' results
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -6379,8 +6387,8 @@ class App {
     std::vector<FlowNode> nodes = flow_nodes();
 
     ImGui::BeginChild("##calleft", ImVec2(left_w, 0));
-    // The cameras first (PLUGINS-SPEC 8.14 (d)): a card while one isn't calibrated, else a line.
-    draw_cameras_card(list, active);
+    // The cameras (PLUGINS-SPEC 8.14 (d), D573): a notice while one isn't calibrated, a line when only the iris knows them.
+    draw_cameras_notice(list);
     // The procedures, each its button (no heading: the PI, "remove the procedures heading").
     ui::begin_card("procedures");
     // A file plays in place of the cameras: nobody is there to look at targets (SPEC 16.2).
@@ -6808,11 +6816,7 @@ class App {
     // 2d"), or what replaces it: placing by hand, typing a file's fixations' targets.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - gap), 0));
-    if (cams_.open) {
-      draw_cameras_iris();  // the cameras by the iris: their images, the circles, the distance
-    } else if (grid_cal_.open) {
-      draw_cameras_grid();  // the cameras with the printed dot grid: what's needed, the views, the results
-    } else if (active && status.value("by_hand", false)) {
+    if (active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
     } else if (active && status.value("refines", false)) {
       draw_refining(status);  // from eye movements: the eyes as the model so far places them, and how it stands
@@ -7577,7 +7581,6 @@ class App {
   };
   struct CamerasByIris {
     bool open = false;      // its view, in place of the gaze field
-    bool expanded = false;  // the card open again though every camera is calibrated (Recalibrate)
     std::uint64_t frame = 0;
     std::map<int, PlacingImage> images;  // by camera
     std::vector<IrisMark> marks;
@@ -7586,15 +7589,15 @@ class App {
     std::string error;
   };
   CamerasByIris cams_;
+  bool iris_popup_ = false;           // the quick calibration by the iris, open over Calibrate
+  bool cams_from_calibrate_ = false;  // the Rig's tool was asked for from Calibrate: closing it goes back
 
 
   /// By the iris: holds the frame shown now (cameras.iris): each camera's image, each eye's pupil
   /// and the iris found about it, and the rig's distance to start from.
   void cameras_hold() {
     for (auto& [c, im] : cams_.images) im.texture.release();
-    const bool expanded = cams_.expanded;
     cams_ = CamerasByIris{};
-    cams_.expanded = expanded;
     cams_.open = true;
     oi::Json w;
     try {
@@ -7643,16 +7646,12 @@ class App {
       {"iris", "By the iris",
        "The subject looks into the camera; each iris is marked (found when it shows), and the distance from the camera to "
        "the front of the eye typed, roughly. Ballpark, and the setup's: it holds for the next subject."},
-      {"typed", "Typed in",
-       "The lens's focal length, the camera's pose and the lights, from what's known of the setup: typed in Settings, "
-       "Rig (a camera's measured number typed makes it typed in)."},
       {"board", "With the printed dot grid",
        "The old OpenIris's page of dot grids, printed and held where the eyes go, facing the cameras, moved in known steps "
        "toward them: each camera's lens and pose measured, with their error. Needs the page and calipers, and to measure "
        "the distance, a micrometer stage or spacers."}};
 
-  /// Starts calibrating every camera of the rig (way "iris" or "board"): its steps beside the
-  /// Calibrate tab's procedures, from there or from Settings, Rig.
+  /// Starts calibrating every camera of the rig (way "iris" or "board"): its tool, in Settings, Rig.
   /// A camera calibration asked for while not tracking (the PI, 2026-11-24): tracking was started for
   /// it, and it opens once the first frame is in; dropped if tracking didn't start.
   void open_pending_camera_calibration() {
@@ -7662,12 +7661,10 @@ class App {
       calibrate_cameras(std::exchange(camera_way_pending_, std::string()));
     } else if (idle() && !busy_) {
       camera_way_pending_.clear();  // it didn't start (the error says why)
-      view_request_ = -1;
     }
   }
 
   void calibrate_cameras(std::string_view way) {
-    view_ = View::Calibrate;  // the steps open there, from wherever they were asked
     if (way == "iris") {
       cameras_hold();
     } else {
@@ -7676,89 +7673,88 @@ class App {
     }
   }
 
-  /// The Cameras card (UI-SPEC 12, PLUGINS-SPEC 8.14 (d)): while a camera isn't calibrated, on top
-  /// with its three procedures; then one line, how the cameras are known, and Recalibrate.
-  void draw_cameras_card(const oi::Json& list, bool active) {
+  /// Calibrate's word on the cameras (UI-SPEC 12, D573): nothing when every camera is known by the dot grid or
+  /// typed in; one muted line when one is only approximated by the iris; while one isn't calibrated, a notice
+  /// with the quick way (a popup) and the way to the Rig, where the tool is.
+  void draw_cameras_notice(const oi::Json& list) {
     const oi::Json cams = list.value("cameras", oi::Json::array());
-    if (cams.empty()) return;
-    auto said = [](const std::string& k) { return camera_known_text(k); };
-    bool all = true, same = true;
+    bool none = false, iris = false;
     for (const auto& c : cams) {
-      all = all && c.value("calibration", "none") != "none";
-      same = same && c.value("calibration", "none") == cams[0].value("calibration", "none");
+      const std::string k = c.value("calibration", "none");
+      none = none || k == "none";
+      iris = iris || k == "iris";
     }
-    std::string how;
-    if (same) {
-      how = std::string(cams.size() > 1 ? "Cameras: " : "Camera: ") + said(cams[0].value("calibration", "none"));
-    } else {
-      for (const auto& c : cams) {
-        const std::string eye = c.value("eye", std::string("both"));
-        std::string who = eye == "both" ? "the camera for both eyes" : "the " + eye + " eye's camera";
-        if (how.empty()) who[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(who[0])));
-        how += (how.empty() ? "" : "; ") + who + ": " + said(c.value("calibration", "none"));
-      }
-    }
-    ui::begin_card("cameras");
-    const bool open = cams_.open || grid_cal_.open;  // a procedure's view beside
-    if (all && !cams_.expanded && !open) {
-      ImGui::AlignTextToFramePadding();
-      ui::caption("%s.", how.c_str());
-      ImGui::SameLine(0, 12);
-      if (ui::icon_button("recalibrate", Icon::None, "Recalibrate", Tone::Ghost, !active)) cams_.expanded = true;
-      if (ImGui::IsItemHovered()) ui::tooltip("How each camera's lens and pose are known: calibrate them again.");
-      ui::end_card();
-      ImGui::Spacing();
-      return;
-    }
-    ui::card_title("Cameras");
-    ImGui::PushTextWrapPos(0);
-    if (all) {
-      ui::caption("%s.", how.c_str());
-    } else {
+    if (none) {
+      ui::begin_card("cameras");
+      ImGui::PushTextWrapPos(0);
       ImGui::TextColored(col::vec(col::kWarn), "The cameras aren't calibrated: nothing that needs them can run.");
-    }
-    ui::caption("How each camera's lens and pose are known, its scale at the eye above all. Most setups know it already.");
-    ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    for (const CameraWay& w : kCameraWays) {
-      ImGui::PushID(w.id);
-      const std::string_view id = w.id;
-      const bool typed = id == "typed";  // the numbers are the rig's: typed where the rig is
-      const bool can = typed || (!active && !open);
-      if (ui::icon_button("run", Icon::Play, w.name, can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
-        if (typed) {
-          open_settings(static_cast<int>(Tab::Rig));
-        } else {
-          calibrate_cameras(id);
-        }
+      ImGui::PopTextWrapPos();
+      const bool busy = cams_.open || grid_cal_.open || calibration_status().value("active", false);
+      const bool can = running() && !busy;
+      if (ui::icon_button("quick", Icon::Play, "Quick, by the iris", can ? Tone::Primary : Tone::Neutral, can)) {
+        iris_popup_ = true;
+        cameras_hold();
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ui::tooltip("%s", typed          ? "Opens Settings, Rig."
-                          : active       ? "A calibration is running."
-                          : open         ? "Open beside."
-                          : id == "iris" ? "Holds the frame shown."
-                                         : "Opens its steps beside: what's needed, the views of the page, the results.");
+        ui::tooltip("%s", !running() ? "Start tracking first: the cameras must be live."
+                          : busy     ? "A calibration is open or running."
+                                     : "The subject looks into the camera; each iris is marked, and that is how big the eye is. "
+                                       "Ballpark: improve it in Settings, Rig.");
       }
-      ImGui::PushTextWrapPos(0);
-      ui::caption("%s", w.what);
-      ImGui::PopTextWrapPos();
-      ImGui::PopID();
+      ImGui::SameLine(0, 10);
+      if (ui::icon_button("setup", Icon::None, "Set up the cameras\xE2\x80\xA6", Tone::Neutral)) {
+        cams_from_calibrate_ = true;  // closing the tool comes back here
+        open_settings(static_cast<int>(Tab::Rig));
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Opens Settings, Rig: the camera calibration, with the printed dot grid or by the iris.");
+      ui::end_card();
       ImGui::Spacing();
-      ImGui::Separator();
+    } else if (iris) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Cameras approximated by the iris. Improve in Settings, Rig.");
+      ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
-    if (all && ui::icon_button("close", Icon::None, "Close", Tone::Ghost, !open)) cams_.expanded = false;
-    ui::end_card();
-    ImGui::Spacing();
+  }
+
+  /// The quick calibration by the iris (D573): a popup over whatever is shown, large images, the same view as the Rig's tool.
+  void draw_iris_popup() {
+    constexpr const char* kName = "Cameras, by the iris";
+    if (iris_popup_ && !ImGui::IsPopupOpen(kName)) ImGui::OpenPopup(kName);
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.88f, vp->WorkSize.y * 0.9f), ImGuiCond_Appearing);
+    bool open = true;
+    if (!ImGui::BeginPopupModal(kName, &open, ImGuiWindowFlags_NoMove)) return;
+    if (iris_popup_ && open) draw_cameras_iris();
+    if (!iris_popup_ || !open) {
+      if (iris_popup_) close_camera_tool();  // its own close button
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  /// Closes whichever camera calibration is open (its images and a hold running are let go); asked for from
+  /// Calibrate, it comes back there with Settings closed (D573). Nothing is left pending.
+  void close_camera_tool() {
+    for (auto& [c, im] : cams_.images) im.texture.release();
+    cams_ = CamerasByIris{};
+    grid_close();
+    iris_popup_ = false;
+    camera_way_pending_.clear();
+    if (std::exchange(cams_from_calibrate_, false)) {
+      view_ = View::Calibrate;
+      close_settings_confirmed();  // the calibration is a change to the profile: quitting asks, a toast said so
+    }
   }
 
   /// By the iris (UI-SPEC 12): the frame held, each camera's image with a circle about each pupil
   /// (dragged from the pupil out to the iris's edge, or its width typed), the distance typed, Apply.
   void draw_cameras_iris() {
-    ui::begin_card("cameras_iris");
+    ui::begin_card("cameras_iris", ImGui::GetContentRegionAvail().y);
     ui::card_title("Cameras, by the iris");
     ImGui::PushTextWrapPos(0);
-    ui::caption("Frame %llu, held. The subject looks into the camera, so each iris shows round (hold another frame if it "
+    ui::caption("Put the subject, or fake eyes, at the expected position, looking into the camera. Frame %llu, held. The subject looks into the camera, so each iris shows round (hold another frame if it "
                 "doesn't). Each circle about a pupil is how wide its iris looks, white to white: found when its edge shows "
                 "(the dots); drag from the pupil out to the iris's edge, or type its width. With the distance from the camera "
                 "to the front of the eye, roughly, and the subject's typical iris, they make each camera (PLUGINS-SPEC 8.14).",
@@ -7866,9 +7862,8 @@ class App {
       }
       try {
         (void)client_->call("cameras.by_iris", {{"cameras", cameras}});
-        for (auto& [c, image] : cams_.images) image.texture.release();
-        cams_ = CamerasByIris{};
         notify("Cameras calibrated by the iris: in the profile in use; save it to keep them.");
+        close_camera_tool();
       } catch (const std::exception& e) {
         cams_.error = e.what();
       }
@@ -7878,17 +7873,10 @@ class App {
                               "(save it to keep it), and logged."
                             : "Every camera needs an iris marked.");
     }
-    if (cams_.open) {
-      ImGui::SameLine();
-      if (ui::icon_button("again", Icon::Reset, "Hold another frame", Tone::Ghost)) cameras_hold();
-      ImGui::SameLine();
-      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) {
-        for (auto& [c, image] : cams_.images) image.texture.release();
-        const bool expanded = cams_.expanded;
-        cams_ = CamerasByIris{};
-        cams_.expanded = expanded;
-      }
-    }
+    ImGui::SameLine();
+    if (ui::icon_button("again", Icon::Reset, "Hold another frame", Tone::Ghost)) cameras_hold();
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Close", Tone::Ghost)) close_camera_tool();
     ui::end_card();
   }
 
@@ -7924,7 +7912,7 @@ class App {
   };
   struct CamerasByGrid {
     bool open = false;
-    int step = 0;  // 0 what's needed, 1 the views, 2 the results (applied: the rig)
+    int step = 0;  // 0 what's needed, 1 the views, 2 the results
     double ruler_x = oi::kTargetRulerMm, ruler_y = oi::kTargetRulerMm;
     double eye_behind = 10, distance = 0, position = 0;
     int frames = 20;
@@ -7933,7 +7921,6 @@ class App {
     int held_frames = 0;
     std::vector<GridView> views;
     oi::Json results;  // cameras.by_target's, for the views as they are
-    bool applied = false;
     std::string error;
     double next_look = 0;  // when to hold the next frame for the live look
   };
@@ -8050,6 +8037,9 @@ class App {
     CamerasByGrid& g = grid_cal_;
     ui::begin_card("cameras_grid", ImGui::GetContentRegionAvail().y);  // the column's height: each step scrolls above its buttons
     ui::card_title("Cameras, with the printed dot grid");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Put the printed page at the expected position, where the eyes go, facing the cameras.");
+    ImGui::PopTextWrapPos();
     const char* steps[] = {"1  What's needed", "2  Views of the page", "3  Results"};
     for (int i = 0; i < 3; ++i) {
       if (i > 0) {
@@ -8336,52 +8326,15 @@ class App {
     ImGui::SameLine();
     if (ui::icon_button("back", Icon::StepBack, "Back", Tone::Ghost)) g.step = 0;
     ImGui::SameLine();
-    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) grid_close();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) close_camera_tool();
   }
 
-  /// The results: each camera's lens and pose with their error; Apply; then the rig.
+  /// The results: each camera's lens and pose with their error; Apply.
   void draw_grid_results() {
     CamerasByGrid& g = grid_cal_;
     const oi::Json results = g.results.value("results", oi::Json::array());
     bool all = !results.empty();
     for (const auto& r : results) all = all && !r.contains("error");
-    if (g.applied) {
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kGood), "Applied: each camera's lens and pose are in the rig, calibrated with the printed dot grid, "
-                                               "and logged. They are changes to the profile in use: save it to keep them.");
-      if (const auto changes = unsaved_changes(); !changes.empty()) {
-        ImGui::TextColored(col::vec(col::kWarn), "The profile has %d %s not saved.", static_cast<int>(changes.size()),
-                           changes.size() == 1 ? "change" : "changes");
-      }
-      ui::caption("The rig as it is now: drag to turn it, Ctrl (Cmd) and scroll to zoom.");
-      ImGui::PopTextWrapPos();
-      oi::RigShared shared;
-      const auto cams = rig_cameras(shared);
-      const float footer = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 4 + 1;
-      const ImVec2 avail = ImGui::GetContentRegionAvail();
-      ImGui::BeginChild("##gridrig", ImVec2(avail.x, std::max(260.0f, avail.y - footer)), ImGuiChildFlags_FrameStyle,
-                        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
-      draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
-      ImGui::EndChild();
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
-      if (ui::icon_button("rig", Icon::None, "Open Settings, Rig", Tone::Neutral)) open_settings(static_cast<int>(Tab::Rig));
-      ImGui::SameLine();
-      if (ui::icon_button("profile", Icon::None, "Open Settings, Profile", Tone::Neutral)) open_settings(static_cast<int>(Tab::Main));
-      if (ImGui::IsItemHovered()) ui::tooltip("The Profile tab says how many changes are not saved, and has Save and Save as…");
-      ImGui::SameLine();
-      // Done asks whether to save the profile when it has changes not saved (like closing Settings or quitting).
-      if (ui::icon_button("done", Icon::None, "Done", Tone::Primary)) {
-        if (unsaved_changes().empty()) {
-          grid_close();
-        } else {
-          save_dialog_for_cameras_ = true;
-          quit_dialog_ = true;
-        }
-      }
-      return;
-    }
     grid_body_begin("##gridresults");
     for (const auto& r : results) {
       const std::string eye = r.value("eye", std::string("both"));
@@ -8461,8 +8414,8 @@ class App {
                                                   {"distance_mm", g.distance},
                                                   {"k1", g.k1},
                                                   {"apply", true}});
-        g.applied = true;
-        g.error.clear();
+        notify("Cameras calibrated with the printed dot grid: in the profile in use; save it to keep them.");
+        close_camera_tool();
       } catch (const std::exception& e) {
         g.error = e.what();
       }
@@ -8475,7 +8428,7 @@ class App {
     ImGui::SameLine();
     if (ui::icon_button("back", Icon::StepBack, "Back to the views", Tone::Ghost)) g.step = 1;
     ImGui::SameLine();
-    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) grid_close();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) close_camera_tool();
   }
 
   /// Fetches the frame held for a procedure placed by hand, once per frame: each camera's image,
@@ -16293,7 +16246,6 @@ class App {
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;
   bool save_dialog_for_settings_ = false;  // the question asked as Settings closes, not on quitting
-  bool save_dialog_for_cameras_ = false;   // the question asked as the cameras' calibration is done: the calibration is a change to the profile in use
   bool settings_was_open_ = false;
   bool settings_close_confirmed_ = false;
   std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened
@@ -16432,8 +16384,9 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --screenshot  with --smoke: save the last frame drawn
 //   --frames DIR  with --smoke: save a picture of the window (frame_00000.ppm, …) into the existing folder DIR every
 //                 1/N s of the clock, N from --frame-rate (12), not before S seconds after tracking started, S from --frames-from (0)
-//   --cameras-grid N with --smoke --view 3: the Cameras card's With the printed dot grid open, at step N
+//   --cameras-grid N with --smoke: Settings, Rig's tool with the printed dot grid open, at step N
 //                 (0 what's needed, 1 the views of the page)
+//   --cameras-iris popup|rig with --smoke: the quick calibration by the iris, over Calibrate or as Settings, Rig's tool
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.jsonl
@@ -16465,6 +16418,7 @@ int main(int argc, char** argv) {
   bool main_menu = false;
   bool reprocess_dialog = false;
   int cameras_grid = -1;  // smoke: the printed dot grid's step open
+  std::string cameras_iris;  // smoke: "popup" or "rig"
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
@@ -16517,6 +16471,7 @@ int main(int argc, char** argv) {
     else if (a == "--details") details_window = true;
     else if (a == "--about") about_window = true;
     else if (a == "--calibrate") calibrate = true;
+    else if (a == "--cameras-iris" && i + 1 < argc) cameras_iris = argv[++i];
     else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
@@ -16665,6 +16620,7 @@ int main(int argc, char** argv) {
           }
           if (calibrate) app.start_grid();
           if (cameras_grid >= 0) app.open_cameras_grid(cameras_grid);
+          if (!cameras_iris.empty()) app.open_cameras_iris(cameras_iris == "popup");
           if (view >= 0) app.select_view(view);
           if (!step.empty()) app.select_step(step);  // again: a step of the profile the runs loaded
           for (const auto& kv : sets) {

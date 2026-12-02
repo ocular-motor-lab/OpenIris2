@@ -127,15 +127,13 @@ unsaved changes asks Save (Save as new profile for a built-in one), Quit without
 Cancel. **Closing Settings** with changes made while it was open asks the same: Save, **Keep
 unsaved** (Settings closes, the changes stay in use and quitting asks again) or Cancel (back to
 Settings); changes from before it opened (the subject parameters in Eyes) don't ask by themselves.
-**Done**, on the last page of the camera calibration with the printed dot grid, asks the question
-closing Settings asks when the profile has unsaved changes. A camera calibration is a change to the
-profile like any other: applying it puts the lens and pose in the rig, which is the profile's, so
-they are unsaved until the profile is saved. The dot grid's last page says how many changes the
-profile has not saved and offers *Open Settings, Profile*; the iris's *Apply* says in a toast that
-the profile has the change.
+A camera calibration is a change to the profile like any other: applying it puts the lens and pose in the
+rig, which is the profile's, so they are unsaved until the profile is saved. Closing the calibration's
+tool asks nothing: Settings · Profile says how many changes are not saved, and closing Settings or quitting
+asks the question above; the iris's and the dot grid's *Apply* each say in a toast that the profile has the change.
 Saved on their own, outside profiles: the plugins that are on, this computer's folders, the last
 profile and the start counts.
-[D391](../decisions/391-built-in-profiles-stay-read-only.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md), [D251](../decisions/251-rig-kept-with-the-profile.md)
+[D391](../decisions/391-built-in-profiles-stay-read-only.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md), [D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D251](../decisions/251-rig-kept-with-the-profile.md)
 
 While a file plays
 in place of the cameras ([SPEC 16](SPEC.md#16-offline-processing)), the source line says what
@@ -210,9 +208,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
   two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
-  the iris*, *With the printed dot grid*, [12](#12-calibrate)) and **Forget**; when tracking is
-  stopped, a way starts tracking itself and opens in Calibrate once a frame is in (the eye
-  calibration still needs tracking started first, to set the eyes up). Then a card per camera: the distance and the
+  the iris*, *With the printed dot grid*) and **Forget** (below, *The camera calibration tool*); when
+  tracking is stopped, a way starts tracking itself (the cameras must be live) and opens its tool once a
+  frame is in. Then a card per camera: the distance and the
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror (it flips the frames back) and its rotation (0, 90, 180 or 270°: it turns the
   frames before anything sees them, in the same pass, PLUGINS-SPEC 8.9), its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
@@ -234,6 +232,37 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   that resets a whole camera's numbers, or the eyes' and lights', at once: a rig is started from a profile that has one (*Copy*), and
   `rig.reset` is a command that puts a camera's back as the profile has it.
   [D81](../decisions/081-settings-rig-draws-the-rig-in-3d.md), [D189](../decisions/189-settings-rig-does-not-draw-a-head.md), [D402](../decisions/402-rig-drawing-kept-large-wheel-zooms.md), [D371](../decisions/371-rig-every-cameras-view-together.md), [D264](../decisions/264-head-tolerances-in-the-rig-settings.md), [D421](../decisions/421-rig-and-eyes-details.md), [D251](../decisions/251-rig-kept-with-the-profile.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md)
+
+**The camera calibration tool** (the only place cameras are calibrated; [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
+(d)): a way of the card opens in the place of the Rig's left column, the 3D view and the cameras' previews, which come
+back when the tool is closed; the right column's cards stay (what changes in them shows in the tool at once). Both ways
+look alike: the way's name as the title, what to put where the eyes go ("Put the subject, or fake eyes, at the
+expected position, 38 mm from each camera, looking into it" / "Put the printed page at the expected position, facing the cameras"),
+the steps, and **Close** (nothing is changed until *Apply*; a toast says the profile has the change and Close follows it).
+*By the iris* is one step: each camera's image held large, a circle about each pupil (the iris found proposes it; its edge
+dragged, its width typed, *Iris width in the image, px*), the rig's distance from the camera to the front of the eye
+(changed in the camera's card, not here), **Hold another frame** and **Apply**. *With the printed dot grid* (the old
+OpenIris's camera calibration, its page and manual unchanged) has its three steps
+(*1 What's needed › 2 Views of the page › 3 Results*, the one open in the accent color), each step's content scrolling above
+its buttons. *What's needed*: why the page isn't tilted; *1. The page*, how to print it, and **Open the printable page
+(PDF)** (the old OpenIris's website, in the browser); *2. The printer's scale*, *The horizontal ruler measures, mm* and *The
+vertical ruler measures, mm* (150 each to start), with what they say ("0.45 % larger across, as designed up and down"; amber past
+2 %: "was it printed at 100 % (Actual size)?"); *3. Where it goes*, *The eye's center of rotation behind the page, mm* (10);
+*4. The steps*, the stage or spacers, and *From the camera to the page, if one position only, mm* (the rig's to start); *Fit the
+lens's radial distortion (k1)*, on; **More in the user manual**; **Next: the views**, *Cancel*. *Views of the page*: each
+camera live, a few times a second, side by side, its dots circled (green when it can use them, amber when not) and the grid's
+center a red cross, a line under each ("The left eye's camera: grid A, the left eye's; 412 dots, 21.3 px apart: ready", or why
+not); *Page position, forward, mm*, *Frames to average* (20), **Capture** (the frames averaged, the view kept; greyed with why
+while no camera sees a grid it can use or tracking is off); a table of the views (position, each camera's dots or why it wasn't
+used, *Remove*); **Calculate**, *Back*, *Cancel*. *Results*: per camera its grid and views, then *Error of the fit* (px, µm at
+the page, each view's), *Pixels per mm at the page*, *Focal length*, *From the eye's center*, *Seen from the eye*, *Head's up in
+the image* and *Radial distortion k1*, each with ± its standard error ("assumed" when every view was at one position), a note on
+what ± is and what isn't measured; **Apply** (greyed while a camera can't be calibrated), *Back to the views*, *Cancel*. Applied,
+the tool closes and the 3D view is back, drawn with the new lens and pose. Tracking over closes the tool. While a tool is open
+a way can't start another, and the Rig's other tabs stay usable. When the tool was asked for from Calibrate (*Set up the
+cameras…*, [12](#12-calibrate)), closing it, by *Close*, *Cancel* or *Apply*, closes Settings and shows Calibrate again,
+with the eye calibration ready; closing Settings does the same.
+[D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md), [D249](../decisions/249-with-the-printed-dot-grid.md), [D254](../decisions/254-camera-calibration-is-for-the-whole-rig.md), [D413](../decisions/413-targets-counted-typed-in-opens-the.md), [D421](../decisions/421-rig-and-eyes-details.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md)
   - *Not built:* a scene camera's and a chin rest's outlines in the drawing; each number saying
     where it came from (typed in, the source, a headset that knows its cameras, or the camera
     calibration tool, with its date). [D81](../decisions/081-settings-rig-draws-the-rig-in-3d.md)
@@ -1084,8 +1113,7 @@ such as `D12` after a rule links to the entry that explains it.
    whether a fit is accepted automatically (now) or after looking at it. As built: no validation
    procedure; a fit is in effect as soon as it's made, its quality the left-out error and the
    drift.
-3. **[open]** Three more: where the camera calibration tool
-   opens (4, the Rig tab); whether Space starts and stops tracking (9); and the one dialog while
+3. **[open]** Two more: whether Space starts and stops tracking (9); and the one dialog while
    tracking, *Record anyway?* (7). And 13.2's groups all open at first, "for now".
 
 ## 12. Calibrate
@@ -1118,53 +1146,16 @@ the field: what replaces the field (placing by hand, typing a file's fixations' 
 column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-eye.md)
 
 - **Cameras** ([PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
-  (d)): while a camera isn't calibrated, a card above everything, "The cameras aren't
-  calibrated", with three procedures laid out as the others are: **By the iris**, **Typed in** and
-  **With the printed dot grid**; *Typed in* opens Settings · Rig, where each camera's
-  numbers are typed (a measured number typed makes the camera typed in); every procedure that needs the cameras
-  says so and can't run. *By the iris* holds a frame: each camera's image with a circle about each
-  pupil (the iris found proposes it; its edge dragged, its width typed, *Iris width in the image,
-  px*), *Distance from the camera to the front of the eye, mm*, and *Apply*: the subject looks into
-  the camera. *With the printed dot grid* (the old OpenIris's camera calibration, its page and
-  manual unchanged) opens its view in the gaze field's place, the card's title, *Cameras, with the
-  printed dot grid*, over its three steps (*1 What's needed › 2 Views of the page › 3 Results*,
-  the one open in the accent color), each step's content scrolling above its buttons. *What's
-  needed*: why the page isn't tilted; *1. The page*, how to print it, and **Open the printable page
-  (PDF)** (the old OpenIris's website, in the browser); *2. The printer's scale*, *The horizontal
-  ruler measures, mm* and *The vertical ruler measures, mm* (150 each to start), with what they
-  say ("0.45 % larger across, as designed up and down"; amber past 2 %: "was it printed at 100 %
-  (Actual size)?"); *3. Where it goes*, *The eye's center of rotation behind the page, mm* (10);
-  *4. The steps*, the stage or spacers, and *From the camera to the page, if one position only,
-  mm* (the rig's to start); *Fit the lens's radial distortion (k1)*, on; **More in the user
-  manual**; **Next: the views**, *Cancel*. *Views of the page*: each camera live, a few times a
-  second, side by side, its dots circled (green when it can use them, amber when not) and the
-  grid's center a red cross, a line under each ("The left eye's camera: grid A, the left eye's;
-  412 dots, 21.3 px apart: ready", or why not); *Page position, forward, mm*, *Frames to average*
-  (20), **Capture** (the frames averaged, the view kept; greyed with why while no camera sees a
-  grid it can use or tracking is off); a table of the views (position, each camera's dots or why
-  it wasn't used, *Remove*); **Calculate**, *Back*, *Cancel*. *Results*: per camera its grid and
-  views, then *Error of the fit* (px, µm at the page, each view's), *Pixels per mm at the page*,
-  *Focal length*, *From the eye's center*, *Seen from the eye*, *Head's up in the image* and *Radial
-  distortion k1*, each with ± its standard error ("assumed" when every view was at one position),
-  a note on what ± is and what isn't measured; **Apply** (greyed while a camera can't be
-  calibrated), *Back to the views*, *Cancel*. Applied, it says so and says how many changes of the
-  profile aren't saved: a camera calibration is a change to the profile like any other (the lens
-  and pose go in the rig, the profile's; nothing is kept on this computer). The rig is drawn in 3D
-  as Settings · Rig draws it, with *Open Settings, Rig*, *Open Settings, Profile* and **Done**,
-  which asks what quitting and closing Settings ask when changes aren't saved (*Save*, or *Save as
-  new profile* for a built-in one; *Keep unsaved*; *Cancel*). The iris's *Apply* says in a toast
-  that the profile has the change. Once every camera is known, the card is one line, how they're
-  known ("Cameras: calibrated with the printed dot grid", "Cameras: calibration approximated by the
-  iris's size"; when they differ, each camera by its eye) and **Recalibrate**, which opens it
-  again. Settings · Rig has a *Camera calibration* card for the whole rig: how its cameras are known
-  in the same words, the two procedures (*By the iris*, *With the printed dot grid*) and
-  **Forget**, which makes every camera not calibrated again (their numbers stay). A procedure
-  started there while tracking is stopped starts tracking itself and opens here once a frame is in
-  (the eye calibration still needs tracking started, to set the eyes up first).
-  [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md), [D249](../decisions/249-with-the-printed-dot-grid.md),
-  [D413](../decisions/413-targets-counted-typed-in-opens-the.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md),
-  [D249](../decisions/249-with-the-printed-dot-grid.md), [D254](../decisions/254-camera-calibration-is-for-the-whole-rig.md),
-  [D421](../decisions/421-rig-and-eyes-details.md)
+  (d)): Calibrate holds no camera calibration, only what the eye calibration needs said. Every camera known by the
+  printed dot grid or typed in: nothing. A camera known only by the iris's size (none unknown): one muted line, "Cameras approximated
+  by the iris. Improve in Settings, Rig.", because that is less than the dot grid or typed numbers. While a camera isn't
+  calibrated: a notice at the top, "The cameras aren't calibrated: nothing that needs them can run.", with two choices.
+  **Quick, by the iris** opens a popup over Calibrate (not Settings): the same *By the iris* view as the Rig's tool, each
+  camera's image large with a circle about each pupil, *Iris width in the image, px*, and **Apply**, and *Cancel*; the subject
+  looks into the camera; Apply closes it and the notice goes. **Set up the cameras…** opens Settings · Rig, where the
+  tool is; closing the tool returns here ([4](#4-setup)). Both need tracking, and say so when it isn't started. Forget,
+  Recalibrate and the dot grid are the Rig's.
+  [D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md)
 - **Procedures:** every procedure of the calibrations in use, each with what it makes and
   what it needs; the ones few people need (Calibrate by hand) under **Other ways**, closed. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
