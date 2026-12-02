@@ -246,16 +246,16 @@ void declare_camera_rig(Settings& s, int camera) {
   s.declare_double(p + "roll", d.roll, -180, 180, "deg",
                    "The camera's orientation in the world, as Euler angles: roll, about the camera's own axis, positive clockwise seen from behind "
                    "the camera (its image turns the other way). With yaw and pitch.", kRigLive);
-  s.declare_double(p + "focal_px", d.focal_px, 1, 1e6, "px",
+  s.declare_double(p + "focal_px", d.focal_px, 100, 50000, "px",  // a few mm to a long lens over a 3 to 5 µm pixel: a slider over a range that holds real lenses
                    "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
                    "the distance, the size of a pixel at the eye.", kRigLive);
   s.declare_choice(p + "calibration", to_string(d.calibration), {"none", "typed", "iris", "board"},
                    "How this camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or the source's "
                    "exact numbers), by the iris, with the printed dot grid (board); none: not calibrated, and nothing "
                    "that needs the cameras can run.", kRigLive);
-  s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
+  s.declare_double(p + "principal_x", d.principal_x, -2000, 2000, "px",
                    "Where the lens's axis meets the sensor, from its center (0: the center).", kRigLive);
-  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", kRigLive);
+  s.declare_double(p + "principal_y", d.principal_y, -2000, 2000, "px", "As principal_x, down.", kRigLive);
   s.declare_int(p + "sensor_width", d.sensor_width, 0, 20000, "px",
                 "The sensor's whole width (0: not known). With the lens's center, where the camera points in its "
                 "images, so where each eye is in the rig.", kRigLive);
@@ -279,10 +279,10 @@ void declare_camera_rig(Settings& s, int camera) {
   center.camera = camera;
   s.declare_group(std::move(center));
   for (const char* k : {"k1", "k2", "k3"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).", kRigLive);
+    s.declare_double(p + k, 0.0, -2, 2, "", "Radial distortion, as OpenCV's (0: none).", kRigLive);
   }
   for (const char* k : {"p1", "p2"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
+    s.declare_double(p + k, 0.0, -0.2, 0.2, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
   }
   declare_rig_shared(s);
 }
