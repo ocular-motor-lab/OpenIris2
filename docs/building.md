@@ -60,8 +60,13 @@ With Visual Studio 2022 (Desktop development with C++), from a developer prompt:
 
 ```bat
 cmake -S . -B build -A x64
-cmake --build build --config Release
+cmake --build build --config Release --parallel
 ```
+
+A target's files compile in parallel (`/MP`, set in `CMakeLists.txt`), and `--parallel` builds
+several targets at once. Without `/MP`, Visual Studio compiles a target's files one at a time: on a
+16-thread Xeon the core took 487 s to rebuild, 125 s with it. Building only what you need is faster
+still: `--target openiris2` is the app with its plugins, without the tests.
 
 For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=...`.
 
