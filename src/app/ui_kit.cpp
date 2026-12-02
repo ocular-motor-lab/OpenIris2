@@ -612,36 +612,6 @@ void group_header(const char* text, bool first) {
   ImGui::Dummy(ImVec2(0, 2));
 }
 
-bool group_header_button(const char* text, bool first, bool selected) {
-  if (!first) ImGui::Dummy(ImVec2(0, 8));
-  std::string upper = text;
-  for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-  ImGui::PushFont(fonts().small);
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  const float h = ImGui::GetTextLineHeight();
-  const float w = ImGui::GetContentRegionAvail().x;
-  ImGui::PushID(text);
-  const bool clicked = ImGui::InvisibleButton("##group", ImVec2(w, h + 4));
-  const bool hovered = ImGui::IsItemHovered();
-  ImGui::PopID();
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (selected || hovered) {
-    dl->AddRectFilled(ImVec2(p.x - 4, p.y - 2), ImVec2(p.x + w, p.y + h + 4), selected ? color::kFieldHover : color::kField, 4);
-  }
-  // Letter-spaced, as group_header.
-  float x = p.x;
-  for (const char& c : upper) {
-    const char ch[2] = {c, 0};
-    dl->AddText(ImVec2(x, p.y + 1), selected || hovered ? color::kAccent : color::kText, ch);
-    x += ImGui::CalcTextSize(ch).x + 1.2f;
-  }
-  const float right = p.x + w;
-  if (x + 10 < right) dl->AddLine(ImVec2(x + 8, p.y + h * 0.6f), ImVec2(right, p.y + h * 0.6f), color::kTextFaint);
-  ImGui::PopFont();
-  ImGui::Dummy(ImVec2(0, 2));
-  return clicked;
-}
-
 void tooltip(const char* fmt, ...) {
   char buf[1024];
   va_list args;

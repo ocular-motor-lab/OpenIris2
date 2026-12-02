@@ -103,8 +103,6 @@ void card_title(const char* text);
 /// in full-strength text, with a rule across the rest of the row and space above (UI-SPEC 9).
 /// `first`: no space above (the first group).
 void group_header(const char* text, bool first = false);
-/// The same, clickable (a help list: the group's own page). True when clicked.
-bool group_header_button(const char* text, bool first, bool selected);
 /// A padlock at the end of a row, the size of a control: what can't change now, and why when
 /// hovered (`why`).
 void lock_mark(const char* why);

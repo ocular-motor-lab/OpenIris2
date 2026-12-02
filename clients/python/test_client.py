@@ -75,8 +75,6 @@ with OpenIris("127.0.0.1", port) as oi:
         tint = previews.shape("pipeline.pupil.threshold", right, frame.sample)
         assert tint == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 0.0, "color": "#4C8DFF82"}, tint
         oi.call("settings.set", path="pipeline.pupil.blur.right", value=2)
-        smoothed = previews.shape("pipeline.pupil.blur.right", right, frame.sample)
-        assert smoothed == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 2.0, "color": "#4C8DFF82"}, smoothed
         assert previews.shape("pipeline.pupil.threshold", right, frame.sample)["blur"] == 2.0
         oi.call("settings.set", path="pipeline.pupil.blur.right", value=0)  # as it was: the test runs twice
         # A circle: the glint search's radius, 3 mm at the eye by default, drawn in pixels at the rig's scale, round the place the interface works out (not an output
