@@ -1,4 +1,5 @@
 // Pupil accuracy against the synthetic ground truth (spec 20).
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -512,4 +513,162 @@ TEST_CASE("smoothing leaves glints to the image as it is") {
   REQUIRE(c.good());
   REQUIRE(c.quality == 1.0);
   REQUIRE(std::hypot(c.cx - t.centroid_x, c.cy - t.centroid_y) < 0.1);
+}
+
+// ---- find_pupil: the first pass with its level taken from the picture ----
+
+namespace {
+
+/// A hand-painted eye picture: skin, an iris, a dark pupil, with sensor noise, every level times `scale` (the gain), clipped at 255.
+struct Painted {
+  FramePool pool{1, 640, 480};
+  FrameRef frame;
+  int w = 640, h = 480;
+  std::vector<float> level;  // before the gain and the noise
+
+  explicit Painted(double skin = 150) : level(static_cast<std::size_t>(w) * h, static_cast<float>(skin)) {}
+  float& at(int x, int y) { return level[static_cast<std::size_t>(y) * w + x]; }
+  void disc(double cx, double cy, double r, float v) {
+    for (int y = std::max(0, static_cast<int>(cy - r) - 1); y < std::min(h, static_cast<int>(cy + r) + 2); ++y) {
+      for (int x = std::max(0, static_cast<int>(cx - r) - 1); x < std::min(w, static_cast<int>(cx + r) + 2); ++x) {
+        const double d = std::hypot(x - cx, y - cy);
+        if (d < r + 1) at(x, y) += (v - at(x, y)) * static_cast<float>(std::clamp(r + 0.5 - d, 0.0, 1.0));  // an antialiased edge
+      }
+    }
+  }
+  /// The picture at a gain: `scale` times the levels, noise of `noise` gray levels (times the scale: the gain amplifies it), clipped.
+  const Frame& render(double scale, double noise = 2.0, unsigned seed = 7) {
+    frame.reset();
+    frame = pool.acquire();
+    Frame& f = *frame.writable();
+    f.resize(w, h);
+    f.mutable_info().roi = Rect{0, 0, w, h};
+    std::mt19937 rng(seed);
+    std::normal_distribution<float> n(0.0f, static_cast<float>(noise * scale));
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        f.mutable_row(y)[x] = static_cast<std::uint8_t>(std::clamp(at(x, y) * scale + n(rng) + 0.5, 0.0, 255.0));
+      }
+    }
+    return f;
+  }
+};
+
+/// An eye: the iris (radius 110, level 90) in skin, the pupil (radius `r`, level 20) in it, a reflection inside the pupil.
+void eye(Painted& p, double cx, double cy, double r = 45) {
+  p.disc(cx, cy, 110, 90);
+  p.disc(cx, cy, r, 20);
+  p.disc(cx - 12, cy - 10, 4, 250);
+}
+
+/// What the pupil step knows of the picture's iris: the largest pupil it can show, the iris's radius.
+PupilParams eye_params() {
+  PupilParams pp;
+  pp.max_radius = 110;
+  return pp;
+}
+
+}  // namespace
+
+TEST_CASE("find_pupil finds the pupil whatever the gain, and never reads the threshold") {
+  for (const double scale : {0.2, 0.5, 1.0, 1.6, 2.2}) {
+    Painted p;
+    eye(p, 300, 220);
+    const Frame& f = p.render(scale);
+    // The threshold is far too low and far too high for this picture, and makes no difference.
+    PupilFound first;
+    for (const double threshold : {1.0, 60.0, 254.0}) {
+      PupilParams pp = eye_params();
+      pp.threshold = threshold;
+      const PupilFound found = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, pp);
+      INFO("gain " << scale << ", threshold " << threshold << ": " << found.why);
+      REQUIRE(found.measure.good());
+      if (threshold == 1.0) first = found;
+      CHECK(found.level == first.level);
+      CHECK(found.measure.cx == first.measure.cx);
+    }
+    CHECK(std::hypot(first.measure.cx - 300, first.measure.cy - 220) < 1.5);
+    CHECK(first.measure.area == Catch::Approx(kPi * 45 * 45).epsilon(0.06));
+    // The level is one the pupil step could use as its threshold: between the pupil's gray and the iris's, in the range it was stable over.
+    CHECK(first.level > scale * 20);
+    CHECK(first.level < std::min(255.0, scale * 90));
+    CHECK(first.level_low <= first.level);
+    CHECK(first.level <= first.level_high);
+    CHECK_FALSE(first.at_edge);
+  }
+}
+
+TEST_CASE("find_pupil: the pupil is not the shaded corner that is darker than it, a clump of lashes, or a bar") {
+  Painted p;
+  // A vignette: the picture's corner far darker than the pupil, a smooth gradient into the skin.
+  for (int y = 0; y < p.h; ++y) {
+    for (int x = 0; x < p.w; ++x) p.at(x, y) *= static_cast<float>(std::clamp(std::hypot(x, y) / 260.0, 0.05, 1.0));
+  }
+  eye(p, 380, 250, 40);
+  p.disc(500, 120, 12, 8);  // a clump of mascara, darker than the pupil, round, but small
+  for (int y = 400; y < 412; ++y) {
+    for (int x = 60; x < 330; ++x) p.at(x, y) = 10;  // a lid's crease: dark, thick, and long
+  }
+  for (const double scale : {0.5, 1.0, 1.8}) {
+    const Frame& f = p.render(scale);
+    const PupilFound found = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, eye_params());
+    INFO("gain " << scale << ": " << found.why);
+    REQUIRE(found.measure.good());
+    CHECK(std::hypot(found.measure.cx - 380, found.measure.cy - 250) < 2.0);
+  }
+}
+
+TEST_CASE("find_pupil: a pupil under the lid is the part that shows; one cut by the picture's edge says so") {
+  Painted p;
+  eye(p, 300, 220, 45);
+  for (int y = 0; y < 210; ++y) {  // the lid: skin over the top of the eye
+    for (int x = 0; x < p.w; ++x) p.at(x, y) = 150;
+  }
+  const Frame& f = p.render(1.0);
+  const PupilFound covered = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, eye_params());
+  REQUIRE(covered.measure.good());
+  CHECK(covered.measure.cy > 220);  // the visible part's center is below the pupil's
+  CHECK(covered.measure.cy < 245);
+  CHECK(std::abs(covered.measure.cx - 300) < 2.0);
+
+  Painted q;
+  eye(q, 20, 220, 45);  // the picture ends 20 px from its center
+  const Frame& g = q.render(1.0);
+  const PupilFound cut = find_pupil(EyeImage{&g, Eye::Left, {}, {}}, eye_params());
+  REQUIRE(cut.measure.good());
+  CHECK(cut.at_edge);
+}
+
+TEST_CASE("find_pupil says why it found nothing, and finds nothing") {
+  Painted flat;
+  PupilFound found = find_pupil(EyeImage{&flat.render(1.0, 0.0), Eye::Left, {}, {}}, eye_params());
+  CHECK_FALSE(found.measure.good());
+  CHECK(found.why.find("contrast") != std::string::npos);
+  CHECK(std::isnan(found.level));
+
+  // Lashes and creases, no pupil: dark, thin.
+  Painted lashes;
+  for (int k = 0; k < 40; ++k) {
+    for (int y = 100; y < 300; ++y) lashes.at(100 + 9 * k + (y - 100) / 10, y) = 15;
+  }
+  found = find_pupil(EyeImage{&lashes.render(1.0), Eye::Left, {}, {}}, eye_params());
+  CHECK_FALSE(found.measure.good());
+  CHECK_FALSE(found.why.empty());
+
+  // A bright pupil on a darker iris (coaxial light) is not what this looks for.
+  Painted bright;
+  bright.disc(300, 220, 110, 60);
+  bright.disc(300, 220, 45, 230);
+  found = find_pupil(EyeImage{&bright.render(1.0), Eye::Left, {}, {}}, eye_params());
+  CHECK_FALSE(found.measure.good());
+
+  // A speck, far under any pupil of this iris, is not one, whatever the pupil step's smallest radius.
+  Painted speck;
+  eye(speck, 300, 220, 45);
+  speck.disc(300, 220, 100, 150);  // the iris and the pupil gone
+  speck.disc(500, 400, 8, 15);
+  PupilParams small = eye_params();
+  small.min_radius = 2;
+  found = find_pupil(EyeImage{&speck.render(1.0), Eye::Left, {}, {}}, small);
+  CHECK_FALSE(found.measure.good());
 }

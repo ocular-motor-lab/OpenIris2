@@ -209,9 +209,13 @@ class FrameSource : public Component {
   [[nodiscard]] virtual bool paused() const { return false; }
   virtual void set_looping(bool looping) {}
 
-  /// Optional (cameras with a movable ROI): one frame of the whole sensor, taken now, without
-  /// changing the ROI the camera streams. Used to center the ROI on the eye (UI-SPEC 5.2). A real
-  /// camera may reconfigure briefly to take it. Returns false if the source can't.
+  /// Optional (cameras with a movable ROI): one frame of the whole sensor, taken now, in the sensor's own axes (`info().roi` the whole
+  /// sensor), without changing the ROI the camera streams: Center eyes finds the eye in it when the frame the pipeline has does not show
+  /// it (UI-SPEC 5.2, D583). It is called from a command's thread while the cameras run; a source that can only give it by moving its
+  /// window may let the frames of other parts of the sensor reach the pipeline for a moment, but never stops the stream (a camera that
+  /// can't change the size of its window while it streams takes the sensor in tiles: the Teledyne cameras). Returns false when this
+  /// camera never can (no movable ROI, no such camera); throws std::exception, whose text says why, when it can but did not this time
+  /// (the cameras are not open, the camera did not answer): the reason is shown to the person.
   virtual bool grab_full_frame(int camera, Frame& frame) { return false; }
 
   /// The subject of a source that simulates the eyes (simulated_subject.hpp): what a calibration's

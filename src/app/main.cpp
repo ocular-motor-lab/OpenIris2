@@ -14485,15 +14485,23 @@ class App {
     }
   }
 
-  /// Center eyes: every camera's ROI on its eye; the ones that could not be, named (the others are centered all the same).
+  /// Center eyes: every camera's ROI on its eye, and where each eye was found (the picture it was found in, and the gray level the pupil was
+  /// read at); the cameras that could not be centered, named with why (the others are centered all the same).
   void center_eyes() {
     try {
       const oi::Json r = client_->call("camera.center_roi", oi::Json::object());
-      std::string failed;
+      std::string found, failed;
       for (const auto& one : r.at("cameras")) {
-        if (!one.contains("error")) continue;
-        failed += (failed.empty() ? "" : "; ") + std::string("camera ") + std::to_string(one.value("camera", 0)) + ": " + one.value("error", "");
+        const std::string camera = "camera " + std::to_string(one.value("camera", 0));
+        if (one.contains("error")) {
+          failed += (failed.empty() ? "" : "; ") + camera + ": " + one.value("error", "");
+        } else if (one.contains("from")) {
+          std::string how = one.value("from", "");
+          if (one.contains("level")) how += ", level " + std::to_string(static_cast<int>(std::lround(one.at("level").get<double>())));
+          found += (found.empty() ? "" : "; ") + camera + " (" + how + ")";
+        }
       }
+      if (!found.empty()) notify("Centered " + found, false);
       if (!failed.empty()) notify("Not centered: " + failed, true);
     } catch (const std::exception& e) {
       notify(e.what(), true);

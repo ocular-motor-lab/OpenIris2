@@ -1,6 +1,8 @@
 // The milestone 1 pupil algorithms, exposed for tests and reuse by other stages.
 #pragma once
 
+#include <string>
+
 #include "openiris/measures.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil_shape.hpp"
@@ -54,6 +56,30 @@ Rect eye_region(const EyeImage& image);
 /// erosion (which cuts off eyelashes and the lid's crease), the centroid and area of the blob that
 /// holds the widest dark disc.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
+
+/// What find_pupil found, or why not.
+struct PupilFound {
+  PupilMeasure measure;  ///< The first pass's blob at `level`; good() when a pupil was found.
+  double level = kNaN;   ///< The gray level the picture was read at: the middle of the range below, on a logarithmic scale.
+  double level_low = kNaN, level_high = kNaN;  ///< The range of levels over which that blob stays the same (below one it grows into the pupil, above it the iris).
+  bool at_edge = false;  ///< The blob reaches the edge of the region: the pupil may go on outside it.
+  std::string why;       ///< Not found: why, in a sentence.
+};
+
+/// The first pass with the level taken from the picture, not given (`p.threshold` is not read): the pupil is the largest compact blob, no
+/// smaller than `min_radius` (and a tenth of `max_radius`) and no larger than three quarters of the iris's radius (`max_radius`, the largest
+/// pupil the image can show), that holds over a range of levels, and not the one around another such blob (the iris around the pupil). The
+/// levels are tried in a logarithmic spacing from the darkest in the picture, and every test is a ratio or a share of the picture, never a gray
+/// level, so the camera's gain and exposure and the light move every level and the choice with them. The levels are those of the picture
+/// as `blur` smooths it (the image the first pass reads), the blob is the first pass's (approximate_pupil): its coarse grid, filled
+/// reflections, the erosion that cuts a lash from the pupil.
+///
+/// It reads no setting but the geometry (`min_radius`, `max_radius`, `blur`, `coarse_step`), so it is the one pupil segmentation made without
+/// the person's help: Center eyes (`camera.center_roi`) finds the eye with it, and a one-time *measure the pupil's thresholds from the
+/// picture* (the Eyes view's Auto, issue #77) is its next user, from `level`, `level_low` and `level_high`, written into the settings once.
+/// Where the pupil is no more than 1.3 times darker than the iris (a very dark iris, or a gain that clips the iris at the sensor's top level)
+/// it finds none and says so in `why`; it does not make one up.
+PupilFound find_pupil(const EyeImage& image, const PupilParams& p);
 
 /// The pupil from the first pass's center: rays out to where each leaves the pupil (where the levels
 /// cross the threshold), each edge then placed halfway between the pupil's level and the iris's past

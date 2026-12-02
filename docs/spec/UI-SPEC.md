@@ -571,12 +571,28 @@ Used for:
   behind a mirror the sensor is flipped back, the arrows move the box as it is drawn, and the setting, which is the
   camera's own, gets the rectangle turned back through the mounting.
   **Center eyes** is one button for the whole tab, at its top: it moves every camera's ROI so its eye is in the middle
-  of it (command `camera.center_roi` without `camera`; with one it moves that camera's). How the eye is found is up
-  to the camera source: one that can takes a single full-sensor frame (`FrameSource::grab_full_frame`) and the core
-  finds the eye in it with the pupil's quick first pass and that eye's subject parameters; otherwise the last tracked
-  pupil is used. A camera that shows no single eye (a face, a scene, both eyes at once) or whose ROI can't move is
-  left out without a word; one it could not center (rotated, no eye found) is named in a notice, and the others are
-  centered all the same.
+  of it (command `camera.center_roi` without `camera`; with one it moves that camera's). It is shown only while some
+  camera's ROI is smaller than its sensor. The eye is found with `find_pupil` (pupil.hpp), which takes the pupil's level
+  from the picture: it never reads the pupil step's *Threshold*, so it does not depend on what the tracking was set to,
+  nor on the camera's gain, exposure or lights having changed since. It tries the pupil at about forty gray levels, from the
+  darkest in the picture to the one that makes 60 % of it dark, and the pupil is the biggest compact dark blob that holds
+  over a range of levels (its highest over its lowest at least 1.3): no smaller than a tenth of the iris's radius and no
+  larger than three quarters of it (the iris's size is the eye model's, else the typical iris; the pupil step's smallest-pupil setting, `min_radius`, is a floor), round (a lash, the lid's crease and a shadow are not), and not around another such
+  blob (a lid over half the iris leaves the iris's half and the pupil in it: the pupil is the inner one). Every number
+  in it is a ratio or a share of the picture, never a gray level, so the same picture twice as bright gives the same
+  eye. It looks in three places, in this order, and the first that shows the eye is used: **(1)** the frame the
+  pipeline has, if the eye is in it and not cut by its edge (no gap in the stream, the cheapest); **(2)** a frame of
+  the whole sensor, taken by the source (`FrameSource::grab_full_frame`; the Teledyne cameras take it in tiles by
+  moving their window while the stream goes on, [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md)); **(3)** where the last tracked
+  pupil was. The answer says which (`from`: *ROI frame*, *full-sensor frame*, *last sample*) and, when the picture
+  gave it, the gray level (`level`); the places it looked in before that one come with the reason each gave nothing (`missed`); the notice says
+  where it found the eye for every camera it centered, and for one it could not it gives the reason of each place it looked in (*the pupil reaches the edge of the ROI*, *a dark round shape appears but changes
+  with the level*, *the source can't take one*, the camera's own words when it failed). A camera that shows no single eye (a face, a scene,
+  both eyes at once) or whose ROI can't move is left out without a word; one it could not center (rotated, no eye
+  found) is named in the notice, and the others are centered all the same. Where it stops: a picture whose pupil is
+  no more than 1.3 times darker than its iris (a very dark iris; or a gain so high that the iris is clipped at the
+  sensor's top gray level while the pupil is far from it: about 18 dB over the rendered eyes' default exposure) has no range to hold, and nothing is centered: the reason says so, and the ROI is not moved.
+  The same finder, with no setting, is what a one-time *measure from the picture* of the pupil's thresholds would use (issue #77).
   A rotated camera has no arrows: its ROI is in the sensor's own axes, so it can't be
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
@@ -597,7 +613,7 @@ Used for:
   hover over *Camera N*. The frames carry the same (`exposure_ms`, `gain_db` in the frames file,
   [file-formats.md](../file-formats.md#frame-timing-_framestsv)); an automatic exposure, which a
   camera that has one reports, is therefore recorded as it varied.
-  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md)
+  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md), [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md), [D368](../decisions/368-no-search-for-a-lost-eye.md)
 - **What the steps found, on each camera:** the marks the steps declare
   ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
   it names), and each view's on its camera (the pupil, the glints, the iris), with the square a

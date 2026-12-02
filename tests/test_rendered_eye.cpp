@@ -29,6 +29,7 @@
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_support.hpp"
+#include "rig_support.hpp"
 #include "test_family.hpp"
 
 using namespace oi;
@@ -1440,6 +1441,257 @@ TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, p
   INFO("ROI " << r.dump() << ", pupil at " << truth->pupil_x << ", " << truth->pupil_y);
   REQUIRE(std::abs(region_x + 100 - truth->pupil_x) < 4);
   REQUIRE(std::abs(r["y"].get<int>() + 75 - truth->pupil_y) < 4);
+}
+
+namespace {
+
+/// The brightness a camera setting gives the picture, over the default (0.8 ms, 0 dB): the levels scale with it, the sensor's noise doesn't (gain's does).
+double brightness(const RenderedEyeParams& p) { return p.cameras[0].exposure_ms / 0.8 * std::pow(10.0, p.cameras[0].gain_db / 20.0); }
+
+}  // namespace
+
+TEST_CASE("rendered eyes: find_pupil takes the level from the picture, on every setup, light, brightness and lash", "[rendered]") {
+  // Goggles, headset and DPI, one light and two (a second glint on the pupil), the picture 4 times darker and 4 times brighter than the
+  // default (the exposure, and the gain: 12 dB), ordinary lashes and mascara. No threshold is given, and the pupil is found within the
+  // first pass's own accuracy of the truth, as where the threshold is right.
+  Image img;
+  struct Brightness {
+    double exposure_ms, gain_db;
+  };
+  double worst_error = 0, worst_area = 0, worst_reference = 0;
+  int cases = 0, agreed = 0;
+  for (const auto setup : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Dpi}) {
+    for (const auto lights : {RenderedLights::One, RenderedLights::Two}) {
+      for (const bool mascara : {false, true}) {
+        for (const Brightness b : {Brightness{0.2, 0}, Brightness{0.8, 0}, Brightness{0.8, 12}, Brightness{3.2, 0}}) {
+          RenderedEyeParams p;
+          p.setup = setup;
+          p.lights = lights;
+          p.mascara = mascara;
+          p.cameras[0].exposure_ms = b.exposure_ms;
+          p.cameras[0].gain_db = b.gain_db;
+          INFO(to_string(setup) << ", " << to_string(lights) << ", " << (mascara ? "mascara" : "lashes") << ", exposure " << b.exposure_ms
+                               << " ms, gain " << b.gain_db << " dB");
+          const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
+          const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+          render(img, p, s);
+          const Frame& f = *img.frame;
+          // What the pupil step knows: the iris's radius, the largest pupil the picture can show.
+          PupilParams pp;
+          pp.max_radius = 0.5 * t.iris_diameter;
+          const EyeImage e{&f, Eye::Left, f.info().roi, {}};
+          const PupilFound found = find_pupil(e, pp);
+          ++cases;
+          REQUIRE(found.measure.good());
+          CHECK(found.why.empty());
+          const double error = std::hypot(found.measure.cx - t.pupil_x, found.measure.cy - t.pupil_y);
+          const double area = std::abs(found.measure.area / t.pupil_area - 1);
+          worst_error = std::max(worst_error, error);
+          worst_area = std::max(worst_area, area);
+          CHECK(error < 1.5);
+          CHECK(area < 0.2);
+          CHECK(found.level_low < found.level);
+          CHECK(found.level < found.level_high);
+          // Where the threshold the profile has (40 at the default brightness) is the right one, the same pupil.
+          PupilParams right = pp;
+          right.threshold = 40 * brightness(p);
+          const PupilMeasure reference = approximate_pupil(e, right);
+          if (reference.good() && std::hypot(reference.cx - t.pupil_x, reference.cy - t.pupil_y) < 1.5) {
+            ++agreed;
+            const double apart = std::hypot(found.measure.cx - reference.cx, found.measure.cy - reference.cy);
+            worst_reference = std::max(worst_reference, apart);
+            CHECK(apart < 2.0);
+          }
+        }
+      }
+    }
+  }
+  WARN(cases << " pictures: the pupil's center within " << worst_error << " px of the truth at worst, its area within " << 100 * worst_area
+                << " %; against the first pass at the right threshold (" << agreed << " of them had one): within " << worst_reference << " px");
+}
+
+TEST_CASE("rendered eyes: find_pupil finds nothing in a closed eye, a bright pupil, or the wrong frame, and says why", "[rendered]") {
+  Image img;
+  {
+    RenderedEyeParams p;
+    RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
+    s.upper_lid = -25;  // the lids meet below the pupil
+    s.lower_lid = -25;
+    render(img, p, s);
+    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+    PupilParams pp;
+    pp.max_radius = 0.5 * t.iris_diameter;
+    const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
+    const PupilFound found = find_pupil(e, pp);
+    INFO("closed eye: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy << " area " << found.measure.area);
+    CHECK_FALSE(found.measure.good());
+    CHECK_FALSE(found.why.empty());
+  }
+  {
+    RenderedEyeParams p;
+    p.lights = RenderedLights::Coaxial;  // the pupil is the brightest thing in the eye
+    const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
+    render(img, p, s);
+    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+    PupilParams pp;
+    pp.max_radius = 0.5 * t.iris_diameter;
+    const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
+    const PupilFound found = find_pupil(e, pp);
+    INFO("bright pupil: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy << " area " << found.measure.area);
+    CHECK_FALSE(found.measure.good());
+    CHECK_FALSE(found.why.empty());
+  }
+  {
+    // The corner of the sensor, on lashes: some of the picture, no pupil in it.
+    RenderedEyeParams p;
+    const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
+    render(img, p, s, 0, 1, Rect{0, 0, 200, 150});
+    PupilParams pp;
+    pp.max_radius = 0.5 * rendered_eye_truth(p, 0, s).iris_diameter;
+    const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
+    const PupilFound found = find_pupil(e, pp);
+    INFO("a corner of the sensor: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy);
+    CHECK_FALSE(found.measure.good());
+    CHECK_FALSE(found.why.empty());
+  }
+}
+
+namespace {
+
+/// What camera.center_roi did on camera 0 of a still rendered eye with `where`'s setup, lights and lashes, a window about the eye (it's in the
+/// frame the pipeline has) or a small one in the corner (it's not), the pupil step's threshold as given and the camera's exposure and gain.
+struct CenterRun {
+  Json result;
+  std::string error;      ///< What the command refused with, if it did.
+  double truth_x = kNaN;  ///< The pupil's place on the sensor, in its own axes (a camera behind a mirror has the picture flipped).
+  double truth_y = kNaN;
+  /// The ROI's middle (pixel centers) against the pupil's place.
+  [[nodiscard]] double off_x() const { return result["x"].get<int>() + 0.5 * (result["width"].get<int>() - 1) - truth_x; }
+  [[nodiscard]] double off_y() const { return result["y"].get<int>() + 0.5 * (result["height"].get<int>() - 1) - truth_y; }
+};
+
+struct CenterCase {
+  RenderedEyeParams where;
+  bool in_roi = false;
+  double threshold = 40;
+  double exposure_ms = 0.8;
+  double gain_db = 0;
+  double upper_lid = kNaN;  ///< Set: the lids as given (a closed eye).
+  double lower_lid = kNaN;
+};
+
+CenterRun run_center(CenterCase c) {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  c.where.motion = 0;
+  c.where.cameras[0].exposure_ms = c.exposure_ms;
+  c.where.cameras[0].gain_db = c.gain_db;
+  test::use_rig_of(t, RenderedEyeSource(c.where));
+  auto& set = t.settings();
+  set.set("source.cameras.rendered.motion", 0.0);  // a still eye
+  set.set("source.cameras.rendered.mascara", c.where.mascara);
+  set.set("source.cameras.rendered.camera0.exposure", c.exposure_ms);
+  set.set("source.cameras.rendered.camera0.gain", c.gain_db);
+  REQUIRE(set.set("pipeline.pupil.threshold", c.threshold).empty());
+  if (std::isfinite(c.upper_lid)) set.set("source.cameras.rendered.upper_lid", c.upper_lid);
+  if (std::isfinite(c.lower_lid)) set.set("source.cameras.rendered.lower_lid", c.lower_lid);
+  if (c.in_roi) {
+    REQUIRE(test::window_about_eye(t, c.where, 0));
+  } else {  // a small window in the top left corner, on the lashes: the pupil is outside it
+    for (const auto& [k, v] : {std::pair{"x", 0}, {"y", 0}, {"width", 200}, {"height", 150}}) {
+      REQUIRE(set.set(std::string("source.cameras.rendered.camera0.roi.") + k, std::int64_t{v}).empty());
+    }
+  }
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 20.0));
+  CenterRun run;
+  const RenderedEyeTruth truth = rendered_eye_truth(c.where, 0, rendered_eye_state(Eye::Left, 0, c.where));
+  const int sensor_width = t.source()->cameras().at(0).width;
+  run.truth_x = t.camera_mirror(0) ? sensor_width - 1 - truth.pupil_x : truth.pupil_x;
+  run.truth_y = truth.pupil_y;
+  try {
+    run.result = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  } catch (const CommandError& e) {
+    run.error = e.what();
+  }
+  t.commands().invoke("tracking.stop");
+  return run;
+}
+
+}  // namespace
+
+TEST_CASE("rendered eyes: camera.center_roi finds the eye whatever the pupil step's threshold", "[rendered]") {
+  // The threshold the pupil step tracks with (the profile's: 40) far too low and far too high, with the eye in the frame the pipeline has (its
+  // window) and not (the whole sensor): the same ROI, on the pupil.
+  for (const bool in_roi : {true, false}) {
+    std::vector<CenterRun> runs;
+    for (const double threshold : {5.0, 40.0, 250.0}) {
+      CenterCase c;
+      c.in_roi = in_roi;
+      c.threshold = threshold;
+      runs.push_back(run_center(c));
+      const CenterRun& r = runs.back();
+      INFO((in_roi ? "eye in the ROI" : "eye outside the ROI") << ", threshold " << threshold << ": " << r.result.dump() << r.error);
+      REQUIRE(r.error.empty());
+      CHECK(r.result["from"] == (in_roi ? "ROI frame" : "full-sensor frame"));
+      CHECK(r.result.contains("level"));
+      CHECK(std::abs(r.off_x()) < 3.0);
+      CHECK(std::abs(r.off_y()) < 3.0);
+    }
+    // The same place at every threshold, a pixel or two from the right one's.
+    for (const CenterRun& r : runs) {
+      CHECK(std::abs(r.result["x"].get<int>() - runs[1].result["x"].get<int>()) <= 1);
+      CHECK(std::abs(r.result["y"].get<int>() - runs[1].result["y"].get<int>()) <= 1);
+    }
+  }
+}
+
+TEST_CASE("rendered eyes: camera.center_roi finds the eye after the exposure and the gain changed far up and down", "[rendered]") {
+  struct Brightness {
+    double exposure_ms, gain_db;
+  };
+  for (const bool in_roi : {true, false}) {
+    for (const Brightness b : {Brightness{0.2, 0}, Brightness{3.2, 0}, Brightness{0.8, 12}}) {
+      CenterCase c;
+      c.in_roi = in_roi;
+      c.exposure_ms = b.exposure_ms;
+      c.gain_db = b.gain_db;  // the threshold stays the profile's, 40
+      const CenterRun r = run_center(c);
+      INFO((in_roi ? "eye in the ROI" : "eye outside the ROI") << ", exposure " << b.exposure_ms << " ms, gain " << b.gain_db << " dB: "
+                                                                 << r.result.dump() << r.error);
+      REQUIRE(r.error.empty());
+      CHECK(std::abs(r.off_x()) < 3.0);
+      CHECK(std::abs(r.off_y()) < 3.0);
+    }
+  }
+}
+
+TEST_CASE("rendered eyes: camera.center_roi on the headset and the DPI rig, two lights, mascara", "[rendered]") {
+  for (const auto setup : {RenderedSetup::Headset, RenderedSetup::Dpi}) {
+    for (const auto lights : {RenderedLights::One, RenderedLights::Two}) {
+      CenterCase c;
+      c.where.setup = setup;
+      c.where.lights = lights;
+      c.where.mascara = true;
+      const CenterRun r = run_center(c);
+      INFO(to_string(setup) << ", " << to_string(lights) << ", mascara: " << r.result.dump() << r.error);
+      REQUIRE(r.error.empty());
+      CHECK(r.result["from"] == "full-sensor frame");
+      CHECK(std::abs(r.off_x()) < 3.0);
+      CHECK(std::abs(r.off_y()) < 3.0);
+    }
+  }
+}
+
+TEST_CASE("rendered eyes: camera.center_roi on a closed eye says why it can't center, and moves nothing", "[rendered]") {
+  CenterCase c;
+  c.upper_lid = -20;  // the lids meet below the pupil
+  c.lower_lid = -20;
+  const CenterRun r = run_center(c);
+  INFO(r.result.dump() << r.error);
+  REQUIRE_FALSE(r.error.empty());
+  CHECK(r.error.find("can't find the eye (") != std::string::npos);
+  CHECK(r.error.find("full-sensor frame") != std::string::npos);
 }
 
 TEST_CASE("rendered eyes: time per frame at 640 x 480", "[rendered]") {

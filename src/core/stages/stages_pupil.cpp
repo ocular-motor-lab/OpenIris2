@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <type_traits>
 #include <vector>
 
 #include "openiris/calibration.hpp"
@@ -860,78 +861,69 @@ void fill_reflections(CoarseGrid& g, int largest) {
   }
 }
 
-}  // namespace
+// What the first pass knows of its blob besides its center and area: what the level finder judges a blob by.
+struct BlobShape {
+  double reach = 0;      // px: the radius of the widest dark disc in it
+  bool at_edge = false;  // it reaches the region's edge: the pupil may go on outside it
+};
 
-PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
-  // A blob detector on a coarse grid of the pixels darker than the threshold. Eyelashes, mascara
-  // and the lid's crease can be as dark as the pupil, but thin: one erosion removes them and cuts
-  // them off the pupil. The pupil is the blob that holds the widest dark disc (a band along the
-  // lid, or the wedge of a shaded eye corner, is narrower, even when it has more pixels). Growing
-  // it back by the cell the erosion took gives its centroid and area.
-  PupilMeasure m;
-  const Rect region = eye_region(image);
-  const int step = std::max(1, p.coarse_step);
-  const int gw = (region.width + step - 1) / step;
-  const int gh = (region.height + step - 1) / step;
-  if (gw <= 0 || gh <= 0) {
-    m.status = Status::NoPupil;
-    return m;
-  }
+// The grid for a region of gw × gh cells, none dark yet. Kept per thread, so a frame allocates nothing.
+CoarseGrid& coarse_grid(int gw, int gh) {
   thread_local CoarseGrid grid;
-  CoarseGrid& g = grid;
-  g.w = gw + 2;
-  g.h = gh + 2;
-  const int w = g.w;
-  const int cells = g.w * g.h;
-  g.dark.assign(static_cast<std::size_t>(cells), 0);
-  g.mark.resize(static_cast<std::size_t>(cells));
+  grid.w = gw + 2;
+  grid.h = gh + 2;
+  const auto cells = static_cast<std::size_t>(grid.w) * static_cast<std::size_t>(grid.h);
+  grid.dark.assign(cells, 0);
+  grid.mark.resize(cells);
+  return grid;
+}
+
+// The picture's levels at the grid's points, each given to put(j, i, level): grid row j, column i; an integer from the pixels as they
+// are, a float from the smoothed image (a binomial kernel of radius `blur`: what Smoothed gives at those points, from the vertical pass
+// across the region for each row the grid reads, then the horizontal pass at its columns; beyond the region its edge repeats).
+template <class Put>
+void sample_grid(const EyeImage& image, const Rect& region, int step, int blur, CoarseGrid& g, Put&& put) {
+  const int gw = g.w - 2;
+  const int gh = g.h - 2;
   const Rect& roi = image.frame->info().roi;
-  const int blur = std::clamp(p.blur, 0, kMaxBlur);
   if (blur == 0) {
-    const int threshold = static_cast<int>(std::ceil(p.threshold));  // gray levels are whole numbers
     for (int j = 0; j < gh; ++j) {
       const std::uint8_t* pixels = image.frame->row(region.y + j * step - roi.y) + (region.x - roi.x);
-      std::uint8_t* cell = g.dark.data() + static_cast<std::ptrdiff_t>(j + 1) * w + 1;
-      for (int i = 0; i < gw; ++i) cell[i] = pixels[i * step] < threshold;
+      for (int i = 0; i < gw; ++i) put(j, i, pixels[i * step]);
     }
-  } else {
-    // The smoothed image at the grid's points only (what Smoothed gives there): for each row the
-    // grid reads, the vertical pass across the region, then the horizontal pass at its columns.
-    // Beyond the region, its edge repeats.
-    const auto k = binomial_kernel(blur);
-    const int taps = 2 * blur + 1;
-    const int rw = region.width;
-    g.column.resize(static_cast<std::size_t>(rw));
-    float* col = g.column.data();
-    for (int j = 0; j < gh; ++j) {
-      const int y = region.y + j * step;
-      std::fill_n(col, rw, 0.0f);
+    return;
+  }
+  const auto k = binomial_kernel(blur);
+  const int taps = 2 * blur + 1;
+  const int rw = region.width;
+  g.column.resize(static_cast<std::size_t>(rw));
+  float* col = g.column.data();
+  for (int j = 0; j < gh; ++j) {
+    const int y = region.y + j * step;
+    std::fill_n(col, rw, 0.0f);
+    for (int t = 0; t < taps; ++t) {
+      const int sy = std::clamp(y - blur + t, region.y, region.y + region.height - 1);
+      const std::uint8_t* src = image.frame->row(sy - roi.y) + (region.x - roi.x);
+      const float kt = k[static_cast<std::size_t>(t)];
+      for (int x = 0; x < rw; ++x) col[x] += kt * static_cast<float>(src[x]);
+    }
+    for (int i = 0; i < gw; ++i) {
+      float v = 0;
       for (int t = 0; t < taps; ++t) {
-        const int sy = std::clamp(y - blur + t, region.y, region.y + region.height - 1);
-        const std::uint8_t* src = image.frame->row(sy - roi.y) + (region.x - roi.x);
-        const float kt = k[static_cast<std::size_t>(t)];
-        for (int x = 0; x < rw; ++x) col[x] += kt * static_cast<float>(src[x]);
+        v += k[static_cast<std::size_t>(t)] * col[std::clamp(i * step - blur + t, 0, rw - 1)];
       }
-      std::uint8_t* cell = g.dark.data() + static_cast<std::ptrdiff_t>(j + 1) * w + 1;
-      for (int i = 0; i < gw; ++i) {
-        float v = 0;
-        for (int t = 0; t < taps; ++t) {
-          v += k[static_cast<std::size_t>(t)] * col[std::clamp(i * step - blur + t, 0, rw - 1)];
-        }
-        cell[i] = v < p.threshold;
-      }
+      put(j, i, v);
     }
   }
-  const int longest = std::max(1, kReflection / step);
-  fill_reflections(g, longest * longest);
-  const std::uint8_t* dk = g.dark.data();
+}
 
-  // The widest dark disc: its center is the cell farthest from a brighter one or the region's edge.
-  const int seed = deepest_cell(dk, g.depth, w, g.h);
-  if (g.depth[static_cast<std::size_t>(seed)] == 0) {
-    m.status = Status::NoPupil;
-    return m;
-  }
+// The first pass's blob around cell `seed` of the dark cells of `g` (their distances to a bright cell in g.depth, g.mark clear there), found at
+// `region`'s `step`: the cells of the dark region that are not near its edge, 8-connected from the seed, after one erosion, grown back.
+// NoPupil if it is smaller than the smallest pupil.
+PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int step, const PupilParams& p, BlobShape* shape) {
+  PupilMeasure m;
+  const int w = g.w;
+  const std::uint8_t* dk = g.dark.data();
 
   // Its blob after one erosion, 8-connected: the cells whose eight neighbors are dark too (their
   // distance to a bright cell is at least two steps), so anything under three cells thick goes. If
@@ -940,9 +932,8 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   const int* depth = g.depth.data();
   const int core = depth[seed] > 4 ? 4 : 0;  // 3 and 4: a bright neighbor along a row or a diagonal
   std::uint8_t* blob = g.mark.data();
-  std::fill_n(blob, cells, 0);
   int x0 = seed % w, x1 = x0, y0 = seed / w, y1 = y0;
-  g.stack.resize(static_cast<std::size_t>(cells));  // each cell goes on it at most once
+  g.stack.resize(static_cast<std::size_t>(g.w) * static_cast<std::size_t>(g.h));  // each cell goes on it at most once
   int* stack = g.stack.data();
   int top = 0;
   stack[top++] = seed;
@@ -982,6 +973,12 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
     m.status = Status::NoPupil;
     return m;
   }
+  if (shape) {
+    // The distance is in thirds of a cell to the nearest bright cell's center: the dark disc reaches half a cell short of it. The eroded
+    // blob keeps a cell from the border, so the grown one reaches the first or last cell of a row or column from the second.
+    shape->reach = (depth[seed] / 3.0 - 0.5) * step;
+    shape->at_edge = x0 <= 2 || y0 <= 2 || x1 >= w - 3 || y1 >= g.h - 3;
+  }
   // From the grid (with its border) to full-sensor coordinates.
   m.cx = region.x + (sx / n - 1) * step;
   m.cy = region.y + (sy / n - 1) * step;
@@ -990,6 +987,257 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   m.status = Status::Good;
   m.quality = 1.0;
   return m;
+}
+
+// The widest dark disc's blob: the first pass for one threshold. Its center is the cell farthest from a brighter one or the region's edge.
+PupilMeasure blob_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, BlobShape* shape = nullptr) {
+  const int longest = std::max(1, kReflection / step);
+  fill_reflections(g, longest * longest);
+  const int seed = deepest_cell(g.dark.data(), g.depth, g.w, g.h);
+  if (g.depth[static_cast<std::size_t>(seed)] == 0) {
+    PupilMeasure m;
+    m.status = Status::NoPupil;
+    return m;
+  }
+  std::fill(g.mark.begin(), g.mark.end(), 0);
+  return blob_from_seed(g, seed, region, step, p, shape);
+}
+
+// A blob of the first pass with its shape.
+struct Blob {
+  PupilMeasure m;
+  BlobShape shape;
+};
+
+// The blob of every dark region (8-connected) of `g` that could hold a pupil, not only the one with the widest disc: each around its own
+// widest disc, as blob_in_grid's. For the level finder, where a shaded corner darker than the pupil has the widest disc at some levels.
+void blobs_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, std::vector<Blob>& out) {
+  out.clear();
+  const int longest = std::max(1, kReflection / step);
+  fill_reflections(g, longest * longest);
+  deepest_cell(g.dark.data(), g.depth, g.w, g.h);  // the distances, for every region
+  std::fill(g.mark.begin(), g.mark.end(), 0);      // each region's blob is its own: none touches another's
+  const int w = g.w;
+  const int cells = g.w * g.h;
+  thread_local std::vector<std::uint8_t> seen;
+  seen.assign(static_cast<std::size_t>(cells), 0);
+  g.stack.resize(static_cast<std::size_t>(cells));
+  thread_local std::vector<int> region_cells;  // the cells of the region being walked (blob_from_seed uses g.stack)
+  const int n8[8] = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
+  const double smallest = p.min_area() / (static_cast<double>(step) * step);  // cells
+  for (int start = w + 1; start < cells - w - 1; ++start) {
+    if (!g.dark[static_cast<std::size_t>(start)] || seen[static_cast<std::size_t>(start)]) continue;
+    region_cells.clear();
+    region_cells.push_back(start);
+    seen[static_cast<std::size_t>(start)] = 1;
+    int seed = start;
+    for (std::size_t at = 0; at < region_cells.size(); ++at) {  // breadth first: region_cells is its own queue
+      const int c = region_cells[at];
+      if (g.depth[static_cast<std::size_t>(c)] > g.depth[static_cast<std::size_t>(seed)]) seed = c;
+      for (const int o : n8) {
+        const int k = c + o;
+        if (g.dark[static_cast<std::size_t>(k)] && !seen[static_cast<std::size_t>(k)]) {
+          seen[static_cast<std::size_t>(k)] = 1;
+          region_cells.push_back(k);
+        }
+      }
+    }
+    if (static_cast<double>(region_cells.size()) < smallest) continue;  // too few cells for the smallest pupil
+    Blob b;
+    b.m = blob_from_seed(g, seed, region, step, p, &b.shape);
+    if (b.m.good()) out.push_back(b);
+  }
+}
+
+}  // namespace
+
+PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
+  // A blob detector on a coarse grid of the pixels darker than the threshold. Eyelashes, mascara
+  // and the lid's crease can be as dark as the pupil, but thin: one erosion removes them and cuts
+  // them off the pupil. The pupil is the blob that holds the widest dark disc (a band along the
+  // lid, or the wedge of a shaded eye corner, is narrower, even when it has more pixels). Growing
+  // it back by the cell the erosion took gives its centroid and area.
+  PupilMeasure m;
+  const Rect region = eye_region(image);
+  const int step = std::max(1, p.coarse_step);
+  const int gw = (region.width + step - 1) / step;
+  const int gh = (region.height + step - 1) / step;
+  if (gw <= 0 || gh <= 0) {
+    m.status = Status::NoPupil;
+    return m;
+  }
+  CoarseGrid& g = coarse_grid(gw, gh);
+  std::uint8_t* const dark = g.dark.data() + g.w + 1;  // the first cell, inside the border
+  const int blur = std::clamp(p.blur, 0, kMaxBlur);
+  const int threshold = static_cast<int>(std::ceil(p.threshold));  // gray levels are whole numbers
+  sample_grid(image, region, step, blur, g, [&](int j, int i, auto level) {
+    if constexpr (std::is_integral_v<decltype(level)>) dark[j * g.w + i] = level < threshold;
+    else dark[j * g.w + i] = level < p.threshold;
+  });
+  return blob_in_grid(g, region, step, p);
+}
+
+namespace {
+
+// How find_pupil judges a pupil. Each is a ratio or a share, never a gray level: a gain, an exposure or a light moves every level of the
+// picture, and these are about how the levels stand against each other.
+constexpr int kFindLevels = 40;           // the levels tried, spaced evenly in their logarithm
+constexpr double kFindUpTo = 0.6;         // the picture's share the highest level makes dark: a pupil is far darker than that
+constexpr double kFindSameArea = 1.35;    // the blob's area over a range of levels, largest over smallest, to be the same blob
+constexpr double kFindRange = 1.3;        // the levels' range it must hold over, highest over lowest: the pupil's edge sits between its level and the iris's
+constexpr double kFindCompact = 2.5;      // area over that of the widest disc in it: 1 a disc, 2 a disc half under a lid, a band or a wedge far more
+constexpr double kFindLargest = 0.75;     // the largest pupil, over the iris's radius (a pupil's 8 mm over an iris's 11.7)
+constexpr double kFindSmallest = 0.1;     // the smallest, over the iris's radius (the smallest pupils are about 1 mm of 11.7); a speck is no pupil whatever min_radius says
+constexpr double kFindInside = kFindSameArea * kFindSameArea;  // the area of a blob around another, over that other's, at least: a different blob, not the same one at a nearby level
+
+// A blob the first pass found at one level.
+struct LevelBlob {
+  int level = 0;
+  double cx = kNaN, cy = kNaN, area = 0, radius = 0;  // radius: of a disc of its area
+};
+
+// A blob that holds over a range of levels, from the candidate at the first of them.
+struct Plateau {
+  const LevelBlob* first = nullptr;
+  double largest = 0;           // its largest area over the range
+  int from = 0, to = 0;         // the range, as indices of the levels tried
+};
+
+}  // namespace
+
+PupilFound find_pupil(const EyeImage& image, const PupilParams& p) {
+  PupilFound out;
+  const Rect region = eye_region(image);
+  const int step = std::max(1, p.coarse_step);
+  const int gw = (region.width + step - 1) / step;
+  const int gh = (region.height + step - 1) / step;
+  if (gw <= 0 || gh <= 0) {
+    out.why = "there is no picture to look at";
+    return out;
+  }
+  CoarseGrid& g = coarse_grid(gw, gh);
+  // The picture at the grid's points, whole levels, and how many cells are at each.
+  thread_local std::vector<std::uint8_t> levels;
+  levels.resize(static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh));
+  std::array<int, 256> at_level{};
+  sample_grid(image, region, step, std::clamp(p.blur, 0, kMaxBlur), g, [&](int j, int i, auto level) {
+    const auto v = static_cast<std::uint8_t>(std::clamp(static_cast<int>(level + 0.5f), 0, 255));
+    levels[static_cast<std::size_t>(j) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(i)] = v;
+    ++at_level[v];
+  });
+
+  // The levels to try, from the darkest there is to the one that makes `kFindUpTo` of the picture dark.
+  const int cells = gw * gh;
+  int lowest = 0;
+  while (at_level[static_cast<std::size_t>(lowest)] == 0) ++lowest;
+  int highest = lowest;
+  for (int below = at_level[static_cast<std::size_t>(lowest)]; below < kFindUpTo * cells && highest < 255;) {
+    below += at_level[static_cast<std::size_t>(++highest)];
+  }
+  const double from = lowest + 1.0;  // a cell is dark when darker than the level
+  const double to = highest + 1.0;
+  if (!(to > from)) {
+    out.why = "the picture has no contrast: it is all about one gray";
+    return out;
+  }
+  std::vector<int> tried;
+  for (int k = 0; k < kFindLevels; ++k) {
+    const int level = static_cast<int>(std::lround(from * std::pow(to / from, k / (kFindLevels - 1.0))));
+    if (tried.empty() || level != tried.back()) tried.push_back(level);
+  }
+
+  // The first pass's blobs at each: the dark cells are those darker than the level. Those that are no larger than the largest pupil and
+  // compact are the candidates (a lash or a lid's crease is no disc; the iris, the skin and a shadow are larger).
+  std::uint8_t* const dark = g.dark.data() + g.w + 1;  // the first cell, inside the border
+  auto first_pass = [&](int level) {
+    for (int j = 0; j < gh; ++j) {
+      for (int i = 0; i < gw; ++i) dark[j * g.w + i] = levels[static_cast<std::size_t>(j) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(i)] < level;
+    }
+  };
+  const double largest = kFindLargest * p.max_radius;
+  const double smallest = kFindSmallest * p.max_radius;
+  thread_local std::vector<Blob> found;
+  std::vector<std::vector<LevelBlob>> candidates;  // by level
+  bool any_found = false, any_small_enough = false, any_plausible = false;
+  for (const int level : tried) {
+    first_pass(level);
+    blobs_in_grid(g, region, step, p, found);
+    std::vector<LevelBlob>& here = candidates.emplace_back();
+    for (const Blob& b : found) {
+      any_found = true;
+      const double radius = 0.5 * b.m.diameter;
+      if (radius > largest || radius < smallest) continue;
+      any_small_enough = true;
+      if (b.m.area > kFindCompact * kPi * b.shape.reach * b.shape.reach) continue;
+      any_plausible = true;
+      here.push_back({level, b.m.cx, b.m.cy, b.m.area, radius});
+    }
+  }
+
+  // The plateaus: the candidates that hold over a range of levels, their edge sitting between their own level and the next one's, so the blob
+  // does not change while the level crosses that. (A lash, a lid's crease and a shadow are no disc; the iris and the skin are larger than a
+  // pupil can be, unless a lid covers most of them.)
+  const int n = static_cast<int>(candidates.size());
+  std::vector<Plateau> plateaus;
+  for (int a = 0; a < n; ++a) {
+    for (const LevelBlob& first : candidates[static_cast<std::size_t>(a)]) {
+      double least = first.area, most = first.area;
+      int last = a;
+      for (int b = a + 1; b < n; ++b) {
+        const LevelBlob* next = nullptr;  // the candidate here at the same place, the nearest
+        double nearest = 0.5 * first.radius;
+        for (const LevelBlob& c : candidates[static_cast<std::size_t>(b)]) {
+          if (const double d = std::hypot(c.cx - first.cx, c.cy - first.cy); d <= nearest) nearest = d, next = &c;
+        }
+        if (next == nullptr || std::max(most, next->area) > kFindSameArea * std::min(least, next->area)) break;
+        least = std::min(least, next->area);
+        most = std::max(most, next->area);
+        last = b;
+      }
+      if (tried[static_cast<std::size_t>(last)] >= kFindRange * first.level) plateaus.push_back({&first, most, a, last});
+    }
+  }
+  // The pupil is the largest of them that holds no other: a plateau around one is the iris, or a lid's half of it, and the pupil is the
+  // darker blob inside. (A clump of mascara is darker than the pupil and smaller; it is not in it.)
+  const Plateau* best = nullptr;
+  for (const Plateau& outer : plateaus) {
+    bool holds_one = false;
+    for (const Plateau& inner : plateaus) {
+      holds_one = holds_one || (outer.largest > kFindInside * inner.largest &&
+                                std::hypot(inner.first->cx - outer.first->cx, inner.first->cy - outer.first->cy) < outer.first->radius);
+    }
+    if (!holds_one && (best == nullptr || outer.largest > best->largest)) best = &outer;
+  }
+  if (best != nullptr) {
+    out.level_low = tried[static_cast<std::size_t>(best->from)];
+    out.level_high = tried[static_cast<std::size_t>(best->to)];
+    out.level = std::round(std::sqrt(out.level_low * out.level_high));
+    // The blob at the middle of the range: the one there nearest the candidate's place.
+    first_pass(static_cast<int>(out.level));
+    blobs_in_grid(g, region, step, p, found);
+    const Blob* at = nullptr;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const Blob& c : found) {
+      if (const double d = std::hypot(c.m.cx - best->first->cx, c.m.cy - best->first->cy); d < nearest) nearest = d, at = &c;
+    }
+    if (at != nullptr) {
+      out.measure = at->m;
+      out.at_edge = at->shape.at_edge;
+      return out;
+    }
+  }
+  out.level = out.level_low = out.level_high = kNaN;
+  out.measure.status = Status::NoPupil;
+  if (!any_found) {
+    out.why = "nothing dark is as large as the smallest pupil";
+  } else if (!any_small_enough) {
+    out.why = "what is dark is wider than a pupil can be";
+  } else if (!any_plausible) {
+    out.why = "what is dark is not round: lashes, a lid's crease or a shadow, not a pupil";
+  } else {
+    out.why = "a dark round shape appears but changes with the level: no pupil's edge";
+  }
+  return out;
 }
 
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p) {

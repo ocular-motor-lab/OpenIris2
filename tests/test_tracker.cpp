@@ -991,6 +991,129 @@ TEST_CASE("camera.center_roi without a camera centers every camera and says what
   t.commands().invoke("tracking.stop");
 }
 
+namespace {
+
+/// The synthetic eyes with a camera that can't give the whole sensor: it says it can't (`refuses`), or fails with a reason (`breaks`).
+class NoFullFrameSource : public SyntheticEyeSource {
+ public:
+  explicit NoFullFrameSource(bool breaks) : breaks_(breaks) {}
+  bool grab_full_frame(int, Frame&) override {
+    if (breaks_) throw std::runtime_error("the camera did not answer in time");
+    return false;
+  }
+
+ private:
+  bool breaks_;
+};
+
+}  // namespace
+
+TEST_CASE("camera.center_roi looks at the frame the pipeline has first, and says where it found the eye and at which level") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  auto& set = t.settings();
+  set.set("source.cameras.synthetic.motion", 0.0);
+  // The synthetic eye is drawn at a scale of its own (its pupil's radius is in pixels) while the rig declares a camera that would make the
+  // iris 2.4 times larger than the picture, and the finder's limits are fractions of the iris's: a pupil of the default 28 px sits at the smallest
+  // the finder accepts (a tenth of that iris's radius), and noise decides. A pupil of 45 px, as large as the window allows, sits well inside them.
+  REQUIRE(set.set("source.cameras.synthetic.pupil_radius", 45.0).empty());
+  SyntheticParams still;
+  still.motion = 0.0;
+  still.pupil_radius = 45.0;
+  const auto truth = synthetic_truth(Eye::Left, 0, still);
+  // A window with the eye in it, off its middle: no stream gap, the picture the pipeline has is looked at.
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.width", std::int64_t{240}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.height", std::int64_t{180}).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.x", static_cast<std::int64_t>(truth.cx - 150)).empty());
+  REQUIRE(set.set("source.cameras.synthetic.camera0.roi.y", static_cast<std::int64_t>(truth.cy - 110)).empty());
+  // The tracking threshold is far from right for the picture: the finder does not read it.
+  REQUIRE(set.set("pipeline.pupil.threshold", 250.0).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
+  const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  t.commands().invoke("tracking.stop");
+  INFO(r.dump());
+  REQUIRE(r["from"] == "ROI frame");
+  REQUIRE(r["level"].get<double>() > 0);
+  REQUIRE(r["level"].get<double>() < 255);
+  REQUIRE(std::abs(r["x"].get<int>() + 120 - truth.cx) < 6);
+  REQUIRE(std::abs(r["y"].get<int>() + 90 - truth.cy) < 6);
+}
+
+TEST_CASE("camera.center_roi falls back to the last sample, and tells why it can't center when there is none") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  t.use_source(test_source("no_full_frame", std::make_unique<NoFullFrameSource>(false)));
+  auto& set = t.settings();
+  const std::string prefix = t.source()->settings_prefix();
+  set.set(prefix + "motion", 0.0);
+  SyntheticParams still;
+  still.motion = 0.0;
+  const auto truth = synthetic_truth(Eye::Left, 0, still);
+  // The pupil's center a few pixels inside the window's left edge: the pupil is cut by it, the finder says so, and the source can give no
+  // whole frame: the last sample's center is what there is.
+  REQUIRE(set.set(prefix + "camera0.roi.width", std::int64_t{200}).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.height", std::int64_t{160}).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.x", static_cast<std::int64_t>(truth.cx - 6)).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.y", static_cast<std::int64_t>(truth.cy - 80)).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->read<out::PupilCenter>(Eye::Left).good();
+  }, 5.0));
+  const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  INFO(r.dump());
+  REQUIRE(r["from"] == "last sample");
+  REQUIRE_FALSE(r.contains("level"));
+  // The places looked in before it, and why each gave nothing.
+  REQUIRE(r["missed"].size() == 2);
+  CHECK(r["missed"][0] == "ROI frame: the pupil reaches the edge of the ROI");
+  CHECK(r["missed"][1] == "full-sensor frame: the source can't take one");
+  REQUIRE(std::abs(r["x"].get<int>() + 100 - truth.cx) < 12);
+  // The eye outside the window: nothing to go on, and each way that was tried says why it gave nothing.
+  REQUIRE(set.set(prefix + "camera0.roi.x", std::int64_t{0}).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.y", std::int64_t{0}).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.width", std::int64_t{120}).empty());
+  REQUIRE(set.set(prefix + "camera0.roi.height", std::int64_t{100}).empty());
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && !s->read<out::PupilCenter>(Eye::Left).good();
+  }, 5.0));
+  std::string said;
+  try {
+    t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  } catch (const CommandError& e) {
+    said = e.what();
+  }
+  t.commands().invoke("tracking.stop");
+  INFO(said);
+  CHECK(said.find("can't find the eye (") != std::string::npos);
+  CHECK(said.find("ROI frame: ") != std::string::npos);
+  CHECK(said.find("full-sensor frame: the source can't take one") != std::string::npos);
+  CHECK(said.find("last sample: no pupil tracked") != std::string::npos);
+}
+
+TEST_CASE("camera.center_roi names the reason a camera failed to give the whole sensor") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  t.use_source(test_source("no_full_frame", std::make_unique<NoFullFrameSource>(true)));
+  const std::string prefix = t.source()->settings_prefix();
+  t.settings().set(prefix + "motion", 0.0);
+  REQUIRE(t.settings().set(prefix + "camera0.roi.width", std::int64_t{120}).empty());
+  REQUIRE(t.settings().set(prefix + "camera0.roi.height", std::int64_t{100}).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
+  std::string said;
+  try {
+    t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  } catch (const CommandError& e) {
+    said = e.what();
+  }
+  t.commands().invoke("tracking.stop");
+  INFO(said);
+  CHECK(said.find("full-sensor frame: the camera did not answer in time") != std::string::npos);
+}
+
 TEST_CASE("what each camera sees decides which eye it tracks") {
   Tracker t;
   // From the source: one eye per camera.
