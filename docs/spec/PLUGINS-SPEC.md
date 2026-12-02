@@ -3423,7 +3423,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
     selects (below, above, or a band around it, optionally on the image smoothed as the step does),
     a **circle** (the setting as radius, diameter or area), or a **range**'s two circles. Values
     come from the setting or other settings by path; circles are centered on a point output
-    (`oi/pupil/center`) or the image's center. It's data the component catalog carries, so the Help and
+    (`oi/pupil/center`) or the image's center, optionally with a `label` written beside each (a glint search's: "P1", "P4"). It's data the component catalog carries, so the Help and
     remote clients see it, and a new stage brings its previews with no change to the interface
     ([D40](../decisions/040-a-settings-preview-is-declared-as.md));
   - a **typed** number (a port, a camera's index: a box, never a slider), **named values** shown
@@ -3464,11 +3464,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
-  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). **Lights** is the other
-  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye (`model`: the eye
-  model), from the rough pupil's center, the models and the head and slip by name (`GlintPlacesOnImage`), whether or not a glint was
-  found; the glint stage's, as P4's predicted place is drawn from `dpi/p4/predicted`, in the stage's own color. The search round it is not part of the mark:
-  it is the search radius setting's own preview. Each has an output, a field by
+  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
   "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
   a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's
@@ -3560,7 +3556,7 @@ Everything shown is generated from the declarations and definition files, so it 
 the code. `openiris2 --describe [component]` prints `components.describe`'s JSON (with `kinds` and
 `modules`): descriptions, inputs, outputs, settings, procedures, overlay, as GStreamer's
 `gst-inspect` does ([12](#12-prior-art)); remotely, `components.describe` and `outputs.describe`; the
-app's Plugins help reads the same, and its Add card says what a step needs that nothing gives yet.
+app's Plugins tab reads the same, and its Add card says what a step needs that nothing gives yet.
 *Not built:* readable text from `--describe`, and reference pages generated per component and per
 output (`docs/outputs/README.md` is written by hand).
 
@@ -3904,7 +3900,7 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 | **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
 
 A plugin also brings the definitions of its own outputs ([18.10](#1810-output-definitions-load-with-their-module));
-they aren't components. Lists of components (the app's Plugins help, [docs/plugins.md](../plugins.md))
+they aren't components. Lists of components (the app's Plugins tab, [docs/plugins.md](../plugins.md))
 are grouped by plugin, the core first. There's no limit on the number of steps, nor on how many
 produce the same output (a model excepted: one step fits each, [3.3](#33-models)). **"Stage"** is
 the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`); people see
@@ -4434,7 +4430,7 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 ### 21.4 Where an off plugin goes
 
 - **Lists:** none of its pieces is offered; it's in the Plugins tab only (*not built:* under *Off*
-  in Plugins help).
+  in the Plugins tab's list).
 - **Profiles:** a built-in one that needs it isn't listed (`events` off hides Webcam (SaccadeJS),
   SAM's two and the Teledyne cameras' four); the user's own are listed, marked ("(needs DPI)"),
   and choosing one offers to turn it on. [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
@@ -4452,12 +4448,14 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 ### 21.5 The Plugins tab
 
-Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)):
-the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a switch, its title
-and its line, or why it can't load ([17.4](#174-built-for-this-core-or-refused),
-[17.7](#177-when-a-plugin-is-missing)); a row opens to what it gives, the steps that use it, its
-version and where it came from. The switches grey while tracking and for a plugin the profile
-uses; one that can't load can be turned off, which stops its message.
+Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
+in two halves ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
+the left the core and the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a
+switch and its title (amber when it can't load, [17.4](#174-built-for-this-core-or-refused),
+[17.7](#177-when-a-plugin-is-missing)); on the right the page of what is chosen: a plugin's (what it
+gives by kind, whether it loaded and from where, the steps that use it, its version), a component's,
+a kind's, or the overview of what plugins and components are. The switches grey while tracking and
+for a plugin the profile uses; one that can't load can be turned off, which stops its message.
 
 ### 21.6 What it costs
 

@@ -1,4 +1,4 @@
-# D578: A camera that sees one eye has the whole frame until a region is set deliberately, and a region the ROI cuts says so
+# D579: A camera that sees one eye has the whole frame until a region is set deliberately, and a region the ROI cuts says so
 
 2026-12-01. The PI: "in cameras that see only one eye, the eye region should be optional. Or at least
 it should always be full frame unless specified otherwise", and "the problem is when sometimes moving

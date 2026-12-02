@@ -1,4 +1,4 @@
-// An eye's region against its camera's ROI (UI-SPEC 5.2, D578): a camera that sees one eye is the
+// An eye's region against its camera's ROI (UI-SPEC 5.2, D579): a camera that sees one eye is the
 // whole frame wherever its ROI goes until a region is set; a set region the ROI cuts is known as cut;
 // a drag fixes only the eyes of the camera dragged.
 #include <catch2/catch_test_macros.hpp>

@@ -86,7 +86,7 @@ std::vector<Family> core_families() {
       eye_setting("blur", "Pupil smoothing", ParamType::Int, std::int64_t{0}, 0, kMaxBlur, "px",
                   "Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a "
                   "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.",
-                  Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur")),
+                  Preview{}),  // no preview: its effect shows in the threshold's tint, which is made on the smoothed image (the PI, 2026-12-01)
   };
   std::vector<FamilySetting> glints = {
       eye_setting("threshold", "Glint threshold", ParamType::Double, 230.0, 1, 255, "gray level",

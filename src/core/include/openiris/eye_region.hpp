@@ -1,4 +1,4 @@
-// Where an eye's region sits against what its camera sends (UI-SPEC 5.2, D578).
+// Where an eye's region sits against what its camera sends (UI-SPEC 5.2, D579).
 #pragma once
 
 #include <algorithm>
