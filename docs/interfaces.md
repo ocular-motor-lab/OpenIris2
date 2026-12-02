@@ -132,7 +132,7 @@ Today each reader of a versioned file refuses every version but its own (nothing
 [D63](decisions/063-no-backward-compatibility.md)); from the tag, a build that raises a version without keeping the reader of the old
 one fails the fixtures' test. `none` is none planned (the surface is changing). The live channels are not files: their fixture is what a
 release's engine *sent*, in [`tests/fixtures/channels`](../tests/fixtures/README.md#the-live-channels), replayed against every build
-([D570](decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)); Lab Streaming Layer's is later ([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138)).
+([D570](decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)); Lab Streaming Layer's is later ([#144](https://github.com/ocular-motor-lab/OpenIris2/issues/144)).
 
 ### The scripts' API (stable)
 
@@ -146,7 +146,7 @@ release's engine *sent*, in [`tests/fixtures/channels`](../tests/fixtures/README
 | Step timing: the command `pipeline.timing` and the sidecar's `summary.step_timing` (the means per step, the parts of a frame set, the steps off the live path) | none | [SPEC 17.3](spec/SPEC.md#173-how-long-each-step-takes) | [remote.md](remote.md), [file-formats.md](file-formats.md) | changing (a new command and key start as changing, #137) | none |
 | UDP: one JSON object per sample, keyed like the samples file's columns | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#python), [remote.md](remote.md#samples-udp-and-notifications) | stable (the keys follow the outputs' marks) | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
 | Shared memory `openiris2_samples` | 2 (`OISHM002`, read by the C header and the LSL bridge) | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#shared-memory-from-c-and-python), [remote.md](remote.md#shared-memory) | stable | [0.2 channels](../tests/fixtures/README.md#the-live-channels) |
-| Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#lab-streaming-layer), [remote.md](remote.md#lab-streaming-layer) | stable | [#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138) (later) |
+| Lab Streaming Layer, `openiris2-lsl` | none | [SPEC 14.2](spec/SPEC.md#142-protocols) | [the clients](manual/user/clients.md#lab-streaming-layer), [remote.md](remote.md#lab-streaming-layer) | stable | [#144](https://github.com/ocular-motor-lab/OpenIris2/issues/144) (later) |
 
 ### The app-to-engine protocol (only `protocol` is promised)
 
