@@ -4453,11 +4453,10 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 ### 21.5 The Plugins tab
 
 Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
-in two halves ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
+in three columns ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
 the left the core and the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a
 switch and its title (amber when it can't load, [17.4](#174-built-for-this-core-or-refused),
-[17.7](#177-when-a-plugin-is-missing)); on the right the page of what is chosen: a plugin's (what it
-gives by kind, whether it loaded and from where, the steps that use it, its version), a component's,
+[17.7](#177-when-a-plugin-is-missing)); in the middle the chosen plugin's components by kind; on the right the page of what is chosen: a plugin's (whether it loaded and from where, the steps that use it, its version), a component's,
 a kind's, or the overview of what plugins and components are. The switches grey while tracking and
 for a plugin the profile uses; one that can't load can be turned off, which stops its message.
 

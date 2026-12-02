@@ -406,17 +406,19 @@ with the eye calibration ready; closing Settings does the same.
     replaces one: P1 can be added next to the blob finder. Another component in a step's place is
     chosen in its "Component". (*Sources* and *Sinks* list no components yet: a second source and other
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
-- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in two halves
+- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in three columns
   ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
-  (a third of the width, 250 to 340 px) a **search** and how many plugins are on, then
+  (240 px) a **search** and how many plugins are on, then
   **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
   and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
-  the line, or the reason, on hover); what is open is marked, a component's plugin too. **On the
-  right** the page of what is chosen, from the top when the choice changes:
+  the line, or the reason, on hover); what is open is marked, a component's plugin too. **In the
+  middle**, once a plugin or one of its components is chosen, that plugin's **components** by kind in
+  the order frames go through them, each a line with a green dot when in use (its description on
+  hover). **On the right** the page of what is chosen, from the top when the choice changes. In a
+  window under 900 px wide there is no middle column: the left list is a third of the width and
+  the plugin's page carries the components, each with its line.
   - **A plugin's page** (and the core's): its title, ID, on or off, shipped or added, version and
-    line; whether it loaded, why not, where it came from, and the steps of the profile that use it;
-    then its **components** by kind in the order frames go through them, each with its line and a
-    green dot when in use. An off plugin isn't loaded, so it says *Off on this computer* and names
+    line; whether it loaded, why not, where it came from, and the steps of the profile that use it. An off plugin isn't loaded, so the components column says *Off on this computer* and names
     what it gives by ID, with where to turn it on; what the catalog doesn't describe yet (sources,
     file readers) is named by ID.
   - **A component's page** (a click on a component, or the Help links of a step): its kind
