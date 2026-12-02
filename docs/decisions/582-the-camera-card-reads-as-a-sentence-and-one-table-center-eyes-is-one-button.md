@@ -15,6 +15,10 @@ Also (the PI, later the same day): the *Camera ROI* chip on the image is gone (t
 
 The PI answered the two questions in the session (exposure and gain on one row; Center eyes only, Full sensor per camera); the card's other choices (two-line ROI block, label column 7.5 em, "through a mirror" as the word) are the session's, for the PI to change.
 
+**The PI's second round (2026-12-02), after seeing it:** the ROI controls took too much space and did not work. The size is not set on the card (the Rig's), so the card has only the arrows and their step (8, 32 or 128 px, default 32: 2 px moved the box about a pixel on the screen). The numbers row and Full sensor are gone. Why the arrows seemed wrong: the frame's `info().roi` is the ROI as the pipeline sees it (flipped back for a mirrored camera, which every synthetic camera is in the realistic profiles), but the arrows wrote it, moved, into the camera's own ROI setting, so a mirrored camera's box jumped and moved the wrong way; the moved rectangle now goes back through the mounting (`uncorrected_rect`) before it is written. The eye region (Set region, Full frame, what the ROI cuts) is the card's last block, with a line: it does not change the recorded video, only what is analyzed. The rotation joined the sentence, *with up pointing [arrow]*, a drop-down of the four turned arrows: a choice of turns declares its lead words (`ParamDesc::lead`, set by `AsTurns("with up pointing")`), the words of a Bool as before; items wrap to a second line when the sentence does not fit (to be shortened, said the PI).
+
+Also in that round: the ROI size was nowhere else in Settings, so each camera's card in the Rig has the source's ROI row (its four numbers); exposure and gain stack one to a row when the column is too narrow for two sliders with their − + and reset; the Cameras tab scrolls when its cards do not fit the window (six cameras).
+
 Not built: a Full sensors button for all; Center eyes for a camera that sees both eyes (it has no one eye to center on).
 
 Changes UI-SPEC 5.2.

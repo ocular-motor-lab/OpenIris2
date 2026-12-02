@@ -223,7 +223,7 @@ void declare_camera_rig(Settings& s, int camera) {
                    "would see it (the pupil moves left in the image when the eye turns to the subject's right). The pose and the lens below "
                    "describe that image. While tracking, the steps are made again for it and what was fitted is forgotten.", kRigLive,
                    {"directly", "through a mirror"});
-    Settings::AsTurns as_turns;  // buttons side by side, each an up arrow turned by it
+    Settings::AsTurns as_turns("with up pointing");  // buttons side by side, each an up arrow turned by it
     s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
                      "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
                      "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
