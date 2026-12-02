@@ -6956,11 +6956,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
 
 Json Tracker::export_profile() const {
   const std::string name = current_profile();
-  std::string description;
-  for (const auto& info : profiles()) {
-    if (info.name == name) description = info.description;
-  }
-  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name.empty() ? "Exported profile" : name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name.empty() ? "Exported profile" : name}};
   const Json content = profile_content();
   for (const auto& [key, value] : content.items()) profile[key] = value;
   return profile;

@@ -648,6 +648,11 @@ TEST_CASE("a profile's description is written live, unsaved until saved, kept by
   t.load_profile("Yours");
   CHECK(status().at("description") == "Given with the save");
 
+  // Exported with the description as written now, saved or not.
+  t.commands().invoke("profile.describe", {{"description", "Not saved yet"}});
+  CHECK(t.commands().invoke("profile.export", Json::object()).at("profile").at("description") == "Not saved yet");
+  CHECK(listed("Yours") == "Given with the save");
+
   // The built-in profile is as it was.
   CHECK(listed("Basic synthetic eyes, 1000 Hz") == built_in_text);
   remove_folder(folder);

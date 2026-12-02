@@ -198,7 +198,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   Double-click loads. **Load**, **Save** (into the
   loaded profile), **Save as…**, **Export…**, **Load…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.delete`; renaming is in Details). Editing a profile is: load it, change things in the other
-  tabs, Save. **Export…** writes the profile in use, unsaved changes included, to one JSON file chosen in
+  tabs, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
   yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
   *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
