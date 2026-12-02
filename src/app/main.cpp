@@ -14686,8 +14686,9 @@ class App {
         }
         continue;
       }
-      // Events from other programs (event.add): ticks. Not the engine's own bookkeeping.
-      if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core") continue;
+      // Events from other programs (event.add): ticks. Not the engine's own bookkeeping, nor its frame-loss notes (they
+      // come in bursts, their text unreadable on the traces; the Events list and the log have them).
+      if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core" || ev.source == "frames") continue;
       if (ev.source.find('.') != std::string::npos) continue;  // analysis steps
       ticks.push_back({ev.time, ev.message});
     }
