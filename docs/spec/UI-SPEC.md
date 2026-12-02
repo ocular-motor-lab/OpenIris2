@@ -76,6 +76,25 @@ A typical session has three moments, with different needs:
 - Tabs and views switch by clicking; there are no keyboard shortcuts for them.
 - The Setup screen and the tabs share the [always-visible](#7-always-visible) top bar and status
   bar.
+- **A window on another computer's engine** (`--connect`) must not pass for a local one. A band
+  across the very top, above the top bar, is **teal** and says *Remote: this window controls the
+  engine on host:port*, with **Disconnect** at its right end; the window's title ends *· remote:
+  host:port*. The band is the only thing added: the top bar is as busy as it was, and Disconnect
+  is not beside Stop, where a slip would let go of the engine instead of stopping it. A local
+  window has no band.
+- **Disconnect** closes the window. The window has no engine of its own, so there is nothing to go
+  back to; the engine, its tracking and its recording **go on running**, and its unsaved profile
+  changes are the engine's, not lost. Connect again with `--connect`. *Not built:* a start screen
+  to choose another engine without restarting the app.
+- **When the engine can't be reached** (it stopped, the network dropped) the band turns **red**
+  (*No connection to the engine on host:port: reconnecting…*), the state pill reads *Offline*, Rate
+  and Latency show –, the top bar's buttons and fields are disabled (hovering says why), the keys
+  do nothing, and the body is dimmed under a cover that names the engine and says it is the last
+  state received. Disconnect stays. The window looks for the engine every second and, when it
+  answers, fetches everything again and carries on with the engine's state, which may have changed
+  (a new engine is idle). An engine that comes back speaking another protocol is not connected to,
+  and the band and cover say so.
+  [D574](../decisions/574-a-remote-window-says-so-in-a-band-and-dims-itself-when-the-engine-is-lost.md)
 
 ## 4. Setup
 
@@ -877,9 +896,8 @@ For running the experiment. The traces are large; the cameras are small.
   error on hover) opens it. The bars stay part of the main window (they never become windows of
   their own when several viewports are on). **As built,** it also shows the source, frames lost
   with their cause, *Live: skipping N %* and *Not recorded: N*; while recording the disk (*Disk: N
-  min left*, *Recording falling behind*, *Videos not saved*); connected to another engine, its
-  address, or in red *Connection lost: host, reconnecting*. Remote clients show only while
-  JSON-RPC is open. With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
+  min left*, *Recording falling behind*, *Videos not saved*). Remote clients show only while
+  JSON-RPC is open. A remote window's engine is in the band above the top bar ([3](#3-screens)). With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
   cameras fixed to the head): how far the eye that moved
   most has moved since calibration (`oi/head/slip`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head),
   parts 2b and 4), the move and the roll on hover; amber, *calibrate again*, beyond the slip step's
