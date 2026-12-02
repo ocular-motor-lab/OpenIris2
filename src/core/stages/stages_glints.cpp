@@ -63,7 +63,7 @@ class GlintBlobStage : public Stage {
         "nearest where the search is centered (the model's prediction, or the pupil) of those with a quarter of the most light there. largest: the one with the most "
         "light above the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: the centroid of "
         "all of them, as Ryan's plugin does.")};
-    search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", kGlintSearchCenter);
+    search_ = declare_glint_search(s, d.prefix(), "pupil", "Glint", "P1", kGlintSearchCenter);
     // Promised (D546): its ID, the stable outputs it gives, and that it will never require more than it does here.
     d.mark(Mark::Stable);
     (void)d.require<out::ImageEye>("The eye's image.");
@@ -72,10 +72,7 @@ class GlintBlobStage : public Stage {
     glints_ = d.provide<out::Glints>("Position and area of each glint: with the model's arrangement (search = model), slot k is light k, for the lights that reach the eye (NaN when its glint isn't found); else the bright spots nearest the pupil first.");
     // Each glint a ring its size; the ones the model's arrangement fits, and the first, labeled P1 (the others are bright spots the masks read).
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
-               .color = 0xA855F7E6u, .missing = "No glint"});  // violet: yellow barely showed on a bright glint (the PI)
-    // Where the eye model puts each light's glint: P4's predicted place, the same alpha, from no output (the interface works it out, as it does the eye model's).
-    // The search round it is the radius setting's own preview.
-    d.overlay({.kind = OverlayMark::Kind::Lights, .output = "oi/glints", .field = "glints.position", .color = 0xA855F799u, .model = "oi/eye/model"});
+               .color = 0xFF3FA4E6u, .missing = "No glint"});  // bright pink: yellow barely showed on a bright glint, nor did violet (the PI)
   }
 
   void process(ViewContext& v) override {
@@ -237,10 +234,9 @@ class GlintBlobStage : public Stage {
     }
   }
 
-  /// The glints' size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be a glint. Its previews draw both round the first glint.
+  /// The glints' size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be a glint. 
   static std::pair<EyeParam<double>, EyeParam<double>> declare_glint_size(Settings& s, const std::string& prefix) {
-    using Size = Preview::Size;
-    auto part = [&](const char* name, const char* label, double def, double min, double max, const char* help, Preview preview) {
+    auto part = [&](const char* name, const char* label, double def, double min, double max, const char* help) {
       ParamDesc d;
       d.path = prefix + name;
       d.label = label;
@@ -250,15 +246,12 @@ class GlintBlobStage : public Stage {
       d.max = max;
       d.units = "mm";
       d.help = help;
-      d.preview = std::move(preview);
       return s.declare_per_eye_param<double>(std::move(d));
     };
     // In mm at the eye (settings-in-mm): the sizes the pixels were, 1.5 and 40 px, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
-    auto smallest = part("min_diameter", "Smallest glint", 1.5 * kSizeDefaultsMmPerPx, 0, 5, "A bright spot narrower than this isn't a glint (0: any): its narrowest width, not its area (the recorded size is the area, in px² of the frame). In mm at the eye, as the globe in view scales them (the head's pose, the calibration's and the slip's).",
-                         Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "oi/glints"));
+    auto smallest = part("min_diameter", "Smallest glint", 1.5 * kSizeDefaultsMmPerPx, 0, 5, "A bright spot narrower than this isn't a glint (0: any): its narrowest width, not its area (the recorded size is the area, in px² of the frame). In mm at the eye, as the globe in view scales them (the head's pose, the calibration's and the slip's).");
     auto largest = part("max_diameter", "Largest glint", 40 * kSizeDefaultsMmPerPx, 0.05, 5,
-                        "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Its widest width, not its area. Regions a lash apart count as one. In mm at the eye, as the globe in view scales them.",
-                        Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "oi/glints"));
+                        "A bright region or spot wider than this isn't a glint: the lid's skin or the sclera, lit by the light. Its widest width, not its area. Regions a lash apart count as one. In mm at the eye, as the globe in view scales them.");
     GroupDesc size;  // one range, drawn as one slider with two handles
     size.path = prefix + "size";
     size.kind = GroupKind::Range;

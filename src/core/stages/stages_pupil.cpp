@@ -1143,8 +1143,6 @@ void declare_pupil_settings(Declarations& d, PupilHandles& h) {
              "reflection), or one near a glint, taken for its halo. More keeps more: rough edges, and edges close to "
              "glints (a headset's ring of LEDs puts them all around the pupil); the zone around a glint shrinks as it "
              "grows (3 px plus the smoothing at 1, half that at 2). 1: as usual; less to be stricter.";
-    // Adjusted watching the edge found: the threshold's pixels, the contour and its red dots over them.
-    e.preview = Preview::tint_below("pipeline.pupil.threshold").smoothed_by("pipeline.pupil.blur");
     h.edge_tolerance = s.declare_per_eye_param<double>(std::move(e));
   }
   h.angles = Param<int>{s.declare_int(d.prefix() + "angles", 32, 4, kMaxRadialAngles, "",

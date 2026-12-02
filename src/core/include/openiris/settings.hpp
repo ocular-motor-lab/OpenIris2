@@ -69,6 +69,7 @@ struct Preview {
   /// through first, as the step that reads them does; empty: none.
   std::string blur;
   Circle circle;            ///< Circle.
+  std::string label;        ///< Circle: a word written beside the circle ("P4"); the interface numbers it when there are several places ("P1.2"); empty: none.
   Circle min, max;          ///< Range.
   std::string center;       ///< Circle, Range, Zoom: a point output's ID ("oi/pupil/center"); empty: the image's center (Zoom: none, nothing is drawn).
   /// Zoom: a window onto the image, magnified in the corner of it farthest from the window, around the place `center` names (else `fallback`'s: where a spot should be
@@ -111,7 +112,7 @@ struct Preview {
     p.blur = std::move(setting);
     return p;
   }
-  static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
+  static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {}, std::string label = {});
   /// A magnified window around `center` (else `fallback`), `window_mm` half its side, the pixels above the number `level_output`'s `level_field` gives tinted.
   static Preview zoom(std::string center, std::string fallback, std::string level_output, std::string level_field, double window_mm,
                       std::uint32_t color = with_alpha(kYellow, 150));
