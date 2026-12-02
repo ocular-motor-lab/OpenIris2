@@ -284,11 +284,12 @@ bool turns_combo(const char* id, const int* degrees, int count, int* current, fl
   char preview[8];
   std::snprintf(preview, sizeof preview, "%d°", degrees[*current]);
   bool changed = false;
+  ImDrawList* parent = ImGui::GetWindowDrawList();  // before BeginCombo: once it is open, the window's list is the popup's
   const bool open = ImGui::BeginCombo("##turns", "", ImGuiComboFlags_None);
   // The closed box: the arrow and its degrees, drawn over the empty preview.
   {
     const ImVec2 a = ImGui::GetItemRectMin();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImDrawList* dl = parent;
     draw_turned_arrow(dl, ImVec2(a.x + 8 + arrow * 0.5f, a.y + h * 0.5f), arrow, degrees[*current], color::kText);
     dl->AddText(ImVec2(a.x + 12 + arrow, a.y + (h - ImGui::GetTextLineHeight()) * 0.5f), color::kText, preview);
   }
