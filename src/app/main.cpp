@@ -4160,6 +4160,7 @@ class App {
     };
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
+    if (kHaveFileDialog) buttons += width_of("Export…", false) + width_of("Load…", false) + 2 * gap;
     if (yours) buttons += width_of("Rename…", false) + width_of("Delete…", false) + 2 * gap;
     ImGui::BeginDisabled(!can_load);
     draw_profile_picker("##profile_in_settings", list, selected,
@@ -4190,6 +4191,16 @@ class App {
     if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…", false))) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
       ImGui::OpenPopup("Save as");
+    }
+    if (kHaveFileDialog) {
+      ImGui::SameLine();
+      if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, true, 0, width_of("Export…", false))) export_profile_ui();
+      if (ImGui::IsItemHovered()) ui::tooltip("Write this profile, with changes not saved yet, to a file to take to another computer.");
+      ImGui::SameLine();
+      if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(can_load ? "Add a profile from a file to yours, and load it." : "Stop tracking to change the profile.");
+      }
     }
     if (yours) {
       ImGui::SameLine();
@@ -4241,6 +4252,7 @@ class App {
     }
     draw_new_profile_popup(list);
     draw_profile_needs_popup(list);
+    draw_import_clash_popup();
 
     // Its three views (the PI: "inside the options to see the rig or to see the data pipeline").
     const char* views[] = {"Rig", "Eye model", "Data pipeline"};
@@ -4255,6 +4267,103 @@ class App {
     ImGui::BeginChild("##view");
     draw_settings_tab(profile_view_);
     ImGui::EndChild();
+  }
+
+  /// Export… (UI-SPEC 13, D579): the engine gives the profile's content, this window writes it where the person chooses
+  /// (the file is on this computer, the engine may be on another).
+  void export_profile_ui() {
+    try {
+      const auto profile = client_->call("profile.export").at("profile");
+      std::string where = choose_path(false, profile.value("name", std::string("profile")) + ".json", {"json"}, true);
+      if (where.empty()) return;
+      if (fs::path(where).extension() != ".json") where += ".json";
+      std::ofstream out(where);
+      if (!out) throw std::runtime_error("can't write " + where);
+      out << profile.dump(2) << '\n';
+      notify("Profile exported: " + where);
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
+
+  /// Load… (D579): reads a profile file and adds it to yours; a name already there is asked about.
+  void load_profile_file_ui() {
+    const std::string where = choose_path(false, "", {"json"});
+    if (where.empty()) return;
+    std::ifstream in(where);
+    oi::Json j = oi::Json::parse(in, nullptr, false);
+    if (!in || !j.is_object()) {
+      notify("Can't read " + where + ": it isn't a profile file (JSON).", true);
+      return;
+    }
+    pending_import_ = std::move(j);
+    import_clash_ = false;
+    import_clash_built_in_ = false;
+    if (pending_import_.contains("name") && pending_import_["name"].is_string()) {
+      const std::string name = pending_import_["name"];
+      for (const auto& p : profiles()) {
+        if (p.name != name) continue;
+        import_clash_ = true;
+        import_clash_built_in_ = p.built_in;
+      }
+    }
+    if (import_clash_) {
+      ask_import_clash_ = true;
+    } else {
+      import_profile_ui("", false);
+    }
+  }
+
+  /// profile.import then load, as choosing it in the list would (a plugin that's off is asked about).
+  void import_profile_ui(const std::string& name, bool replace) {
+    try {
+      const auto reply = client_->call("profile.import", {{"profile", pending_import_}, {"name", name}, {"replace", replace}});
+      oi::ProfileInfo info{reply.at("name").get<std::string>(), "", false, {}};
+      for (const auto& p : client_->call("profile.list")) {
+        if (p.value("name", std::string()) != info.name) continue;
+        for (const auto& n : p.value("needs", oi::Json::array())) info.needs.push_back(n.value("name", ""));
+      }
+      notify("Profile added: " + info.name);
+      choose_profile(info);
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+    pending_import_ = oi::Json();
+  }
+
+  /// A profile file whose name is already one of the profiles: Replace (yours only), Keep both, Cancel.
+  void draw_import_clash_popup() {
+    if (std::exchange(ask_import_clash_, false)) ImGui::OpenPopup("Name taken");
+    if (!ImGui::BeginPopupModal("Name taken", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const std::string name = pending_import_.value("name", std::string());
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32);
+    ImGui::Text("There is already a profile named \"%s\"%s.", name.c_str(), import_clash_built_in_ ? ", one that comes with the program" : "");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    std::string other;
+    {
+      std::set<std::string> taken;
+      for (const auto& p : profiles()) taken.insert(p.name);
+      for (int i = 2; other.empty() || taken.count(other); ++i) other = name + " " + std::to_string(i);
+    }
+    if (!import_clash_built_in_) {
+      if (ui::icon_button("replace", Icon::None, "Replace", Tone::Danger)) {
+        import_profile_ui("", true);
+        ImGui::CloseCurrentPopup();
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Overwrite your profile of that name with the one in the file.");
+      ImGui::SameLine();
+    }
+    if (ui::icon_button("keepboth", Icon::None, ("Keep both (as \"" + other + "\")").c_str(), Tone::Primary)) {
+      import_profile_ui(other, false);
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancelimport", Icon::None, "Cancel", Tone::Ghost)) {
+      pending_import_ = oi::Json();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
   }
 
   /// The question when a profile chosen needs plugins that are off (PLUGINS-SPEC 21.4): turn them
@@ -16321,6 +16430,8 @@ class App {
   char plugins_search_[128] = {};
   std::string profile_needing_;  // a profile chosen whose plugins are off: the question to turn them on
   bool ask_profile_needs_ = false;
+  oi::Json pending_import_;      // a profile file read by Load…, waiting for the answer to a name already taken
+  bool ask_import_clash_ = false, import_clash_ = false, import_clash_built_in_ = false;
   bool video_files_ = false;     // the engine can play video files (engine.describe)
   oi::Json component_kinds_;        // component_kinds()
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in

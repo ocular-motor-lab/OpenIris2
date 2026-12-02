@@ -196,9 +196,14 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   use) and its description cut to fit, all of it on hover and, for the one selected, under the
   list; a **search** above (every word, in the name or the description) with how many match.
   Double-click loads. **Load**, **Save** (into the
-  loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
+  loaded profile), **Save as…**, **Export…**, **Load…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
-  tabs, Save. Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
+  tabs, Save. **Export…** writes the profile in use, unsaved changes included, to one JSON file chosen in
+  the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
+  yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
+  *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
+  this one (`profile.export`, `profile.import`). [D579](../decisions/579-profiles-export-to-one-json-file-and-load-from-one.md)
+  Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)

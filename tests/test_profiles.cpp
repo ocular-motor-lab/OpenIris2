@@ -524,3 +524,76 @@ TEST_CASE("settings are named after their component, with no old names") {
   }
   remove_folder(dir);
 }
+
+TEST_CASE("a profile is exported as its content and imported on another computer (D579)") {
+  const fs::path from = temp_folder("export_from"), to = temp_folder("export_to");
+  nlohmann::json exported;
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", from.string());
+    t.settings().set("pipeline.pupil.threshold", 52.0);
+    t.save_profile("Travels", "a rig to move");
+    t.settings().set("pipeline.pupil.threshold", 47.0);  // an unsaved change goes with the export
+    exported = t.commands().invoke("profile.export", {}).at("profile");
+    REQUIRE(validate_profile(exported).empty());
+    REQUIRE(exported["name"] == "Travels");
+    REQUIRE(exported["description"] == "a rig to move");
+    REQUIRE(exported["settings"].dump().find("47") != std::string::npos);
+    REQUIRE_FALSE(exported["settings"].contains("profiles.folder"));
+  }
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", to.string());
+    const auto reply = t.commands().invoke("profile.import", {{"profile", exported}});
+    REQUIRE(reply["name"] == "Travels");
+    REQUIRE(fs::exists(reply["file"].get<std::string>()));
+    REQUIRE(t.load_profile("Travels").empty());
+    REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 47.0);
+    // Exporting what was imported gives the same profile.
+    REQUIRE(t.commands().invoke("profile.export", {}).at("profile") == exported);
+
+    // A name that exists: refused, unless it replaces, or is kept under another name.
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", exported}}), CommandError);
+    auto changed = exported;
+    changed["description"] = "newer";
+    REQUIRE(t.commands().invoke("profile.import", {{"profile", changed}, {"replace", true}})["name"] == "Travels");
+    REQUIRE(t.commands().invoke("profile.import", {{"profile", exported}, {"name", "Travels 2"}})["name"] == "Travels 2");
+    int yours = 0;
+    for (const auto& p : t.profiles()) {
+      if (!p.built_in && p.name == "Travels") REQUIRE(p.description == "newer");
+      yours += !p.built_in;
+    }
+    REQUIRE(yours == 2);
+
+    // A built-in name, a version this build doesn't read, and a file that is no profile: refused, nothing written.
+    auto builtin = exported;
+    builtin["name"] = built_in_profiles()[0]["name"];
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", builtin}, {"replace", true}}), CommandError);
+    auto old = exported;
+    old["openiris2_profile"] = 5;
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", old}, {"name", "Old"}}), CommandError);
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", nlohmann::json::array()}}), CommandError);
+    REQUIRE_FALSE(fs::exists(to / "Old.json"));
+  }
+  remove_folder(from);
+  remove_folder(to);
+}
+
+TEST_CASE("a built-in profile exports as a copy that loads; one naming a missing calibration file says so (D579)") {
+  const fs::path folder = temp_folder("export_builtin");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  const std::string name = built_in_profiles()[0]["name"];
+  t.load_profile(name);
+  auto exported = t.commands().invoke("profile.export", {}).at("profile");
+  REQUIRE(exported["name"] == name);
+  // Kept under another name, as the app does when the name is the built-in one.
+  t.commands().invoke("profile.import", {{"profile", exported}, {"name", name + " 2"}});
+  REQUIRE(t.load_profile(name + " 2").empty());
+  exported["calibration_files"] = {"gone.json"};
+  t.commands().invoke("profile.import", {{"profile", exported}, {"name", "Needs a file"}});
+  const auto problems = t.load_profile("Needs a file");
+  REQUIRE(problems.size() == 1);
+  REQUIRE(problems[0].find("gone.json") != std::string::npos);
+  remove_folder(folder);
+}

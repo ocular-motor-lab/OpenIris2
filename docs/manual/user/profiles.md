@@ -68,8 +68,10 @@ is hidden; one of yours that needs it says *(needs …)*.
 
 ## Share a profile
 
-Copy `<name>.json` into the other computer's `profiles.folder`: it is listed there if it is of version 6 and has a name,
-and it loads even if a plugin or a camera is missing (the missing step is marked). A real camera's serial number is one
+In **Settings, Profile**, **Export…** writes the profile in use (with changes not yet saved) to a `.json` file you choose, and
+**Load…** on the other computer reads it: a copy goes into your profiles folder and loads. If a profile of that name is
+already there it asks to *Replace* it, *Keep both* or *Cancel*. Or copy `<name>.json` into the other computer's `profiles.folder`
+yourself: it is listed there if it is of version 6 and has a name. A profile loaded either way loads even if a plugin or a camera is missing (the missing step is marked). A real camera's serial number is one
 of the profile's settings, so a profile made for one rig names that rig's cameras.
 
 ## A recording and its profile

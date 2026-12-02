@@ -286,6 +286,13 @@ class Tracker {
   std::vector<std::string> load_profile(const std::string& name);
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
+  /// The setup in use as a profile file's content (unsaved changes included), named as the loaded profile, with its
+  /// description: what Export writes to a file the person chooses (D579). Nothing is written or changed here.
+  [[nodiscard]] Json export_profile() const;
+  /// Adds a profile read from a file to the user's profiles (D579): `profile` is its content (any version this build
+  /// opens), `name` the name to keep it under (empty: its own). A built-in name, or one of yours without `replace`,
+  /// is refused. Changes nothing of the setup in use; returns the file written.
+  std::string import_profile(Json profile, const std::string& name, bool replace);
   /// A new profile from scratch (UI-SPEC 4), loaded and saved as yours: the camera type `type`, the rig that type gives when it is chosen,
   /// no steps, every other setting its default; nothing of the setup in use carries over. Returns its file.
   std::string new_profile(const std::string& name, const std::string& type);
