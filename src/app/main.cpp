@@ -49,6 +49,7 @@
 #endif
 
 #include "openiris/log.hpp"
+#include "openiris/eye_region.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
@@ -345,14 +346,9 @@ ImU32 eye_color(oi::Eye e) { return e == oi::Eye::Left ? col::kLeft : col::kRigh
 /// The part of a frame an eye region covers, clipped to the frame (width 0: the whole frame).
 oi::Rect visible_region(const oi::Frame& f, const oi::Rect& region) {
   const oi::Rect& roi = f.info().roi;
-  oi::Rect r = region;
-  if (r.width <= 0 || r.height <= 0) return roi;
-  const int x0 = std::max(r.x, roi.x);
-  const int y0 = std::max(r.y, roi.y);
-  const int x1 = std::min(r.x + r.width, roi.x + roi.width);
-  const int y1 = std::min(r.y + r.height, roi.y + roi.height);
-  if (x1 <= x0 || y1 <= y0) return roi;
-  return oi::Rect{x0, y0, x1 - x0, y1 - y0};
+  if (region.empty()) return roi;
+  const oi::Rect shared = oi::intersection(region, roi);
+  return shared.empty() ? roi : shared;
 }
 
 /// A saccade or blink, as a span on the traces.
@@ -13990,7 +13986,8 @@ class App {
       // view's; its other views (more cameras on the eye) are outlined, the whole image they send.
       // A camera that sees the face has none: its eyes are found on every frame.
       const oi::Value sees_v = value_of(oi::camera_sees_path(static_cast<int>(c)));
-      const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
+      const std::string sees_name = std::holds_alternative<std::string>(sees_v) ? std::get<std::string>(sees_v) : std::string();
+      const bool face_camera = sees_name == "face";
       for (const auto& m : views) {
         const oi::Eye eye = m.eye;
         const int e = oi::index(eye);
@@ -14004,13 +14001,18 @@ class App {
           chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
           continue;
         }
+        // A camera on one eye with no region set is the whole frame: nothing to drag (D578). Set region, under the camera, makes one.
+        if (oi::sees_one_eye(sees_name) && !region_is_set(eye)) {
+          chip(ImVec2(a.x + 8, a.y + 8), (std::string(eye_name(eye)) + " \xC2\xB7 whole frame").c_str(), eye_color(eye));
+          continue;
+        }
         handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
         chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
         if (hovered && drag_.eye < 0 && hover_mode < 0) hover_mode = hit(a, b);
         if (activated && drag_.eye < 0) {
           const int mode = hit(a, b);
           if (mode >= 0) {
-            make_custom(mapping, frames);
+            make_custom(mapping, frames, static_cast<int>(c));
             drag_ = {};
             drag_.eye = e;
             drag_.mode = mode;
@@ -14075,6 +14077,7 @@ class App {
       }
       // Where the camera cut what was asked (the exposure by the frame rate, a window by the sensor): what it says.
       if (report && !report->note.empty()) ui::caption("%s", report->note.c_str());
+      if (!face_camera) draw_region_controls(static_cast<int>(c), sees_name, views, roi);
       const oi::Value turn = value_of(oi::camera_rig_prefix(static_cast<int>(c)) + "rotation");
       const bool turned = std::holds_alternative<std::string>(turn) && std::get<std::string>(turn) != "0";
       if (has_roi && turned) {
@@ -14119,7 +14122,7 @@ class App {
       if (!(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face")) any_regions = true;
     }
     if (any_regions) {
-      ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
+      ui::caption("Drag an eye region to move it, a corner to resize it (a camera on one eye has the whole frame until you Set region). Move a camera's ROI with its arrows, or Center eye.");
     }
   }
 
@@ -14225,12 +14228,62 @@ class App {
     }
   }
 
+  /// Whether an eye's region is set (all four parts are not 0: otherwise it is automatic).
+  bool region_is_set(oi::Eye eye) {
+    const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
+    return number(p + "width") > 0 && number(p + "height") > 0;
+  }
+
+  /// Under a camera (D578): *Set region* for an eye on a one-eye camera that has none, *Full frame* for one that has,
+  /// and what the ROI takes away of a region (said, never moved).
+  void draw_region_controls(int camera, const std::string& sees, const std::vector<oi::EyeRegion>& views, const oi::Rect& roi) {
+    for (const auto& m : views) {
+      if (m.both || m.camera != camera) continue;
+      const oi::Eye eye = m.eye;
+      const auto first = eye_mapping()[static_cast<std::size_t>(oi::index(eye))];
+      if (first.camera != camera) continue;  // the region setting is the eye's first view's
+      const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
+      const bool set = region_is_set(eye);
+      ImGui::PushID(static_cast<int>(eye));
+      if (!set) {
+        if (oi::sees_one_eye(sees)) {
+          if (ImGui::SmallButton("Set region")) {
+            set_group_by_prefix(p, {roi.x, roi.y, roi.width, roi.height});
+          }
+          if (ImGui::IsItemHovered()) ui::tooltip("%s: put a region on the frame to drag and resize. Without one the whole frame is used, wherever the ROI is.", eye_name(eye));
+          ImGui::SameLine(0, 8);
+          ImGui::TextColored(col::vec(col::kTextDim), "%s \xC2\xB7 whole frame", eye_name(eye));
+        }
+      } else {
+        const oi::Rect region{static_cast<int>(number(p + "x")), static_cast<int>(number(p + "y")), static_cast<int>(number(p + "width")),
+                              static_cast<int>(number(p + "height"))};
+        const oi::RegionFit fit = oi::region_fit(region, roi);
+        if (ImGui::SmallButton("Full frame")) set_group_by_prefix(p, {0, 0, 0, 0});
+        if (ImGui::IsItemHovered()) ui::tooltip("Take %s's region away: the whole frame is used.", eye_name(eye));
+        if (fit == oi::RegionFit::Cut || fit == oi::RegionFit::Outside) {
+          ImGui::SameLine(0, 8);
+          ImGui::TextColored(col::vec(col::kWarn), fit == oi::RegionFit::Cut ? "%s region is cut by the ROI" : "%s region is outside the ROI: the whole frame is used",
+                             eye_name(eye));
+        }
+      }
+      ImGui::PopID();
+    }
+  }
+
+  /// Sets a rectangle by its prefix ("eyes.left."): its four parts as one change.
+  void set_group_by_prefix(const std::string& p, const std::array<int, 4>& r) {
+    client_->set_together({{p + "x", std::int64_t{r[0]}}, {p + "y", std::int64_t{r[1]}}, {p + "width", std::int64_t{r[2]}}, {p + "height", std::int64_t{r[3]}}},
+                          [this](const oi::Client::Reply& rep) {
+                            if (!rep.ok) notify(rep.error, true);
+                          });
+  }
+
   void begin_drag_edit() { client_->begin_edit(drag_.prefix.substr(0, drag_.prefix.size() - 1)); }
 
   /// Writes each eye's current region into its settings, so dragging starts from what's shown
   /// (a region of all zeros means "as the source says" or "half the image").
-  void make_custom(const std::array<oi::EyeRegion, oi::kEyeCount>& mapping, const std::vector<oi::FrameRef>& frames) {
-    for (oi::Eye eye : oi::kEyes) {
+  void make_custom(const std::array<oi::EyeRegion, oi::kEyeCount>& mapping, const std::vector<oi::FrameRef>& frames, int camera) {
+    for (oi::Eye eye : oi::eyes_fixed_by_drag(mapping, camera)) {  // only this camera's eyes (D578)
       const auto& m = mapping[static_cast<std::size_t>(oi::index(eye))];
       if (m.camera < 0 || m.camera >= static_cast<int>(frames.size()) || !frames[static_cast<std::size_t>(m.camera)]) continue;
       const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
