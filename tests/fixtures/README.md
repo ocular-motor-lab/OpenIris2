@@ -112,5 +112,5 @@ column), so a changing output cannot get into them.
 | Covers | all 28 stable commands (`make` refuses a transcript that leaves one out), `remote.hello`, `remote.subscribe`, `remote.udp`, `remote.commands`, the error codes `-32700`, `-32600`, `-32601`, `-32000`, the notifications `event`, `sample`, `settings`, `status`, UDP, shared memory version 2 |
 
 **Not covered, on purpose:** Lab Streaming Layer (it needs liblsl, and a build without it, `OPENIRIS_WITH_LSL=OFF`, has no LSL test at all; the
-bridge is still #138's), the app-to-engine protocol and the `changed` and `images` notifications (changing), the Python, MATLAB and C clients
+bridge is still [#144](https://github.com/ocular-motor-lab/OpenIris2/issues/144)'s), the app-to-engine protocol and the `changed` and `images` notifications (changing), the Python, MATLAB and C clients
 beyond the readers above, and Windows (the C header is compiled with `cc`, and the shared-memory test is untried there).
