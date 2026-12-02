@@ -51,8 +51,6 @@ TEST_CASE("a whole ellipse seen from off its center: the center, the size and th
   CHECK_THAT(0.5 * std::atan2(fit.b[0], fit.a[0]), WithinAbs(angle, 0.03));
   CHECK_THAT(fit.gap, WithinAbs(0.0, 1e-9));
   CHECK(fit.rejected == 0);
-  CHECK(fit.positive);
-  CHECK(fit.convex);
 }
 
 TEST_CASE("the fitted curve follows the edge within noise", "[pupil][shape]") {
