@@ -227,7 +227,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
   two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
-  the iris*, *With the printed dot grid*) and **Forget** (below, *The camera calibration tool*); when
+  the iris*, *With the printed dot grid*; off while an eye calibration runs, with **Stop calibrating** beside them) and **Forget** (below, *The camera calibration tool*); when
   tracking is stopped, a way starts tracking itself (the cameras must be live) and opens its tool once a
   frame is in. Then a card per camera: the distance and the
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror (it flips the frames back) and its rotation (0, 90, 180 or 270°: it turns the

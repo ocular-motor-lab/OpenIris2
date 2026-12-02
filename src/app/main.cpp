@@ -803,6 +803,10 @@ class App {
     if (show_settings_) draw_settings_window();
     watch_settings_closing();
     open_pending_camera_calibration();
+    if (smoke_close_tool_at_ > 0 && ImGui::GetTime() >= smoke_close_tool_at_) {
+      smoke_close_tool_at_ = 0;
+      close_camera_tool();
+    }
     draw_iris_popup();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
@@ -947,6 +951,13 @@ class App {
       open_settings(static_cast<int>(Tab::Rig));
       cameras_hold();
     }
+  }
+  /// --camera-return SECONDS: Calibrate's "Set up the cameras…" with the dot grid's tool open, closed after SECONDS (as Close would).
+  void smoke_camera_return(double seconds) {
+    view_ = View::Calibrate;
+    set_up_cameras_from_calibrate();
+    calibrate_cameras("board");
+    smoke_close_tool_at_ = ImGui::GetTime() + seconds;
   }
   void open_cameras_grid(int step) {
     grid_close();
@@ -3274,6 +3285,11 @@ class App {
                     w.what);
       }
       ImGui::PopID();
+      ImGui::SameLine(0, 10);
+    }
+    if (active) {  // never a dead end: what keeps the ways off can be stopped from here
+      if (ui::icon_button("stopcal", Icon::Stop, "Stop calibrating", Tone::Neutral)) run("calibration.stop");
+      if (ImGui::IsItemHovered()) ui::tooltip("An eye calibration is running: stop it to calibrate the cameras.");
       ImGui::SameLine(0, 10);
     }
     if (ui::icon_button("forget", Icon::None, "Forget", Tone::Ghost, any && can("settings.set"))) {
@@ -7687,6 +7703,7 @@ class App {
     std::string error;
   };
   CamerasByIris cams_;
+  double smoke_close_tool_at_ = 0;  // smoke: when --camera-return closes the tool
   bool iris_popup_ = false;           // the quick calibration by the iris, open over Calibrate
   bool cams_from_calibrate_ = false;  // the Rig's tool was asked for from Calibrate: closing it goes back
 
@@ -7800,10 +7817,7 @@ class App {
                                        "Ballpark: improve it in Settings, Rig.");
       }
       ImGui::SameLine(0, 10);
-      if (ui::icon_button("setup", Icon::None, "Set up the cameras\xE2\x80\xA6", Tone::Neutral)) {
-        cams_from_calibrate_ = true;  // closing the tool comes back here
-        open_settings(static_cast<int>(Tab::Rig));
-      }
+      if (ui::icon_button("setup", Icon::None, "Set up the cameras\xE2\x80\xA6", Tone::Neutral)) set_up_cameras_from_calibrate();
       if (ImGui::IsItemHovered()) ui::tooltip("Opens Settings, Rig: the camera calibration, with the printed dot grid or by the iris.");
       ui::end_card();
       ImGui::Spacing();
@@ -7813,6 +7827,12 @@ class App {
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
+  }
+
+  /// "Set up the cameras…": Settings, Rig, where the tool is; closing the tool comes back to Calibrate.
+  void set_up_cameras_from_calibrate() {
+    cams_from_calibrate_ = true;
+    open_settings(static_cast<int>(Tab::Rig));
   }
 
   /// The quick calibration by the iris (D573): a popup over whatever is shown, large images, the same view as the Rig's tool.
@@ -16474,6 +16494,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //                 1/N s of the clock, N from --frame-rate (12), not before S seconds after tracking started, S from --frames-from (0)
 //   --cameras-grid N with --smoke: Settings, Rig's tool with the printed dot grid open, at step N
 //                 (0 what's needed, 1 the views of the page)
+//   --camera-return S with --smoke: Calibrate's Set up the cameras… with the dot grid's tool open, closed S seconds later
 //   --cameras-iris popup|rig with --smoke: the quick calibration by the iris, over Calibrate or as Settings, Rig's tool
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
@@ -16506,6 +16527,7 @@ int main(int argc, char** argv) {
   bool main_menu = false;
   bool reprocess_dialog = false;
   int cameras_grid = -1;  // smoke: the printed dot grid's step open
+  double camera_return = -1;  // smoke: --camera-return
   std::string cameras_iris;  // smoke: "popup" or "rig"
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
@@ -16559,6 +16581,7 @@ int main(int argc, char** argv) {
     else if (a == "--details") details_window = true;
     else if (a == "--about") about_window = true;
     else if (a == "--calibrate") calibrate = true;
+    else if (a == "--camera-return" && i + 1 < argc) camera_return = std::atof(argv[++i]);
     else if (a == "--cameras-iris" && i + 1 < argc) cameras_iris = argv[++i];
     else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
     else if (a == "--target-window") target_window = true;
@@ -16709,6 +16732,7 @@ int main(int argc, char** argv) {
           }
           if (calibrate) app.start_grid();
           if (cameras_grid >= 0) app.open_cameras_grid(cameras_grid);
+          if (camera_return >= 0) app.smoke_camera_return(camera_return);
           if (!cameras_iris.empty()) app.open_cameras_iris(cameras_iris == "popup");
           if (view >= 0) app.select_view(view);
           if (!step.empty()) app.select_step(step);  // again: a step of the profile the runs loaded

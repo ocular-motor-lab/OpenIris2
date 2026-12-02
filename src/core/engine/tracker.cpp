@@ -2796,7 +2796,14 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     });
   };
   if (c.calibration) {
-    r = c.calibration->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    // A fit that throws (odd data) is a fit that failed: the run ends with its message, never left fitting.
+    try {
+      r = c.calibration->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    } catch (const std::exception& e) {
+      r = FitResult{};
+      r.ok = false;
+      r.message = std::string("the fit failed: ") + e.what();
+    }
     own_models_only(c.calibration, r);
   } else {
     r.message = "the component is gone";
@@ -2805,7 +2812,13 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   if (c.calibration && r.ok) {
     for (const auto& other : calibrations_) {
       if (!other || other.get() == c.calibration || !other->joins(c.calibration->id(), c.procedure)) continue;
-      FitResult joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+      FitResult joined;
+      try {
+        joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+      } catch (const std::exception& e) {
+        log_warning("calibration", "a joined fit failed: " + std::string(e.what()));
+        continue;
+      }
       own_models_only(other.get(), joined);
       if (!joined.ok) continue;
       for (auto& m : joined.models) r.models.push_back(std::move(m));
@@ -2824,7 +2837,11 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   // corrects it, having none of its own to give, carries the estimate of the model it corrects (the grid's) forward.
   ErrorEstimate estimate;
   if (c.calibration && r.ok) {
-    estimate = estimate_error(*c.calibration, c.procedure, c.samples, models_, *snapshot, &apply_mutex_);
+    try {
+      estimate = estimate_error(*c.calibration, c.procedure, c.samples, models_, *snapshot, &apply_mutex_);
+    } catch (const std::exception& e) {
+      estimate.why = std::string("the estimate failed: ") + e.what();
+    }
   } else {
     estimate.why = c.calibration ? "not fitted" : "the component is gone";
   }
