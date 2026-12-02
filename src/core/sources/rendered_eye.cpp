@@ -8,10 +8,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <thread>
 #include <vector>
@@ -33,6 +35,7 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 
 struct V3 {
   double x = 0, y = 0, z = 0;
+  bool operator==(const V3&) const = default;
 };
 inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -54,6 +57,7 @@ inline double smoothstep(double e0, double e1, double x) {
 /// A rotation matrix, row-major: v' = m · v.
 struct M3 {
   double m[3][3]{};
+  bool operator==(const M3&) const = default;
   V3 operator*(V3 v) const {
     return {m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z, m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
             m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z};
@@ -208,8 +212,11 @@ constexpr double kAmbient = 0.12;  // light scattered around the goggles or the 
 constexpr double kAlbedoSkin = 0.50, kAlbedoLimbus = 0.30,
                  kAlbedoCanthus = 0.22, kAlbedoLash = 0.12;
 
-// Which surface a ray ends on (the low 3 bits of a sample's id); higher bits: which LED reflections.
-enum Category : std::uint32_t { kFace = 1, kSkin = 2, kCanthus = 3, kSclera = 4, kLimbus = 5, kIris = 6, kPupil = 7 };
+// Which surface a ray ends on (the low 4 bits of a sample's id); higher bits: which LED reflections. The head's: the face's plane past the
+// lids' sphere (kFace), the sphere (kSkin), and the plane where it cuts the sphere (kJoin), one skin with both: no edge between it and either.
+enum Category : std::uint64_t { kFace = 1, kSkin = 2, kJoin = 3, kCanthus = 4, kSclera = 5, kLimbus = 6, kIris = 7, kPupil = 8 };
+constexpr std::uint64_t kCategoryMask = 15;
+constexpr int kReflectionBit = 4;  // the first of the ids' bits for the LEDs' reflections: five to a light
 
 // ---- Ray–surface helpers ----
 
@@ -431,19 +438,28 @@ struct Lids {
   static double alpha_of(double s) { return kTemporalAlpha + (kNasalAlpha - kTemporalAlpha) * s; }
   static double base(double s) { return kTemporalEps + (kNasalEps - kTemporalEps) * s; }
   static double shape(double s) { return std::pow(std::max(0.0, std::sin(kPi * s)), 0.7); }
-  [[nodiscard]] double upper(double s) const { return base(s) + (upper_mid - base(s)) * shape(s); }
-  [[nodiscard]] double lower(double s) const { return base(s) + (lower_mid - base(s)) * shape(s); }
+  /// The margins at s; `sh` is shape(s), which a point of the head knows (it doesn't change with the lids).
+  [[nodiscard]] double upper(double s, double sh) const { return base(s) + (upper_mid - base(s)) * sh; }
+  [[nodiscard]] double lower(double s, double sh) const { return base(s) + (lower_mid - base(s)) * sh; }
+  [[nodiscard]] double upper(double s) const { return upper(s, shape(s)); }
+  [[nodiscard]] double lower(double s) const { return lower(s, shape(s)); }
 };
 
 // ---- The scene of one frame ----
 
-struct Light {
-  V3 h, o;         // center, head frame and optical frame
-  V3 normal_o;     // the disc's normal: along its axis, optical frame
-  V3 axis_h;       // the beam's axis (the rig's direction; a rendered setup's, toward the eye's center), head frame
+/// What of a light is fixed to the head: where it is, which way it points, how bright.
+struct HeadLight {
+  V3 h;                  // center, head frame
+  V3 axis_h;             // the beam's axis (the rig's direction; a rendered setup's, toward the eye's center), head frame
   double beam_n = 3.0;   // the falloff: cos^n about the axis, half at the beam's angle (cos^3: 37°)
-  double reach = 1.0;    // the beam's factor toward the eye's center: what its reflections are scaled by
   double intensity = 0;  // gray levels × mm²: irradiance × distance²
+  bool operator==(const HeadLight&) const = default;
+};
+/// A light as the eye's frame sees it: it turns with the eye.
+struct Light : HeadLight {
+  V3 o;                  // center, optical frame
+  V3 normal_o;           // the disc's normal: along its axis, optical frame
+  double reach = 1.0;    // the beam's factor toward the eye's center: what its reflections are scaled by
   double r2 = 0;
   double radiance = 0;   // gray levels (with `reach`)
 };
@@ -451,6 +467,7 @@ struct Light {
 struct Camera {
   V3 pos, right, down, fwd;  // head frame
   double f = 1000, cx = 0, cy = 0;
+  bool operator==(const Camera&) const = default;
   bool project(V3 p, double& u, double& v) const {
     const V3 r = p - pos;
     const double z = dot(r, fwd);
@@ -462,11 +479,150 @@ struct Camera {
   [[nodiscard]] V3 ray(double u, double v) const { return normalize(fwd + ((u - cx) / f) * right + ((v - cy) / f) * down); }
 };
 
+/// The LED's beam: cos^n about its axis, half its intensity at the beam's angle (37° and cos³ by default).
+double beam(const HeadLight& l, V3 p_h) {
+  const double c = dot(normalize(p_h - l.h), l.axis_h);
+  if (c <= 0) return 0.0;
+  return l.beam_n == 3.0 ? c * c * c : std::pow(c, l.beam_n);
+}
+
+/// Where a ray meets the head, whatever the lids and the eye do: the face, or the lids' sphere at the margins' parameter s and the
+/// elevation eps (deg), and the skin there: its albedo and the light on it. All of it is fixed to the head, the camera and the lights, so
+/// it is the same in every frame of a scene, and a `HeadMap` keeps it per pixel. Only the lids' margins move: they say whether a point of
+/// the sphere is the eye's opening or skin, and how dark the skin is near them (RENDERED-EYE-SPEC 4).
+struct HeadHit {
+  bool sphere = false;  // the lids' sphere (else the face's plane)
+  bool missed = false;  // the ray misses the sphere: the face past it, not where the plane cuts the sphere, which is one skin with it
+  double s = 0, eps = 0;
+  double shape = 0;     // Lids::shape(s), 0 outside the margins' span
+  double texture = 0;   // the skin's albedo, with its texture
+  double light = 0;     // the irradiance on it
+};
+
+/// The scene's part that is fixed to the head: the camera, the lights, the orbit's lids and face, the skin. Everything a ray's meeting with
+/// the head (`HeadHit`) depends on, and nothing else, so two scenes with equal heads have equal hits (a HeadMap is found by it).
+struct Head {
+  M3 orbit, orbit_t;                        // the orbit's frame (the lids' and the face's) in the head frame, and its inverse
+  double lid_r = 0, face_x = 0, scale = 1;  // the lids' sphere, the face's plane, the eye's size (EyeSurfaces lid_r, face_x, s)
+  double nasal_sign = 1;
+  Camera cam;
+  double ambient = 0;
+  int nleds = 0;
+  std::array<HeadLight, kRenderedMaxLights> leds{};
+  std::uint64_t face_seed = 0;  // the face's skin: its texture's seed and where this eye is on the face
+  V3 face_shift;
+  double fur = 0;
+  bool operator==(const Head&) const = default;
+
+  /// A ray's first meeting with the head, before the skin (the point in the head's frame and in the orbit's).
+  struct Located {
+    HeadHit hit;
+    V3 p, pl;
+  };
+  [[nodiscard]] V3 orbit_axis() const { return orbit * V3{1, 0, 0}; }
+
+  /// Where the ray from the camera along d (head frame) meets the face or the lids' sphere.
+  [[nodiscard]] Located locate(V3 d_head) const {
+    Located r;
+    const V3 o = orbit_t * cam.pos, d = orbit_t * d_head;  // in the orbit's frame
+    const double tf = d.x < 0 ? (face_x - o.x) / d.x : kInf;
+    double tl = kInf;
+    const bool hit = nearest_root(o, d, 0.0, lid_r, tl);
+    if (!hit || tf < tl) {
+      r.pl = o + (std::isfinite(tf) ? tf : 1000.0) * d;
+      r.p = orbit * r.pl;
+      r.hit.missed = !hit;
+      return r;
+    }
+    r.pl = o + tl * d;
+    r.p = orbit * r.pl;
+    HeadHit& h = r.hit;
+    h.sphere = true;
+    const double alpha = nasal_sign * std::atan2(r.pl.y, r.pl.x) / kRadPerDeg;
+    h.eps = std::asin(std::clamp(-r.pl.z / lid_r, -1.0, 1.0)) / kRadPerDeg;
+    h.s = Lids::s_of(alpha);
+    h.shape = h.s > 0 && h.s < 1 ? Lids::shape(h.s) : 0.0;
+    return r;
+  }
+
+  /// The skin at a located point: its albedo and the irradiance on it.
+  void light(Located& l) const {
+    HeadHit& h = l.hit;
+    h.texture = skin_albedo(l.p);
+    if (!h.sphere) {
+      h.light = irradiance(l.p, orbit_axis());
+      return;
+    }
+    // The lids' sphere turns into the face: its shading normal turns toward the face's away from the eye, so the sphere's edge doesn't show.
+    const double rho = std::hypot(l.pl.y, l.pl.z);
+    const double wf = smoothstep(5.0 * scale, std::sqrt(lid_r * lid_r - face_x * face_x), rho);
+    const V3 nrm = normalize((1.0 - wf) * ((1.0 / lid_r) * l.p) + wf * orbit_axis());
+    h.light = irradiance(l.p, nrm);
+  }
+
+  /// Irradiance at p (head frame) with normal n.
+  [[nodiscard]] double irradiance(V3 p, V3 n) const {
+    double e = ambient;
+    for (int j = 0; j < nleds; ++j) {
+      const HeadLight& l = leds[static_cast<std::size_t>(j)];
+      const V3 d = l.h - p;
+      const double d2 = dot(d, d);
+      const double c = dot(n, d) / std::sqrt(d2);
+      if (c > 0) e += l.intensity * c / d2 * beam(l, p);
+    }
+    return e;
+  }
+
+  /// The skin's albedo at a point of the head's frame: the same texture on the lids and the face, so the seam between them doesn't show.
+  [[nodiscard]] double skin_albedo(V3 q) const {
+    q = q + face_shift;
+    const V3 qt = texture_at(q);
+    double albedo = 1.0 + 0.06 * value_noise(0.8 * qt, face_seed) + 0.03 * value_noise(3.0 * qt, face_seed + 1);
+    if (fur > 0.0) {
+      // Fur: short hairs, all running one way across the face (down and back from the eye, 30 deg from the vertical of the orbit's frame), as a mouse's lie.
+      // Noise on the orbit's plane, in units of the eye's size (a hair is as long and as thick against the eye whatever its size, the scene's one rule): a
+      // coarse and a fine layer, narrow across the hair and long along it; bright hairs on a darker coat.
+      const V3 o = orbit_t * q;
+      const double across = (-o.y * std::cos(0.52) - o.z * std::sin(0.52)) / scale, along = (o.y * std::sin(0.52) - o.z * std::cos(0.52)) / scale;  // y is the right, z down: the orbit's left and up are -y and -z
+      const double coarse = value_noise(V3{across * 3.0, along / 3.0, 0.5}, face_seed + 5);
+      const double fine = value_noise(V3{across * 9.0, along / 1.2, 1.5}, face_seed + 6);
+      albedo *= (1.0 - 0.2 * fur) * (1.0 + fur * (0.9 * std::max(0.0, coarse - 0.2) + 0.5 * std::max(0.0, fine - 0.1)));
+    }
+    return kAlbedoSkin * albedo;
+  }
+};
+
+constexpr int kLashSegments = 12;  // each lash is a curve of this many segments
+
 struct Segment {
   double x0, y0, x1, y1, r0, r1;
   float radiance;
   int xmin, xmax, ymin, ymax;
   int lash;
+
+  /// The columns [xa, xb] (sensor pixels) on row `sy` where the segment can cover anything: the row's slice of the capsule, within the box. False: none.
+  bool row_span(int sy, int& xa, int& xb) const {
+    if (sy < ymin || sy > ymax) return false;
+    const double reach = std::max({r0, r1, 0.5}) + 0.5 + 1e-3;  // no segment covers anything farther than this from its axis
+    const double dy = y1 - y0;
+    double lo = std::min(x0, x1), hi = std::max(x0, x1);
+    if (dy != 0.0) {
+      // Where along the axis it is within `reach` of the row, and the columns there.
+      double ta = (sy - reach - y0) / dy, tb = (sy + reach - y0) / dy;
+      if (ta > tb) std::swap(ta, tb);
+      ta = std::max(ta, 0.0);
+      tb = std::min(tb, 1.0);
+      if (ta > tb) return false;
+      const double xa_ = x0 + ta * (x1 - x0), xb_ = x0 + tb * (x1 - x0);
+      lo = std::min(xa_, xb_);
+      hi = std::max(xa_, xb_);
+    } else if (std::abs(sy - y0) > reach) {
+      return false;
+    }
+    xa = std::max(xmin, static_cast<int>(std::ceil(lo - reach)));
+    xb = std::min(xmax, static_cast<int>(std::floor(hi + reach)));
+    return xa <= xb;
+  }
 };
 /// One lash's segments, [first, last), and their bounding box.
 struct LashRange {
@@ -475,7 +631,7 @@ struct LashRange {
 };
 
 struct Scene {
-  M3 orbit, orbit_t;      // the orbit's frame (the lids' and the face's) in the head frame: x along the direction the orbit opens (EyeSurfaces::orbit_h, orbit_v)
+  M3 orbit;               // the orbit's frame (the lids' and the face's) in the head frame: x along the direction the orbit opens (EyeSurfaces::orbit_h, orbit_v)
   EyeSurfaces geo;        // the eye's surfaces (the population's globe, Le Grand's inside)
   EyeLook look;           // how it looks: the sclera's and iris's brightness, the lashes
   double nasal_sign = 1;  // +1: the subject's right is nasal (left eye)
@@ -496,10 +652,8 @@ struct Scene {
   double canthus = 0;
   std::shared_ptr<const IrisTexture> iris;
   std::uint64_t skin_seed = 0;  // the eye's (its sclera)
-  // The face's skin: its texture's seed and where this eye is on the face (a camera that sees both
-  // eyes sees one face, its texture continuous between them).
-  std::uint64_t face_seed = 0;
-  V3 face_shift{0, 0, 0};
+  /// What is fixed to the head: the same in every frame (set last, from the rest).
+  Head head;
   std::vector<Segment> lashes;
   std::vector<LashRange> lash_ranges;
 
@@ -508,21 +662,17 @@ struct Scene {
 
   /// Irradiance at p with normal n (head frame if !optical).
   [[nodiscard]] double irradiance(V3 p, V3 n, bool optical) const {
+    if (!optical) return head.irradiance(p, n);
+    const V3 p_h = R_ho * p + shift;
     double e = ambient;
     for (int j = 0; j < nleds; ++j) {
       const Light& l = leds[static_cast<std::size_t>(j)];
-      const V3 d = (optical ? l.o : l.h) - p;
+      const V3 d = l.o - p;
       const double d2 = dot(d, d);
       const double c = dot(n, d) / std::sqrt(d2);
-      if (c > 0) e += l.intensity * c / d2 * beam(l, optical ? R_ho * p + shift : p);
+      if (c > 0) e += l.intensity * c / d2 * beam(l, p_h);
     }
     return e;
-  }
-  /// The LED's beam: cos^n about its axis, half its intensity at the beam's angle (37° and cos³ by default).
-  static double beam(const Light& l, V3 p_h) {
-    const double c = dot(normalize(p_h - l.h), l.axis_h);
-    if (c <= 0) return 0.0;
-    return l.beam_n == 3.0 ? c * c * c : std::pow(c, l.beam_n);
   }
 
   /// How much of the pixel at (u, v) the lashes cover: within a lash the most any of its segments
@@ -545,8 +695,11 @@ struct Scene {
     const double dx = s.x1 - s.x0, dy = s.y1 - s.y0;
     const double l2 = dx * dx + dy * dy;
     const double tau = l2 > 0 ? std::clamp(((u - s.x0) * dx + (v - s.y0) * dy) / l2, 0.0, 1.0) : 0.0;
-    const double dist = std::hypot(u - (s.x0 + tau * dx), v - (s.y0 + tau * dy));
+    const double ex = u - (s.x0 + tau * dx), ey = v - (s.y0 + tau * dy);
     const double r = s.r0 + tau * (s.r1 - s.r0);
+    const double reach = (r >= 0.5 ? r + 0.5 : 1.0) + 1e-6;  // beyond it the segment covers nothing: no need for the distance
+    if (ex * ex + ey * ey > reach * reach) return 0.0;
+    const double dist = std::hypot(ex, ey);
     if (r >= 0.5) return std::clamp(r + 0.5 - dist, 0.0, 1.0);
     return 2.0 * r * std::clamp(1.0 - dist, 0.0, 1.0);  // thinner than a pixel
   }
@@ -554,7 +707,7 @@ struct Scene {
   /// The direction of a point on the lids' sphere at (α nasal, ε) from the orbit's axis, head frame.
   [[nodiscard]] V3 lid_dir(double alpha, double eps) const { return orbit * fick_dir(alpha * nasal_sign, eps); }
   /// The direction the orbit opens, head frame.
-  [[nodiscard]] V3 orbit_axis() const { return orbit * V3{1, 0, 0}; }
+  [[nodiscard]] V3 orbit_axis() const { return head.orbit_axis(); }
 };
 
 bool hits_led(const Light& l, V3 o, V3 d) {
@@ -568,39 +721,14 @@ bool hits_led(const Light& l, V3 o, V3 d) {
 
 // ---- Tracing ----
 
-enum class LidKind : std::uint8_t { Face, Skin, Open };
-struct LidHit {
-  LidKind kind = LidKind::Face;
-  V3 p;
-  V3 pl;                  // the same point in the orbit's frame
-  double s = 0, eps = 0;  // where on the margin's parameter, and the elevation (deg)
-};
-
-LidHit trace_lids(const Scene& sc, V3 o_head, V3 d_head) {
-  LidHit h;
-  const V3 o = sc.orbit_t * o_head, d = sc.orbit_t * d_head;  // in the orbit's frame
-  const double tf = d.x < 0 ? (sc.geo.face_x - o.x) / d.x : kInf;
-  double tl = kInf;
-  const bool hit = nearest_root(o, d, 0.0, sc.geo.lid_r, tl);
-  if (!hit || tf < tl) {
-    h.kind = LidKind::Face;
-    h.pl = o + (std::isfinite(tf) ? tf : 1000.0) * d;
-    h.p = sc.orbit * h.pl;
-    return h;
-  }
-  h.pl = o + tl * d;
-  h.p = sc.orbit * h.pl;
-  const double alpha = sc.nasal_sign * std::atan2(h.pl.y, h.pl.x) / kRadPerDeg;
-  h.eps = std::asin(std::clamp(-h.pl.z / sc.geo.lid_r, -1.0, 1.0)) / kRadPerDeg;
-  h.s = Lids::s_of(alpha);
-  const bool open = h.s > 0 && h.s < 1 && h.eps < sc.lids.upper(h.s) && h.eps > sc.lids.lower(h.s);
-  h.kind = open ? LidKind::Open : LidKind::Skin;
-  return h;
+/// Whether a point of the lids' sphere is in the lids' opening (the eye is what the camera sees there) or skin.
+bool in_opening(const Lids& lids, const HeadHit& h) {
+  return h.sphere && h.s > 0 && h.s < 1 && h.eps < lids.upper(h.s, h.shape) && h.eps > lids.lower(h.s, h.shape);
 }
 
 /// What a ray entering the eye sees, and the exit rays of its four Purkinje paths (optical frame).
 struct EyePath {
-  std::uint32_t cat = kCanthus;
+  std::uint64_t cat = kCanthus;
   V3 p, n;      // the first surface
   V3 inner;     // where it meets the iris plane
   bool plane = false;
@@ -762,62 +890,38 @@ void trace_eye(const EyeSurfaces& g, double pupil_r, V3 o, V3 d, EyePath& e) {
 
 struct Sample {
   double radiance = 0;
-  std::uint32_t id = 0;
+  std::uint64_t id = 0;
 };
 
-Sample shade(const Scene& sc, double u, double v) {
+/// The skin's radiance at a head hit that isn't in the lids' opening: the albedo (darker toward the margins and at the crease, by this frame's lids) times the light.
+Sample shade_skin(const Lids& lids, const HeadHit& h) {
   Sample out;
-  const V3 d = sc.cam.ray(u, v);
-  const LidHit lh = trace_lids(sc, sc.cam.pos, d);
-  // The skin: the same texture on the lids and the face, so the seam between them doesn't show.
-  auto skin = [&](V3 q) {
-    q = q + sc.face_shift;
-    const V3 qt = texture_at(q);
-    double albedo = 1.0 + 0.06 * value_noise(0.8 * qt, sc.face_seed) + 0.03 * value_noise(3.0 * qt, sc.face_seed + 1);
-    if (sc.look.fur > 0.0) {
-      // Fur: short hairs, all running one way across the face (down and back from the eye, 30 deg from the vertical of the orbit's frame), as a mouse's lie.
-      // Noise on the orbit's plane, in units of the eye's size (a hair is as long and as thick against the eye whatever its size, the scene's one rule): a
-      // coarse and a fine layer, narrow across the hair and long along it; bright hairs on a darker coat.
-      const V3 o = sc.orbit_t * q;
-      const double across = (-o.y * std::cos(0.52) - o.z * std::sin(0.52)) / sc.geo.s, along = (o.y * std::sin(0.52) - o.z * std::cos(0.52)) / sc.geo.s;  // y is the right, z down: the orbit's left and up are -y and -z
-      const double coarse = value_noise(V3{across * 3.0, along / 3.0, 0.5}, sc.face_seed + 5);
-      const double fine = value_noise(V3{across * 9.0, along / 1.2, 1.5}, sc.face_seed + 6);
-      albedo *= (1.0 - 0.2 * sc.look.fur) * (1.0 + sc.look.fur * (0.9 * std::max(0.0, coarse - 0.2) + 0.5 * std::max(0.0, fine - 0.1)));
-    }
-    return kAlbedoSkin * albedo;
-  };
-  if (lh.kind == LidKind::Face) {
-    out.radiance = skin(lh.p) * sc.irradiance(lh.p, sc.orbit_axis(), false);
-    out.id = kFace;
-    return out;
+  double albedo = h.texture;
+  if (h.sphere && h.s > 0 && h.s < 1) {
+    const double du = h.eps - lids.upper(h.s, h.shape), dl = lids.lower(h.s, h.shape) - h.eps;
+    // The margin's rounded edge, within 2.5° of it, and the crease, about 10° above the upper margin: beyond them the factors are 1 to the last bit.
+    const double m = du > 0 && (dl <= 0 || du < dl) ? du : std::max(dl, 0.0);
+    if (m < 2.5) albedo *= 0.55 + 0.45 * smoothstep(0.0, 2.5, m);
+    if (du > 0 && du < 22.7) albedo *= 1.0 - 0.2 * std::exp(-sq((du - 10.0) / 2.0));
   }
-  if (lh.kind == LidKind::Skin) {
-    double albedo = skin(lh.p);
-    if (lh.s > 0 && lh.s < 1) {
-      const double du = lh.eps - sc.lids.upper(lh.s), dl = sc.lids.lower(lh.s) - lh.eps;
-      const double m = du > 0 && (dl <= 0 || du < dl) ? du : std::max(dl, 0.0);
-      albedo *= 0.55 + 0.45 * smoothstep(0.0, 2.5, m);                      // the margin's rounded edge
-      if (du > 0) albedo *= 1.0 - 0.2 * std::exp(-sq((du - 10.0) / 2.0));  // the crease
-    }
-    // The lids' sphere turns into the face: its shading normal turns toward the face's away from the
-    // eye, so the sphere's edge doesn't show.
-    const double rho = std::hypot(lh.pl.y, lh.pl.z);
-    const double wf = smoothstep(5.0 * sc.geo.s, std::sqrt(sc.geo.lid_r * sc.geo.lid_r - sc.geo.face_x * sc.geo.face_x), rho);
-    const V3 nrm = normalize((1.0 - wf) * ((1.0 / sc.geo.lid_r) * lh.p) + wf * sc.orbit_axis());
-    out.radiance = albedo * sc.irradiance(lh.p, nrm, false);
-    out.id = kSkin;
-    return out;
-  }
+  out.radiance = albedo * h.light;
+  out.id = h.sphere ? kSkin : h.missed ? kFace : kJoin;
+  return out;
+}
+
+/// What the eye shows along the camera ray d (head frame), for a ray through the lids' opening.
+Sample shade_eye(const Scene& sc, V3 d) {
+  Sample out;
   EyePath e;
   trace_eye(sc.geo, sc.pupil_r, sc.cam_o, sc.R_oh * d, e);
-  std::uint32_t id = e.cat;
+  std::uint64_t id = e.cat;
   double L = 0;
   auto specular = [&](int k, V3 o, V3 dir, double w) {
     for (int j = 0; j < sc.nleds; ++j) {
       const Light& l = sc.leds[static_cast<std::size_t>(j)];
       if (hits_led(l, o, dir)) {
         L += w * l.radiance;
-        id |= 1u << (3 + 5 * j + k);
+        id |= std::uint64_t{1} << (kReflectionBit + 5 * j + k);
       }
     }
   };
@@ -855,6 +959,20 @@ Sample shade(const Scene& sc, double u, double v) {
   out.radiance = L;
   out.id = id;
   return out;
+}
+
+/// What the camera sees at pixel (u, v) when the ray's meeting with the head is known (`hit`: from a HeadMap, or worked out).
+Sample shade(const Scene& sc, double u, double v, const HeadHit& hit) {
+  return in_opening(sc.lids, hit) ? shade_eye(sc, sc.cam.ray(u, v)) : shade_skin(sc.lids, hit);
+}
+
+/// The same, working the head's part out (at a point between pixels: the edges' extra rays).
+Sample shade(const Scene& sc, double u, double v) {
+  const V3 d = sc.cam.ray(u, v);
+  Head::Located l = sc.head.locate(d);
+  if (in_opening(sc.lids, l.hit)) return shade_eye(sc, d);
+  sc.head.light(l);
+  return shade_skin(sc.lids, l.hit);
 }
 
 // ---- Building a frame's scene ----
@@ -910,7 +1028,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       const double bend = (clump_bend + rng.range(-12.0, 12.0)) * kRadPerDeg;
       const double shade = rng.range(0.6, 1.4) * darker;  // some lashes are darker than others
       const V3 out = normalize(std::cos(splay) * fwd + std::sin(splay) * side);
-      constexpr int kSegments = 12;
+      constexpr int kSegments = kLashSegments;
       std::array<V3, kSegments + 1> pts;
       std::array<double, kSegments + 1> radii;
       length *= longer * sc.look.lash_length * sc.geo.s;  // a lash grows with the eye
@@ -931,7 +1049,7 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
       for (int j = 0; j < sc.nleds; ++j) {
         const Light& l = sc.leds[static_cast<std::size_t>(j)];
         const V3 dl = l.h - mid;
-        e += l.intensity / dot(dl, dl) * Scene::beam(l, mid);
+        e += l.intensity / dot(dl, dl) * beam(l, mid);
       }
       const auto radiance = static_cast<float>(kAlbedoLash * shade * e);
       const int lash = static_cast<int>(sc.lash_ranges.size());
@@ -986,7 +1104,6 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   sc.nasal_sign = eye == Eye::Left ? 1.0 : -1.0;
   // The orbit opens toward the temporal side by orbit_h and up by orbit_v: the lids and the face are in its frame, Le Grand's straight ahead.
   sc.orbit = fick_matrix(-sc.nasal_sign * p.geometry.orbit_h, p.geometry.orbit_v, 0.0);
-  sc.orbit_t = sc.orbit.t();
   sc.width = rendered_camera_width(p, camera);
   sc.height = rendered_camera_height(p, camera);
   // Where the rig is placed from, in this eye's frame: its center of rotation, or for a camera
@@ -1073,7 +1190,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     }
     l.intensity = p.led_power / sc.nleds * kE0 * dist * dist;  // led_power: all the LEDs together
     l.r2 = rig.led_radius * rig.led_radius;
-    if (p.given) l.reach = Scene::beam(l, sc.shift);  // its reflections in this eye are as bright as its beam is toward it
+    if (p.given) l.reach = beam(l, sc.shift);  // its reflections in this eye are as bright as its beam is toward it
     l.radiance = l.intensity / l.r2 * l.reach;
   }
   // The fundus seen through the pupil: dark, unless a light is near the camera's direction.
@@ -1095,8 +1212,24 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   const auto e = static_cast<std::uint64_t>(index(eye));
   sc.iris = iris_texture(static_cast<std::uint64_t>(p.iris_seed) + e * 1000);
   sc.skin_seed = e * 101 + 3;
-  sc.face_seed = sees_both(p, camera) ? 3 : sc.skin_seed;
-  sc.face_shift = -1.0 * origin;
+  {
+    // What is fixed to the head. The face's skin: its texture's seed and where this eye is on the face (a camera that sees both
+    // eyes sees one face, its texture continuous between them).
+    Head& h = sc.head;
+    h.orbit = sc.orbit;
+    h.orbit_t = sc.orbit.t();
+    h.lid_r = sc.geo.lid_r;
+    h.face_x = sc.geo.face_x;
+    h.scale = sc.geo.s;
+    h.nasal_sign = sc.nasal_sign;
+    h.cam = sc.cam;
+    h.ambient = sc.ambient;
+    h.nleds = sc.nleds;
+    for (int j = 0; j < sc.nleds; ++j) h.leds[static_cast<std::size_t>(j)] = sc.leds[static_cast<std::size_t>(j)];
+    h.face_seed = sees_both(p, camera) ? 3 : sc.skin_seed;
+    h.face_shift = -1.0 * origin;
+    h.fur = sc.look.fur;
+  }
   if (p.lashes && p.model == RenderedModel::RayTraced) add_lashes(sc, e + 11, p.mascara);
   return sc;
 }
@@ -1220,7 +1353,7 @@ double purkinje_weight(const Scene& sc, int k, double u, double v, double pupil_
 
 /// Whether the camera sees the eye at pixel (u, v): through the lids' opening, no lash over it.
 bool open_at(const Scene& sc, double u, double v) {
-  if (trace_lids(sc, sc.cam.pos, sc.cam.ray(u, v)).kind != LidKind::Open) return false;
+  if (!in_opening(sc.lids, sc.head.locate(sc.cam.ray(u, v)).hit)) return false;
   return sc.lash_cover(u, v) < 0.5;
 }
 
@@ -1331,6 +1464,64 @@ void parallel_rows(int rows, int threads, const std::function<void(int, int)>& f
   constexpr int kBand = 4;
   const int tasks = (rows + kBand - 1) / kBand;
   Workers::instance().run(tasks, threads, [&](int t) { fn(t * kBand, std::min(rows, (t + 1) * kBand)); });
+}
+
+/// What the camera sees of the head at every pixel of a region of the sensor (full-sensor pixels), worked out once and kept: a scene's head
+/// is the same in every frame, so a frame only asks the map where the lids' opening is and how dark the skin is near its margins.
+struct HeadMap {
+  Head head;
+  Rect region;
+  std::vector<HeadHit> hits;  // row by row
+  [[nodiscard]] const HeadHit& at(int sx, int sy) const {
+    return hits[static_cast<std::size_t>(sy - region.y) * static_cast<std::size_t>(region.width) + static_cast<std::size_t>(sx - region.x)];
+  }
+};
+
+/// The map of `region` for a head: the one kept for an equal head and region, else made (on `threads`) and kept; the newest few, within a memory limit.
+std::shared_ptr<const HeadMap> head_map(const Head& head, const Rect& region, int threads) {
+  static std::mutex mutex;
+  static std::deque<std::shared_ptr<const HeadMap>> kept;  // newest first
+  constexpr std::size_t kMaxBytes = 256u << 20;
+  auto find = [&]() -> std::shared_ptr<const HeadMap> {  // mutex held
+    for (auto it = kept.begin(); it != kept.end(); ++it) {
+      if ((*it)->region == region && (*it)->head == head) {
+        auto map = *it;
+        kept.erase(it);
+        kept.push_front(map);
+        return map;
+      }
+    }
+    return nullptr;
+  };
+  {
+    std::lock_guard lock(mutex);
+    if (auto map = find()) return map;
+  }
+  auto map = std::make_shared<HeadMap>();
+  map->head = head;
+  map->region = region;
+  map->hits.resize(static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height));
+  parallel_rows(region.height, threads, [&](int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      for (int x = 0; x < region.width; ++x) {
+        Head::Located l = head.locate(head.cam.ray(region.x + x, region.y + y));
+        head.light(l);
+        map->hits[static_cast<std::size_t>(y) * static_cast<std::size_t>(region.width) + static_cast<std::size_t>(x)] = l.hit;
+      }
+    }
+  });
+  std::lock_guard lock(mutex);
+  if (auto other = find()) return other;  // another camera made it meanwhile
+  kept.push_front(map);
+  std::size_t bytes = 0;
+  for (std::size_t i = 0; i < kept.size(); ++i) {
+    bytes += kept[i]->hits.size() * sizeof(HeadHit);
+    if (bytes > kMaxBytes && i > 0) {
+      kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(i), kept.end());
+      break;
+    }
+  }
+  return map;
 }
 
 /// How closed the lids are at time t (0 open, 1 closed), with blinks per minute.
@@ -2322,14 +2513,15 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   struct Part {
     Scene sc;
     int x0, x1;  // full-sensor columns
+    std::shared_ptr<const HeadMap> map;  // the head at this part's columns of the region
   };
   std::vector<Part> parts;
   for (const auto& view : rendered_eyes_of(p, camera)) {
-    parts.push_back({make_scene(p, camera, view.eye, states[static_cast<std::size_t>(index(view.eye))]), view.x0, view.x1});
+    parts.push_back({make_scene(p, camera, view.eye, states[static_cast<std::size_t>(index(view.eye))]), view.x0, view.x1, nullptr});
   }
   // A camera that sees no eye (the rig's, which sees something else) shows the sensor's noise on black.
   const bool dark = parts.empty() && p.given;
-  if (parts.empty() && !dark) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, rendered_camera_width(p, camera)});
+  if (parts.empty() && !dark) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, rendered_camera_width(p, camera), nullptr});
   if (p.model == RenderedModel::Simple) {
     std::vector<SimplePart> simple;
     for (const Part& part : parts) {
@@ -2338,21 +2530,34 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
     render_simple(frame, p, camera, simple, roi, noise_seed);
     return;
   }
-  // The scene of a column of the sensor (a pixel's rays all use its column's).
-  auto scene = [&](int sx) -> const Scene& {
-    for (const Part& part : parts) {
-      if (sx >= part.x0 && sx < part.x1) return part.sc;
+  // The part of a column of the sensor (a pixel's rays all use its column's scene).
+  auto part_of = [&](int sx) -> Part& {
+    for (Part& part : parts) {
+      if (sx >= part.x0 && sx < part.x1) return part;
     }
-    return parts.back().sc;
+    return parts.back();
   };
+  auto scene = [&](int sx) -> const Scene& { return part_of(sx).sc; };
   const int w = roi.width, h = roi.height;
   const int threads = p.threads > 0 ? p.threads : Workers::instance().size();
+  if (!dark) {
+    // The head each part sees, at its columns of the region: from the maps kept since a frame before.
+    std::vector<int> first(parts.size(), std::numeric_limits<int>::max()), last(parts.size(), -1);
+    for (int x = 0; x < w; ++x) {
+      const auto k = static_cast<std::size_t>(&part_of(roi.x + x) - parts.data());
+      first[k] = std::min(first[k], roi.x + x);
+      last[k] = std::max(last[k], roi.x + x);
+    }
+    for (std::size_t k = 0; k < parts.size(); ++k) {
+      if (last[k] >= first[k]) parts[k].map = head_map(parts[k].sc.head, Rect{first[k], roi.y, last[k] - first[k] + 1, h}, threads);
+    }
+  }
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   // Buffers kept per calling thread (one per camera). Named through references: a thread_local
   // named inside the lambdas would be the worker's own.
   struct Buffers {
     std::vector<float> rad, tmp;
-    std::vector<std::uint32_t> ids;
+    std::vector<std::uint64_t> ids;
     std::vector<std::uint8_t> flag;
   };
   thread_local Buffers buffers;
@@ -2360,14 +2565,16 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   auto& tmp = buffers.tmp;
   auto& ids = buffers.ids;
   auto& flag = buffers.flag;
-  rad.assign(n, 0.0f);
-  ids.assign(n, 0u);
+  rad.resize(n);  // the first pass writes every pixel, unless the camera sees no eye
+  ids.resize(n);
+  if (dark) rad.assign(n, 0.0f);
 
   // One ray per pixel.
   if (!dark) parallel_rows(h, threads, [&](int y0, int y1) {
     for (int y = y0; y < y1; ++y) {
       for (int x = 0; x < w; ++x) {
-        const Sample smp = shade(scene(roi.x + x), roi.x + x, roi.y + y);
+        const Part& part = part_of(roi.x + x);
+        const Sample smp = shade(part.sc, roi.x + x, roi.y + y, part.map->at(roi.x + x, roi.y + y));
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
         rad[i] = static_cast<float>(smp.radiance);
         ids[i] = smp.id;
@@ -2390,30 +2597,52 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
         }
       }
     }
-    // Decide from the first pass only, then render: the result doesn't depend on the order.
+    // Two pixels are an edge when they hit different things, but not the head's skin where it joins (kJoin).
+    auto differ = [](std::uint64_t a, std::uint64_t b) {
+      auto skin = [](std::uint64_t id) { return id <= kJoin; };
+      return a != b && !((a == kJoin && skin(b)) || (b == kJoin && skin(a)));
+    };
+    // Decide from the first pass only, then render: the result doesn't depend on the order. 1: an edge or a small reflection; 2: one
+    // whose whole neighborhood is in the lids' opening too, where the lids' margins can't pass between its rays: they skip the lids.
+    auto classify = [&](int x, int y, bool window) -> std::uint8_t {
+      const std::uint64_t id = ids[static_cast<std::size_t>(y) * w + x];
+      bool edge = window, eye = (id & kCategoryMask) >= kCanthus;
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          if (y + dy < 0 || y + dy >= h || x + dx < 0 || x + dx >= w) {
+            eye = false;  // what is beyond the region is not known
+            continue;
+          }
+          const std::uint64_t other = ids[static_cast<std::size_t>(y + dy) * w + x + dx];
+          edge = edge || differ(id, other);
+          eye = eye && (other & kCategoryMask) >= kCanthus;
+        }
+      }
+      return edge ? (eye ? 2 : 1) : 0;
+    };
     flag.assign(n, 0);
     parallel_rows(h, threads, [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
         for (int x = 0; x < w; ++x) {
-          const std::size_t i = static_cast<std::size_t>(y) * w + x;
-          bool edge = false;
-          for (int dy = -1; dy <= 1 && !edge; ++dy) {
-            const int yy = y + dy;
-            if (yy < 0 || yy >= h) continue;
-            for (int dx = -1; dx <= 1; ++dx) {
-              const int xx = x + dx;
-              if (xx < 0 || xx >= w) continue;
-              if (ids[static_cast<std::size_t>(yy) * w + xx] != ids[i]) {
-                edge = true;
-                break;
-              }
-            }
+          const std::uint64_t* here = &ids[static_cast<std::size_t>(y) * w + x];
+          const std::uint64_t id = *here;
+          // Most pixels are among their like.
+          if (x > 0 && x + 1 < w && y > 0 && y + 1 < h && here[-1] == id && here[1] == id && here[-w] == id && here[-w - 1] == id &&
+              here[-w + 1] == id && here[w] == id && here[w - 1] == id && here[w + 1] == id) {
+            continue;
           }
-          for (const Rect& r : windows) edge = edge || r.contains(x, y);
-          flag[i] = edge ? 1 : 0;
+          flag[static_cast<std::size_t>(y) * w + x] = classify(x, y, false);
         }
       }
     });
+    for (const Rect& r : windows) {
+      for (int y = std::max(r.y, 0); y < std::min(r.y + r.height, h); ++y) {
+        for (int x = std::max(r.x, 0); x < std::min(r.x + r.width, w); ++x) {
+          std::uint8_t& f = flag[static_cast<std::size_t>(y) * w + x];
+          if (!f) f = classify(x, y, true);
+        }
+      }
+    }
     parallel_rows(h, threads, [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
         for (int x = 0; x < w; ++x) {
@@ -2423,7 +2652,8 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
           double sum = 0;
           for (int sy = 0; sy < ns; ++sy) {
             for (int sx = 0; sx < ns; ++sx) {
-              sum += shade(sc, roi.x + x + (sx + 0.5) / ns - 0.5, roi.y + y + (sy + 0.5) / ns - 0.5).radiance;
+              const double u = roi.x + x + (sx + 0.5) / ns - 0.5, v = roi.y + y + (sy + 0.5) / ns - 0.5;
+              sum += (flag[i] == 2 ? shade_eye(sc, sc.cam.ray(u, v)) : shade(sc, u, v)).radiance;
             }
           }
           rad[i] = static_cast<float>(sum / (ns * ns));
@@ -2446,15 +2676,30 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
         const int sy = roi.y + y;
         std::fill(through.begin(), through.end(), 1.0);
         std::fill(light.begin(), light.end(), 0.0);
+        int row_lo = w, row_hi = -1;  // the columns anything covers on this row
         for (const LashRange& r : sc.lash_ranges) {
           if (sy < r.ymin || sy > r.ymax) continue;
-          const int xa = std::max(r.xmin - roi.x, cx0), xb = std::min(r.xmax - roi.x, cx1);
-          if (xa > xb) continue;
-          std::fill(cover.begin() + xa, cover.begin() + xb + 1, 0.0);
+          // The columns this lash's segments reach on this row.
+          std::array<int, kLashSegments> first_col{}, last_col{};
+          std::array<std::size_t, kLashSegments> which{};
+          int reaching = 0, xa = w, xb = -1;
           for (std::size_t k = r.first; k < r.last; ++k) {
-            const Segment& seg = sc.lashes[k];
-            if (sy < seg.ymin || sy > seg.ymax) continue;
-            for (int x = std::max(seg.xmin - roi.x, xa); x <= std::min(seg.xmax - roi.x, xb); ++x) {
+            int sa, sb;
+            if (!sc.lashes[k].row_span(sy, sa, sb)) continue;
+            which[static_cast<std::size_t>(reaching)] = k;
+            first_col[static_cast<std::size_t>(reaching)] = std::max(sa - roi.x, cx0);
+            last_col[static_cast<std::size_t>(reaching)] = std::min(sb - roi.x, cx1);
+            xa = std::min(xa, first_col[static_cast<std::size_t>(reaching)]);
+            xb = std::max(xb, last_col[static_cast<std::size_t>(reaching)]);
+            ++reaching;
+          }
+          if (xa > xb) continue;
+          row_lo = std::min(row_lo, xa);
+          row_hi = std::max(row_hi, xb);
+          std::fill(cover.begin() + xa, cover.begin() + xb + 1, 0.0);
+          for (int q = 0; q < reaching; ++q) {
+            const Segment& seg = sc.lashes[which[static_cast<std::size_t>(q)]];
+            for (int x = first_col[static_cast<std::size_t>(q)]; x <= last_col[static_cast<std::size_t>(q)]; ++x) {
               cover[static_cast<std::size_t>(x)] = std::max(cover[static_cast<std::size_t>(x)], Scene::segment_cover(seg, roi.x + x, sy));
             }
           }
@@ -2466,7 +2711,7 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
             through[static_cast<std::size_t>(x)] *= 1.0 - c;
           }
         }
-        for (int x = 0; x < w; ++x) {
+        for (int x = row_lo; x <= row_hi; ++x) {
           const double t = through[static_cast<std::size_t>(x)];
           if (t >= 1.0) continue;
           const std::size_t i = static_cast<std::size_t>(y) * w + x;
@@ -2483,25 +2728,29 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
     double sum = 0;
     for (int i = -radius; i <= radius; ++i) sum += k[static_cast<std::size_t>(i + radius)] = static_cast<float>(std::exp(-i * i / (2.0 * p.optics_blur * p.optics_blur)));
     for (auto& x : k) x = static_cast<float>(x / sum);
+    // A row at a time, each tap over the whole row (the sums in the same order as a pixel at a time, so the same bytes).
     tmp.assign(n, 0.0f);
     parallel_rows(h, threads, [&](int y0, int y1) {
+      std::vector<float> padded(static_cast<std::size_t>(w + 2 * radius));
       for (int y = y0; y < y1; ++y) {
         const float* in = &rad[static_cast<std::size_t>(y) * w];
         float* out = &tmp[static_cast<std::size_t>(y) * w];
-        for (int x = 0; x < w; ++x) {
-          float acc = 0;
-          for (int i = -radius; i <= radius; ++i) acc += k[static_cast<std::size_t>(i + radius)] * in[std::clamp(x + i, 0, w - 1)];
-          out[x] = acc;
+        for (int x = 0; x < w + 2 * radius; ++x) padded[static_cast<std::size_t>(x)] = in[std::clamp(x - radius, 0, w - 1)];
+        for (int i = 0; i <= 2 * radius; ++i) {
+          const float ki = k[static_cast<std::size_t>(i)];
+          const float* src = &padded[static_cast<std::size_t>(i)];
+          for (int x = 0; x < w; ++x) out[x] += ki * src[x];
         }
       }
     });
     parallel_rows(h, threads, [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
         float* out = &rad[static_cast<std::size_t>(y) * w];
-        for (int x = 0; x < w; ++x) {
-          float acc = 0;
-          for (int i = -radius; i <= radius; ++i) acc += k[static_cast<std::size_t>(i + radius)] * tmp[static_cast<std::size_t>(std::clamp(y + i, 0, h - 1)) * w + x];
-          out[x] = acc;
+        std::fill(out, out + w, 0.0f);
+        for (int i = 0; i <= 2 * radius; ++i) {
+          const float ki = k[static_cast<std::size_t>(i)];
+          const float* src = &tmp[static_cast<std::size_t>(std::clamp(y + i - radius, 0, h - 1)) * w];
+          for (int x = 0; x < w; ++x) out[x] += ki * src[x];
         }
       }
     });
@@ -2515,12 +2764,17 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
   const auto& table = noise_table();
   const std::size_t offset0 = static_cast<std::size_t>(mix(noise_seed + 0x5bd1e995ULL)) & (kNoiseSize - 1);
   parallel_rows(h, threads, [&](int y0, int y1) {
+    std::vector<float> noise(static_cast<std::size_t>(w));  // the table's numbers for a row
     for (int y = y0; y < y1; ++y) {
       std::uint8_t* row = frame.mutable_row(y);
+      const float* in = &rad[static_cast<std::size_t>(y) * w];
+      const std::size_t first = (offset0 + static_cast<std::size_t>(y) * w) & (kNoiseSize - 1);
+      const std::size_t until_wrap = std::min(static_cast<std::size_t>(w), kNoiseSize - first);
+      std::memcpy(noise.data(), &table[first], until_wrap * sizeof(float));
+      std::memcpy(noise.data() + until_wrap, table.data(), (static_cast<std::size_t>(w) - until_wrap) * sizeof(float));
       for (int x = 0; x < w; ++x) {
-        const std::size_t i = static_cast<std::size_t>(y) * w + x;
-        float v = rad[i] * scale;
-        if (sigma > 0.0f) v += sigma * table[(offset0 + i) & (kNoiseSize - 1)];
+        float v = in[x] * scale;
+        if (sigma > 0.0f) v += sigma * noise[static_cast<std::size_t>(x)];
         row[x] = static_cast<std::uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
       }
     }
