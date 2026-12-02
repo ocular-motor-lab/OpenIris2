@@ -953,6 +953,44 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
   REQUIRE_THROWS_AS(t.commands().invoke("camera.center_roi", {{"camera", 5}}), CommandError);
 }
 
+TEST_CASE("camera.center_roi without a camera centers every camera and says what it did for each") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  auto& set = t.settings();
+  set.set("source.cameras.synthetic.motion", 0.0);
+  // Both cameras a small ROI in the corner, the eye outside it.
+  for (const char* c : {"camera0", "camera1"}) {
+    REQUIRE(set.set(std::string("source.cameras.synthetic.") + c + ".roi.width", std::int64_t{120}).empty());
+    REQUIRE(set.set(std::string("source.cameras.synthetic.") + c + ".roi.height", std::int64_t{100}).empty());
+  }
+  // The second camera is mounted on its side: its ROI is in its sensor's axes and can't be centered; the first still is.
+  REQUIRE(set.set("rig.camera1.rotation", std::string("90")).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
+  Json all = t.commands().invoke("camera.center_roi");
+  REQUIRE(all["cameras"].size() == 2);
+  const Json& first = all["cameras"][0];
+  REQUIRE(first["camera"] == 0);
+  REQUIRE(first["width"] == 120);
+  SyntheticParams still;
+  still.motion = 0.0;
+  const auto truth = synthetic_truth(Eye::Left, 0, still);
+  REQUIRE(std::abs(first["x"].get<int>() + 60 - truth.cx) < 6);
+  REQUIRE(std::abs(first["y"].get<int>() + 50 - truth.cy) < 6);
+  const Json& second = all["cameras"][1];
+  REQUIRE(second["camera"] == 1);
+  REQUIRE(second.contains("error"));  // named, and the first was centered all the same
+  REQUIRE_FALSE(second.contains("x"));
+  // A camera that shows no single eye is left out without an error.
+  REQUIRE(set.set("rig.camera1.rotation", std::string("0")).empty());
+  REQUIRE(set.set("rig.camera1.sees", std::string("scene")).empty());
+  all = t.commands().invoke("camera.center_roi");
+  REQUIRE(all["cameras"][1].contains("skipped"));
+  REQUIRE_FALSE(all["cameras"][1].contains("error"));
+  REQUIRE(all["cameras"][0].contains("x"));
+  t.commands().invoke("tracking.stop");
+}
+
 TEST_CASE("what each camera sees decides which eye it tracks") {
   Tracker t;
   // From the source: one eye per camera.

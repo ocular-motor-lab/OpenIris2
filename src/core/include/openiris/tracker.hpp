@@ -326,6 +326,8 @@ class Tracker {
   [[nodiscard]] Json profile_values() const;
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
+  /// The same for every camera (command camera.center_roi without a camera): {"cameras": [{"camera", the new ROI | "skipped" | "error"}]}.
+  Json center_rois();
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
   /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "oi/image/eye" (the eye's image); one
   /// that sees the face, the scene or anything else gives "oi/image/<view>" (the whole frame); every

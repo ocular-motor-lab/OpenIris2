@@ -67,7 +67,7 @@ main ones:
 | `settings.save`, `settings.load` | `file`: every setting to or from a JSON file (a path on the engine's computer) |
 | `recording.outputs` | `outputs` (IDs, or prefixes ending in `*`): what recordings keep, from the next one; without it, returns it |
 | `recording.check` | whether the next recording fits and keeps up: free space as minutes of recording, how fast the drive writes, a USB or synced drive; `ok`, `warn` or `bad` |
-| `camera.center_roi` | `camera`: moves that camera's hardware ROI so the eye is in its middle |
+| `camera.center_roi` | `camera`: moves that camera's hardware ROI so the eye is in its middle; without it, every camera's, answering `cameras`: one entry each, with the new ROI, or `skipped` (it shows no single eye, its ROI can't move), or `error` |
 | `log.recent` | `lines` (200): where the log is written, and its last lines |
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Eyes tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
 | `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session, `axes` (`{panel: {"span": fixed range, "center": fixed middle}}`) their y axes; without them, returns them, with the `kinds` of panels and the `lines` each one plots (`{column, label, eye}`: its trace column, its name in the key, and `left`, `right`, `both` or empty) |

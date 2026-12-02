@@ -144,6 +144,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (!d.standard.empty()) j["standard"] = d.standard;
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
+  if (!d.words.empty()) j["words"] = d.words;
   if (d.simulation) j["simulation"] = true;
   if (!d.section.empty()) j["section"] = d.section;
   if (!d.choices.empty()) j["choices"] = d.choices;
@@ -196,6 +197,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.standard = j.value("standard", std::string());
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
+  d.words = j.value("words", std::vector<std::string>());
   d.simulation = j.value("simulation", false);
   d.section = j.value("section", std::string());
   if (const auto it = j.find("live"); it != j.end()) {
@@ -633,13 +635,14 @@ int Settings::declare_int(std::string path, std::int64_t def, std::int64_t min, 
   return declare(std::move(d));
 }
 
-int Settings::declare_bool(std::string path, bool def, std::string help, Live live) {
+int Settings::declare_bool(std::string path, bool def, std::string help, Live live, std::vector<std::string> words) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Bool;
   d.default_value = def;
   d.help = std::move(help);
   d.live = live;
+  if (words.size() == 2) d.words = std::move(words);
   return declare(std::move(d));
 }
 

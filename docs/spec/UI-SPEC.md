@@ -494,22 +494,34 @@ Used for:
   stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
   ignores one wholly outside it (the automatic region is used instead).
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
-- **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
-  and the rate the camera reaches. A Teledyne (FLIR) camera also shows its input line 0, high or
-  low at the end of the exposure, to check a sync signal
-  ([hardware.md](../hardware.md#synchronizing-with-other-hardware)). The rows are not a list typed by
-  hand: every setting the engine declares `with_image` shows under the camera's image (exposure and
-  gain from the source, the mirror and the rotation from the rig), as a setting with a `preview`
-  shows beside the eye in Eyes. The rotation (0, 90, 180 or 270°) turns the frames before anything
-  sees them (PLUGINS-SPEC 8.14). The ROI is **not dragged**: what lies outside it can't be seen,
-  so dragging it would be blind. Instead:
-  - **arrow buttons** move it by a chosen step (2, 8 or 32 px), watching the live image;
-  - **Center eye** moves it so the eye is in its middle (command `camera.center_roi`). How the eye
-    is found is up to the camera source: one that can takes a single full-sensor frame
-    (`FrameSource::grab_full_frame`) and the core finds the eye in it with the pupil's quick
-    first pass and that eye's subject parameters; otherwise the last tracked pupil is used;
-  - **width and height** sliders resize it around its center; **Full sensor** restores it.
-  A rotated camera has none of these controls: its ROI is in the sensor's own axes, so it can't be
+- **Camera settings:** under each camera's image, one card that reads top down:
+  1. The sentence **Camera N sees [left eye] [directly]**: what it sees (above), and how, a drop-down of the words its
+     mirror setting declares (`rig.camera<N>.mirror`: *directly* or *through a mirror*, PLUGINS-SPEC 8.14). A setting says
+     it is one of these words by declaring `words` (a Bool: its false word, its true word); a Bool with `with_image` and
+     `words` joins the sentence, and in a table a Bool with `words` is the same drop-down, not a check box.
+  2. The frame size and the rate the camera reaches (*320 × 240 of 640 × 480 · 30 Hz*), and a Teledyne (FLIR) camera's
+     input line 0, high or low at the end of the exposure, to check a sync signal
+     ([hardware.md](../hardware.md#synchronizing-with-other-hardware)).
+  3. One table with **one column of labels** (the same width for every row, so the controls line up): the **rotation**
+     (0, 90, 180 or 270°, buttons side by side, each an up arrow turned by it) first, as a choice of turns
+     declares itself; the **ROI** (below); then the **numbers** (exposure and gain) two to a row, each with its
+     units in it. The rows are not a list typed by hand: every setting the engine declares `with_image` shows here
+     (exposure and gain from the source, the mounting from the rig), as a setting with a `preview` shows beside the
+     eye in Eyes. The rotation turns the frames before anything sees them (PLUGINS-SPEC 8.14). The exposure's
+     automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words
+     in its slider; the synthetic cameras declare none and show a plain slider.
+  The ROI is **not dragged**: what lies outside it can't be seen, so dragging it would be blind. One block in the
+  table, the numbers *x y width height* in a row and under them:
+  - **arrow buttons** that move it by a chosen step (2, 8 or 32 px), watching the live image;
+  - **Full sensor**, which restores it (width and height are in the numbers: change them to resize).
+  **Center eyes** is one button for the whole tab, at its top: it moves every camera's ROI so its eye is in the middle
+  of it (command `camera.center_roi` without `camera`; with one it moves that camera's). How the eye is found is up
+  to the camera source: one that can takes a single full-sensor frame (`FrameSource::grab_full_frame`) and the core
+  finds the eye in it with the pupil's quick first pass and that eye's subject parameters; otherwise the last tracked
+  pupil is used. A camera that shows no single eye (a face, a scene, both eyes at once) or whose ROI can't move is
+  left out without a word; one it could not center (rotated, no eye found) is named in a notice, and the others are
+  centered all the same.
+  A rotated camera has none of the ROI's controls: its ROI is in the sensor's own axes, so it can't be
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names
@@ -529,7 +541,7 @@ Used for:
   hover over *Camera N*. The frames carry the same (`exposure_ms`, `gain_db` in the frames file,
   [file-formats.md](../file-formats.md#frame-timing-_framestsv)); an automatic exposure, which a
   camera that has one reports, is therefore recorded as it varied.
-  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md)
+  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md)
 - **What the steps found, on each camera:** the marks the steps declare
   ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
   it names), and each view's on its camera (the pupil, the glints, the iris), with the square a
