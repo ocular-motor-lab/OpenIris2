@@ -225,7 +225,7 @@ struct ParamDesc {
   /// For a setting that joins the camera's sentence in the Cameras tab ("Camera 0 sees the left eye directly with up pointing ↑"): the words
   /// that lead into it ("with up pointing"). Empty: it follows without any.
   std::string lead;
-  /// For a Bool: how its two values are said, {false, true} ("directly", "through a mirror"). The interface draws it as a
+  /// For a Bool: how its two values are said, {false, true} ("directly", "via mirror"). The interface draws it as a
   /// drop-down of the two in place of a check box, and a camera's (`with_image`) joins the sentence "Camera N sees … …" in the Cameras tab.
   std::vector<std::string> words;
   /// A setting of the simulated world (a simulator's subject, its look and its image: not the device), the interface keeps in the
