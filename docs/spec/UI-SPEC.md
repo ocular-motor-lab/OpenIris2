@@ -514,17 +514,27 @@ Used for:
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
   eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`, the profile's: the left eye for camera 0, the right for camera 1, nothing for the others, until the
   profile says otherwise).
-  Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
-  camera that you drag and resize; with no region set it's what the source says, all the camera
-  sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
-  eye's first view's: an eye's other cameras are outlined in its color, the whole image they send.
-  [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
+  Which camera tracks which eye follows from it. An eye's region is optional: with none set it's
+  what the source says, all the camera sends when it sees one eye (whatever its ROI), or half of
+  what it sends when it sees both.
+  - **A camera that sees one eye** shows no box while the region is automatic: a chip (*Left eye ·
+    whole frame*) and **Set region**, which puts a rectangle on the frame to drag and resize. With a
+    region set, **Full frame** removes it. A click inside the frame sets nothing.
+  - **A camera that sees both eyes** shows each eye's half as a rectangle to drag and resize; the
+    first drag fixes both halves.
+  - **Dragging fixes only the eyes of the camera dragged.**
+  - A region the ROI cuts is said under the camera (*Left eye region is cut by the ROI*; wholly
+    outside it: *is outside the ROI: the whole frame is used*), with **Full frame** beside it.
+
+  The region setting is the eye's first view's: an eye's other cameras are outlined in its color,
+  the whole image they send.
+  [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md), [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
 - **The hardware ROI and the eye regions are different things,** the same with one camera per eye
   or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
   and frame rate (or following the eye, [5.6](#56-the-roi-following-the-eye-draft)). An eye region is where the eye steps look within it: to separate the eyes in a
   shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
   stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
-  ignores one wholly outside it (the automatic region is used instead).
+  ignores one wholly outside it (the automatic region is used instead); the Cameras view says so when it does ([D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
 - **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
   and the rate the camera reaches. A Teledyne (FLIR) camera also shows its input line 0, high or
