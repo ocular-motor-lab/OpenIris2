@@ -256,6 +256,40 @@ TEST_CASE("rendered eyes: a region of interest is that part of the sensor", "[re
   REQUIRE(differ == 0);  // away from the region's edge, where the blur and the edge test see less
 }
 
+TEST_CASE("rendered eyes: what the camera sees of the head is kept from frame to frame, and follows every change of the head", "[rendered]") {
+  RenderedEyeParams p;
+  p.noise = 0;
+  const RenderedEyeState wide = looking(2, -1), narrow = [] {
+    RenderedEyeState s = looking(-3, 4);
+    s.upper_lid = 6;  // the lids half closed: the margins moved a long way
+    s.lower_lid = -8;
+    return s;
+  }();
+  Image a, b, roi, rolled, back, brighter;
+  render(a, p, wide);  // the head's map is made here, with these lids
+  render(b, p, narrow);
+  // A region the map has not been made for (made fresh, with these lids) is the same part of the picture as the frame that used the kept map.
+  const Rect region{120, 80, 400, 330};
+  render(roi, p, narrow, 0, 1, region);
+  int differ = 0;
+  for (int y = 3; y < region.height - 3; ++y) {
+    for (int x = 3; x < region.width - 3; ++x) differ += roi.frame->at(x, y) != b.frame->at(x + region.x, y + region.y);
+  }
+  REQUIRE(differ == 0);
+  REQUIRE(pixels(*a.frame) != pixels(*b.frame));
+  // A change of the head (a roll, the lights' power) makes another picture of the skin, and the old head's picture comes back with it.
+  RenderedEyeParams q = p;
+  q.head_roll = 9;
+  render(rolled, q, narrow);
+  REQUIRE(pixels(*rolled.frame) != pixels(*b.frame));
+  q = p;
+  q.led_power = 1.6;
+  render(brighter, q, narrow);
+  REQUIRE(pixels(*brighter.frame) != pixels(*b.frame));
+  render(back, p, narrow);
+  REQUIRE(pixels(*back.frame) == pixels(*b.frame));
+}
+
 TEST_CASE("rendered eyes: the measured pupil is the pupil seen through the cornea", "[rendered]") {
   RenderedEyeParams p;
   Image img;
