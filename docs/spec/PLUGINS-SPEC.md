@@ -3560,7 +3560,7 @@ Everything shown is generated from the declarations and definition files, so it 
 the code. `openiris2 --describe [component]` prints `components.describe`'s JSON (with `kinds` and
 `modules`): descriptions, inputs, outputs, settings, procedures, overlay, as GStreamer's
 `gst-inspect` does ([12](#12-prior-art)); remotely, `components.describe` and `outputs.describe`; the
-app's Plugins help reads the same, and its Add card says what a step needs that nothing gives yet.
+app's Plugins tab reads the same, and its Add card says what a step needs that nothing gives yet.
 *Not built:* readable text from `--describe`, and reference pages generated per component and per
 output (`docs/outputs/README.md` is written by hand).
 
@@ -3904,7 +3904,7 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 | **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
 
 A plugin also brings the definitions of its own outputs ([18.10](#1810-output-definitions-load-with-their-module));
-they aren't components. Lists of components (the app's Plugins help, [docs/plugins.md](../plugins.md))
+they aren't components. Lists of components (the app's Plugins tab, [docs/plugins.md](../plugins.md))
 are grouped by plugin, the core first. There's no limit on the number of steps, nor on how many
 produce the same output (a model excepted: one step fits each, [3.3](#33-models)). **"Stage"** is
 the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`); people see
@@ -4434,7 +4434,7 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 ### 21.4 Where an off plugin goes
 
 - **Lists:** none of its pieces is offered; it's in the Plugins tab only (*not built:* under *Off*
-  in Plugins help).
+  in the Plugins tab's list).
 - **Profiles:** a built-in one that needs it isn't listed (`events` off hides Webcam (SaccadeJS),
   SAM's two and the Teledyne cameras' four); the user's own are listed, marked ("(needs DPI)"),
   and choosing one offers to turn it on. [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
@@ -4452,12 +4452,14 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 ### 21.5 The Plugins tab
 
-Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)):
-the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a switch, its title
-and its line, or why it can't load ([17.4](#174-built-for-this-core-or-refused),
-[17.7](#177-when-a-plugin-is-missing)); a row opens to what it gives, the steps that use it, its
-version and where it came from. The switches grey while tracking and for a plugin the profile
-uses; one that can't load can be turned off, which stops its message.
+Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
+in two halves ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
+the left the core and the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a
+switch and its title (amber when it can't load, [17.4](#174-built-for-this-core-or-refused),
+[17.7](#177-when-a-plugin-is-missing)); on the right the page of what is chosen: a plugin's (what it
+gives by kind, whether it loaded and from where, the steps that use it, its version), a component's,
+a kind's, or the overview of what plugins and components are. The switches grey while tracking and
+for a plugin the profile uses; one that can't load can be turned off, which stops its message.
 
 ### 21.6 What it costs
 

@@ -363,7 +363,7 @@ with the eye calibration ready; closing Settings does the same.
     an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; then its
     settings. Per-eye subject parameters are only named there ("Per eye, in the Eyes tab"). A step
     whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
-    scrolls past a height, with the component's kind (and *What's this?*, its page in Plugins help),
+    scrolls past a height, with the component's kind (and *What's this?*, its page in Settings · Plugins),,
     what it reads and produces (an output opens its definition) and how it works. Last,
     under a rule, **Remove**, a small button at the card's top right (`pipeline.remove`: what it fed
     connects to another step that produces it, if any).
@@ -406,12 +406,40 @@ with the eye calibration ready; closing Settings does the same.
     replaces one: P1 can be added next to the blob finder. Another component in a step's place is
     chosen in its "Component". (*Sources* and *Sinks* list no components yet: a second source and other
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
-- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
-  *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
-  its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
-  opens to show what it gives, what of it the profile uses, whether it's loaded, its version and
-  where it came from. A change takes effect at once (`plugins.set`) and is kept for this computer.
-  The switches grey while tracking, and for a plugin the profile uses (hover names its steps).
+- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in two halves
+  ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
+  (a third of the width, 250 to 340 px) a **search** and how many plugins are on, then
+  **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
+  and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
+  the line, or the reason, on hover); what is open is marked, a component's plugin too. **On the
+  right** the page of what is chosen, from the top when the choice changes:
+  - **A plugin's page** (and the core's): its title, ID, on or off, shipped or added, version and
+    line; whether it loaded, why not, where it came from, and the steps of the profile that use it;
+    then its **components** by kind in the order frames go through them, each with its line and a
+    green dot when in use. An off plugin isn't loaded, so it says *Off on this computer* and names
+    what it gives by ID, with where to turn it on; what the catalog doesn't describe yet (sources,
+    file readers) is named by ID.
+  - **A component's page** (a click on a component, or the Help links of a step): its kind
+    (*What's this?* opens the kind's page), the plugin it's from (opens its page), what it does
+    (for users), what it **reads** (required or used when present) and **produces**, its settings
+    (default, units, per eye, in Eyes, idle only) and, collapsed, how it works (for developers), the
+    two levels of PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`,
+    compiled into the app; *as built,* the engine's, `outputs.describe`,
+    [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
+  - **A kind's page** (from the overview or *What's this?*): what it is, its components that are on
+    with their plugins, and for developers the interface. The descriptions are
+    `component_kinds()` (also in `components.describe`).
+  - **The overview** (first, and what opens): what a plugin and a component are, the order a frame
+    goes through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then
+    the recording, remote clients and the screen), and what each kind is.
+
+  A switch takes effect at once (`plugins.set`) and is kept for this computer. The switches grey
+  while tracking, and for a plugin the profile uses (hover names its steps). The data is
+  `describe_components()`, also the remote command `components.describe` (*as built,* the app reads
+  the command). The pages open from elsewhere through one call: the step's *About this step*
+  (*What's this?*, *Its page in Plugins*) and `--plugin-page P` (a component ID, `plugin:<name>`,
+  `plugin:core`, `kind:<kind>` or `about`) open Settings at this tab on that page.
+  [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface: each
   group always open, under a group header, not a section to open, with a
@@ -880,7 +908,7 @@ For running the experiment. The traces are large; the cameras are small.
   [D340](../decisions/340-the-top-bar-has-participant-and.md), [D411](../decisions/411-calibrate-in-the-toolbar.md)
 - **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Data pipeline,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
-  was recorded yet; on the engine's computer only), **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+  was recorded yet; on the engine's computer only), **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build with
   its commit, [SPEC 5.1](SPEC.md#51-version-numbers), and an amber warning for a build with
   uncommitted changes; the platform it runs on; the plugins loaded, and those that didn't load,
@@ -896,26 +924,6 @@ For running the experiment. The traces are large; the cameras are small.
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
   [D335](../decisions/335-a-log-window-shows-this-runs.md)
-- **Plugins help** (in the ☰ menu): the core and every plugin found, on or off, each with its
-  components ([PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)): the core first, then the
-  plugins by name; under each, its components by kind in the order frames go through them, the
-  kind faint at the right, the ones in use marked; an off plugin's aren't loaded, so it says
-  *Off on this computer*, and what the catalog doesn't describe yet (sources, file readers) is
-  named by ID. It opens at **About plugins and components**: what a plugin and a component are,
-  the order a frame goes through the kinds (source, whole-frame stages, eye stages, calibration,
-  analysis, then the recording, remote clients and the screen), and what each kind is. A
-  plugin's header opens its page: its title, ID, on or off, shipped or added, version and line,
-  and its components by kind (an off one's, by ID, with where to turn it on). A kind's page (from
-  the overview or *What's this?*): what it is, its components that are on with their plugins, and
-  for developers the interface. The descriptions are `component_kinds()` (also in `components.describe`).
-  For the selected component: its kind (*What's this?* opens the kind's page), the plugin it's
-  from (opens its page), what it does (for users), what it **reads** (required or used when
-  present) and **produces**, its settings (default, units, per
-  eye, in Eyes, idle only), and, collapsed, how it works (for developers), the two levels of
-  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
-  app; *as built,* the engine's, `outputs.describe`, [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
-  The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
-  app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
   time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
