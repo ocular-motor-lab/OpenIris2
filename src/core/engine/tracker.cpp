@@ -1,3 +1,4 @@
+#include "openiris/eye_region.hpp"
 #include "openiris/calibration_background.hpp"
 #include "openiris/calibration_estimate.hpp"
 #include "openiris/euler.hpp"
@@ -1440,10 +1441,7 @@ std::vector<EyeRegion> Tracker::views() const {
       }
       const Rect sent = sends(c);
       if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
-        const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
-        const int x1 = std::min(set.x + set.width, sent.x + sent.width);
-        const int y1 = std::min(set.y + set.height, sent.y + sent.height);
-        set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+        set = intersection(set, sent);
       }
       const EyeRegion* src = nullptr;
       for (const auto& v : from_source) {
@@ -6879,6 +6877,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
+    current_description_ = profile.value("description", std::string());
     profile_settings_ = values;
     monitor_panels_ = {"horizontal", "vertical"};
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
@@ -6936,8 +6935,9 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
+  if (!description.empty()) describe_profile(description);  // given with the save: it is the profile's
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -6950,6 +6950,44 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   if (!out) throw CommandError("can't write " + file.string());
   out << profile.dump(2) << '\n';
   add_event("core", "profile saved: " + name);
+  changed({"profile"});
+  return file.string();
+}
+
+Json Tracker::export_profile() const {
+  const std::string name = current_profile();
+  std::string description;
+  for (const auto& info : profiles()) {
+    if (info.name == name) description = info.description;
+  }
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name.empty() ? "Exported profile" : name}, {"description", description}};
+  const Json content = profile_content();
+  for (const auto& [key, value] : content.items()) profile[key] = value;
+  return profile;
+}
+
+std::string Tracker::import_profile(Json profile, const std::string& name, bool replace) {
+  if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
+  if (!name.empty()) profile["name"] = name;
+  const std::string kept = profile["name"];
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == kept) throw CommandError("\"" + kept + "\" is a built-in profile: choose another name");
+  }
+  if (kept == kAsRecordedProfile) throw CommandError("\"" + kept + "\" is a recording's own profile: choose another name");
+  const std::string file_name = profile_file_name(kept);
+  if (file_name.empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  const auto snap = settings_.snapshot();
+  const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
+  const fs::path file = folder / file_name;
+  std::error_code ec;
+  if (fs::exists(file, ec) && !replace) throw CommandError("a profile named \"" + kept + "\" already exists");
+  fs::create_directories(folder);
+  {
+    std::ofstream out(file);
+    if (!out) throw CommandError("can't write " + file.string());
+    out << profile.dump(2) << '\n';
+  }
+  add_event("core", "profile imported: " + kept);
   changed({"profile"});
   return file.string();
 }
@@ -7040,6 +7078,19 @@ void Tracker::rename_profile(const std::string& name, const std::string& new_nam
   throw CommandError("no profile named \"" + name + "\"");
 }
 
+void Tracker::describe_profile(const std::string& description) {
+  {
+    std::lock_guard lock(profile_mutex_);
+    current_description_ = description;
+  }
+  changed({"profile"});
+}
+
+std::string Tracker::current_description() const {
+  std::lock_guard lock(profile_mutex_);
+  return current_description_;
+}
+
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
@@ -7063,7 +7114,8 @@ Json Tracker::profile_content() const {
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
-  return {{"source", source_spec_},
+  return {{"description", current_description_},
+          {"source", source_spec_},
           {"pipeline", pipeline_config_},
           {"analysis", analysis_config_},
           {"calibration", calibration_config_},
@@ -7708,9 +7760,30 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) {
                    return Json{{"file", new_profile(p.at("name").get<std::string>(), p.at("type").get<std::string>())}};
                  }});
-  commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
+  commands_.add({"profile.describe",
+                 "Set the description of the profile in use: {\"description\": text, may be empty}. An unsaved change, like any other "
+                 "(profile.save keeps it); a built-in profile's description is kept by the copy that is saved.",
+                 StateSet::all(), [this](const Json& p) {
+                   describe_profile(p.at("description").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"profile.save",
+                 "Save the current setup as a user profile: {\"name\": ..., \"description\": optional, sets it; absent, the one in use "
+                 "is kept}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
+                 }});
+  commands_.add({"profile.export",
+                 "The setup in use as a profile file's content, unsaved changes included: {\"profile\": {...}}. Writes nothing; "
+                 "a client saves it to a file.",
+                 StateSet::all(), [this](const Json&) { return Json{{"profile", export_profile()}}; }});
+  commands_.add({"profile.import",
+                 "Add a profile read from a file to yours: {\"profile\": its content, \"name\": the name to keep it under (optional), "
+                 "\"replace\": true to overwrite one of yours of that name}. Refused when its version is not read, its name is a "
+                 "built-in one, or it exists and replace isn't set. Does not load it: profile.load does.",
+                 StateSet::all(), [this](const Json& p) {
+                   const std::string file = import_profile(p.at("profile"), p.value("name", std::string()), p.value("replace", false));
+                   return Json{{"file", file}, {"name", fs::path(file).stem().string()}};
                  }});
   commands_.add({"profile.delete", "Delete a user profile: {\"name\": ...}.", StateSet::all(), [this](const Json& p) {
                    delete_profile(p.at("name").get<std::string>());
@@ -7957,7 +8030,7 @@ void Tracker::register_commands() {
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
                  "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
-                 "sets: what reset goes back to)}.",
+                 "sets: what reset goes back to), \"description\" (as written now)}.",
                  StateSet::all(), [this](const Json&) {
                    const std::string current = current_profile();
                    bool built_in = current == kAsRecordedProfile;  // read-only, like the built-in ones
@@ -7967,7 +8040,8 @@ void Tracker::register_commands() {
                                {"unsaved", unsaved_changes()},
                                {"adjust", adjust_parameters()},
                                {"monitor_panels", monitor_panels()},
-                               {"values", profile_values()}};
+                               {"values", profile_values()},
+                               {"description", current_description()}};
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile), "

@@ -60,6 +60,7 @@ add_executable(openiris_tests
   test_calibration_background.cpp
   test_rendered_eyelids.cpp
   test_eye_by_hand.cpp
+  test_eye_region.cpp
   test_glint_pattern.cpp
   test_iris_limbus.cpp
   test_cameras.cpp

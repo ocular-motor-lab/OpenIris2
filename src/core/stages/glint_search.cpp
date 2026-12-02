@@ -7,7 +7,7 @@
 
 namespace oi {
 
-GlintSearchParams declare_glint_search(Settings& s, const std::string& prefix, const std::string& default_mode, const std::string& what, const std::string& center,
+GlintSearchParams declare_glint_search(Settings& s, const std::string& prefix, const std::string& default_mode, const std::string& what, const std::string& label, const std::string& center,
                                        double default_radius_mm) {
   GlintSearchParams p;
   ParamDesc mode;
@@ -32,7 +32,7 @@ GlintSearchParams declare_glint_search(Settings& s, const std::string& prefix, c
   radius.help = "How far from where the eye model predicts it (or from the pupil) it is looked for: wide enough for an eye far from typical or a head far from where the rig "
                 "puts it, small enough to leave out the lit skin and the lens's reflections. In millimeters at the eye, as the globe in view scales them (the head's pose, "
                 "the calibration's and the slip's); drawn on the image as a circle round where the model puts it, at the rig's scale.";
-  radius.preview = Preview::circle_of(Preview::Size::Radius, center);
+  radius.preview = Preview::circle_of(Preview::Size::Radius, center, Preview::kCyan, {}, label);
   p.radius = s.declare_per_eye_param<double>(std::move(radius));
   return p;
 }

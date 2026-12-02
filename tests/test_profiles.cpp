@@ -524,3 +524,131 @@ TEST_CASE("settings are named after their component, with no old names") {
   }
   remove_folder(dir);
 }
+
+TEST_CASE("a profile is exported as its content and imported on another computer (D581)") {
+  const fs::path from = temp_folder("export_from"), to = temp_folder("export_to");
+  nlohmann::json exported;
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", from.string());
+    t.settings().set("pipeline.pupil.threshold", 52.0);
+    t.save_profile("Travels", "a rig to move");
+    t.settings().set("pipeline.pupil.threshold", 47.0);  // an unsaved change goes with the export
+    exported = t.commands().invoke("profile.export", {}).at("profile");
+    REQUIRE(validate_profile(exported).empty());
+    REQUIRE(exported["name"] == "Travels");
+    REQUIRE(exported["description"] == "a rig to move");
+    REQUIRE(exported["settings"].dump().find("47") != std::string::npos);
+    REQUIRE_FALSE(exported["settings"].contains("profiles.folder"));
+  }
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", to.string());
+    const auto reply = t.commands().invoke("profile.import", {{"profile", exported}});
+    REQUIRE(reply["name"] == "Travels");
+    REQUIRE(fs::exists(reply["file"].get<std::string>()));
+    REQUIRE(t.load_profile("Travels").empty());
+    REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 47.0);
+    // Exporting what was imported gives the same profile.
+    REQUIRE(t.commands().invoke("profile.export", {}).at("profile") == exported);
+
+    // A name that exists: refused, unless it replaces, or is kept under another name.
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", exported}}), CommandError);
+    auto changed = exported;
+    changed["description"] = "newer";
+    REQUIRE(t.commands().invoke("profile.import", {{"profile", changed}, {"replace", true}})["name"] == "Travels");
+    REQUIRE(t.commands().invoke("profile.import", {{"profile", exported}, {"name", "Travels 2"}})["name"] == "Travels 2");
+    int yours = 0;
+    for (const auto& p : t.profiles()) {
+      if (!p.built_in && p.name == "Travels") REQUIRE(p.description == "newer");
+      yours += !p.built_in;
+    }
+    REQUIRE(yours == 2);
+
+    // A built-in name, a version this build doesn't read, and a file that is no profile: refused, nothing written.
+    auto builtin = exported;
+    builtin["name"] = built_in_profiles()[0]["name"];
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", builtin}, {"replace", true}}), CommandError);
+    auto old = exported;
+    old["openiris2_profile"] = 5;
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", old}, {"name", "Old"}}), CommandError);
+    REQUIRE_THROWS_AS(t.commands().invoke("profile.import", {{"profile", nlohmann::json::array()}}), CommandError);
+    REQUIRE_FALSE(fs::exists(to / "Old.json"));
+  }
+  remove_folder(from);
+  remove_folder(to);
+}
+
+TEST_CASE("a built-in profile exports as a copy that loads; one naming a missing calibration file says so (D581)") {
+  const fs::path folder = temp_folder("export_builtin");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  const std::string name = built_in_profiles()[0]["name"];
+  t.load_profile(name);
+  auto exported = t.commands().invoke("profile.export", {}).at("profile");
+  REQUIRE(exported["name"] == name);
+  // Kept under another name, as the app does when the name is the built-in one.
+  t.commands().invoke("profile.import", {{"profile", exported}, {"name", name + " 2"}});
+  REQUIRE(t.load_profile(name + " 2").empty());
+  exported["calibration_files"] = {"gone.json"};
+  t.commands().invoke("profile.import", {{"profile", exported}, {"name", "Needs a file"}});
+  const auto problems = t.load_profile("Needs a file");
+  REQUIRE(problems.size() == 1);
+  REQUIRE(problems[0].find("gone.json") != std::string::npos);
+  remove_folder(folder);
+}
+
+TEST_CASE("a profile's description is written live, unsaved until saved, kept by Save and by Rename, and a built-in one's goes to its copy (D580)") {
+  const fs::path folder = temp_folder("describe");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  auto status = [&] { return t.commands().invoke("profile.status", Json::object()); };
+  auto listed = [&](const std::string& name) {
+    for (const auto& p : t.profiles()) {
+      if (p.name == name) return p.description;
+    }
+    return std::string("(not listed)");
+  };
+
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  const std::string built_in_text = status().at("description").get<std::string>();
+  REQUIRE_FALSE(built_in_text.empty());  // a built-in profile's own
+  REQUIRE(status().at("unsaved").empty());
+
+  t.commands().invoke("profile.describe", {{"description", "Two eyes,\nfor the bench."}});
+  CHECK(status().at("description") == "Two eyes,\nfor the bench.");
+  REQUIRE(status().at("unsaved").size() == 1);
+  CHECK(status().at("unsaved")[0] == "description");
+
+  // Save as: the copy has the description written, not the built-in's.
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine") == "Two eyes,\nfor the bench.");
+  CHECK(status().at("unsaved").empty());
+
+  // Save again with nothing said: the description stays (it was erased before).
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine") == "Two eyes,\nfor the bench.");
+
+  // Loaded back, and an edit to it is a change; Save writes it.
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  t.load_profile("Mine");
+  CHECK(status().at("description") == "Two eyes,\nfor the bench.");
+  t.commands().invoke("profile.describe", {{"description", ""}});
+  CHECK(status().at("unsaved").size() == 1);
+  t.save_profile("Mine", "");
+  CHECK(listed("Mine").empty());
+
+  // Given with the save, it is set.
+  t.save_profile("Mine", "Given with the save");
+  CHECK(listed("Mine") == "Given with the save");
+
+  // Renamed: the description goes with the file.
+  t.rename_profile("Mine", "Yours");
+  CHECK(listed("Yours") == "Given with the save");
+  t.load_profile("Yours");
+  CHECK(status().at("description") == "Given with the save");
+
+  // The built-in profile is as it was.
+  CHECK(listed("Basic synthetic eyes, 1000 Hz") == built_in_text);
+  remove_folder(folder);
+}

@@ -185,9 +185,9 @@ the card of the last step that uses it. Steps change while idle or tracking (whi
 in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
 a plugin that's off, keeps its values but isn't shown; so do the *Eye regions* (each eye's region by
 hand) when a step finds the eyes every frame (a webcam's face step). The tabs
-([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and three
+([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and four
 views of it: **Settings**, every setting of what's in use, for anyone, with a search
-([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**; Settings opens
+([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**, and **Details**; Settings opens
 on it. Settings that are one thing (a rectangle, a range) are one row
 ([13.3](#133-setting-controls)).
 [D392](../decisions/392-settings-profile-plugins-system.md), [D317](../decisions/317-only-the-settings-of-what-is.md), [D323](../decisions/323-a-live-camera-never-ends-a.md)
@@ -196,12 +196,23 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   use) and its description cut to fit, all of it on hover and, for the one selected, under the
   list; a **search** above (every word, in the name or the description) with how many match.
   Double-click loads. **Load**, **Save** (into the
-  loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
-  `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
-  tabs, Save. Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
+  loaded profile), **Save as…**, **Export…**, **Load…**, **Delete…** (commands `profile.load`, `profile.save`,
+  `profile.delete`; renaming is in Details). Editing a profile is: load it, change things in the other
+  tabs, Save. **Export…** writes the profile in use, unsaved changes included, to one JSON file chosen in
+  the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
+  yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
+  *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
+  this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
+  Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+- **Details** (after Data pipeline; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
+  what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
+  profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
+  it is the start screen's hover help, an unsaved change like any other, and written by Save (a built-in profile's copy keeps
+  it). **About**, read only: who brings it (you, OpenIris 2, a plugin) and its camera type. Nothing else of a profile is typed
+  here: its steps, settings, rig, record list and Monitor panels have their own places.
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)), before Data pipeline:
   the hardware's geometry, drawn in 3D with its measurements, and edited there: the rig drawn in 3D
   on the left (the head and the eyes, dashed, where eyes
@@ -363,7 +374,7 @@ with the eye calibration ready; closing Settings does the same.
     an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; then its
     settings. Per-eye subject parameters are only named there ("Per eye, in the Eyes tab"). A step
     whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
-    scrolls past a height, with the component's kind (and *What's this?*, its page in Plugins help),
+    scrolls past a height, with the component's kind (and *What's this?*, its page in Settings · Plugins),,
     what it reads and produces (an output opens its definition) and how it works. Last,
     under a rule, **Remove**, a small button at the card's top right (`pipeline.remove`: what it fed
     connects to another step that produces it, if any).
@@ -406,12 +417,40 @@ with the eye calibration ready; closing Settings does the same.
     replaces one: P1 can be added next to the blob finder. Another component in a step's place is
     chosen in its "Component". (*Sources* and *Sinks* list no components yet: a second source and other
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
-- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
-  *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
-  its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
-  opens to show what it gives, what of it the profile uses, whether it's loaded, its version and
-  where it came from. A change takes effect at once (`plugins.set`) and is kept for this computer.
-  The switches grey while tracking, and for a plugin the profile uses (hover names its steps).
+- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in two halves
+  ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
+  (a third of the width, 250 to 340 px) a **search** and how many plugins are on, then
+  **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
+  and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
+  the line, or the reason, on hover); what is open is marked, a component's plugin too. **On the
+  right** the page of what is chosen, from the top when the choice changes:
+  - **A plugin's page** (and the core's): its title, ID, on or off, shipped or added, version and
+    line; whether it loaded, why not, where it came from, and the steps of the profile that use it;
+    then its **components** by kind in the order frames go through them, each with its line and a
+    green dot when in use. An off plugin isn't loaded, so it says *Off on this computer* and names
+    what it gives by ID, with where to turn it on; what the catalog doesn't describe yet (sources,
+    file readers) is named by ID.
+  - **A component's page** (a click on a component, or the Help links of a step): its kind
+    (*What's this?* opens the kind's page), the plugin it's from (opens its page), what it does
+    (for users), what it **reads** (required or used when present) and **produces**, its settings
+    (default, units, per eye, in Eyes, idle only) and, collapsed, how it works (for developers), the
+    two levels of PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`,
+    compiled into the app; *as built,* the engine's, `outputs.describe`,
+    [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
+  - **A kind's page** (from the overview or *What's this?*): what it is, its components that are on
+    with their plugins, and for developers the interface. The descriptions are
+    `component_kinds()` (also in `components.describe`).
+  - **The overview** (first, and what opens): what a plugin and a component are, the order a frame
+    goes through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then
+    the recording, remote clients and the screen), and what each kind is.
+
+  A switch takes effect at once (`plugins.set`) and is kept for this computer. The switches grey
+  while tracking, and for a plugin the profile uses (hover names its steps). The data is
+  `describe_components()`, also the remote command `components.describe` (*as built,* the app reads
+  the command). The pages open from elsewhere through one call: the step's *About this step*
+  (*What's this?*, *Its page in Plugins*) and `--plugin-page P` (a component ID, `plugin:<name>`,
+  `plugin:core`, `kind:<kind>` or `about`) open Settings at this tab on that page.
+  [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface: each
   group always open, under a group header, not a section to open, with a
@@ -435,9 +474,8 @@ For checking the rig and fitting the subject: the first two tabs.
 │                              │                              │
 ├──────────────────────────────┼──────────────────────────────┤
 │  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
-│  Pupil smoothing   [|      ] │  Pupil smoothing   [|      ] │
-│  Smallest pupil    [=|     ] │  Smallest pupil    [=|     ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
+│  Glint search radius [==|   ]│  Glint search radius [==|   ]│
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
    (Settings: the ☰ menu opens a separate window)
@@ -482,17 +520,27 @@ Used for:
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
   eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`, the profile's: the left eye for camera 0, the right for camera 1, nothing for the others, until the
   profile says otherwise).
-  Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
-  camera that you drag and resize; with no region set it's what the source says, all the camera
-  sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
-  eye's first view's: an eye's other cameras are outlined in its color, the whole image they send.
-  [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
+  Which camera tracks which eye follows from it. An eye's region is optional: with none set it's
+  what the source says, all the camera sends when it sees one eye (whatever its ROI), or half of
+  what it sends when it sees both.
+  - **A camera that sees one eye** shows no box while the region is automatic: a chip (*Left eye ·
+    whole frame*) and **Set region**, which puts a rectangle on the frame to drag and resize. With a
+    region set, **Full frame** removes it. A click inside the frame sets nothing.
+  - **A camera that sees both eyes** shows each eye's half as a rectangle to drag and resize; the
+    first drag fixes both halves.
+  - **Dragging fixes only the eyes of the camera dragged.**
+  - A region the ROI cuts is said under the camera (*Left eye region is cut by the ROI*; wholly
+    outside it: *is outside the ROI: the whole frame is used*), with **Full frame** beside it.
+
+  The region setting is the eye's first view's: an eye's other cameras are outlined in its color,
+  the whole image they send.
+  [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md), [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
 - **The hardware ROI and the eye regions are different things,** the same with one camera per eye
   or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
   and frame rate (or following the eye, [5.6](#56-the-roi-following-the-eye-draft)). An eye region is where the eye steps look within it: to separate the eyes in a
   shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
   stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
-  ignores one wholly outside it (the automatic region is used instead).
+  ignores one wholly outside it (the automatic region is used instead); the Cameras view says so when it does ([D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
 - **Camera settings:** under each camera's image, one card that reads top down:
   1. The sentence **Camera N sees [left eye] [directly]**: what it sees (above), and how, a drop-down of the words its
@@ -564,8 +612,8 @@ something to draw on the eye while they change; nothing else. Profiles don't cho
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
-| Pupil smoothing | `pipeline.pupil.blur` | How grainy the eye's image is: the light on it, the camera's gain, how dark the pupil is against the iris [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md) |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
+| Glint search radius, P4 search radius | `pipeline.glints.blob.search_radius`, `pipeline.dpi.p4.blob.search_radius` | How far the eye model's prediction may be off: its ring, the crosses at the predicted places and their names (P1, P1.2, P4) are the preview |
 
 How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
 hand, not here; its typical width is a constant, not a setting ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
@@ -577,7 +625,7 @@ paths.
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
 the Settings view has them ([13.2](#132-the-settings-view)), in two columns when the window is wide enough.
 Which settings change from subject to subject isn't always known in advance: this way any of them
-can be tried while watching the eyes. Off when the app starts.
+can be tried while watching the eyes: the pupil's smoothing and edge tolerance and the glint size are only here, their effect showing in the threshold's tint and the contour. The eyes stay in view while the list scrolls in its own area under them. Off when the app starts.
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md), [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
@@ -892,7 +940,7 @@ For running the experiment. The traces are large; the cameras are small.
   [D340](../decisions/340-the-top-bar-has-participant-and.md), [D411](../decisions/411-calibrate-in-the-toolbar.md)
 - **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Data pipeline,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
-  was recorded yet; on the engine's computer only), **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+  was recorded yet; on the engine's computer only), **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build with
   its commit, [SPEC 5.1](SPEC.md#51-version-numbers), and an amber warning for a build with
   uncommitted changes; the platform it runs on; the plugins loaded, and those that didn't load,
@@ -908,26 +956,6 @@ For running the experiment. The traces are large; the cameras are small.
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
   [D335](../decisions/335-a-log-window-shows-this-runs.md)
-- **Plugins help** (in the ☰ menu): the core and every plugin found, on or off, each with its
-  components ([PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)): the core first, then the
-  plugins by name; under each, its components by kind in the order frames go through them, the
-  kind faint at the right, the ones in use marked; an off plugin's aren't loaded, so it says
-  *Off on this computer*, and what the catalog doesn't describe yet (sources, file readers) is
-  named by ID. It opens at **About plugins and components**: what a plugin and a component are,
-  the order a frame goes through the kinds (source, whole-frame stages, eye stages, calibration,
-  analysis, then the recording, remote clients and the screen), and what each kind is. A
-  plugin's header opens its page: its title, ID, on or off, shipped or added, version and line,
-  and its components by kind (an off one's, by ID, with where to turn it on). A kind's page (from
-  the overview or *What's this?*): what it is, its components that are on with their plugins, and
-  for developers the interface. The descriptions are `component_kinds()` (also in `components.describe`).
-  For the selected component: its kind (*What's this?* opens the kind's page), the plugin it's
-  from (opens its page), what it does (for users), what it **reads** (required or used when
-  present) and **produces**, its settings (default, units, per
-  eye, in Eyes, idle only), and, collapsed, how it works (for developers), the two levels of
-  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
-  app; *as built,* the engine's, `outputs.describe`, [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
-  The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
-  app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
   time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
@@ -1033,7 +1061,7 @@ without knowing the stage:
   image before the threshold: the interface smooths the image the same way first, so the tint
   shows what the step sees (the pupil's threshold and smoothing: `pipeline.pupil.blur`, per eye
   and read for the eye shown). [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md)
-- **Circle:** the setting as a circle's radius, diameter or area.
+- **Circle:** the setting as a circle's radius, diameter or area. A glint search's radius (P1's, P4's) is the only place the glints' predicted places are drawn: a cross at each, the circle round it, and the glint's name beside it (*P4*; *P1*, or *P1.1*, *P1.2* … by light when the rig has several lights reaching the eye); the overlay of the glints carries only the glints found, and P4's mark has no text.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
 - **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
@@ -1420,11 +1448,11 @@ this computer, whatever the profile, in the other two. [D392](../decisions/392-s
 
 - **Profile:** on top, the same list as the start screen ([4](#4-setup)), to change the profile
   (idle only), with **New**, **Save** (yours only: a built-in profile stays as it is), **Save
-  as…**, and for yours **Rename…** and **Delete…**; under it its description, and how many
-  changes aren't saved in it. Then three **views** of it, side by side in this order: **Rig** (the
+  as…**, and for yours **Delete…**; under it how many changes aren't saved in it (its description is on hover
+  in the list). Then four **views** of it, side by side in this order: **Rig** (the
   cameras' places and lenses, the lights and the screen, drawn in 3D, [4](#4-setup)), **Eye model**
   (below) and **Data pipeline** (how things fit together: the steps are added, removed and set
-  there). There is
+  there), then **Details** (its name and description, [4](#4-setup)). There is
   no view of every setting at once: every setting is in a step of the Data pipeline, in the Rig, in
   the Eye model or in System. In the Data pipeline the add buttons are above the diagram, and with
   no box clicked the right panel shows every step's settings, in the order the steps run; a click
@@ -1485,7 +1513,6 @@ pipeline is built. Each setting appears in one place only.
 
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
-  Pupil smoothing             − ●━━━━━━━ +  0 px         − ●━━━━━━━ +  0 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 

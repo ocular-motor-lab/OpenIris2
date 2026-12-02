@@ -9,3 +9,5 @@ A **Plugins help** window (Tools) lists every plugin with what it reads, produce
 Related: [D12](012-two-levels-of-description-for-users.md).
 
 Revised by [D340](340-the-top-bar-has-participant-and.md).
+
+Revised by [D578](578-plugin-help-is-the-plugins-tab-no-separate-window.md).

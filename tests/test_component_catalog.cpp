@@ -220,13 +220,6 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       if (mark == "spot") CHECK((f->type == FieldType::Point || (f->type == FieldType::Polygon && !list)));
       if (mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
-      if (mark == "lights") {
-        // Where the eye model puts each light's glint, worked out where it's drawn: the output is the glints it gives, the model one its step reads.
-        CHECK(f->type == FieldType::Point);
-        bool reads_model = false;
-        for (const auto& o : p["inputs"]) reads_model = reads_model || o.value("id", "") == m.value("model", "");
-        CHECK(reads_model);
-      }
       // A layer is a check of the Overlays list and a part of a name in a comma-separated list: no comma, no slash.
       if (m.contains("layer")) {
         CHECK_FALSE(m.value("layer", "").empty());
@@ -344,14 +337,10 @@ TEST_CASE("components list their settings, per-eye ones once") {
       REQUIRE(s["preview"] ==
               nlohmann::json{{"tint", "below"}, {"blur", "pipeline.pupil.blur"}, {"color", "#4C8DFF82"}});
     }
-    // Previews name the settings they read by their full path (UI-SPEC 8.2): the smoothing, a
-    // subject parameter too, shows what the threshold selects on the image it smooths.
+    // The smoothing has no preview (2026-12-01): its effect shows in the threshold's, made on the image it smooths.
     if (s["path"] == "pipeline.pupil.blur") {
       REQUIRE(s["per_eye"] == true);
-      REQUIRE(s["preview"] == nlohmann::json{{"tint", "below"},
-                                             {"level", "pipeline.pupil.threshold"},
-                                             {"blur", "pipeline.pupil.blur"},
-                                             {"color", "#4C8DFF82"}});
+      REQUIRE_FALSE(s.contains("preview"));
     }
     // Not a subject parameter (2026-11-30): no preview, so not on every eye all the time.
     if (s["path"] == "pipeline.pupil.min_radius") REQUIRE_FALSE(s.contains("preview"));

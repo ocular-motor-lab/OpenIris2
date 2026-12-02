@@ -286,6 +286,13 @@ class Tracker {
   std::vector<std::string> load_profile(const std::string& name);
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
+  /// The setup in use as a profile file's content (unsaved changes included), named as the loaded profile, with its
+  /// description: what Export writes to a file the person chooses (D581). Nothing is written or changed here.
+  [[nodiscard]] Json export_profile() const;
+  /// Adds a profile read from a file to the user's profiles (D581): `profile` is its content (any version this build
+  /// opens), `name` the name to keep it under (empty: its own). A built-in name, or one of yours without `replace`,
+  /// is refused. Changes nothing of the setup in use; returns the file written.
+  std::string import_profile(Json profile, const std::string& name, bool replace);
   /// A new profile from scratch (UI-SPEC 4), loaded and saved as yours: the camera type `type`, the rig that type gives when it is chosen,
   /// no steps, every other setting its default; nothing of the setup in use carries over. Returns its file.
   std::string new_profile(const std::string& name, const std::string& type);
@@ -293,6 +300,9 @@ class Tracker {
   void delete_profile(const std::string& name);
   /// Renames a user profile (and its file).
   void rename_profile(const std::string& name, const std::string& new_name);
+  /// The description of the profile in use, as written now (profile.describe): saved with it.
+  void describe_profile(const std::string& description);
+  [[nodiscard]] std::string current_description() const;
   [[nodiscard]] std::string current_profile() const;
   /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
   /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
@@ -300,7 +310,7 @@ class Tracker {
   [[nodiscard]] std::vector<std::string> unsaved_changes() const;
 
  private:
-  /// What a profile holds, as it is now (no name or description).
+  /// What a profile holds, as it is now (no name).
   [[nodiscard]] Json profile_content() const;
 
  public:
@@ -867,6 +877,7 @@ class Tracker {
   std::mutex run_cameras_mutex_;
   std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
+  std::string current_description_;  // the one in use: loaded with the profile, edited live, saved with it
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data
   Json profile_settings_ = Json::object();
