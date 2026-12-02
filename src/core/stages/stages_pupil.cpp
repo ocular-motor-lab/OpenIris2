@@ -49,12 +49,40 @@ struct Levels {
   [[nodiscard]] double raw(int x, int y) const { return image.at(x, y); }
 };
 
+// std::floor and std::lround of a pixel position, as ints, without their library calls (MSVC's default flags make
+// them calls; the rays make thousands a frame, issue 140). The same results: v − trunc(v) is exact.
+int floor_int(double v) {
+  const int i = static_cast<int>(v);
+  return i > v ? i - 1 : i;
+}
+int round_int(double v) {  // half away from zero, as std::lround
+  const int i = static_cast<int>(v);
+  const double f = v - i;
+  return f >= 0.5 ? i + 1 : (f <= -0.5 ? i - 1 : i);
+}
+
+// The rays' directions, the cosine and sine of kTwoPi * i / n for each ray i: the same every frame for a number of
+// rays, so computed once per thread.
+const double* ray_directions(int n) {
+  thread_local std::array<double, 2 * kMaxRadialAngles> dirs{};
+  thread_local int for_n = 0;
+  if (for_n != n) {
+    for (int i = 0; i < n; ++i) {
+      const double t = kTwoPi * i / n;
+      dirs[static_cast<std::size_t>(2 * i)] = std::cos(t);
+      dirs[static_cast<std::size_t>(2 * i + 1)] = std::sin(t);
+    }
+    for_n = n;
+  }
+  return dirs.data();
+}
+
 // Bilinear sample at full-sensor coordinates of `at` (a level at whole pixels); false if outside
 // `bounds`.
 template <class At>
 bool sample(const At& at, const Rect& bounds, double x, double y, double& out) {
-  const int x0 = static_cast<int>(std::floor(x));
-  const int y0 = static_cast<int>(std::floor(y));
+  const int x0 = floor_int(x);
+  const int y0 = floor_int(y);
   if (x0 < bounds.x || y0 < bounds.y || x0 + 1 >= bounds.x + bounds.width || y0 + 1 >= bounds.y + bounds.height) {
     return false;
   }
@@ -68,12 +96,30 @@ bool sample(const At& at, const Rect& bounds, double x, double y, double& out) {
   return true;
 }
 
-bool sample_level(const Levels& g, double x, double y, double& out) {
-  return sample([&g](int px, int py) { return g.at(px, py); }, g.bounds(), x, y, out);
+bool sample_raw(const Levels& g, double x, double y, double& out) {
+  const int x0 = floor_int(x);
+  const int y0 = floor_int(y);
+  const Rect& bounds = g.region;
+  if (x0 < bounds.x || y0 < bounds.y || x0 + 1 >= bounds.x + bounds.width || y0 + 1 >= bounds.y + bounds.height) {
+    return false;
+  }
+  const Frame& frame = *g.image.frame;
+  const Rect& roi = frame.info().roi;
+  const std::uint8_t* px = frame.row(y0 - roi.y) + (x0 - roi.x);
+  const std::ptrdiff_t below = frame.stride();
+  const double fx = x - x0;
+  const double fy = y - y0;
+  const double a = px[0];
+  const double b = px[1];
+  const double c = px[below];
+  const double d = px[below + 1];
+  out = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+  return true;
 }
 
-bool sample_raw(const Levels& g, double x, double y, double& out) {
-  return sample([&g](int px, int py) { return g.raw(px, py); }, g.region, x, y, out);
+bool sample_level(const Levels& g, double x, double y, double& out) {
+  if (!g.smoothed) return sample_raw(g, x, y, out);  // the same levels, read faster
+  return sample([&g](int px, int py) { return g.at(px, py); }, g.bounds(), x, y, out);
 }
 
 
@@ -102,11 +148,17 @@ int halo_reach(double base, int blur, const PupilParams& p) {
 
 // A glint-bright pixel within `reach` (a square) of (x, y): a crossing there may be its halo.
 bool glint_near(const Levels& g, double x, double y, int reach, const PupilParams& p) {
-  const int px = static_cast<int>(std::lround(x));
-  const int py = static_cast<int>(std::lround(y));
-  for (int yy = py - reach; yy <= py + reach; ++yy) {
-    for (int xx = px - reach; xx <= px + reach; ++xx) {
-      if (g.region.contains(xx, yy) && g.raw(xx, yy) >= p.glint_level) return true;
+  const int px = round_int(x);
+  const int py = round_int(y);
+  const Rect& r = g.region;
+  const int x0 = std::max(px - reach, r.x), x1 = std::min(px + reach, r.x + r.width - 1);
+  const int y0 = std::max(py - reach, r.y), y1 = std::min(py + reach, r.y + r.height - 1);
+  const Frame& frame = *g.image.frame;
+  const Rect& roi = frame.info().roi;
+  for (int yy = y0; yy <= y1; ++yy) {
+    const std::uint8_t* row = frame.row(yy - roi.y) - roi.x;
+    for (int xx = x0; xx <= x1; ++xx) {
+      if (row[xx] >= p.glint_level) return true;
     }
   }
   return false;
@@ -120,10 +172,11 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
   constexpr double kStep = 0.5;
   double center_v = 0;
   const bool center_ok = sample_level(g, cx, cy, center_v);
+  const double* dirs = ray_directions(n);
+  const int halo_ahead = halo_reach(4.0, g.blur, p), halo_around = halo_reach(3.0, g.blur, p);
   for (int i = 0; i < n; ++i) {
-    const double theta = kTwoPi * i / n;
-    const double dx = std::cos(theta);
-    const double dy = std::sin(theta);
+    const double dx = dirs[2 * i];
+    const double dy = dirs[2 * i + 1];
     float radius = std::numeric_limits<float>::quiet_NaN();
     double prev_r = 0;
     double prev_v = center_v;
@@ -168,7 +221,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
         // few pixels (and the smoothing's reach), this crossing is the glint, and the real edge
         // behind it is unseen.
         bool glint_ahead = false;
-        for (double ahead = r + kStep; ahead <= r + halo_reach(4.0, g.blur, p); ahead += kStep) {
+        for (double ahead = r + kStep; ahead <= r + halo_ahead; ahead += kStep) {
           double va;
           if (!sample_raw(g, cx + ahead * dx, cy + ahead * dy, va)) break;
           if (va >= p.glint_level) {
@@ -178,7 +231,7 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
         }
         // A ray passing just beside a glint stops on its halo without touching it: look for glint
         // pixels around the crossing point too.
-        if (!glint_ahead) glint_ahead = glint_near(g, cx + r * dx, cy + r * dy, halo_reach(3.0, g.blur, p), p);
+        if (!glint_ahead) glint_ahead = glint_near(g, cx + r * dx, cy + r * dy, halo_around, p);
         if (glint_ahead) {
           if (!pass_glint(r, v)) break;  // a glint on the edge: unseen
           prev_r = r;
@@ -288,13 +341,13 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
   double sum_in = 0, n_in = 0;
   std::array<double, kMaxRadialAngles> iris{};
   auto level_at = [&](double r, double ux, double uy, double& v) {
-    const int x = static_cast<int>(std::lround(m.cx + r * ux)), y = static_cast<int>(std::lround(m.cy + r * uy));
+    const int x = round_int(m.cx + r * ux), y = round_int(m.cy + r * uy);
     if (!region.contains(x, y)) return false;
     v = g.raw(x, y);
     return v < p.glint_level;
   };
   for (int i = 0; i < n; ++i) {
-    const double t = m.angle(i), ux = std::cos(t), uy = std::sin(t);
+    const double ux = ray_directions(n)[2 * i], uy = ray_directions(n)[2 * i + 1];
     const double rb = filled[static_cast<std::size_t>(i)];
     double v = 0;
     for (double r = 0.2 * rb; r < 0.7 * rb; r += 1.0) {
@@ -323,9 +376,10 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
   auto at = [&](double theta, const std::array<double, kMaxRadialAngles>& of) {
     double fi = theta / (kTwoPi) * n;
     if (fi < 0) fi += n;
-    const int i0 = static_cast<int>(fi) % n;
-    const int i1 = (i0 + 1) % n;
-    const double f = fi - std::floor(fi);
+    const int whole = static_cast<int>(fi);  // fi >= 0: its floor
+    const int i0 = whole >= n ? whole - n : whole;
+    const int i1 = i0 + 1 == n ? 0 : i0 + 1;
+    const double f = fi - whole;
     return of[static_cast<std::size_t>(i0)] + (of[static_cast<std::size_t>(i1)] - of[static_cast<std::size_t>(i0)]) * f;
   };
   // How far a pixel is outside the edge (negative: inside).
@@ -432,8 +486,8 @@ void reject_dents(double cx, double cy, float* radii, int n, double tolerance) {
   int k = 0;
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = kTwoPi * i / n;
-    pts[static_cast<std::size_t>(k++)] = {radii[i] * std::cos(t), radii[i] * std::sin(t)};  // from the center
+    const double* u = ray_directions(n) + 2 * i;
+    pts[static_cast<std::size_t>(k++)] = {radii[i] * u[0], radii[i] * u[1]};  // from the center
   }
   if (k < 3) return;
   // The hull (Andrew's monotone chain), counterclockwise in this frame.
@@ -462,8 +516,7 @@ void reject_dents(double cx, double cy, float* radii, int n, double tolerance) {
   int from = 0;  // the hull's edge the last ray crossed: the rays go around as the hull does
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = kTwoPi * i / n;
-    const double ux = std::cos(t), uy = std::sin(t);
+    const double ux = ray_directions(n)[2 * i], uy = ray_directions(n)[2 * i + 1];
     // Where the ray meets the hull: the edge it crosses going out, looked for from the last one's.
     double reach = radii[i];
     for (int tried = 0; tried < h; ++tried) {
@@ -550,8 +603,7 @@ double pupil_level(const Levels& g, double cx, double cy, const float* radii, in
   int count = 0;
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = kTwoPi * i / n;
-    const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
+    const Ray ray{g, p, cx, cy, ray_directions(n)[2 * i], ray_directions(n)[2 * i + 1]};
     for (double r = 0.2 * radii[i]; r < 0.7 * radii[i]; r += 2.0) {
       double v = 0;
       if (ray.level(r, v) && v < p.threshold) sum += v, ++count;
@@ -567,8 +619,7 @@ double pupil_level(const Levels& g, double cx, double cy, const float* radii, in
 void half_level_edges(const Levels& g, double cx, double cy, float* radii, int n, double pupil, const PupilParams& p) {
   for (int i = 0; i < n; ++i) {
     if (std::isnan(radii[i])) continue;
-    const double t = kTwoPi * i / n;
-    const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
+    const Ray ray{g, p, cx, cy, ray_directions(n)[2 * i], ray_directions(n)[2 * i + 1]};
     const double r = radii[i];
     const double iris = ray.iris_past(r);
     if (!(iris - pupil >= kMinContrast)) continue;
@@ -592,8 +643,7 @@ bool second_look(const Levels& g, double cx, double cy, float* radii, int n, dou
   bool found = false;
   for (int i = 0; i < n; ++i) {
     if (!std::isnan(radii[i])) continue;
-    const double t = kTwoPi * i / n;
-    const Ray ray{g, p, cx, cy, std::cos(t), std::sin(t)};
+    const Ray ray{g, p, cx, cy, ray_directions(n)[2 * i], ray_directions(n)[2 * i + 1]};
     const double re = expected[static_cast<std::size_t>(i)];
     const double tol = neighbor_tolerance(re, p.edge_tolerance);
     const double from = std::max(2.0 + kStep, re - tol), to = re + tol;
@@ -607,7 +657,7 @@ bool second_look(const Levels& g, double cx, double cy, float* radii, int n, dou
       readable = ray.level(start + k * kStep, lv[static_cast<std::size_t>(k)], glint) && !glint;
     }
     if (!readable) continue;
-    auto at = [&](double r) { return lv[static_cast<std::size_t>(std::lround((r - start) / kStep))]; };
+    auto at = [&](double r) { return lv[static_cast<std::size_t>(round_int((r - start) / kStep))]; };
     double best = kNaN, steepest = 0;
     for (double r = from; r <= to; r += kStep) {
       const double rise = at(r + 1.0) - at(r - 1.0);
@@ -657,8 +707,8 @@ bool shape_area(const PupilMeasure& m, PupilMeasure& out) {
   for (int i = 0; i < m.angles; ++i) {
     const float r = m.radii[static_cast<std::size_t>(i)];
     if (std::isnan(r)) continue;
-    const double t = m.angle(i);
-    v[static_cast<std::size_t>(k++)] = {r * std::cos(t), r * std::sin(t)};
+    const double* u = ray_directions(m.angles) + 2 * i;
+    v[static_cast<std::size_t>(k++)] = {r * u[0], r * u[1]};
   }
   if (k < 3) return false;
   double a2 = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;

@@ -56,21 +56,18 @@ bool solve(std::vector<double>& m, std::vector<double>& y, int n) {
   return true;
 }
 
-// The coefficients [r0, a1, b1, a2, b2, …] of the penalized weighted least squares to the rays.
-bool fit(const std::vector<Ray>& rays, const std::vector<double>& w, int orders, double penalty, double exponent,
-         std::vector<double>& c) {
+// The coefficients [r0, a1, b1, a2, b2, …] of the penalized weighted least squares to the rays. `rows`: each ray's
+// [1, cos θ, sin θ, cos 2θ, sin 2θ, …], the same for every fit about one center.
+bool fit(const std::vector<Ray>& rays, const std::vector<double>& rows, const std::vector<double>& w, int orders, double penalty,
+         double exponent, std::vector<double>& c) {
   const int np = 1 + 2 * orders;
-  std::vector<double> m(static_cast<std::size_t>(np * np), 0.0), y(static_cast<std::size_t>(np), 0.0), row(static_cast<std::size_t>(np));
+  std::vector<double> m(static_cast<std::size_t>(np * np), 0.0), y(static_cast<std::size_t>(np), 0.0);
   for (std::size_t i = 0; i < rays.size(); ++i) {
-    row[0] = 1.0;
-    for (int k = 1; k <= orders; ++k) {
-      row[static_cast<std::size_t>(2 * k - 1)] = std::cos(k * rays[i].theta);
-      row[static_cast<std::size_t>(2 * k)] = std::sin(k * rays[i].theta);
-    }
+    const double* row = rows.data() + i * static_cast<std::size_t>(np);
     for (int p = 0; p < np; ++p) {
-      const double wp = w[i] * row[static_cast<std::size_t>(p)];
+      const double wp = w[i] * row[p];
       y[static_cast<std::size_t>(p)] += wp * rays[i].r;
-      for (int q = 0; q <= p; ++q) m[static_cast<std::size_t>(p * np + q)] += wp * row[static_cast<std::size_t>(q)];
+      for (int q = 0; q <= p; ++q) m[static_cast<std::size_t>(p * np + q)] += wp * row[q];
     }
   }
   for (int k = 2; k <= orders; ++k) {
@@ -82,32 +79,13 @@ bool fit(const std::vector<Ray>& rays, const std::vector<double>& w, int orders,
   return solve(m, c, np);
 }
 
-double value_at(const std::vector<double>& c, int orders, double theta) {
+// The curve at a ray's angle, from the ray's row.
+double value_at(const std::vector<double>& c, int orders, const double* row) {
   double r = c[0];
   for (int k = 1; k <= orders; ++k) {
-    r += c[static_cast<std::size_t>(2 * k - 1)] * std::cos(k * theta) + c[static_cast<std::size_t>(2 * k)] * std::sin(k * theta);
+    r += c[static_cast<std::size_t>(2 * k - 1)] * row[2 * k - 1] + c[static_cast<std::size_t>(2 * k)] * row[2 * k];
   }
   return r;
-}
-
-// Whether the curve r0 + Σ (c cos kθ + s sin kθ) (coefficients as `fit` gives them, orders from 1) stays
-// above 0 and never turns the wrong way. Curvature has the sign of r² + 2r'² − r r''.
-void check_curve(const std::vector<double>& c, int orders, bool& positive, bool& convex) {
-  positive = convex = true;
-  constexpr int kSamples = 180;
-  for (int s = 0; s < kSamples; ++s) {
-    const double t = kTwoPi * s / kSamples;
-    double r = c[0], d1 = 0, d2 = 0;
-    for (int k = 1; k <= orders; ++k) {
-      const double ca = c[static_cast<std::size_t>(2 * k - 1)], cb = c[static_cast<std::size_t>(2 * k)];
-      const double cs = std::cos(k * t), sn = std::sin(k * t);
-      r += ca * cs + cb * sn;
-      d1 += k * (-ca * sn + cb * cs);
-      d2 += -k * k * (ca * cs + cb * sn);
-    }
-    if (!(r > 0)) positive = false;
-    if (r * r + 2 * d1 * d1 - r * d2 < 0) convex = false;
-  }
 }
 
 double median_of(std::vector<double> v) {
@@ -153,19 +131,32 @@ PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, i
   double ox = cx, oy = cy;
   std::vector<Ray> rays(static_cast<std::size_t>(seen));
   std::vector<double> w(static_cast<std::size_t>(seen)), c, e(static_cast<std::size_t>(seen));
+  // Each ray's row (fit): its angle about the current center changes when the center moves, not between the fits
+  // about one center, so its cosines and sines are computed once there.
+  const int np = 1 + 2 * orders;
+  std::vector<double> rows(static_cast<std::size_t>(seen * np));
   auto around_center = [&] {
     for (int i = 0; i < seen; ++i) {
       const double dx = px[static_cast<std::size_t>(i)] - ox, dy = py[static_cast<std::size_t>(i)] - oy;
       rays[static_cast<std::size_t>(i)] = {std::atan2(dy, dx), std::hypot(dx, dy)};
+      double* row = rows.data() + static_cast<std::size_t>(i * np);
+      row[0] = 1.0;
+      for (int k = 1; k <= orders; ++k) {
+        row[2 * k - 1] = std::cos(k * rays[static_cast<std::size_t>(i)].theta);
+        row[2 * k] = std::sin(k * rays[static_cast<std::size_t>(i)].theta);
+      }
     }
   };
   // One fit about the current center: plain, then reweighted so the rays far from the rest count less.
   auto robust_fit = [&] {
     std::fill(w.begin(), w.end(), 1.0);
     for (int it = 0; it <= kReweights; ++it) {
-      if (!fit(rays, w, orders, penalty, prior.exponent, c)) return false;
+      if (!fit(rays, rows, w, orders, penalty, prior.exponent, c)) return false;
       if (it == kReweights) break;
-      for (int i = 0; i < seen; ++i) e[static_cast<std::size_t>(i)] = std::abs(rays[static_cast<std::size_t>(i)].r - value_at(c, orders, rays[static_cast<std::size_t>(i)].theta));
+      for (int i = 0; i < seen; ++i) {
+        const double* row = rows.data() + static_cast<std::size_t>(i * np);
+        e[static_cast<std::size_t>(i)] = std::abs(rays[static_cast<std::size_t>(i)].r - value_at(c, orders, row));
+      }
       const double scale = std::max(kLeastScale, 1.4826 * median_of(e));
       const double limit = kHuber * scale;
       for (int i = 0; i < seen; ++i) w[static_cast<std::size_t>(i)] = e[static_cast<std::size_t>(i)] <= limit ? 1.0 : limit / e[static_cast<std::size_t>(i)];
@@ -200,17 +191,6 @@ PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, i
       longest = std::max(longest, std::min(run, n));
     }
     out.gap = 360.0 * longest / n;
-  }
-
-  // Positive and convex, on the curve as stored (order 1 dropped: it is ~0 about the center).
-  {
-    std::vector<double> stored(static_cast<std::size_t>(1 + 2 * orders), 0.0);
-    stored[0] = out.radius;
-    for (int k = 0; k < terms; ++k) {
-      stored[static_cast<std::size_t>(2 * (k + 2) - 1)] = out.a[static_cast<std::size_t>(k)];
-      stored[static_cast<std::size_t>(2 * (k + 2))] = out.b[static_cast<std::size_t>(k)];
-    }
-    check_curve(stored, orders, out.positive, out.convex);
   }
   return out;
 }
