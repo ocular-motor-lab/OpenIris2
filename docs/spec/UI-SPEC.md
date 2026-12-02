@@ -513,7 +513,7 @@ For checking the rig and fitting the subject: the first two tabs.
 
 ### 5.2 Cameras view
 
-Every camera, whole sensor, up to three in a row (six cameras: two rows). The frame appears
+Every camera, whole sensor, up to three in a row (six cameras: two rows), each as large as the window leaves room for after the card under it (the card's height, as it was drawn, is what is kept free). The frame appears
 where the camera's region of interest (ROI) is on the sensor; the rest of the sensor is dark.
 Used for:
 
@@ -560,7 +560,7 @@ Used for:
      the frames before anything sees them (PLUGINS-SPEC 8.14). The exposure's automatic value, where the source declares
      one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras
      declare none and show a plain slider.
-  4. Last, **Eye region**, with one line saying what it is: where the eye is looked for; it does not change the
+  4. Last, pinned to the bottom of the camera's row, **Eye region**, with one line saying what it is: where the eye is looked for; it does not change the
      recorded video, only what is analyzed (*Set region* / *Full frame*, and what the ROI takes away of it,
      [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
   The ROI is **not dragged** (what lies outside it can't be seen, so dragging it would be blind) and **its size is not

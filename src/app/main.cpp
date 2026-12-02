@@ -14061,7 +14061,10 @@ class App {
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.x -= ImGui::GetStyle().ScrollbarSize;  // the tab scrolls when the cards do not fit
-    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 3 + 7 * ImGui::GetFrameHeightWithSpacing() + 40;  // the sentence, size, region, rotation, ROI (two rows), numbers
+    // What a camera's controls took under its image last frame (measured, as the rows wrap and stack with the width), and some room.
+    const float controls_h = camera_controls_h_ > 0 ? camera_controls_h_ + 6 : ImGui::GetTextLineHeightWithSpacing() * 3 + 5 * ImGui::GetFrameHeightWithSpacing();
+    float controls_used = 0, region_used = 0;
+    const float area_top = ImGui::GetCursorScreenPos().y;
     const float cell_w = (avail.x - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
     const float cell_h = std::max(120.0f, avail.y / static_cast<float>(std::max<std::size_t>(rows, 1)) - controls_h);
     if (textures_.size() < n) textures_.resize(n);
@@ -14201,6 +14204,7 @@ class App {
       if (mode == 1 || mode == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
       if (mode == 2 || mode == 3) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
 
+      const float controls_top = p0.y + sz.y + 8;
       // Information and controls (UI-SPEC 5.2): a sentence, "Camera N sees [what] [how]", the frame's size, then one table.
       ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
       const auto descs = client_->settings()->descriptors();
@@ -14356,11 +14360,25 @@ class App {
         ImGui::EndTable();
       }
       // Last: where the eye is looked for, which leaves the recorded video as it is.
-      if (!face_camera) draw_region_controls(static_cast<int>(c), sees_name, views, roi);
+      const float natural_y = ImGui::GetCursorScreenPos().y;  // where the controls end, the region (if any) not counted
+      float region_this = 0;
+      if (!face_camera) {
+        // Pinned to the bottom of the camera's row when there is room (its height as it was drawn last frame).
+        const float row_bottom = area_top + avail.y * static_cast<float>(c / per_row + 1) / static_cast<float>(std::max<std::size_t>(rows, 1)) - (rows > 1 ? 8.0f : 0.0f);
+        const float want = row_bottom - camera_region_h_;
+        if (camera_region_h_ > 0 && want > ImGui::GetCursorScreenPos().y) ImGui::SetCursorScreenPos(ImVec2(cell0.x, want));
+        const float before = ImGui::GetCursorScreenPos().y;
+        draw_region_controls(static_cast<int>(c), sees_name, views, roi);
+        region_this = ImGui::GetCursorScreenPos().y - before;
+        region_used = std::max(region_used, region_this);
+      }
       if (mounting.empty() && numbers.empty() && !has_roi) ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
+      controls_used = std::max(controls_used, natural_y - controls_top + region_this);
       ImGui::PopID();
       ImGui::EndGroup();
     }
+    camera_controls_h_ = controls_used;
+    camera_region_h_ = region_used;
     if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       client_->end_edit(drag_.prefix.substr(0, drag_.prefix.size() - 1));  // the region's group: all four
       drag_ = {};
@@ -16645,6 +16663,8 @@ class App {
   ShownPreview preview_;
   std::string forced_preview_;
   Drag drag_;
+  float camera_region_h_ = 0;     // ... and the eye region's block of it
+  float camera_controls_h_ = -1;  // Cameras view: the height a camera's controls took under its image, last frame
   int roi_step_ = 32;  // Cameras view: how far the ROI arrows move it, px
   bool show_details_ = false;
   bool select_timing_tab_ = false;  // --details: Details opens on its Timing tab
