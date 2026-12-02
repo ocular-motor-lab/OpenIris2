@@ -2576,8 +2576,10 @@ class App {
     if (help_selected_.empty()) help_selected_ = "about";
     const oi::Json modules = plugin_modules();  // a copy: a switch below may read them again
     const float avail = ImGui::GetContentRegionAvail().x;
-    const float list_w = std::clamp(avail * 0.34f, 250.0f, 340.0f);
     const std::string on_group = selected_group();
+    // Wide enough, a plugin's components get a column of their own between the list and the page.
+    const bool three = !on_group.empty() && avail >= 900;
+    const float list_w = three ? 240.0f : std::clamp(avail * 0.34f, 250.0f, 340.0f);
 
     ImGui::BeginChild("##list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
@@ -2611,6 +2613,12 @@ class App {
     }
     ImGui::EndChild();
     ImGui::SameLine(0, 16);
+    if (three) {
+      ImGui::BeginChild("##components", ImVec2(300, 0), ImGuiChildFlags_FrameStyle);
+      draw_group_components(on_group, false);
+      ImGui::EndChild();
+      ImGui::SameLine(0, 16);
+    }
 
     ImGui::BeginChild("##detail", ImVec2(0, 0));
     if (help_scroll_top_) {
@@ -2620,7 +2628,13 @@ class App {
     if (help_selected_ == "about") {
       draw_help_overview();
     } else if (help_selected_.rfind("plugin:", 0) == 0) {
-      draw_group_help(help_selected_.substr(7));
+      if (three) {
+        draw_group_header(on_group);
+        ImGui::Spacing();
+        ui::caption("%s", "Choose a component for its page.");
+      } else {
+        draw_group_help(on_group);
+      }
     } else if (help_selected_.rfind("kind:", 0) == 0) {
       if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
     } else {
@@ -13281,12 +13295,20 @@ class App {
                                             kind.c_str());
       }
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("%s · %s%s", id.c_str(), kind.c_str(), used ? " (in use)" : "");
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("%s · %s%s\n%s", id.c_str(), kind.c_str(), used ? " (in use)" : "", p.value("description", "").c_str());
+    }
     ImGui::PopID();
   }
 
   /// A plugin's page, or the core's: what it is, whether it's on, and its components by kind.
   void draw_group_help(const std::string& g) {
+    draw_group_header(g);
+    draw_group_components(g, true);
+  }
+
+  /// A plugin's (or the core's) title, ID, whether it's on, where it's from and what uses it.
+  void draw_group_header(const std::string& g) {
     const oi::Json* m = plugin_module(g);
     ImGui::PushFont(ui::fonts().large);
     ImGui::TextUnformatted(group_title(g).c_str());
@@ -13327,6 +13349,12 @@ class App {
       }
     }
     ImGui::PopTextWrapPos();
+  }
+
+  /// A plugin's components by kind, each a line that opens its page, with its description beside it
+  /// (`describe`) or on hover; what an off plugin gives, by ID.
+  void draw_group_components(const std::string& g, bool describe) {
+    const oi::Json* m = plugin_module(g);
     ImGui::Spacing();
     ui::card_title("Components");
     if (m != nullptr && !m->value("on", true)) {
@@ -13350,10 +13378,12 @@ class App {
         last_kind = kind;
       }
       help_list_item(*p);
-      ImGui::SameLine(0, 12);
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kTextDim), "%s", p->value("description", "").c_str());
-      ImGui::PopTextWrapPos();
+      if (describe) {
+        ImGui::SameLine(0, 12);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", p->value("description", "").c_str());
+        ImGui::PopTextWrapPos();
+      }
     }
     if (const std::string more = undescribed(m); !more.empty()) {
       ImGui::Spacing();
