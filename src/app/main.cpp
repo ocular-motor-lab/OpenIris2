@@ -10645,7 +10645,10 @@ class App {
         ImGui::EndPopup();
       }
     }
-    if (!adjust_all_) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - img_h);
+    // What is under the images, for the next frame. The eye panels are auto-sized children: they have the height of the last frame's content, so what is measured
+    // here holds the images of the LAST frame (eyes_img_h_), not this one's: taking this frame's off would make the images' height a feedback with a period of six frames.
+    if (!adjust_all_ && eyes_img_h_ > 0) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - eyes_img_h_);
+    eyes_img_h_ = img_h;
     if (adjust_all_) draw_adjust_all();
     preview_ = next_preview;
     if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
@@ -16404,6 +16407,7 @@ class App {
   std::size_t log_shown_count_ = 0;
   double trace_window_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
+  float eyes_img_h_ = 0;     // Eyes: the images' height of the last frame
   float eyes_chrome_h_ = 0;  // Eyes: the height of all that is under the images (their settings, the switch row), measured on the last frame, so the images take the rest
   std::map<std::string, std::pair<double, double>> last_view_;  // Monitor: each panel's y range last drawn
   // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
