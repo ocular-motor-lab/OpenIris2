@@ -30,7 +30,8 @@ Unpack it anywhere: nothing in it refers to where it is.
 
 | Folder | Holds |
 |---|---|
-| `include/openiris` | The core's public headers, the ones a plugin may include, and the three the build generates: `outputs.hpp` (the types of the core's outputs), `core_abi.h` (the headers' fingerprint) and `build_id.h` (the version and commit) |
+| `include/openiris` | The core's interface headers, the ones a plugin may include, and the three the build generates: `outputs.hpp` (the types of the core's outputs), `core_abi.h` (the headers' fingerprint) and `build_id.h` (the version and commit) |
+| `include/engine/openiris` | The engine's headers (`tracker.hpp`…), for a program of your own that runs the engine, such as a check of your plugin: `OpenIris2::engine`. A plugin's module does not use them |
 | `include/nlohmann`, `include/onnxruntime` | The JSON library the headers use, and ONNX Runtime's headers |
 | `lib` | The core (`libopeniris_core`, or `openiris_core.lib` on Windows) and ONNX Runtime, to link against |
 | `bin` | `openiris_outputs_gen`, which makes the C++ types of your plugin's outputs |

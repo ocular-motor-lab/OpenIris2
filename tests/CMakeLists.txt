@@ -130,12 +130,12 @@ if(Python3_Interpreter_FOUND)
     OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
 endif()
 
-# The plugin interface (src/core/include/public_headers.txt): the list is closed (a public header includes only public
-# ones) and the plugins of this repository include only them.
+# The layers of the core's headers (src/core/include/{interface,engine,internal}, D576): an interface header includes only
+# interface ones, an engine one no internal one, and the plugins of this repository include only the interface's.
 if(Python3_Interpreter_FOUND)
-  add_test(NAME "public headers: the plugin interface's list is closed and the plugins use only it"
+  add_test(NAME "header layers: the interface includes only itself and the plugins use only it"
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check-public-headers.py)
-  set_tests_properties("public headers: the plugin interface's list is closed and the plugins use only it" PROPERTIES LABELS quick)
+  set_tests_properties("header layers: the interface includes only itself and the plugins use only it" PROPERTIES LABELS quick)
 endif()
 
 # The manual (docs/manual): its reference pages are made from the engine's own declarations and must

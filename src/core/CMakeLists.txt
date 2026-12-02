@@ -134,17 +134,20 @@ target_sources(openiris_core PRIVATE ${OI_VERSION_CPP})
 # The core's fingerprint, which a plugin module must match (PLUGINS-SPEC 17.4), refreshed at every
 # build from the headers.
 add_custom_target(openiris_core_abi
-  COMMAND ${CMAKE_COMMAND} -DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include/openiris
-          -DLIST=${CMAKE_CURRENT_SOURCE_DIR}/include/public_headers.txt
+  COMMAND ${CMAKE_COMMAND} -DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include/interface/openiris
           -DGENERATED=${OI_GENERATED_DIR}/openiris/outputs.hpp
           -DOUTPUT=${OI_GENERATED_DIR}/openiris/core_abi.h -P ${PROJECT_SOURCE_DIR}/cmake/CoreAbi.cmake
   BYPRODUCTS ${OI_GENERATED_DIR}/openiris/core_abi.h
   DEPENDS ${OI_GENERATED_DIR}/openiris/outputs.hpp
   COMMENT "The core's fingerprint, for plugins" VERBATIM)
 
-# What a plugin compiles against, without linking the core (the plugins built into it can't link it).
+# The headers are in three folders, each with the openiris/ prefix, so no #include names its folder (D576):
+#   include/interface   what a plugin may include (PLUGINS-SPEC 22.2): carried by the SDK, hashed by the fingerprint
+#   include/engine      what a program that runs the engine or a test of a plugin includes (tracker.hpp…): carried, not hashed
+#   include/internal    the core's own: not carried
+# What a plugin compiles against, without linking the core (the plugins built into it can't link it): the interface alone.
 add_library(openiris_core_api INTERFACE)
-target_include_directories(openiris_core_api INTERFACE include ${OI_GENERATED_DIR})
+target_include_directories(openiris_core_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include/interface ${OI_GENERATED_DIR})
 find_package(Threads REQUIRED)
 target_link_libraries(openiris_core_api INTERFACE nlohmann_json::nlohmann_json Threads::Threads)
 add_custom_target(openiris_generated DEPENDS ${OI_GENERATED_DIR}/openiris/outputs.hpp)
@@ -154,6 +157,8 @@ add_dependencies(openiris_core openiris_generated)
 target_link_libraries(openiris_core
   PUBLIC openiris_core_api
   PRIVATE openiris_zstd openiris_warnings)
+# The programs, the tests and the core itself see all three folders.
+target_include_directories(openiris_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include/engine ${CMAKE_CURRENT_SOURCE_DIR}/include/internal)
 if(OPENIRIS_BUILTIN_PLUGINS)
   target_compile_definitions(openiris_core PRIVATE OPENIRIS_BUILTIN_PLUGINS)
 else()

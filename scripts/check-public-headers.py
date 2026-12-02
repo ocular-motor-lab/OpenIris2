@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The plugin interface's header list is kept (src/core/include/public_headers.txt, PLUGINS-SPEC 17.4 and 22.2).
+"""The layers of the core's headers are kept (src/core/include/{interface,engine,internal}, D576, PLUGINS-SPEC 17.4 and 22.2).
 
     python3 scripts/check-public-headers.py
 
-Fails when
-  - the list names a header that is not in src/core/include/openiris, or names one twice;
-  - a listed header includes a core header that is not listed (the SDK would not carry it, and a plugin
-    including the listed one would not compile);
-  - a source of a plugin of this repository (plugins/<name>, outside its tests; tests/kit/example) includes
-    a core header that is not listed (an outside plugin could not build it).
+The interface (what a plugin may include, what the SDK carries and the fingerprint hashes), the engine (what a program that
+runs the engine, or a check of a plugin, includes: carried, not hashed) and the core's own (not carried). Fails when
+  - an interface header includes a header that is not the interface's (the SDK would not carry it, or it would be left out of
+    the fingerprint, and a plugin including the header would not compile);
+  - an engine header includes an internal header (the SDK would not carry it);
+  - a header is in two folders, or a folder holds a file that is not a header;
+  - a source of a plugin's module (plugins/<name>, outside its tests and its tool programs, openiris2-*.cpp; and the
+    example, tests/kit/example) includes a header that is not the interface's: an outside plugin could not build it.
 The three headers the build generates (outputs.hpp, core_abi.h, build_id.h) are always there. Standard library only.
 """
 import pathlib
@@ -21,40 +23,47 @@ GENERATED = {"outputs.hpp", "core_abi.h", "build_id.h"}
 INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*[<"]openiris/([^">]+)[">]', re.M)
 
 
-def listed():
-    names = re.findall(r"(?m)^([A-Za-z0-9_]+\.(?:hpp|h))\b", (INCLUDE / "public_headers.txt").read_text(encoding="utf-8"))
-    return names
-
-
 def main():
     problems = []
-    names = listed()
-    public = set(names)
-    for name in sorted(public):
-        if names.count(name) > 1:
-            problems.append(f"public_headers.txt names {name} twice")
-        if not (INCLUDE / "openiris" / name).is_file():
-            problems.append(f"public_headers.txt names {name}, which is not in src/core/include/openiris")
-    allowed = public | GENERATED
-    for name in sorted(public):
-        path = INCLUDE / "openiris" / name
-        if not path.is_file():
+    layers = {name: set() for name in ("interface", "engine", "internal")}
+    for name in layers:
+        folder = INCLUDE / name / "openiris"
+        if not folder.is_dir():
+            problems.append(f"src/core/include/{name}/openiris is missing")
             continue
-        for included in sorted(set(INCLUDE_LINE.findall(path.read_text(encoding="utf-8")))):
-            if included not in allowed:
-                problems.append(f"{name} is public and includes openiris/{included}, which is not: list it, or stop including it")
+        for path in sorted(folder.iterdir()):
+            if path.suffix not in (".hpp", ".h"):
+                problems.append(f"{path.relative_to(ROOT)} is not a header")
+            layers[name].add(path.name)
+    for a in layers:
+        for b in layers:
+            if a < b:
+                for name in sorted(layers[a] & layers[b]):
+                    problems.append(f"{name} is in {a} and in {b}")
+    rules = {"interface": layers["interface"], "engine": layers["interface"] | layers["engine"]}
+    for name, allowed in rules.items():
+        for header in sorted(layers[name]):
+            path = INCLUDE / name / "openiris" / header
+            for included in sorted(set(INCLUDE_LINE.findall(path.read_text(encoding="utf-8")))):
+                if included not in allowed and included not in GENERATED:
+                    where = "internal" if included in layers["internal"] else "a header that is not there"
+                    if name == "interface" and included in layers["engine"]:
+                        where = "the engine's"
+                    problems.append(f"{name}/{header} includes openiris/{included}, which is {where}")
     sources = []
     for folder in sorted((ROOT / "plugins").iterdir()):
         if folder.is_dir():
-            sources += [p for p in folder.rglob("*") if p.suffix in (".cpp", ".hpp", ".h") and "tests" not in p.relative_to(folder).parts]
+            sources += [p for p in folder.rglob("*") if p.suffix in (".cpp", ".hpp", ".h")
+                        and "tests" not in p.relative_to(folder).parts and not p.name.startswith("openiris2-")]
     sources += [p for p in (ROOT / "tests" / "kit" / "example").rglob("*") if p.suffix in (".cpp", ".hpp", ".h")]
     for path in sources:
         for included in sorted(set(INCLUDE_LINE.findall(path.read_text(encoding="utf-8")))):
-            if included not in allowed:
-                problems.append(f"{path.relative_to(ROOT)} includes openiris/{included}, which is not a public header")
+            if included not in layers["interface"] and included not in GENERATED:
+                problems.append(f"{path.relative_to(ROOT)} includes openiris/{included}, which is not the interface's")
     for line in problems:
         print(line)
-    print(f"{len(public)} public headers, {len(sources)} plugin sources checked, {len(problems)} problem(s)")
+    print(f"{len(layers['interface'])} interface, {len(layers['engine'])} engine and {len(layers['internal'])} internal headers, "
+          f"{len(sources)} plugin sources checked, {len(problems)} problem(s)")
     return 1 if problems else 0
 
 

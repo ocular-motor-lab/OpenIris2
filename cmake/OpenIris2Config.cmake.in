@@ -7,6 +7,7 @@
 #
 # It gives:
 #   OpenIris2::core          the core library, with its headers (and the JSON library's) and C++20
+#   OpenIris2::engine        the engine's headers (tracker.hpp…), with the core, for a program of yours that runs it
 #   OpenIris2::onnxruntime   ONNX Runtime, the copy the program runs models with, with its headers (when the build had it)
 #   OpenIris2::outputs_gen   the output generator, for a plugin's outputs/ folder
 #   openiris2_add_plugin()   the module openiris-<name>, as a shipped plugin is built; `cmake
@@ -59,6 +60,11 @@ if(NOT TARGET OpenIris2::core)
   else()
     set_target_properties(OpenIris2::core PROPERTIES IMPORTED_LOCATION "${_oi_sdk_prefix}/lib/@CMAKE_SHARED_LIBRARY_PREFIX@openiris_core@CMAKE_SHARED_LIBRARY_SUFFIX@")
   endif()
+  # The engine's headers (tracker.hpp…), for a program that runs it or a check of a plugin: not for a plugin's module.
+  add_library(OpenIris2::engine INTERFACE IMPORTED)
+  set_target_properties(OpenIris2::engine PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${_oi_sdk_prefix}/include/engine"
+    INTERFACE_LINK_LIBRARIES OpenIris2::core)
   add_executable(OpenIris2::outputs_gen IMPORTED)
   set_target_properties(OpenIris2::outputs_gen PROPERTIES IMPORTED_LOCATION "${_oi_sdk_prefix}/bin/openiris_outputs_gen@CMAKE_EXECUTABLE_SUFFIX@")
 endif()

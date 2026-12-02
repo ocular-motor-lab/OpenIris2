@@ -3765,9 +3765,9 @@ order, and refuses a module with the reason in the log and `plugins.list`:
 
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, 2, raised when the entry points or
    `OiPluginInfo` change).
-2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's **public headers** (the list in
-   `src/core/include/public_headers.txt`, 22.2) and generated output types, made at every build.
-   Changes to `.cpp` files and to the core's own headers don't change it. In practice: **build
+2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's **interface headers**
+   (`src/core/include/interface`, 22.2) and generated output types, made at every build.
+   Changes to `.cpp` files and to the other headers of the core don't change it. In practice: **build
    plugins with the same version of OpenIris 2 as the program that loads them**. [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md)
 3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime;
    Apple's has no version, its major changing with each Xcode while its libc++ keeps its ABI, so any
@@ -4479,17 +4479,22 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   by the same build as the app's package and attached to the same release. None when the plugins are
   built into the core (`OPENIRIS_BUILTIN_PLUGINS`): a static core can't share itself with a module.
   It can be moved: no path of the computer, the build or the source is in it.
-- **The plugin interface is a list of headers** (`src/core/include/public_headers.txt`, one header a
-  line with what it is, in groups): the SDK installs those and the fingerprint (17.4) hashes those, so a
-  plugin cannot include another header, and changing another does not make plugins be built again. The
-  list is closed (a listed header includes only listed ones and the three the build generates) and the
-  plugins of this repository include only them: `scripts/check-public-headers.py`, a quick test. Its
-  first form is the headers the shipped plugins include, each with what it includes, and the rendered
-  eyes for a plugin's tests (61 of the 80); it says nothing about what stays unchanged between versions.
-  [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md)
+- **The plugin interface is a folder of headers.** The core's headers are in three folders of
+  `src/core/include`, each with the `openiris/` prefix, so no `#include` names its folder: `interface`
+  (what a plugin may include: the SDK carries it and the fingerprint hashes it, 17.4), `engine` (what a
+  program that runs the engine, or a lab's check of its plugin, includes: `tracker.hpp` and what it pulls
+  in, and the rendered eyes: carried, not hashed) and `internal` (the core's own: not carried). A plugin's
+  module sees the interface alone, so it cannot include another header, and changing an engine or an
+  internal header does not make plugins be built again. An interface header includes only interface ones,
+  an engine header no internal one, and the plugins of this repository include only the interface's:
+  `scripts/check-public-headers.py`, a quick test, and the SDK's test compiles each layer with only what
+  it may see. At first the interface is what the shipped plugins' modules include, each header with what
+  it includes (46 of the 80 headers), the engine 15 and the core's own 19; it says nothing about what
+  stays unchanged between versions. [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md),
+  [D576](../decisions/576-the-plugin-interface-gets-header-folders-by-layer-in-one-library-not-separate-dlls.md)
 - **Its layout,** the same on every platform (Windows has the DLLs in `bin`): `include/openiris` (the
   public headers and the three generated ones: `outputs.hpp`, `core_abi.h`, `build_id.h`),
-  `include/nlohmann` (the JSON library) and `include/onnxruntime`; `lib` (the core, `libopeniris_core`
+  `include/engine/openiris` (the engine's, for `OpenIris2::engine`), `include/nlohmann` (the JSON library) and `include/onnxruntime`; `lib` (the core, `libopeniris_core`
   or `openiris_core.lib`, and ONNX Runtime); `bin/openiris_outputs_gen`; `lib/cmake/OpenIris2`
   (`OpenIris2Config.cmake`, its version file, and the recipe `OpenIris2Plugin.cmake`);
   `share/openiris2/example` (the example plugin, `tests/kit/example`) and `share/openiris2/licenses`
@@ -4610,6 +4615,11 @@ The decisions of this section are in the log: [D114](../decisions/114-dpi-ships-
   tried. The release's packages are made by hand on each platform
   ([building](../building.md)).
 - **Apple's compilers across versions:** only one Xcode has been tried (17.4).
+- **The interface smaller:** `pipeline.hpp` and `settings.hpp` stop pulling in the eye model, the rig,
+  `geometry.hpp` and `frameset.hpp` (the 22 headers a plugin with no calibration needs, 46 for the shipped
+  plugins' modules); a rule that a patch release leaves the interface folder untouched, with a test against
+  the tagged release's fingerprint; the six headers that change most frozen first. No separate DLLs. Not built.
+  [D576](../decisions/576-the-plugin-interface-gets-header-folders-by-layer-in-one-library-not-separate-dlls.md)
 
 ### 22.11 Where it is in the code
 

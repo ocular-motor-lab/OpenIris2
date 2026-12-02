@@ -35,7 +35,7 @@ outputs it holds, so it reads without the plugin.
 
 ## A program that checks it
 
-A plugin can also be tested by a program of your own that links the core, loads the module, runs the tracker and reads the
+A plugin can also be tested by a program of your own that links the core and the engine (`OpenIris2::engine` in CMake), loads the module, runs the tracker and reads the
 sample. The example has one, the one OpenIris 2's own tests run, which sets up what it needs and checks the outputs:
 
 ```cpp from=tests/kit/kit_check.cpp

@@ -4,7 +4,8 @@
 #   cmake --install build --component OpenIris2_sdk --prefix DIR    the SDK, in DIR
 #   cmake --build build --target sdk_package                        the same, zipped (in build)
 # Layout (the same on every platform; Windows puts the DLLs in bin):
-#   include/openiris         the public headers of the core, with the three generated ones (outputs.hpp, core_abi.h, build_id.h)
+#   include/openiris         the interface's headers, with the three generated ones
+#   include/engine/openiris  the engine's headers, for a program that runs the engine (not in the fingerprint) (outputs.hpp, core_abi.h, build_id.h)
 #   include/nlohmann         the JSON library the headers use
 #   include/onnxruntime      ONNX Runtime's headers, when this build has it
 #   lib/                     the core (libopeniris_core, openiris_core.lib) and ONNX Runtime, to link
@@ -23,14 +24,13 @@ include(CMakePackageConfigHelpers)
 
 set(_oi_sdk_component OpenIris2_sdk)
 
-# The headers a plugin compiles against: the public ones (src/core/include/public_headers.txt), the generated ones
-# and the JSON library's. The core's own headers are not carried: a plugin cannot include them.
-include(${CMAKE_CURRENT_LIST_DIR}/PublicHeaders.cmake)
-oi_public_headers(_oi_public_headers ${PROJECT_SOURCE_DIR}/src/core/include/public_headers.txt)
-foreach(_h IN LISTS _oi_public_headers)
-  install(FILES ${PROJECT_SOURCE_DIR}/src/core/include/openiris/${_h} DESTINATION include/openiris
-          COMPONENT ${_oi_sdk_component})
-endforeach()
+# The headers a plugin compiles against: the interface's (src/core/include/interface, D576), the generated ones and the
+# JSON library's; and the engine's, for a program that runs the engine, a lab's check of its plugin (include/engine).
+# The core's own headers (src/core/include/internal) are not carried: a plugin cannot include them.
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/core/include/interface/openiris DESTINATION include
+        COMPONENT ${_oi_sdk_component} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/core/include/engine/openiris DESTINATION include/engine
+        COMPONENT ${_oi_sdk_component} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
 install(DIRECTORY ${OPENIRIS2_GENERATED_DIR}/openiris DESTINATION include
         COMPONENT ${_oi_sdk_component} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
 install(DIRECTORY ${nlohmann_json_SOURCE_DIR}/include/nlohmann DESTINATION include COMPONENT ${_oi_sdk_component})

@@ -5,6 +5,8 @@
 - **Spec:** [PLUGINS-SPEC 17.4](../spec/PLUGINS-SPEC.md#174-built-for-this-core-or-refused), [PLUGINS-SPEC 22.2](../spec/PLUGINS-SPEC.md#222-the-plugin-sdk)
 - **Follows:** [D116](116-plugin-interface-favors-performance.md), [D569](569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md)
 
+Revised by [D576](576-the-plugin-interface-gets-header-folders-by-layer-in-one-library-not-separate-dlls.md): the list file became three folders of headers (`interface`, `engine`, `internal`) and the fingerprint hashes the interface folder alone.
+
 ## What was found
 
 Before this, all 80 headers of `src/core/include/openiris` were installed in the SDK and hashed into the core fingerprint: none was marked as the plugin interface. Measured on 2026-12-01 (each plugin's sources, with what their headers include):

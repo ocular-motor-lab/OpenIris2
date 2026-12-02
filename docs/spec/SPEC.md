@@ -543,7 +543,7 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
   **w first**, in the named frame. They're unambiguous and have no gimbal lock. A rotation is a
   quaternion everywhere inside; angles exist only at the edges (settings, columns, plots), through one
-  conversion ([`euler.hpp`](../../src/core/include/openiris/euler.hpp)).
+  conversion ([`euler.hpp`](../../src/core/include/interface/openiris/euler.hpp)).
 - **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick**, always
   (sequence `ZYX`: horizontal, vertical, torsion), no setting, no other system (the quaternion is always
   recorded, so anyone can convert). Each angle is named by the axis it rotates about (z, y, x), never by its

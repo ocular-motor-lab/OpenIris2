@@ -1,16 +1,12 @@
 # The core's fingerprint (PLUGINS-SPEC 17.4): a hash of the headers a plugin is compiled against,
-# the public ones (src/core/include/public_headers.txt, in include/openiris) and the generated output
-# types. A plugin module built with other headers is refused, since a class's layout may differ. Run at
-# every build; the header is rewritten only when the fingerprint changes.
-#   cmake -DHEADERS=<folder> -DLIST=<public_headers.txt> -DGENERATED=<outputs.hpp> -DOUTPUT=<core_abi.h> -P CoreAbi.cmake
-include(${CMAKE_CURRENT_LIST_DIR}/PublicHeaders.cmake)
-oi_public_headers(headers ${LIST})
+# the interface's (include/interface/openiris, D576) and the generated output types. A plugin
+# module built with other headers is refused, since a class's layout may differ. Run at every
+# build; the header is rewritten only when the fingerprint changes.
+#   cmake -DHEADERS=<include/interface/openiris> -DGENERATED=<outputs.hpp> -DOUTPUT=<core_abi.h> -P CoreAbi.cmake
+file(GLOB_RECURSE headers RELATIVE ${HEADERS} ${HEADERS}/*.hpp ${HEADERS}/*.h)
 list(SORT headers)
 set(all "")
 foreach(h IN LISTS headers)
-  if(NOT EXISTS ${HEADERS}/${h})
-    message(FATAL_ERROR "${LIST} names ${h}, which is not in ${HEADERS}")
-  endif()
   file(SHA256 ${HEADERS}/${h} hash)
   string(APPEND all "${h} ${hash}\n")
 endforeach()
