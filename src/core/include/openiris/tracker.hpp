@@ -373,6 +373,9 @@ class Tracker {
   /// from the eye's settings, the source's, or half of a camera that sees both eyes; the left
   /// eye's first. eye_mapping() is each eye's first.
   [[nodiscard]] std::vector<EyeRegion> views() const;
+  /// The one eye a camera sees as the rig says (rig.camera<N>.sees), not the source's own default: 0 left, 1 right, -1 both or none.
+  /// The caller holds the source lock, as for views().
+  [[nodiscard]] int eye_seen_by(int camera) const;
   /// The source's cameras as their frames come: the sensors' sizes turned by each camera's rotation (CameraRig::rotation).
   [[nodiscard]] std::vector<CameraInfo> camera_infos() const;
   /// How each camera is mounted as its frames are corrected now (CameraRig::rotation, then mirror's flip left to right):

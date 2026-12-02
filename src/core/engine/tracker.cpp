@@ -1487,6 +1487,16 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
   return m;
 }
 
+int Tracker::eye_seen_by(int camera) const {
+  int eye = -1, seen = 0;
+  for (const EyeRegion& r : views()) {
+    if (r.camera != camera || r.both) continue;
+    if (seen == 0 || index(r.eye) != eye) ++seen;
+    eye = index(r.eye);
+  }
+  return seen == 1 ? eye : -1;
+}
+
 namespace {
 
 /// A camera's report as source.describe gives it: a value the camera can't say is null.
@@ -1887,7 +1897,7 @@ Json Tracker::cameras_status() const {
   Json out = Json::array();
   for (std::size_t c = 0; c < n; ++c) {
     const CameraRig rig = camera_rig(*snap, static_cast<int>(c));
-    const int eye = source_ ? source_->eye_seen_by(static_cast<int>(c)) : -1;
+    const int eye = source_ ? eye_seen_by(static_cast<int>(c)) : -1;
     out.push_back({{"camera", c},
                    {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
                    {"calibration", to_string(rig.calibration)},
@@ -1908,7 +1918,7 @@ Json Tracker::cameras_iris() {
     int eye_seen = -1;
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) eye_seen = source_->eye_seen_by(im.camera);
+      if (source_) eye_seen = eye_seen_by(im.camera);
     }
     const double side = eye_seen == 0 ? -0.5 : eye_seen == 1 ? 0.5 : 0.0;  // the left eye to -y
     const EyePopulation kind = population_of(*snap);  // the subject's kind of eye: where its eyes are and how far its apex is
@@ -1975,7 +1985,7 @@ Json Tracker::cameras_by_iris(const Json& p) {
       double sum = 0;
       for (const double x : widths) sum += x;
       const double iris_px = sum / static_cast<double>(widths.size());  // a camera that sees both eyes: their mean
-      const int eye = source_->eye_seen_by(c);
+      const int eye = eye_seen_by(c);
       const double iris_mm = population_of(*snap).iris_mm();  // assumed: nobody knows their own (PLUGINS-SPEC 8.13): the subject's kind of eye's
       // The camera where the rig has it: only its focal length (the PI, 2026-11-23).
       CameraRig rig;
@@ -2051,7 +2061,7 @@ Json Tracker::cameras_target(const Json& p) {
     int eye = -1;
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) eye = source_->eye_seen_by(im.camera);
+      if (source_) eye = eye_seen_by(im.camera);
     }
     // The camera from the eye's center as the rig says now, to start the distance from.
     const Vec3 eye_center = eye >= 0 ? usual_eye_places(population_of(*snap).eye_distance_mm())[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
@@ -2110,7 +2120,7 @@ Json Tracker::cameras_by_target(const Json& p) {
     const auto infos = camera_infos();
     for (const auto& [c, views] : by_camera) {
       if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
-      const int eye = source_->eye_seen_by(c);
+      const int eye = eye_seen_by(c);
       const auto& info = infos[static_cast<std::size_t>(c)];
       TargetFit fit;
       std::string why;
