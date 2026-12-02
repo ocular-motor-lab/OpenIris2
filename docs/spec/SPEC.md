@@ -1890,8 +1890,9 @@ Each list is the source; this is an index, as of 2026-11-15.
     the calibration record, the wedges' jitter on soft irises, torsion's subject parameters per eye.
   - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5: the head's
     roll and the head's frame.
-  - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a
-    profile with a sensor and no camera); a sensor's values in the samples file.
+  - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 2: the form a profile gives
+    a sensor (a list of sources with devices, or sensors beside the source); how a sensor's value
+    meets a frame. Postponed until after the first public release.
   - [10](PLUGINS-SPEC.md#10-what-every-component-can-declare): a step that keeps state in pixels when
     its view's scale changes.
   - [16.6](PLUGINS-SPEC.md#166-a-segmentation-network-for-videos): SAM's lid clicks in

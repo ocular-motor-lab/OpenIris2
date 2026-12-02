@@ -85,7 +85,8 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Steps that read over time, and streams at their own rates**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft),
   every question decided 2026-11-16): the window of the past (23.8, step 2) and lookaheads (step 3)
-  are built; still to build, in order: streams from sensor sources (Varjo's head and gaze first),
+  are built; still to build, in order: streams from sensor sources (not before the first public
+  release; the first sensor is not decided),
   recorded in their own file and in the samples, and to remote clients by name at their own rates,
   then sensors interpolated at the frame set's time (a lookahead of one sensor period); steps that
   write streams (retinal strips). Analysis plugins stay a kind of their own. Also torsion's kept
@@ -103,8 +104,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Sensors are sources** ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft),
   draft 2026-11-14): an IMU, a head tracker, a headset's pose and gaze, a DAQ, triggers, each a
   source of the profile at its own rate, read by steps at each frame set's time and recorded whole.
-  The Varjo headset first (its head and gaze as sources), an IMU for goggles' head (VOR, head
-  impulses) later. **L**.
+  Varjo does not need it (its head and gaze come with each frame set); an IMU for goggles' head
+  (VOR, head impulses) is the case that does. The form of a profile with sensors is not decided.
+  After the first public release ([D571](decisions/571-sensors-as-sources-wait-until-after-the-first-public-release.md),
+  [#32](https://github.com/ocular-motor-lab/OpenIris2/issues/32)). **L**.
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
 - **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
   the ROI follows the eye's center on the sensor (a new measure, from the pupil and glints, or DPI's
@@ -172,8 +175,6 @@ Not code: answers that unblock code.
 - **The Windows and Linux reference machine.**
 - **The head's roll and the head's frame:** whether gaze relative to the head takes out a roll
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5).
-- **Sensors as sources:** devices and sources as proposed, and the samples file
-  ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
 - **The iris's outline from the eye model:** the step's name
   ([PLUGINS-SPEC 8.13.1](spec/PLUGINS-SPEC.md#8131-the-iriss-outline-from-the-eye-model-draft), question 1).
 

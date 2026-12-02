@@ -3,6 +3,7 @@
 - **Date:** 2026-11-15
 - **Who:** the PI
 - **Spec:** [PLUGINS-SPEC 9.2](../spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft)
+- **Revised by:** [D571](571-sensors-as-sources-wait-until-after-the-first-public-release.md) (Varjo does not need it: which sensor comes first is open, and nothing is built before the first public release)
 - **Was cited as:** PLUGINS-SPEC 9.2 decision 3 (before the log)
 
 Question 6 of the sensors-as-sources draft ([D113](113-sensors-are-sources-of-their-own.md)) was which IMU, on which goggles, would be the first real sensor. The PI answered 2026-11-15: the Varjo headset, whose head pose and gaze are already the cases the draft started from ([D129](129-varjo-head-pose-is-its-own-source.md)).

@@ -3310,7 +3310,7 @@ frames, the **views** (which camera and region shows each eye, [4.1](#41-views))
 and for seekable sources pause, seek and step. A source may also **output measures directly** (a
 smart camera, an FPGA, a headset's head pose, [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)):
 it declares them like a step, and steps read them from the step `source` (9.1). A sensor at a rate
-of its own (an IMU, a head tracker) is to be a source of its own (9.2, draft). A source is a
+of its own (an IMU, a head tracker) would be a source of its own (9.2: draft, not built). A source is a
 component with a family, registered and named as the others are ([25.6](#256-sources)).
 
 ### 9.1 A source's own outputs
@@ -3349,10 +3349,11 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
 
 ### 9.2 Sensors are sources (draft)
 
-**Status:** draft; question 1 open; not built. Sensors are sources, as the Varjo plugin's head pose
-and gaze show; they are not the auxiliary sensors of [SPEC 12.1](SPEC.md#121-types) (none built).
-Head-mounted trackers need this for the head ([8.12](#812-the-eyes-places-parallax-and-the-head)).
-[D113](../decisions/113-sensors-are-sources-of-their-own.md)
+**Status:** draft; not built, and not planned before the first public release; the form a profile gives a sensor
+(question 1) is not decided. Sensors are sources, as the Varjo plugin's head pose and gaze show; they are not the
+auxiliary sensors of [SPEC 12.1](SPEC.md#121-types) (none built). Head-mounted trackers need this for the head
+([8.12](#812-the-eyes-places-parallax-and-the-head)); Varjo does not.
+[D113](../decisions/113-sensors-are-sources-of-their-own.md), [D571](../decisions/571-sensors-as-sources-wait-until-after-the-first-public-release.md)
 
 **What's there.** A profile has one source, the cameras tracked together
 ([SPEC 7.3](SPEC.md#73-paths-and-threads)), one frame set per sample. The Varjo headset gives, with
@@ -3360,54 +3361,65 @@ each frame set (9.1), the head's pose that came with the frame (`oi/head/tracker
 `oi.head.sensor` reads) and Varjo's gaze and pupil nearest the frame (`varjo/eye`, `varjo/pupil`,
 off with `source.varjo.cameras.gaze`). Nothing reads a sensor at its own rate.
 
-**Devices and sources** (proposed, question 1):
+**Decided, whatever the form.** A sensor is a source, not a component type of its own (SPEC 12.1; SPEC 8's
+*aux sample*): a stream at its own rate, each value with its time on the engine's clock, offset and drift fitted
+as for cameras ([SPEC 17.1](SPEC.md#171-timestamps)), the source saying its rate. A profile has a camera source:
+the frame sets pace the samples (one per profile, for now), and a sensor alone has nothing to pace them. Every
+sensor is read at the frame set's time and recorded whole at its own rate (below).
 
-- **A device** is what a component opens once and runs (a headset, the cameras on one bus, an IMU, a
-  DAQ, a recording being played); it splits what comes in into sources. The rig
-  ([8.9](#89-the-camera-calibration)) stays a description with no code; the device is what runs.
-- **A source is one stream a device gives:** **cameras** (frames, views, and outputs with each
-  frame, 9.1: `FrameSource`) or **a sensor** (outputs at its own rate, each value with its time). A
-  Varjo headset is one device with three sources: eye cameras, head pose, gaze. A sensor is not a
-  component type of its own (SPEC 12.1; SPEC 8's *aux sample*).
-- **The profile lists sources,** `"sources": [{"type": "varjo.cameras"}, {"type": "varjo.head"},
-  {"type": "varjo.gaze"}]`, in place of `source`; leaving one out is how a profile does without it,
-  with no setting for it. The camera source makes the frame sets, which pace the samples (one per
-  profile, for now); every other source is read at the frame set's time.
-- **In the step plan** each source is a producer under its name, inputs connecting to it as to any
-  step ([18.3](#183-connections)). A recording gives each source back under the same name (cameras
-  from the videos, sensors from their files); videos in place of cameras
-  ([SPEC 16.1](SPEC.md#161-videos-replace-cameras)) replace only the camera source.
-- **Time:** each value on the engine's clock, offset and drift fitted as for cameras
-  ([SPEC 17.1](SPEC.md#171-timestamps)). A source says its rate.
+**The form** (question 1, not decided). A profile with sensors could be one of two:
+
+- **A list of sources,** the profile's `source` becoming `sources`, the cameras first, with a **device**: what a
+  plugin opens once and runs (a headset, the cameras on one bus, an IMU, a DAQ), splitting what comes in into
+  sources. A Varjo headset would be one device with three: `"sources": [{"type": "varjo.cameras"}, {"type":
+  "varjo.head"}, {"type": "varjo.gaze"}]`. Leaving a source out is how a profile does without it.
+- **`source` stays the cameras, and a list `sensors` joins it,** an addition to the profile as a new kind of step
+  is ([#92](https://github.com/ocular-motor-lab/OpenIris2/issues/92)).
+
+With either, each sensor would be a producer in the step plan under its name (inputs connect to it as to any step,
+[18.3](#183-connections)), a recording would give each back under it (cameras from the videos, sensors from their
+files; videos in place of cameras, [SPEC 16.1](SPEC.md#161-videos-replace-cameras), replace only the cameras), and
+the IDs stay `varjo.head` and `varjo.gaze` ([25.6](#256-sources)). What the choice weighs: a list of sources
+replaces `source` (a new profile version: the cost depends on whether the profile is promised and on the 0.2
+fixture that opens a version 6 profile), `sensors` only adds; and whether the engine needs a device at all.
 
 **Read at the frame set's time** (the exposure's): live, the newest value at or before it, never
 waiting; a value an earlier frame set had is *held*; none within two of the sensor's periods, *not
 measured*. Reprocessing uses the same rule; interpolating waits for
 [23](#23-time-streams-and-steps-that-read-over-time-draft). A step that needs a sensor's whole
 stream (a VOR gain from a 1 kHz gyroscope) is an analysis component, which reads it as a stream (23). [D128](../decisions/128-reprocessing-reads-a-sensor-as-live.md), [D155](../decisions/155-analysis-components-stay-a-kind-apart.md)
+Whether that reads as well as Varjo's source does today is question 2.
 
 **Recorded at its own rate:** a file per sensor in the session folder (`<session>_<source>.tsv`,
 [SPEC 15.1](SPEC.md#151-session-folder)): its time, then its outputs' columns, named as the samples
 file's, listed in the sidecar; the value each frame set read is in the samples file too. Playing a
 recording replays each sensor's file as that source, by its times. [D158](../decisions/158-streams-in-their-own-file-and-the-samples.md)
 
-**Varjo's head pose is a source of its own,** *Varjo head* ([D129](../decisions/129-varjo-head-pose-is-its-own-source.md)): the device gives the pose
-that came with each eye-camera frame as the source's value at that frame's time, so the frame
-set's read finds exactly it (or the SDK's pose at its own rate, if it has one), recorded whole.
-Varjo's gaze likewise (*Varjo gaze*), at its own rate. 9.1 stays for what truly comes with a frame
-(a smart camera's measures). **In the app** the Data pipeline starts with a box per source, and
-*Add* offers sources ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)). **Cost:** one
-lookup per sensor read per frame set; per sensor, a thread or callback filling a buffer.
+**Varjo keeps giving its head pose and gaze with each frame set** (9.1): they are the source's own outputs, and
+Varjo does not need more. [D129](../decisions/129-varjo-head-pose-is-its-own-source.md) decided the head's pose
+a source of its own (the pose that came with each frame, as the value at its time) and the gaze likewise, at its
+own rate; that waits with the rest. 9.1 stays for what truly comes with a frame (a smart camera's measures).
+**In the app,** once sensors exist, the Data pipeline has a box for each source and *Add* offers sources
+([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
 
-**To build, in this order:** devices and several sources in a profile; a sensor's buffer and the
-read at the frame set's time; recording and replay; the Varjo device's three sources, on the
-simulated headset (its truth tests the rest), then the headset, the first real sensor
-([D130](../decisions/130-the-first-real-sensor-is-varjo.md)), `oi.head.sensor` reading *Varjo head*; an IMU for goggles, later.
+**To build** (L, [#32](https://github.com/ocular-motor-lab/OpenIris2/issues/32), in the backlog): a profile
+that lists sensors (the form above); for each sensor a buffer, filled by a thread or a callback, and the read at the
+frame set's time, one lookup per sensor per frame set (question 2); recording and replay; a first sensor on a
+simulated device, its truth testing the rest, then a real one (the goggles' IMU, for VOR and head impulses),
+`oi.head.sensor` reading its head; the Data pipeline's box for each source. Which sensor comes first is open.
+Not planned before the first public release.
 
 **Questions**
 
-1. **Devices and sources** (proposed above): whether that's the form, and whether a profile may
-   have a sensor and no cameras.
+1. **The form** (above): a list of sources with devices, or `sensors` beside `source`, and whether the
+   engine has a device at all or a plugin shares its hardware among its sources itself. A profile with a
+   sensor and no cameras: not for now. [D571](../decisions/571-sensors-as-sources-wait-until-after-the-first-public-release.md)
+2. **How a value meets a frame.** Varjo's gaze sample arrives about 2.6 ms after its frame, so its source
+   waits up to 10 ms for it ([D489](../decisions/489-each-frame-waits-for-varjos-gaze-sample.md)), and its head
+   pose is the headset's 75 Hz frame loop interpolated to the frame's time. A read that is the newest value at
+   or before the frame set's time and never waits is a period older (5 ms at 200 Hz, up to 13 ms at 75 Hz).
+   Either a source declares a latency the read waits at most for, or the read interpolates (a lookahead of
+   one sensor period, [23](#23-time-streams-and-steps-that-read-over-time-draft)).
 
 ## 10. What every component can declare
 
@@ -4781,8 +4793,8 @@ The decisions of this section are in the log: [D155](../decisions/155-analysis-c
 
 ### 23.8 Built in this order
 
-1. *Not built:* streams from sensor sources (9.2): their buffers, the recording, replay, the read at
-   the frame set's time, with the Varjo headset's head and gaze.
+1. *Not built, not planned before the first public release:* streams from sensor sources (9.2): their
+   buffers, the recording, replay, the read at the frame set's time, with the first sensor (not decided which).
 2. The window of the past, the infrared eyelids the first step on it. Tests: `test_past.cpp`.
    [D139](../decisions/139-memory-first-then-the-eyelid-step.md)
 3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown,
@@ -5137,8 +5149,8 @@ converted (25.8).
 *Built* ([#115](https://github.com/ocular-motor-lab/OpenIris2/issues/115), its third step).
 
 A source is a component with a family: what it measures. Every source of today is in `cameras`;
-a head tracker is in `head` (`varjo.head`, [9.2](#92-sensors-are-sources-draft): how a device
-splits into streams is open there, and the names do not depend on it).
+a head tracker is in `head` (`varjo.head`, [9.2](#92-sensors-are-sources-draft): the form a profile
+gives a sensor is not decided there, and the names do not depend on it).
 
 | | ID | Its settings |
 |---|---|---|
@@ -5328,4 +5340,4 @@ checked, as for any input whose definition changed since
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
 when they do; when `dpi.eye.center` goes; devices and streams
-([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.
+([9.2](#92-sensors-are-sources-draft)), postponed until after the first public release.
