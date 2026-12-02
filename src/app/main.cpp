@@ -14089,7 +14089,8 @@ class App {
     const std::size_t per_row = std::max<std::size_t>(1, std::min<std::size_t>(n, 3));
     const std::size_t rows = (n + per_row - 1) / per_row;
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.x -= ImGui::GetStyle().ScrollbarSize;  // the tab scrolls when the cards do not fit
     const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 3 + 7 * ImGui::GetFrameHeightWithSpacing() + 40;  // the sentence, size, region, rotation, ROI (two rows), numbers
     const float cell_w = (avail.x - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
     const float cell_h = std::max(120.0f, avail.y / static_cast<float>(std::max<std::size_t>(rows, 1)) - controls_h);
@@ -14255,7 +14256,7 @@ class App {
         const std::string path = oi::camera_sees_path(static_cast<int>(c));
         const oi::Value v = value_of(path);
         const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
-        ImGui::SetNextItemWidth(130);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("both eyes").x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x);
         if (ImGui::BeginCombo("##sees", sees.c_str())) {
           const auto engine = client_->query("engine.describe");
           for (const auto& v : engine->at("camera_views")) {
@@ -14275,7 +14276,8 @@ class App {
       for (const int i : sentence) {
         const auto& d = descs[static_cast<std::size_t>(i)];
         const float lead_w = d.lead.empty() ? 0.0f : ImGui::CalcTextSize(d.lead.c_str()).x + 6;
-        const float control_w = d.turns ? 96.0f : 150.0f;
+        const float arrow_w = ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x;  // the drop-down's arrow and padding
+        const float control_w = d.turns ? 96.0f : ImGui::CalcTextSize(d.words[0].size() > d.words[1].size() ? d.words[0].c_str() : d.words[1].c_str()).x + arrow_w;
         if (ImGui::GetItemRectMax().x + 6 + lead_w + control_w <= cell0.x + cell_w) ImGui::SameLine(0, 6);
         ImGui::AlignTextToFramePadding();
         if (!d.lead.empty()) {
@@ -14297,22 +14299,32 @@ class App {
           draw_words_combo(d, snap->value(i), control_w);
         }
       }
-      ImGui::TextColored(col::vec(col::kTextDim), "%d × %d of %d × %d · %.0f Hz", roi.width, roi.height, sensor_w, sensor_h,
-                         c < cams.size() ? cams[c].frame_rate : 0.0);
-      if (f.info().lines >= 0) {
-        // The camera's input lines at the end of exposure (Teledyne cameras): to check a sync input.
-        const bool high = (f.info().lines & 1) != 0;
-        ImGui::SameLine(0, 14);
-        ui::dot_text(high ? col::kGood : col::kTextFaint, "line 0 %s", high ? "high" : "low");
-        if (ImGui::IsItemHovered()) {
-          ui::tooltip("Input line 0 (black wire) at the end of this frame's exposure: free for a sync signal from a "
-                      "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
+      // The frame's size and rate, and a Teledyne camera's input line: in the ROI's row when it has one, else a line of their own.
+      auto frame_info = [&](bool own_line) {
+        char text[96];
+        std::snprintf(text, sizeof text, "%d × %d of %d × %d · %.0f Hz", roi.width, roi.height, sensor_w, sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
+        const float need = ImGui::CalcTextSize(text).x + 8;
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;  // the cell's right edge
+        if (!own_line && ImGui::GetItemRectMax().x + 10 + need <= right) ImGui::SameLine(0, 10);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", text);
+        if (f.info().lines >= 0) {
+          // The camera's input lines at the end of exposure (Teledyne cameras): to check a sync input.
+          const bool high = (f.info().lines & 1) != 0;
+          ImGui::SameLine(0, 14);
+          ui::dot_text(high ? col::kGood : col::kTextFaint, "line 0 %s", high ? "high" : "low");
+          if (ImGui::IsItemHovered()) {
+            ui::tooltip("Input line 0 (black wire) at the end of this frame's exposure: free for a sync signal from a "
+                        "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
+          }
         }
-      }
+      };
       // Where the camera cut what was asked (the exposure by the frame rate, a window by the sensor): what it says.
       if (report && !report->note.empty()) ui::caption("%s", report->note.c_str());
       const oi::Value turn = value_of(oi::camera_rig_prefix(static_cast<int>(c)) + "rotation");
       const bool turned = std::holds_alternative<std::string>(turn) && std::get<std::string>(turn) != "0";
+      const bool info_in_roi_row = has_roi && !turned;
+      if (!info_in_roi_row) frame_info(true);
       // One table, one column of labels for every row, so the controls line up.
       if ((!mounting.empty() || !numbers.empty() || has_roi) &&
           ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
@@ -14330,12 +14342,15 @@ class App {
           ui::caption("The ROI is the camera's own, in its sensor's axes: with the images rotated it can't be moved here: set the rotation to 0 to move it.");
           ImGui::PopTextWrapPos();
         } else if (has_roi) {
-          draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor);
+          draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor, [&] { frame_info(false); });
         }
-        // The numbers (exposure, gain), two to a row, each with its units in it.
+        // The numbers (gain, exposure), two to a row, each with its units in it: the gain first and wider, the exposure is rarely changed.
+        std::stable_sort(numbers.begin(), numbers.end(), [&](int a, int b) {
+          return (descs[static_cast<std::size_t>(a)].standard == "camera.gain") > (descs[static_cast<std::size_t>(b)].standard == "camera.gain");
+        });
         // Two sliders with their − + and reset need room: one to a row when the column is too narrow.
         const float value_w = cell_w - ImGui::GetFontSize() * 7.5f - 2 * ImGui::GetStyle().CellPadding.x;
-        const float two_need = 2 * (60.0f + 2 * (ImGui::GetFrameHeight() + 2) + ui::reset_button_width() + 16);
+        const float two_need = (30.0f + 2 * (ImGui::GetFrameHeight() + 2) + ui::reset_button_width() + 16) / 0.4f;  // the narrower slider gets 40 %
         const std::size_t per_row = value_w >= two_need ? 2 : 1;
         for (std::size_t k = 0; k < numbers.size(); k += per_row) {
           const std::size_t n_in_row = std::min<std::size_t>(per_row, numbers.size() - k);
@@ -14349,7 +14364,9 @@ class App {
           ImGui::AlignTextToFramePadding();
           ImGui::TextColored(col::vec(col::kTextDim), "%s", label.c_str());
           ImGui::TableNextColumn();
-          if (ImGui::BeginTable("##pair", static_cast<int>(n_in_row), ImGuiTableFlags_SizingStretchSame)) {
+          if (ImGui::BeginTable("##pair", static_cast<int>(n_in_row), ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+            if (n_in_row > 1) ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthStretch, 0.4f);
             for (std::size_t j = 0; j < n_in_row; ++j) {
               const int i = numbers[k + j];
               const auto& d = descs[static_cast<std::size_t>(i)];
@@ -14486,7 +14503,7 @@ class App {
   }
 
   /// A camera's hardware ROI (UI-SPEC 5.2), one row of the camera's table: arrows that move it by a step. Its size is the rig's, not set here.
-  void draw_roi_controls(int camera, const oi::GroupDesc& g, const oi::Rect& roi, const oi::Rect& sensor) {
+  void draw_roi_controls(int camera, const oi::GroupDesc& g, const oi::Rect& roi, const oi::Rect& sensor, const std::function<void()>& after) {
     // `roi` is where the frame is on the sensor as the pipeline sees it (flipped back when the camera is behind a mirror), and the arrows move it on
     // that picture; the setting is the camera's own, on the sensor as it sends it: the moved rectangle goes back through the mounting.
     const oi::Value mirror = value_of(oi::camera_rig_prefix(camera) + "mirror");
@@ -14519,7 +14536,7 @@ class App {
       ImGui::SameLine(0, 4);
     }
     ImGui::SameLine(0, 4);
-    ImGui::SetNextItemWidth(80);
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("128 px").x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x);
     char cur[16];
     std::snprintf(cur, sizeof cur, "%d px", step);
     if (ImGui::BeginCombo("##step", cur)) {
@@ -14531,6 +14548,7 @@ class App {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ui::tooltip("How far each arrow moves the ROI. Its size is set in the Rig.");
+    if (after) after();  // the frame's size and rate, beside the arrows when there is room
   }
 
   /// Whether an eye's region is set (all four parts are not 0: otherwise it is automatic).

@@ -546,7 +546,7 @@ Used for:
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
 - **Camera settings:** under each camera's image, one card that reads top down:
   1. The sentence **Camera N sees [left eye] [directly] with up pointing [↑ 0°]**: what it sees (above), how
-     (a drop-down of the words its mirror setting declares, `rig.camera<N>.mirror`: *directly* or *through a mirror*,
+     (a drop-down of the words its mirror setting declares, `rig.camera<N>.mirror`: *directly* or *via mirror*,
      PLUGINS-SPEC 8.14), and how it is mounted (a drop-down of the rotation's arrows, an up arrow turned by 0, 90, 180
      or 270°, `rig.camera<N>.rotation`). A setting joins the sentence by declaring it: a Bool with `words`
      (its false word, its true word) and a choice of turns, with `lead`, the words that lead into it
