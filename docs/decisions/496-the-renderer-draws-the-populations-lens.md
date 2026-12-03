@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-24
 - **Who:** the PI, at the core session's request
-- **Spec:** [SPECIES-SPEC 2](../spec/SPECIES-SPEC.md#2-what-the-renderer-takes-from-a-population), [SPECIES-SPEC 5](../spec/SPECIES-SPEC.md#5-extension-points-for-later), [DPI-SPEC 9](../spec/DPI-SPEC.md#9-gaze-from-the-eye-model-draft), [PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population)
+- **Spec:** [SPECIES-SPEC 2](../spec/SPECIES-SPEC.md#2-what-the-renderer-takes-from-a-population), [SPECIES-SPEC 5](../spec/SPECIES-SPEC.md#5-extension-points-for-later), [DPI-SPEC 9](../spec/DPI-SPEC.md#9-gaze-from-the-eye-model), [PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population)
 
 The `optics` block of an eye population (the lens's depth, thickness, front and back radii, and its two indices) was asked for by the PI for DPI: *"for DPI, we need some geometry relevant to p4."* P4 is the reflection from the lens's posterior surface, so each entry carries the lens's thickness and its two surfaces' radii (the posterior one is P4's mirror), the lens's index and its cortex's (P4's brightness). On the species page it was first listed among the extension points for later ([5](../spec/SPECIES-SPEC.md#5-extension-points-for-later): `optics`, with the cornea's, aqueous's and vitreous's indices and the posterior cornea), and the species' optics were researched the same day (`docs/eye-populations/README.md`, *The lens and P4*): `populations/species.json` carries the block for its six species, its stand-ins listed.
 
