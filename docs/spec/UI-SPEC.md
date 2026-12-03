@@ -1389,8 +1389,9 @@ other step; this tab runs them.
   eye model in effect has them, else where the typical eye's are, and moving with the globe, typed in too;
   when they're beyond the image the view opens zoomed out to show them, the image dark around it,
   and the wheel zooms out to half the image's size. Under
-  them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model
-  on the frames coming in, turned by each frame's pupil), and *Apply*, *Another frame*, *Cancel*.
+  them: *The subject looks at the zero position on this frame* and *Follow the video* (the same model
+  on the frames coming in, turned by each frame's pupil). *Apply*, *Another frame* and *Cancel* are the tab's actions on the
+  tabs' row, in place of the buttons and the progress, beside "Placing by hand on frame N".
   Live and on a file alike; no target window opens. [D146](../decisions/146-calibrate-by-hand-as-third-procedure.md),
   [D407](../decisions/407-calibrate-by-hand-draws-the-eye.md), [D245](../decisions/245-the-iris-as-it-looks-in.md),
   [D239](../decisions/239-iris-circle-stays-on-the-pupil.md), [D408](../decisions/408-the-globes-size-typed-as-its.md),

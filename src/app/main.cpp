@@ -7443,6 +7443,28 @@ class App {
     }
   }
 
+  /// While the eye is placed by hand (UI-SPEC 12), its three buttons on the tabs' row in place of the progress: Apply, Another frame, Cancel.
+  void draw_placing_actions(const oi::Json& status) {
+    const float y = ImGui::GetCursorPosY();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Placing by hand on frame %llu", static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
+    ImGui::SameLine(0, 16);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("apply", Icon::None, "Apply", Tone::Primary, !placing_.eyes.empty(), 0, 110)) {
+      run("calibration.place", {{"placed", placed_json()}});
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Makes the eye model from what's placed. A placement that doesn't fit is refused, the frame kept.");
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("again", Icon::None, "Another frame", Tone::Neutral, true, 0, 130)) {
+      if (run("calibration.stop")) run("calibration.start", {{"component", placing_.component}, {"procedure", placing_.procedure}});
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Holds the frame shown now instead (pause a file where you want it first).");
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true, 0, 110)) run("calibration.stop");
+  }
+
   /// The tab's actions on the tabs' row: each procedure that shows targets is a button (Start calibration, the one target), an arrow
   /// opens the others (Other ways); while one runs, its progress and Stop.
   void draw_calibrate_actions() {
@@ -7450,6 +7472,10 @@ class App {
     if (cx.list["calibrations"].empty()) {
       ImGui::AlignTextToFramePadding();
       ui::caption("No calibrations in this profile: add one in Settings · Processing.");
+      return;
+    }
+    if (cx.active && cx.status.value("by_hand", false)) {
+      draw_placing_actions(cx.status);
       return;
     }
     if (cx.active) {
@@ -9593,18 +9619,6 @@ class App {
                   "None of them shows on a frame by eye; they're the eye model in effect's, else the typical eye's. For "
                   "when they're known from elsewhere.");
     }
-    ImGui::Spacing();
-    if (ui::icon_button("apply", Icon::None, "Apply", Tone::Primary, !placing_.eyes.empty(), 0, 110)) {
-      run("calibration.place", {{"placed", placed_json()}});
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("Makes the eye model from what's placed. A placement that doesn't fit is refused, the frame kept.");
-    ImGui::SameLine();
-    if (ui::icon_button("again", Icon::None, "Another frame", Tone::Neutral, true, 0, 130)) {
-      if (run("calibration.stop")) run("calibration.start", {{"component", placing_.component}, {"procedure", placing_.procedure}});
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("Holds the frame shown now instead (pause a file where you want it first).");
-    ImGui::SameLine();
-    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true, 0, 110)) run("calibration.stop");
   }
 
   /// One eye's image with the model drawn on it, dragged into place, and its numbers under it.
