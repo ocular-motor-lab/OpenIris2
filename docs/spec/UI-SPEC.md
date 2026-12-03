@@ -962,7 +962,7 @@ For running the experiment. The traces are large; the cameras are small.
   ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
   problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
   [D340](../decisions/340-the-top-bar-has-participant-and.md), [D411](../decisions/411-calibrate-in-the-toolbar.md)
-- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Data pipeline,
+- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Rig,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
   was recorded yet; on the engine's computer only), **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build with

@@ -331,7 +331,7 @@ void declare_rig_shared(Settings& s) {
     monitor.type = ParamType::Int;
     monitor.default_value = std::int64_t{d.screen_monitor};
     monitor.min = 0;
-    monitor.max = 16;
+    monitor.max = 9;
     monitor.help = "The screen the calibration's targets are shown on: 0 picks a second screen if there is one; 1, 2… a "
                    "given screen.";
     monitor.typed = true;
