@@ -4676,7 +4676,7 @@ class App {
   }
 
   /// Settings · Active profile (UI-SPEC 13.1, the PI 2026-12-02): the profile in use, edited. A heading with its whole name (the tab's
-  /// label is fixed: names are long), its description, how many changes are not saved, and Save and Save as…, which act on what is
+  /// label is fixed: names are long), how many changes are not saved, and Save and Save as…, which act on what is
   /// being edited; then its four views: Rig, Eye model, Data pipeline and Details. Choosing another profile is in Profiles.
   void draw_active_profile_tab() {
     const auto list = profiles();
@@ -4686,18 +4686,26 @@ class App {
       if (p.name == current) built_in = p.built_in;
     }
     const bool yours = !built_in;
-    std::string description;
-    if (const auto status = client_->query("profile.status")) description = status->value("description", std::string());
     auto width_of = [](const char* label) { return ImGui::CalcTextSize(label).x + 32; };
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     const float buttons = width_of("Save") + width_of("Save as…") + gap;
     const float left = ImGui::GetCursorPosX();
     const float full = ImGui::GetContentRegionAvail().x;
-    ImGui::PushFont(ui::fonts().large);
-    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - 2 * gap));
+    // How many changes are not saved: beside Save, not a row of its own.
+    const auto changes = unsaved_changes();
+    const std::string note = changes.empty() ? std::string()
+                                             : std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved" : " changes not saved");
+    const float note_w = note.empty() ? 0.0f : ImGui::CalcTextSize(note.c_str()).x + 24 + gap;
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - note_w - 2 * gap));
     ImGui::TextUnformatted(current.empty() ? "Default setup (synthetic eyes)" : current.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
+    if (!note.empty()) {
+      ImGui::SameLine(left + full - buttons - note_w);
+      ImGui::AlignTextToFramePadding();
+      ui::dot_text(col::kWarn, "%s", note.c_str());
+    }
     ImGui::SameLine(left + full - buttons);
     if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save"))) {
       if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
@@ -4710,17 +4718,6 @@ class App {
     if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…"))) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
       ImGui::OpenPopup("Save as");
-    }
-    if (!description.empty()) {
-      ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextUnformatted(description.c_str());
-      ImGui::PopTextWrapPos();
-      ImGui::PopStyleColor();
-    }
-    const auto changes = unsaved_changes();
-    if (!changes.empty()) {
-      ui::dot_text(col::kWarn, "%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
     }
     ImGui::Spacing();
     draw_name_popup("Save as", "Save", list, false, [&](const std::string& name) {

@@ -1489,8 +1489,7 @@ this computer, whatever the profile, is in the last two. The second tab's label 
 
 - **Profiles:** the library, as described in [4](#4-setup): a searchable list of every profile on the left and the selected one's page on the
   right, with New, Copy, Export…, Load… and Delete…, and a radio button on each row for the profile in use.
-- **Active profile:** on its first line the profile's whole name in the large font (wrapping), its description under it in dim
-  text, how many changes aren't saved in it, and **Save** (yours only: a built-in profile stays as it is) and **Save as…**
+- **Active profile:** on its first line the profile's whole name (wrapping), how many changes aren't saved in it, and **Save** (yours only: a built-in profile stays as it is) and **Save as…**
   beside it, which act on what is being edited. The start screen keeps its list; this tab has none. Then four **views** of it, side by side in this order: **Rig** (the
   cameras' places and lenses, the lights and the screen, drawn in 3D, [4](#4-setup)), **Eye model**
   (below) and **Data pipeline** (how things fit together: the steps are added, removed and set
