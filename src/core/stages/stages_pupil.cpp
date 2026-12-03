@@ -1086,8 +1086,8 @@ constexpr double kFindUpTo = 0.6;         // the picture's share the highest lev
 constexpr double kFindSameArea = 1.35;    // the blob's area over a range of levels, largest over smallest, to be the same blob
 constexpr double kFindRange = 1.3;        // the levels' range it must hold over, highest over lowest: the pupil's edge sits between its level and the iris's
 constexpr double kFindCompact = 2.5;      // area over that of the widest disc in it: 1 a disc, 2 a disc half under a lid, a band or a wedge far more
-constexpr double kFindLargest = 0.75;     // the largest pupil, over the iris's radius (a pupil's 8 mm over an iris's 11.7)
-constexpr double kFindSmallest = 0.1;     // the smallest, over the iris's radius (the smallest pupils are about 1 mm of 11.7); a speck is no pupil whatever min_radius says
+constexpr double kFindWidest = 0.5;       // the widest pupil, its diameter over the picture's width
+constexpr double kFindNarrowest = 0.1;    // the narrowest, over the picture's width: a speck is no pupil
 constexpr double kFindInside = kFindSameArea * kFindSameArea;  // the area of a blob around another, over that other's, at least: a different blob, not the same one at a nearby level
 
 // A blob the first pass found at one level.
@@ -1154,19 +1154,22 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p) {
       for (int i = 0; i < gw; ++i) dark[j * g.w + i] = levels[static_cast<std::size_t>(j) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(i)] < level;
     }
   };
-  const double largest = kFindLargest * p.max_radius;
-  const double smallest = kFindSmallest * p.max_radius;
+  // The sizes are shares of the picture's width, never the rig's millimetres: the first time a system is used it has no scale and no iris size
+  // yet (Center eyes comes first, then the iris is estimated, then the eyes are calibrated), and a wrong one would turn the pupil away.
+  const double largest = 0.5 * kFindWidest * region.width;  // radii
+  PupilParams narrow = p;
+  narrow.min_radius = 0.5 * kFindNarrowest * region.width;  // the first pass drops every blob smaller than that
   thread_local std::vector<Blob> found;
   std::vector<std::vector<LevelBlob>> candidates;  // by level
   bool any_found = false, any_small_enough = false, any_plausible = false;
   for (const int level : tried) {
     first_pass(level);
-    blobs_in_grid(g, region, step, p, found);
+    blobs_in_grid(g, region, step, narrow, found);
     std::vector<LevelBlob>& here = candidates.emplace_back();
     for (const Blob& b : found) {
       any_found = true;
       const double radius = 0.5 * b.m.diameter;
-      if (radius > largest || radius < smallest) continue;
+      if (radius > largest) continue;
       any_small_enough = true;
       if (b.m.area > kFindCompact * kPi * b.shape.reach * b.shape.reach) continue;
       any_plausible = true;
@@ -1214,7 +1217,7 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p) {
     out.level = std::round(std::sqrt(out.level_low * out.level_high));
     // The blob at the middle of the range: the one there nearest the candidate's place.
     first_pass(static_cast<int>(out.level));
-    blobs_in_grid(g, region, step, p, found);
+    blobs_in_grid(g, region, step, narrow, found);
     const Blob* at = nullptr;
     double nearest = std::numeric_limits<double>::infinity();
     for (const Blob& c : found) {
@@ -1229,9 +1232,9 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p) {
   out.level = out.level_low = out.level_high = kNaN;
   out.measure.status = Status::NoPupil;
   if (!any_found) {
-    out.why = "nothing dark is as large as the smallest pupil";
+    out.why = "nothing dark is as wide as a tenth of the picture, the narrowest a pupil is taken to be";
   } else if (!any_small_enough) {
-    out.why = "what is dark is wider than a pupil can be";
+    out.why = "what is dark is wider than half the picture, wider than a pupil is taken to be";
   } else if (!any_plausible) {
     out.why = "what is dark is not round: lashes, a lid's crease or a shadow, not a pupil";
   } else {

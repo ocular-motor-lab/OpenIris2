@@ -1476,9 +1476,8 @@ TEST_CASE("rendered eyes: find_pupil takes the level from the picture, on every 
           const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
           render(img, p, s);
           const Frame& f = *img.frame;
-          // What the pupil step knows: the iris's radius, the largest pupil the picture can show.
+          // No size is given: the finder takes them from the picture's width, as it takes the level from the picture.
           PupilParams pp;
-          pp.max_radius = 0.5 * t.iris_diameter;
           const EyeImage e{&f, Eye::Left, f.info().roi, {}};
           const PupilFound found = find_pupil(e, pp);
           ++cases;
@@ -1518,9 +1517,7 @@ TEST_CASE("rendered eyes: find_pupil finds nothing in a closed eye, a bright pup
     s.upper_lid = -25;  // the lids meet below the pupil
     s.lower_lid = -25;
     render(img, p, s);
-    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
     PupilParams pp;
-    pp.max_radius = 0.5 * t.iris_diameter;
     const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
     const PupilFound found = find_pupil(e, pp);
     INFO("closed eye: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy << " area " << found.measure.area);
@@ -1532,9 +1529,7 @@ TEST_CASE("rendered eyes: find_pupil finds nothing in a closed eye, a bright pup
     p.lights = RenderedLights::Coaxial;  // the pupil is the brightest thing in the eye
     const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
     render(img, p, s);
-    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
     PupilParams pp;
-    pp.max_radius = 0.5 * t.iris_diameter;
     const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
     const PupilFound found = find_pupil(e, pp);
     INFO("bright pupil: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy << " area " << found.measure.area);
@@ -1547,7 +1542,6 @@ TEST_CASE("rendered eyes: find_pupil finds nothing in a closed eye, a bright pup
     const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, 0, 0, p);
     render(img, p, s, 0, 1, Rect{0, 0, 200, 150});
     PupilParams pp;
-    pp.max_radius = 0.5 * rendered_eye_truth(p, 0, s).iris_diameter;
     const EyeImage e{img.frame.get(), Eye::Left, img.frame->info().roi, {}};
     const PupilFound found = find_pupil(e, pp);
     INFO("a corner of the sensor: " << found.why << "; found " << found.measure.cx << ", " << found.measure.cy);

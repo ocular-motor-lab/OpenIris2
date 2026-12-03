@@ -576,11 +576,12 @@ Used for:
   from the picture: it never reads the pupil step's *Threshold*, so it does not depend on what the tracking was set to,
   nor on the camera's gain, exposure or lights having changed since. It tries the pupil at about forty gray levels, from the
   darkest in the picture to the one that makes 60 % of it dark, and the pupil is the biggest compact dark blob that holds
-  over a range of levels (its highest over its lowest at least 1.3): no smaller than a tenth of the iris's radius and no
-  larger than three quarters of it (the iris's size is the eye model's, else the typical iris; the pupil step's smallest-pupil setting, `min_radius`, is a floor), round (a lash, the lid's crease and a shadow are not), and not around another such
+  over a range of levels (its highest over its lowest at least 1.3): between a tenth and a half of the picture's width, round
+  (a lash, the lid's crease and a shadow are not), and not around another such
   blob (a lid over half the iris leaves the iris's half and the pupil in it: the pupil is the inner one). Every number
-  in it is a ratio or a share of the picture, never a gray level, so the same picture twice as bright gives the same
-  eye. It looks in three places, in this order, and the first that shows the eye is used: **(1)** the frame the
+  in it is a ratio or a share of the picture, never a gray level and never a size in millimetres, so the same picture twice as bright gives the same
+  eye, and it needs neither the rig's scale nor the eye model's iris: the first time a system is used it has neither yet, and Center
+  eyes comes first (then the iris is estimated, then the eyes are calibrated). It looks in three places, in this order, and the first that shows the eye is used: **(1)** the frame the
   pipeline has, if the eye is in it and not cut by its edge (no gap in the stream, the cheapest); **(2)** a frame of
   the whole sensor, taken by the source (`FrameSource::grab_full_frame`; the Teledyne cameras take it in tiles by
   moving their window while the stream goes on, [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md)); **(3)** where the last tracked
@@ -591,7 +592,7 @@ Used for:
   both eyes at once) or whose ROI can't move is left out without a word; one it could not center (rotated, no eye
   found) is named in the notice, and the others are centered all the same. Where it stops: a picture whose pupil is
   no more than 1.3 times darker than its iris (a very dark iris; or a gain so high that the iris is clipped at the
-  sensor's top gray level while the pupil is far from it: about 18 dB over the rendered eyes' default exposure) has no range to hold, and nothing is centered: the reason says so, and the ROI is not moved.
+  sensor's top gray level while the pupil is far from it: about 18 dB over the rendered eyes' default exposure) has no range to hold, and nothing is centered: the reason says so, and the ROI is not moved. A pupil narrower than a tenth of the picture or wider than half of it is not found; and with sizes taken from the picture, an iris that has no darker pupil in it and fills less than half of the picture's width can be taken for the pupil (its center is the pupil's, but its level is not).
   The same finder, with no setting, is what a one-time *measure from the picture* of the pupil's thresholds would use (issue #77).
   A rotated camera has no arrows: its ROI is in the sensor's own axes, so it can't be
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales

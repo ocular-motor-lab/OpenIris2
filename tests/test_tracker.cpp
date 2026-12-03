@@ -1013,13 +1013,10 @@ TEST_CASE("camera.center_roi looks at the frame the pipeline has first, and says
   Watchdog dog(t, 30);
   auto& set = t.settings();
   set.set("source.cameras.synthetic.motion", 0.0);
-  // The synthetic eye is drawn at a scale of its own (its pupil's radius is in pixels) while the rig declares a camera that would make the
-  // iris 2.4 times larger than the picture, and the finder's limits are fractions of the iris's: a pupil of the default 28 px sits at the smallest
-  // the finder accepts (a tenth of that iris's radius), and noise decides. A pupil of 45 px, as large as the window allows, sits well inside them.
-  REQUIRE(set.set("source.cameras.synthetic.pupil_radius", 45.0).empty());
+  // The synthetic eye is drawn at a scale of its own, and the rig declares a camera that would make the iris 2.4 times larger than the
+  // picture: the finder does not read the rig, its limits are shares of the picture's width, and it finds the pupil all the same.
   SyntheticParams still;
   still.motion = 0.0;
-  still.pupil_radius = 45.0;
   const auto truth = synthetic_truth(Eye::Left, 0, still);
   // A window with the eye in it, off its middle: no stream gap, the picture the pipeline has is looked at.
   REQUIRE(set.set("source.cameras.synthetic.camera0.roi.width", std::int64_t{240}).empty());
@@ -1051,8 +1048,8 @@ TEST_CASE("camera.center_roi falls back to the last sample, and tells why it can
   still.motion = 0.0;
   const auto truth = synthetic_truth(Eye::Left, 0, still);
   // The pupil's center a few pixels inside the window's left edge: the pupil is cut by it, the finder says so, and the source can give no
-  // whole frame: the last sample's center is what there is.
-  REQUIRE(set.set(prefix + "camera0.roi.width", std::int64_t{200}).empty());
+  // whole frame: the last sample's center is what there is. (The window is 160 wide so that it fits the 320 px sensor from there.)
+  REQUIRE(set.set(prefix + "camera0.roi.width", std::int64_t{160}).empty());
   REQUIRE(set.set(prefix + "camera0.roi.height", std::int64_t{160}).empty());
   REQUIRE(set.set(prefix + "camera0.roi.x", static_cast<std::int64_t>(truth.cx - 6)).empty());
   REQUIRE(set.set(prefix + "camera0.roi.y", static_cast<std::int64_t>(truth.cy - 80)).empty());
@@ -1069,7 +1066,7 @@ TEST_CASE("camera.center_roi falls back to the last sample, and tells why it can
   REQUIRE(r["missed"].size() == 2);
   CHECK(r["missed"][0] == "ROI frame: the pupil reaches the edge of the ROI");
   CHECK(r["missed"][1] == "full-sensor frame: the source can't take one");
-  REQUIRE(std::abs(r["x"].get<int>() + 100 - truth.cx) < 12);
+  REQUIRE(std::abs(r["x"].get<int>() + 80 - truth.cx) < 12);
   // The eye outside the window: nothing to go on, and each way that was tried says why it gave nothing.
   REQUIRE(set.set(prefix + "camera0.roi.x", std::int64_t{0}).empty());
   REQUIRE(set.set(prefix + "camera0.roi.y", std::int64_t{0}).empty());

@@ -7208,22 +7208,12 @@ Json Tracker::center_roi(int camera) {
   const std::string suffix = eye == Eye::Left ? ".left" : ".right";
 
   // Where the eye is, in the sensor's axes. Found with find_pupil, which takes its level from the picture and never reads the pupil's
-  // threshold (the camera's gain, exposure or light moved it): in the frame the camera streams now, if the eye is in it, with no gap in
-  // the stream; else in a full-sensor frame, if the source can take one; else it is where the last tracked sample had the pupil.
+  // threshold (the camera's gain, exposure or light moved it) and its sizes from the picture's width, not the rig's scale or the eye
+  // model's iris (the first time a system is used it has neither yet: this comes first): in the frame the camera streams now, if the eye
+  // is in it, with no gap in the stream; else in a full-sensor frame, if the source can take one; else it is where the last tracked sample
+  // had the pupil.
   PupilParams pp;
-  {
-    pp.min_radius = num("pipeline.pupil.min_radius" + suffix);  // mm at the eye: in pixels at the rig's scale for this camera
-    pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));
-    if (pp.min_radius <= 0) {
-      pp = PupilParams{};  // no pupil step: its defaults
-    } else {
-      const auto rig = snap->rig_ptr();
-      const double mm_per_px = rig ? eye_view(rig->camera(camera), index(eye)).mm_per_px : 0.0;
-      pp.min_radius = mm_per_px > 0 ? std::max(1.0, pp.min_radius / mm_per_px) : 1.0;
-      // The largest pupil the picture can show is the iris's radius, as the pupil step takes it (the eye model's, else the typical).
-      if (mm_per_px > 0) pp.max_radius = std::max(pp.min_radius, 0.5 * iris_width(Models(&models_), index(eye)) / mm_per_px);
-    }
-  }
+  pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));  // the smoothing the pupil step reads the picture with
   const int sw = cams[static_cast<std::size_t>(camera)].width;
   const int sh = cams[static_cast<std::size_t>(camera)].height;
   double cx = kNaN;
