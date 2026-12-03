@@ -47,6 +47,16 @@ struct Purkinje {
   [[nodiscard]] bool valid() const { return std::isfinite(turn_radius_mm) && std::isfinite(against_p1) && eye_size_mm > 0; }
 };
 
+/// The numbers P1 and P4 depend on, in mm: the cornea's radius and its center's distance from the eye's rest center, and the lens (its front surface
+/// `lens_depth_mm` behind the cornea's apex).
+struct Optics {
+  double cornea_radius_mm = kNaN, cornea_offset_mm = kNaN;
+  double lens_depth_mm = kNaN, lens_thickness_mm = kNaN, lens_front_radius_mm = kNaN, lens_back_radius_mm = kNaN, lens_index = kNaN;
+};
+/// P1 and P4 through `o` (`EyePopulation::purkinje()` for a population's): all NaN when the lens does not image a distant light behind the cornea.
+/// `eye_size_mm`: the pupil's distance in the eye these are of.
+[[nodiscard]] Purkinje purkinje_of(const Optics& o, double eye_size_mm);
+
 /// Fractions are in units of the scale (`radius_mm`), measured from the eye's rest center (the center the vertical turns are about,
 /// `Eye3D::rest_center`). The globe is the sclera's sphere about it, without the cornea; the limbus is where the cornea's sphere meets it,
 /// the ring of the iris's width, and the plane of that ring holds the iris, the pupil a small offset behind it. **The scale is the globe's radius R,

@@ -62,19 +62,6 @@ class PurkinjeOf {
   return {p1.x - k * (p4.x - p1.x), p1.y - k * (p4.y - p1.y)};
 }
 
-/// What a grid of targets says of P1 and P4 (DPI-SPEC 9): each moves with the eye's turn, `u` px per mm on the sphere, as `zero + gain u` (the head moves both alike):
-/// P1 with the cornea's center, P4 with its own image, which is what a cornea and a lens make of the turn (PLUGINS-SPEC 8.5.4). One light gives these two gains
-/// and the zeros and no more of the eye's optics (the identifiability note of 2026-12-02: the cornea's center, and one mix of the rest in P4's).
-struct TurnGains {
-  Point zero1, zero4;           ///< P1 and P4 with the eye straight ahead (u = 0), px.
-  double a1_mm = kNaN;          ///< P1's gain: the cornea's center's distance from the eye's rotation center.
-  double a4_mm = kNaN;          ///< P4's gain; P4 − P1 turns on a4_mm − a1_mm.
-  double rms1_px = kNaN, largest1_px = kNaN;  ///< What P1 leaves off its line, px.
-  double rms4_px = kNaN, largest4_px = kNaN;  ///< The same for P4: what the line leaves of the optics (its aberration), for the eye model's second stage.
-};
-/// Fits the gains and zeros by linear least squares, the x and y of each image sharing its gain; false when there are too few points or they don't separate.
-[[nodiscard]] bool fit_turn_gains(const std::vector<Point>& u, const std::vector<Point>& p1, const std::vector<Point>& p4, TurnGains& out);
-
 /// A reflection measured by its brightness above a level (DPI-SPEC 4).
 using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 

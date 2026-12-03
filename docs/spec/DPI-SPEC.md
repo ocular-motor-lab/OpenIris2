@@ -379,36 +379,39 @@ To check on a real rig:
 
 ## 9. Gaze from the eye model
 
-*Built.* The fit below is the one of D590 (2026-12-02, an experiment of the optics: what P1 and P4 can determine); before it the grid fitted R and a weight of P1.
+*Built.* P4 is in the eye model's one fit (D590, 2026-12-03, from an experiment of the optics: what P1 and P4 can determine); before it a grid fitted R and a weight of P1 beside the model's fit, and before that the DPI signal fitted only its own part on top ([D483](../decisions/483-dpi-gaze-from-the-eye-model.md), reversed here).
 
 - **`dpi.gaze.eye_model` is the 3D eye model with a signal of its own.** The core's eye model
   (`oi.gaze.eye_model`, the pupil and pupil-CR calibration) has a hook: a signal
-  a plugin adds (its inputs, its fit, gaze from it; `EyeModelSignal`: declare, read, fit, gaze, and
+  a plugin adds (its inputs, its parameters, where it shows with the eye, its gaze; `EyeModelSignal`: declare, read, parameters, predict, settle, fit, gaze, and
   center for `center_seen_px`; PLUGINS-SPEC 8.8.2).
   `dpi.gaze.eye_model` is the eye model with the DPI signal, so it has everything the eye model has and will
-  have: placing by hand, one target, the grid and its correction, the globe, the head and the slip.
-  P1 and P4 stay the plugin's. [D483](../decisions/483-dpi-gaze-from-the-eye-model.md)
-- **The pupil stays required:** it places the globe (its place and scale) and kappa, as in every
-  eye model. The DPI signal fits only its own part on top.
-- **P1 and P4, two inputs, each with its own gain:** per eye, P1 = zero₁ + A1 u + head and P4 = zero₄ + A4 u + head, u the eye's turn as the camera sees it
-  (the globe's: the camera's direction and roll seen from it, kappa, the pixel size, per mm on the sphere), the head moving both alike. A1 is the cornea's center's
-  distance from the eye's rotation center (5.7 mm in Le Grand's), A4 the same for P4's image, which is what the cornea and the lens make of the turn
-  (12.1 mm; `EyePopulation::purkinje()`, PLUGINS-SPEC 8.5.4). Gaze is from P4 − P1 = zero + R u, **R = A4 − A1** (the sphere P4 − P1 turns on: 6.4 mm for Le
-  Grand's, the start before a grid), and **P1's weight is 1**, not a number to fit: P1 and u are nearly collinear (P1 moves by A1 u), so a weight
-  fitted beside R only trades the two (R −17 mm with it free, 6.1 mm and 1.08 under a loose prior) and, the head moving both images alike, a weight other
-  than 1 reads a head's drift as gaze. On a grid, a linear least squares of the two gains and the zeros; with one target or by hand, the zero alone. The record keeps the gains (`turn_mm`),
-  the population's (`population_turn_mm`) and what each leaves off a line (`residual_px`: P4's is the optics' own aberration, 0.1° at ±8° on the rendered eyes, plus the measurement's noise), so an eye that differs
-  from its population shows, and what a line leaves is the eye model's second stage's to take.
-- **What one light's P1 and P4 determine of the optics, and no more:** those two gains, and so the cornea's center (A1, to 0.004 mm of noise: the scale and the rotation center's place are its
+  have: placing by hand, one target, the grid, the globe, the head and the slip.
+  P1 and P4 stay the plugin's inputs.
+- **Two stages, as in every eye model:** the model's fit (one joint fit of the pupil, P1 and P4, below), then the regression of what is left, the eye model's second stage
+  (`second_stage`, off by default, visible in the record, PLUGINS-SPEC 8.5.3). Nothing else corrects gaze.
+- **The pupil stays required:** it places the globe (its place and scale) and kappa, as in every eye model.
+- **P1 is the glint the eye model already has:** the cornea's sphere reflecting the light (exactly, through the camera; the pattern's center, `glints_center`), the cornea's center and
+  radius free within the population's widths, the glint's offset fitted when the rig doesn't give its lights. The head moves it with the eye. For DPI its spread in the fit is 0.1 px (what DPI measures P1 to).
+- **P4 is a point on the pupil's axis, A4 from the eye's rotation center,** through the camera, plus a zero (px, free, no prior: the constant of the lens's and the eye's decentration and tilt in the eye's frame).
+  A4 = R + c₁: c₁ the fitted cornea's center's distance from the rotation center (5.7 mm in Le Grand's), R the sphere P4 − P1 turns on (6.4 mm in Le Grand's),
+  which the paraxial optics of the fitted cornea and the lens give (`purkinje_of`, PLUGINS-SPEC 8.5.4). The lens's depth, thickness and back radius are parameters of the fit,
+  each with the population's mean and width (0 holds it); the front radius and the indices are the population's. Its spread is 0.19 px: the noise (0.1) and what the paraxial optics leave (0.16 px rms at ±8° against the ray tracer's truth). The head moves
+  P1 and P4 alike, so there is no weight of P1 to fit: a weight fitted beside R only traded the two (P1 and u are nearly collinear: R 6.1 mm and 1.08 instead of 6.5 and 1) and read a head's drift as gaze.
+- **What one light's P1 and P4 determine of the optics, and no more:** the cornea's center (c₁, to 0.004 mm of noise: the scale and the rotation center's place are its
   real limit) and one mix of the cornea's radius, the lens's depth, thickness and back radius (A4). The cornea's radius, the lens's radii and depth are not separately
   determined by a grid (the data narrow them to 0.55 to 1.0 of the population's width); the lens's front radius does not move P4 at all; a lens's
-  decentration or tilt is a constant in the eye's frame, the zero's. So the fit takes the population's cornea and lens as they are and fits only these. **Not built, for a rig with
+  decentration or tilt is a constant in the eye's frame, the zero's. The shipped `human` and `le-grand` populations have no width on the lens (held), so there P4 gives the zero and a second
+  reading of the cornea's center, and R is the paraxial one; `berkeley-emmetropic` and `berkeley-myopic` have widths, and the lens moves inside them along what the data pin. The record
+  says what the eye came to (`lens_mm`, next to the priors' report). **Not built, for a rig with
   more than one light:** P1's spacing across the lights is (r₁ / 2) times the angle between them, which determines the cornea's radius (0.01 of its width), and a P4 per light (the P4 step keeps one)
   the lens's back radius (0.07), with depth and thickness only as their sum. The tables are in `openiris2-dpi-optics`.
-- **Gaze, the same way every frame:** from P1 and P4 when the pipeline has them (a choice made when
-  the pipeline is set up, not per frame); no P4 on a frame, no gaze. After a grid, the model alone
-  (the eye model's correction on the signal's residuals only when chosen): within the grid it
+- **Gaze, the same way every frame:** the line of sight whose P4 − P1 the fitted eye shows as it was seen (the cornea's reflection of the light and P4's point, through the camera, with the zero), by Newton's
+  method on (h, v) from straight ahead; no P4 on a frame, no gaze (a choice made when the pipeline is set up, not per frame). After a grid, the model alone (the eye model's second stage only when chosen): within the grid it
   matches a regression on the same grid; beyond it, the sphere extrapolates.
+- **One target and by hand:** P4's zero alone, from P4 − P1 against what the eye shows, with the lens the grid's, or before a grid the subject's kind of eye's, from its cornea and lens (8.5.4; R 6.4 mm in Le Grand's).
+- **The record** keeps, per eye, under `signal`: `a4_mm`, `p4_zero_px`, `lens_mm` (depth, thickness, back radius), `turn_mm` (P1's and P4's gains), `population_turn_mm` (the population's own, so an eye that differs shows) and
+  `residual_px` (what P1 and P4 leave at the targets); and in the eye's record `glint_offset_px`, whoever reads the glints. What is left at the targets is the second stage's to take, visibly.
 - **The slip from P1 and P4,** not the glint and the pupil (whose center drifts with its size): a dpi
   step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
   a typical eye P1 moves 5.7 mm × sin θ as the eye turns, P4 12.2 mm, and that mix doesn't move).
@@ -418,21 +421,22 @@ To check on a real rig:
   eye-center step and `oi.head.slip`) are there to add, off by default. [D484](../decisions/484-dpi-slip-steps-off-by-default.md)
 - **Later:** a calibration of the dynamics that estimates what isn't seen on a frame.
 
-On the rendered DPI eyes (Le Grand's eye, the realistic synthetic rig; the numbers vary by a few hundredths of a degree from run to run):
-- **The grid** gives P1's gain 5.60 mm and P4's 12.15 to 12.18 (the eye's own paraxial 5.70 and 12.13), so R = 6.55 to 6.57 mm (the traced eye's 6.5), and P4 is 0.7 px rms from a line
-  (1.7 at most) in the pipeline, 0.16 px rms offline with the pupil's exact u: the optics' aberration plus the measurement's noise. Gaze 0.11° to 0.13° at the targets (0.2° at most). On the basic synthetic eyes
-  4.16 mm (their drawing's rule).
-- **Against a regression on the same grid,** then where the eyes look: the model alone is 0.24° to 0.25° at worst between the targets (within ±8°) and 0.18° to 0.20° beyond them (±9°),
-  the regression 0.22° to 0.23° and 0.22° to 0.23°: the model alone is as good inside and better beyond, so no correction by default. The earlier fit (R and a weight of P1, R 6.0 to 6.1 and
-  w 1.07 to 1.09, measured the same day on the same rendered eyes) gave 0.25° and 0.20°: the same, inside the run-to-run variation. The second stage's correction was not measured again.
-- **The head drifting** 1.5 mm left and 1 mm down after a grid, with the slip steps off: 0.36° to 0.39° at (3°, −2°) with P1's weight 1, 0.9° to 1.0° with the weight fitted (R 6.1, w 1.08); the
+On the rendered DPI eyes (Le Grand's eye, the realistic synthetic rig; the numbers vary by a few hundredths of a degree from run to run, the machine loaded by other work):
+- **The grid** gives P1's gain 5.69 to 5.71 mm and P4's 12.11 to 12.15 (the eye's own paraxial 5.70 and 12.13), so R = 6.41 to 6.43 mm (the paraxial one: the lens is held; the traced eye's 6.5). At the targets the model leaves P1 0.30 px rms (0.8 at most)
+  and P4 0.6 to 0.7 px rms (1.7 at most) in the pipeline, 0.16 px rms for P4 offline with the pupil's exact u (the optics' aberration plus the measurement's noise); P4's spread in the fit, 0.19 px, is below what the pipeline leaves, so P4 weighs more in the fit than
+  its scatter says (not tested what a larger spread does). Gaze 0.10° to 0.12° at the targets (0.23° at most). On the basic synthetic eyes P4 turns on 9.7 mm (their drawing's rule, P4 − P1 = 0.4 × (the pupil − the image's center) + an offset, is not optics),
+  gaze 0.26° to 0.31° at the targets and the point on the screen 2 to 3 mm off at 613 mm.
+- **Against a regression on the same grid,** then where the eyes look: the model alone is 0.21° to 0.25° at worst between the targets (within ±8°, 8 runs) and 0.12° to 0.22° beyond them (±9°), medians 0.129° and 0.098°, the regression 0.23°, 0.20°, medians 0.133° and 0.086° (one run): as good inside,
+  within the run-to-run variation beyond, so no correction by default. The gains fit before it (the same day) gave 0.24° to 0.25° and 0.18° to 0.20°, the first fit (R and a weight of P1) 0.25° and 0.20°. The second stage's correction was not measured on top of this fit.
+- **The head drifting** 1.5 mm left and 1 mm down after a grid, with the slip steps off: 0.40° to 0.44° (left eye) and 0.29° (right) at (3°, −2°), 0.03° to 0.12° before the drift; 0.36° to 0.39° with the gains fit, 0.9° to 1.0° with P1's weight fitted (R 6.1, w 1.08); the
   remainder is the light's direction moving with the head, which `dpi.eye.center` and the slip's population k handle. With the slip's steps added (one target, an average eye): the
   slip (from `dpi.eye.center`) within 0.01 mm, P1's predicted place within 0.02 mm, P4's within 0.07 mm, gaze within 0.5°.
-- **Off-population eyes** (offline, on the ray tracer's truth: a flatter cornea with another lens, a smaller eye): the gains follow each eye's own (within 4 % of its paraxial ones), and R is
-  closer to the traced slope than the population's; the fit cannot say which of the cornea and the lens makes the difference (only A1 and one mix for A4).
+- **An eye its population does not describe** (the rendered Le Grand eyes with the Berkeley emmetropic population, whose lens has widths and another mean; 7 runs): 0.23° to 0.37° at worst between the targets and 0.17° to 0.39° beyond, against 0.21° to 0.25° and 0.12° to 0.22° with Le Grand's own. The numbers the fit
+  comes to do not recover the eye's: P1's gain 4.8 mm (the population's 4.82; the model's own rotation center and globe, 9.9 mm against 11.4, are off with it), P4's 10.3 to 10.4 (12.1 for Le Grand's), the cornea's radius 5.8 to 6.6 mm (7.79), the lens's back radius 6.1 to 7.2 (the population's 5.46), P1 0.2 and P4 0.5 px rms off;
+  with one light the data pin one mix of them and gaze holds, but which of the cornea and the lens makes the difference they cannot say.
 - **Not verified:** any real DPI eye (the renderer draws the same spheres the optics assumes, so the fit tracing them back is not a check of the optics; a real cornea is aspheric, the
-  lens graded and tilted); the lens's decentration and tilt (the renderer does not draw them); a rig with more than one light; why the earlier fit wanted w 1.08 on the pipeline's inputs when an
-  offline fit with the exact u does not (the eye model's own u and the centroids' biases are candidates, not tested).
+  lens graded and tilted); the lens's decentration and tilt (the renderer does not draw them); a rig with more than one light; the second stage's correction on top of this fit; the P4's aberration leaking into the globe's numbers (not
+  separated); one run of the le-grand grid in about nine read 9° worst between the targets, on a machine loaded by other work, and was not reproduced or explained (the experiment test prints what the grid said when a run goes over 1°).
 - **Not built:** a nonlinear function of P1 and P4; P1's and P4's per-light stages (above); a calibration of the dynamics.
 
 ## 10. Open questions

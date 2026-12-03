@@ -299,7 +299,9 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("signal"));
-    CHECK(model->values[eye]["signal"]["radius_mm"].get<double>() == le_grand().turn_radius_mm);
+    // P4 on the average lens's turn from the cornea's center the model has, the population's.
+    const double a1 = model->values[eye]["cornea_offset_mm"].get<double>();
+    CHECK(std::abs(model->values[eye]["signal"]["a4_mm"].get<double>() - (le_grand().turn_radius_mm + a1)) < 1e-9);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
     REQUIRE(look_at(t, h, v));
@@ -825,191 +827,61 @@ TEST_CASE("dpi on rendered eyes, experiment: after a grid, the head drifts (no s
   set(t, "source.cameras.rendered.head_z", 1.0);
   const auto after = error_at(3, -2);
   t.commands().invoke("tracking.stop");
-  WARN("after a grid (P4 - P1's sphere " << signal["radius_mm"].get<double>() << " mm): gaze error at (3, -2) before the drift "
+  WARN("after a grid (P1 turns on " << signal["turn_mm"]["p1"].get<double>() << " mm, P4 on " << signal["a4_mm"].get<double>() << " mm): gaze error at (3, -2) before the drift "
                                     << before[0] << "° / " << before[1] << "° (left / right), after 1.5 mm left and 1 mm down " << after[0] << "° / " << after[1] << "°");
 }
 
-namespace {
-
-/// One target of a grid as the DPI camera sees the ray-traced eye: P1, P4 and u, the eye's turn in the image per mm on its pupil's sphere (px; the eye model's
-/// own u is this with its fitted camera, kappa and scale), the straight-ahead look taken as zero.
-struct GridTarget {
-  double h = 0, v = 0;
-  Point u, p1, p4;
-};
-
-struct TracedEye {
-  std::vector<GridTarget> grid, between, beyond;
-  double mm_per_px = 0;
-  double traced_radius_mm = 0;  ///< The slope of P4 − P1 over ±6° at its pixel size: the ray tracer's own sphere.
-};
-
-TracedEye trace_eye(const EyePopulation& pop, double noise_px) {
-  TracedEye out;
-  const EyeSurfaces g = EyeSurfaces::from_population(pop);
-  RenderedEyeParams p = dpi_setup();
-  p.geometry = g;
-  p.torsion = 0.0;
-  auto truth_at = [&](double h, double v) { return rendered_eye_truth(p, 0, Eye::Left, rendered_eye_looking(Eye::Left, 0.0, h, v, p)); };
-  const RenderedEyeTruth centre = truth_at(0, 0);
-  out.mm_per_px = centre.mm_per_px;
-  std::uint32_t seed = 987654321u;
-  auto noise = [&]() {
-    if (noise_px <= 0) return 0.0;
-    auto uniform = [&] {
-      seed ^= seed << 13;
-      seed ^= seed >> 17;
-      seed ^= seed << 5;
-      return (seed + 0.5) / 4294967296.0;
-    };
-    return noise_px * std::sqrt(-2.0 * std::log(uniform())) * std::cos(2.0 * 3.14159265358979 * uniform());
-  };
-  auto target = [&](double h, double v, std::vector<GridTarget>& into) {
-    const RenderedEyeTruth t = truth_at(h, v);
-    const PurkinjeImage& q1 = t.purkinje[0][0];
-    const PurkinjeImage& q4 = t.purkinje[0][3];
-    REQUIRE(q1.found);
-    REQUIRE(q4.found);
-    GridTarget x;
-    x.h = h;
-    x.v = v;
-    x.u = {(t.pupil_unrefracted_x - centre.pupil_unrefracted_x) / g.iris_x, (t.pupil_unrefracted_y - centre.pupil_unrefracted_y) / g.iris_x};
-    x.p1 = {q1.x + noise(), q1.y + noise()};
-    x.p4 = {q4.x + noise(), q4.y + noise()};
-    into.push_back(x);
-  };
-  for (int i = -2; i <= 2; ++i)
-    for (int j = -2; j <= 2; ++j) target(4.0 * i, 4.0 * j, out.grid);
-  for (const auto& [h, v] : std::vector<std::pair<double, double>>{{2, 1}, {-3, 2}, {5, -3}, {-6, -5}, {1, 7}, {7, 6}, {-7, 0.5}, {3, -7}, {-1, -1.5}, {0.5, 3.5}, {6, -1}, {-4.5, 6}})
-    target(h, v, out.between);
-  for (const auto& [h, v] : std::vector<std::pair<double, double>>{{9, 0}, {-9, 0}, {0, 9}, {0, -9}}) target(h, v, out.beyond);
-  const RenderedEyeTruth lo = truth_at(-6, 0), hi = truth_at(6, 0);
-  const double slope_px = std::abs((hi.purkinje[0][3].x - hi.purkinje[0][0].x) - (lo.purkinje[0][3].x - lo.purkinje[0][0].x)) / 12.0;
-  out.traced_radius_mm = slope_px * out.mm_per_px / kRadPerDeg;
-  return out;
-}
-
-/// The grid fit as it was (a P4 − w P1 = zero + R u fit, w held at 1 within ±0.02 against 0.1 px a target), kept here to compare with.
-struct SphereWeightFit {
-  Point zero;
-  double r = 0, w = 1;
-};
-
-SphereWeightFit fit_sphere_and_weight(const std::vector<GridTarget>& grid) {
-  double ata[16] = {}, atb[4] = {};
-  auto row = [&](const double c[4], double b) {
-    for (int i = 0; i < 4; ++i) {
-      atb[i] += c[i] * b;
-      for (int j = 0; j < 4; ++j) ata[i * 4 + j] += c[i] * c[j];
-    }
-  };
-  for (const auto& t : grid) {
-    const double rx[4] = {1, 0, t.u.x, t.p1.x}, ry[4] = {0, 1, t.u.y, t.p1.y};
-    row(rx, t.p4.x);
-    row(ry, t.p4.y);
-  }
-  const double prior = 0.1 / 0.02, rw[4] = {0, 0, 0, prior};
-  row(rw, prior);
-  // Gauss-Jordan on the 4 x 4.
-  double a[4][5];
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) a[i][j] = ata[i * 4 + j];
-    a[i][4] = atb[i];
-  }
-  for (int c = 0; c < 4; ++c) {
-    int pivot = c;
-    for (int r = c + 1; r < 4; ++r)
-      if (std::abs(a[r][c]) > std::abs(a[pivot][c])) pivot = r;
-    for (int k = 0; k < 5; ++k) std::swap(a[c][k], a[pivot][k]);
-    for (int r = 0; r < 4; ++r) {
-      if (r == c) continue;
-      const double f = a[r][c] / a[c][c];
-      for (int k = 0; k < 5; ++k) a[r][k] -= f * a[c][k];
-    }
-  }
-  return {{a[0][4] / a[0][0], a[1][4] / a[1][1]}, a[2][4] / a[2][2], a[3][4] / a[3][3]};
-}
-
-/// The gaze error P4 - w P1 against zero + R u says at each target, degrees (the residual over what a degree of the eye's turn moves P4 - P1).
-std::vector<double> model_errors_deg(const std::vector<GridTarget>& targets, Point zero, double r, double w, double mm_per_px) {
-  std::vector<double> out;
-  const double px_per_deg = r / mm_per_px * kRadPerDeg;
-  for (const auto& t : targets) {
-    const double ex = t.p4.x - w * t.p1.x - zero.x - r * t.u.x, ey = t.p4.y - w * t.p1.y - zero.y - r * t.u.y;
-    out.push_back(std::hypot(ex, ey) / px_per_deg);
-  }
-  return out;
-}
-
-double largest(const std::vector<double>& v) { return v.empty() ? kNaN : *std::max_element(v.begin(), v.end()); }
-
-/// A copy of Le Grand's population with the cornea, the lens and the size as asked (mm; the globe's radius scales everything else).
-EyePopulation eye_like(double radius_mm, double cornea_r, double apex_to_centre_mm, double lens_depth, double lens_thickness, double front_r, double back_r) {
-  EyePopulation pop = *EyePopulations::instance().find("le-grand");
-  const double old_radius = pop.radius_mm;
-  const double scale = radius_mm / old_radius;
-  pop.radius_mm = radius_mm;
-  pop.cornea_radius.mean = cornea_r * scale / radius_mm;
-  pop.cornea_offset.mean = (apex_to_centre_mm - cornea_r) * scale / radius_mm;
-  pop.optics.lens_depth.mean = lens_depth * scale / radius_mm;
-  pop.optics.lens_thickness.mean = lens_thickness * scale / radius_mm;
-  pop.optics.lens_front_radius.mean = front_r * scale / radius_mm;
-  pop.optics.lens_back_radius.mean = back_r * scale / radius_mm;
-  pop.name = "off-population test eye";
-  return pop;
-}
-
-}  // namespace
-
-TEST_CASE("dpi: a grid's P1 and P4 gains against what the eye's cornea and lens are, on the ray tracer's truth (experiment, 2026-12-02)", "[rendered][experiment]") {
-  // What P1 and P4 determine of the optics with one light: their two gains (the cornea's center's distance from the rotation center, and P4's own). The
-  // population's numbers are the starting default; an eye that differs shows in the fit, as one number each, not as the cornea's radius or the lens's.
-  const EyePopulation& population = *EyePopulations::instance().find("le-grand");
-  const Purkinje prior = population.purkinje();
-  const double prior_a1 = population.mm(population.cornea_offset), prior_a4 = prior.turn_radius_mm + prior_a1;
-  struct Case {
-    const char* name;
-    EyePopulation eye;
-  };
-  const std::vector<Case> cases{
-      {"Le Grand's own eye (the population)", population},
-      {"a flatter cornea (8.4 mm) and another lens (4.0 mm deep, 3.6 thick, radii 11.5 and 5.4)", eye_like(population.radius_mm, 8.4, 13.5, 4.0, 3.6, 11.5, 5.4)},
-      {"a smaller eye (the globe 7 % smaller, everything with it)", eye_like(population.radius_mm * 0.93, 7.8, 13.5, 3.6, 4.0, 10.2, 6.0)},
-  };
-  for (const double noise_px : {0.0, 0.1}) {
-    for (const auto& c : cases) {
-      const TracedEye eye = trace_eye(c.eye, noise_px);
-      const Purkinje truth = c.eye.purkinje();
-      const double true_a1 = c.eye.mm(c.eye.cornea_offset), true_a4 = truth.turn_radius_mm + true_a1;
-      std::vector<Point> u, p1, p4;
-      for (const auto& t : eye.grid) {
-        u.push_back(t.u);
-        p1.push_back(t.p1);
-        p4.push_back(t.p4);
+TEST_CASE("dpi on rendered eyes, experiment: an eye off its population's lens (berkeley-emmetropic, widths)", "[rendered][experiment]") {
+  // The rendered eyes are Le Grand's (the lens the renderer draws), the eye model's population the Berkeley emmetropic one, whose lens has widths
+  // and a mean that is not Le Grand's: the lens depth, thickness and back radius are free within them (D590), one mix of them what the grid pins. What
+  // the fit does with an eye its population doesn't describe, and the gaze it gives, against the same grid with Le Grand's own population.
+  const std::vector<std::pair<double, double>> inside{{4, 4}, {-4, 4}, {4, -4}, {-4, -4}, {0, 6}, {6, 0}, {0, -6}, {-6, 0}, {2, -3}, {-3, 2}};
+  const std::vector<std::pair<double, double>> beyond{{9, 0}, {-9, 0}, {0, 9}, {0, -9}};
+  auto run = [&](const std::string& population) {
+    Tracker t;
+    REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+    set(t, "subject.population", population);
+    set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+    set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+    set(t, "calibration.dpi.gaze.eye_model.amplitude", 8.0);
+    set(t, "source.cameras.rendered.frame_rate", 30.0);
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+    t.commands().invoke("calibration.start", {{"component", "dpi.gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    const Json result = t.calibration_status()["result"];
+    INFO(result.dump());
+    REQUIRE(result["ok"] == true);
+    std::vector<double> in, out;
+    for (const auto* points : {&inside, &beyond}) {
+      for (const auto& [h, v] : *points) {
+        REQUIRE(look_at(t, h, v));
+        const auto s = t.latest_sample();
+        REQUIRE(s);
+        for (const Eye eye : kEyes) {
+          const auto gaze = s->read<out::EyeAngles>(eye);
+          if (!gaze.good()) continue;
+          const double error = std::hypot(gaze->h - h, gaze->v - v);
+          (points == &inside ? in : out).push_back(error);
+          if (error > 1.0) WARN(population << ": " << to_string(eye) << " eye at (" << h << ", " << v << ") reads (" << gaze->h << ", " << gaze->v << ") at sample " << s->info.time);
+        }
       }
-      dpi::TurnGains gains;
-      REQUIRE(dpi::fit_turn_gains(u, p1, p4, gains));
-      const double radius = gains.a4_mm - gains.a1_mm;
-      const SphereWeightFit old = fit_sphere_and_weight(eye.grid);
-      const Point zero{gains.zero4.x - gains.zero1.x, gains.zero4.y - gains.zero1.y};
-      auto errors = [&](const std::vector<GridTarget>& targets, bool as_was) {
-        return as_was ? model_errors_deg(targets, old.zero, old.r, old.w, eye.mm_per_px) : model_errors_deg(targets, zero, radius, 1.0, eye.mm_per_px);
-      };
-      INFO(c.name << ", noise " << noise_px << " px");
-      WARN(c.name << ", " << noise_px << " px of noise\n"
-                  << "    P1's gain (the cornea's center from the rotation center): fitted " << gains.a1_mm << " mm, the eye's " << true_a1 << ", the population's " << prior_a1 << "\n"
-                  << "    P4's gain: fitted " << gains.a4_mm << " mm, the eye's paraxial " << true_a4 << ", the population's " << prior_a4 << "\n"
-                  << "    P4 - P1's sphere: fitted " << radius << " mm, the ray tracer's slope " << eye.traced_radius_mm << ", the eye's paraxial " << truth.turn_radius_mm
-                  << ", the population's " << prior.turn_radius_mm << "; the fit as it was: R " << old.r << ", P1's weight " << old.w << "\n"
-                  << "    P1 off a line " << gains.rms1_px << " px rms (" << gains.largest1_px << " at most), P4 " << gains.rms4_px << " px rms (" << gains.largest4_px << " at most)\n"
-                  << "    the model's error (deg, worst) at the grid / between / beyond (±9°): now " << largest(errors(eye.grid, false)) << " / " << largest(errors(eye.between, false)) << " / "
-                  << largest(errors(eye.beyond, false)) << "; as it was " << largest(errors(eye.grid, true)) << " / " << largest(errors(eye.between, true)) << " / "
-                  << largest(errors(eye.beyond, true)));
-      // P1's gain is the cornea's center from the rotation center, as it says; P4's and the sphere are the eye's own, not the population's.
-      CHECK(std::abs(gains.a1_mm - true_a1) < 0.04 * true_a1);
-      CHECK(std::abs(gains.a4_mm - true_a4) < 0.04 * true_a4);
-      CHECK(std::abs(radius - eye.traced_radius_mm) < 0.04 * eye.traced_radius_mm);
-      if (&c != &cases[0]) CHECK(std::abs(radius - eye.traced_radius_mm) < std::abs(prior.turn_radius_mm - eye.traced_radius_mm));
     }
-  }
+    const auto model = t.models().get("oi/eye/model");
+    REQUIRE(model);
+    t.commands().invoke("tracking.stop");
+    const double worst_in = in.empty() ? kNaN : *std::max_element(in.begin(), in.end());
+    const double worst_out = out.empty() ? kNaN : *std::max_element(out.begin(), out.end());
+    WARN(population << ": between the targets within " << worst_in << "° on " << in.size() << ", beyond within " << worst_out << "° on " << out.size()
+                    << "; left eye's signal " << model->values["left"]["signal"].dump() << "; cornea " << model->values["left"]["cornea_radius_mm"] << " mm; fitted " << model->values["left"]["fitted"].dump()
+                    << "; priors " << model->values["left"]["priors"].dump());
+    if (worst_in > 1.0 || worst_out > 1.0) {  // a grid that went wrong: what it said
+      WARN(population << ": a grid that went wrong: " << result["message"].get<std::string>() << "; left " << model->values["left"].dump().substr(0, 3000));
+    }
+    return worst_in;
+  };
+  const double own = run("le-grand");
+  const double off = run("berkeley-emmetropic");
+  CHECK(own < 0.3);
+  CHECK(off < 0.5);
 }

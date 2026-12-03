@@ -11,4 +11,4 @@ Built 2026-11-11: `gaze.dpi` reads `dpi/p1` and `dpi/p4` (the rule at 3 mm by de
 
 Since then `gaze.dpi` is the 3D eye model with DPI's signal (8.8.2, DPI-SPEC 9): P4 = zero + R × u(gaze) + w × P1, w held at 1 within ±0.02 on a grid (until D590); one target sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4, and w = 1) ([D273](273-dpi-reads-the-populations-lens-p1.md)).
 
-Revised 2026-12-02 by [D590](590-dpi-fits-the-gains-p1-and-p4-determine.md): P1's weight is 1, not fitted; the grid fits P1's and P4's turn gains.
+Revised 2026-12-03 by [D590](590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md): P1's weight is 1, not fitted; P4 is in the eye model's one fit, P1 the glint it has.

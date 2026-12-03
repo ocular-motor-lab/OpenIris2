@@ -86,7 +86,7 @@
       "id": "glint_offset_px",
       "name": "The glints' offset",
       "type": "object",
-      "help": "With the pupil-to-glint vector: how far the glints seen are from where the lights taken put them (x, y px), fitted when the rig doesn't give its lights."
+      "help": "How far the glints seen are from where the lights taken put them (x, y px), fitted when the rig doesn't give its lights; the pupil-to-glint vector and a signal that reads the glints (DPI's P1) count with it."
     },
     {
       "id": "fitted",

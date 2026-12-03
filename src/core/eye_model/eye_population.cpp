@@ -47,11 +47,11 @@ constexpr double kCorneaThicknessMm = 0.55, kPosteriorCorneaRadiusMm = 6.5, kAnt
 
 }  // namespace
 
-Purkinje EyePopulation::purkinje() const {
+Purkinje purkinje_of(const Optics& o, double eye_size_mm) {
   Purkinje out;
-  const double r1 = mm(cornea_radius), apex = mm(cornea_offset) + r1, c1 = mm(cornea_offset);
-  const double depth = mm(optics.lens_depth), thick = mm(optics.lens_thickness), front = mm(optics.lens_front_radius), back = mm(optics.lens_back_radius);
-  const double n_lens = optics.lens_index.mean;
+  const double r1 = o.cornea_radius_mm, c1 = o.cornea_offset_mm, apex = c1 + r1;
+  const double depth = o.lens_depth_mm, thick = o.lens_thickness_mm, front = o.lens_front_radius_mm, back = o.lens_back_radius_mm;
+  const double n_lens = o.lens_index;
   const double scale = r1 / kAnteriorCorneaRadiusMm;
   const double t_cornea = kCorneaThicknessMm * scale, r2 = kPosteriorCorneaRadiusMm * scale;
   if (!(r1 > 0) || !(depth > t_cornea) || !(thick > 0) || !(front > 0) || !(back > 0) || !(n_lens > 1.0)) return out;
@@ -80,8 +80,19 @@ Purkinje EyePopulation::purkinje() const {
   // light moves by the angle alpha instead: P1 by (r1 / 2) alpha, P4 by the gain times alpha.
   out.turn_radius_mm = (apex - out.p4_depth_mm) - out.p4_gain_mm - c1;
   out.against_p1 = (out.p1_gain_mm - out.p4_gain_mm) / out.p1_gain_mm;
-  out.eye_size_mm = shape().pupil_distance_mm;
+  out.eye_size_mm = eye_size_mm;
   return out;
+}
+
+Purkinje EyePopulation::purkinje() const {
+  return purkinje_of({.cornea_radius_mm = mm(cornea_radius),
+                      .cornea_offset_mm = mm(cornea_offset),
+                      .lens_depth_mm = mm(optics.lens_depth),
+                      .lens_thickness_mm = mm(optics.lens_thickness),
+                      .lens_front_radius_mm = mm(optics.lens_front_radius),
+                      .lens_back_radius_mm = mm(optics.lens_back_radius),
+                      .lens_index = optics.lens_index.mean},
+                     shape().pupil_distance_mm);
 }
 
 void EyePopulation::derive_cornea_center() {

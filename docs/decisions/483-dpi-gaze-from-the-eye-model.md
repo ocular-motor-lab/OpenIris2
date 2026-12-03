@@ -13,3 +13,5 @@ The draft's rule for removing the regression: *The regression goes once*, on the
 Left for later (the PI): a calibration of the dynamics that estimates what isn't seen on a frame. Not built: P1's weight's prior as a setting; a nonlinear function of P1 and P4. The profiles' slip steps: [D484](484-dpi-slip-steps-off-by-default.md).
 
 DPI-SPEC 9 kept its heading *(draft)* and its *Not built* line though the section was built the same day.
+
+Revised 2026-12-03 by [D590](590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md): the DPI signal is not fitted only on top of the model's fit; P4 is in the eye model's one joint fit, P1 the glint it has, and the second stage's regression is the only stage after it.

@@ -1782,12 +1782,15 @@ placement measured against the truth; the globe found from ellipses over many fr
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. A component can give it
 another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
-inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
-where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
-target, the grid, the globe, the head and the slip. The calibration is the component's, with its
-own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`).
-The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P1 and P4 each turn with the eye as zero + gain × (the eye's
-turn as the camera sees it), the head moving both alike; gaze is from P4 − P1 = zero + R u, R = A4 − A1 (before a grid, the subject's eye's from its cornea and lens, 8.5.4: 6.4 mm in Le Grand's).
+inputs (`read`), what it adds to the grid's joint fit (`parameters`, each with a prior, and `predict`: where its numbers show with the fit's eye
+when the pupil's axis is where the fit has it, with their spreads; a number the eye model has already, the glint, left NaN), its part of the model after the fit (`settle`: what it came to and what it leaves
+at the targets, kept under each eye's `signal`), its fit with one target and by hand (`fit`), gaze from it (`gaze`), and where it puts the eye's center (`center_seen_px`). So the signal is in the fit with
+the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
+target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. The calibration is the component's, with its
+own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`; each eye's `glint_offset_px` is kept whoever reads the glints).
+The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
+(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own); gaze is the line of sight whose P4 − P1 the fitted eye shows
+as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's).
 
 #### 8.8.3 N targets on a file's fixations
 
@@ -2288,13 +2291,13 @@ points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm 
 `webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
-**DPI's calibration reads P1 and P4 as two points, each with its own gain:** the head moves both images alike, which isn't gaze, and the eye's turn
+**DPI's calibration reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
 moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal
-(8.8.2, [DPI-SPEC 9](DPI-SPEC.md)): P1 = zero₁ + A1 u(gaze) + head, P4 = zero₄ + A4 u(gaze) + head; a grid fits the two gains and the zeros by linear least
-squares, gaze is from P4 − P1 = zero + R u with R = A4 − A1, and P1's weight is 1, not a number: with one light P1 and u are nearly collinear, so a weight
-fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.35°); one target
+(8.8.2, [DPI-SPEC 9](DPI-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
+R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
+fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
 sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4).
-[D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-dpi-fits-the-gains-p1-and-p4-determine.md)
+[D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md)
 
 ### 8.11 Frames and references
 
