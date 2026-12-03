@@ -201,7 +201,7 @@ the pupil; they are longer, wider, or not darker than everything around them. Wh
 pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
 never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
 the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
-100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D589). It
+100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D592). It
 walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the
 default step on the Windows machine. A pupil as dark as a shadow it sits in is one blob with it: set
 the eye's region or the threshold to leave the shadow out.
@@ -254,7 +254,7 @@ the threshold), out to twice the iris's radius at most. The largest pupil is the
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
 that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
-recording of D589). The smallest is the subject's
+recording of D592). The smallest is the subject's
 kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
 for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
 scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
@@ -281,7 +281,7 @@ one into an iris darker than the threshold. Then the area inside that edge, ever
 counted fully (under a glint too), each pixel of a thin band at the edge weighted by its gray level
 between the pupil's and the iris's on its ray: its centroid, area and second moments, which give
 the ellipse. Once: a second area from the first's centroid, and the rays cast again from it, changed
-nothing measurable, and took 55 % of the step's time (D591). The radial shape keeps its rays' origin,
+nothing measurable, and took 55 % of the step's time (D593). The radial shape keeps its rays' origin,
 the dark pixels' centroid, which the contour stores with its radii. With too little of the edge seen,
 the dark pixels' centroid.
 

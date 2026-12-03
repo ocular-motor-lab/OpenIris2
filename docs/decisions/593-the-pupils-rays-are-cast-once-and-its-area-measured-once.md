@@ -1,4 +1,4 @@
-# D591: The pupil's rays are cast once and its area measured once; the radial shape keeps its rays' origin
+# D593: The pupil's rays are cast once and its area measured once; the radial shape keeps its rays' origin
 
 - **Date:** 2026-12-02
 - **Who:** the PI, asking *"why 3 passes of rays and two passes of weighted area?"*, then, shown that a version with one of each was as good on every measure and faster, *"Yes, do it"*
@@ -30,6 +30,6 @@
 - **One cast and one area.** The rays from the dark pixels' centroid (D457's first pass, then the pixels darker than the threshold near it), then the weighted area inside them: the center, the area, the moments. With too little of the edge seen, the dark pixels' centroid, as before.
 - **The radial shape keeps its rays' origin.** `PupilMeasure` has `ox`, `oy`, and the contour stores them as its `origin` (`oi/pupil/contour`), as it always could. The fitted shape (D534) and the rays hidden at the lids are reckoned about that origin. The center (`oi/pupil/center`) is the area centroid, as before. The two are near each other, not the same point: a reader that took the contour's origin for the pupil's center reads the center instead.
 
-**Not changed.** The first pass (D589), the pupil's sizes (D590), the edge's placement, the second look, the band's weights, the fit (D534).
+**Not changed.** The first pass (D592), the pupil's sizes (D590), the edge's placement, the second look, the band's weights, the fit (D534).
 
 **Measured with** a harness that switched the passes off by environment variables on a scratch branch (not merged), and `openiris2-process` on the sample videos and the recording.

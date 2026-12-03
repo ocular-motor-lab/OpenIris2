@@ -46,7 +46,7 @@ struct PupilMeasure {
   double mu20 = kNaN, mu02 = kNaN, mu11 = kNaN;
   int angles = 0;          ///< N; 0 if no shape was measured.
   std::array<float, kMaxRadialAngles> radii{};
-  /// Where the rays start, the radial shape's origin (refine_pupil, D591): the centroid of the pixels
+  /// Where the rays start, the radial shape's origin (refine_pupil, D593): the centroid of the pixels
   /// darker than the threshold near the first pass's center, not the area centroid the rays then give.
   double ox = kNaN, oy = kNaN;
 
