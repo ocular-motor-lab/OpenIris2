@@ -14,7 +14,7 @@
 - **Zoomed in, the plot asks the engine again** for just the span in view at full resolution (the Monitor asks for at most 2000 points a window, thinned), so a saccade is not drawn coarse.
 - **Both clients:** the app and the web client, with the same history behind them.
 
-**Not built.** Everything above is the design.
+**Built** on claude/monitor-pause (2026-12-03).
 **Open:** the history length is one number (60 s); whether it should be a setting waits for a need.
 
 Changes UI-SPEC 6.1 and ENGINE-SPEC 5.10 when built.

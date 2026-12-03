@@ -387,9 +387,11 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
   offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
-  - **`traces.recent {seconds | since, max_points}`** returns that history:
+  - **`traces.recent {seconds | from, until | since, max_points}`** returns that history:
     `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
-    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `since` the
+    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `from` and `until` the rows whose set
+    time is in between (`trace_between`: a paused Monitor scrolled back or zoomed in time; a short span comes at full resolution; live the
+    engine keeps `kTraceHistorySeconds`, 60 s, [D592](../decisions/592-the-monitor-can-be-paused-to-scroll-back-and-zoom-in-time.md)); `since` the
     rows of the frame sets after a number, for a client that mirrors the history and asks for what is new (the remote client does,
     every 100 ms). A remote interface calls it when it connects.
   - **A plot draws by the set time, never by arrival** ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)). The set time (`time`, [SPEC 9.5](SPEC.md#95-clocks): the mean
@@ -412,7 +414,7 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
     newest of each frame (the remote client keeps and answers the same from `traces.recent`).
     [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
   - **Then the remote client keeps its own:** it subscribes to samples at full rate with the panels'
-    outputs (`remote.subscribe {"samples": true, "outputs": […]}`) and keeps the last 10 s
+    outputs (`remote.subscribe {"samples": true, "outputs": […]}`) and keeps the last 60 s
     in the same form. A sample per message is fine at 1000 Hz on a local network (about 0.5 MB/s);
     several per message can come later.
 - **Events:** `event` notifications, and **`events.recent`** for the ones before the

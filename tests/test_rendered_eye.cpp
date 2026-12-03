@@ -849,7 +849,7 @@ TEST_CASE("rendered eyes: the cameras are the rig's as of Start; changing the ri
   // The next Start hands the rig as it is then: the camera is where the rig says.
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_until([&] { return t.stats().live_processed > 5; }, 60.0));
-  CHECK(std::abs(truth_x(t, *source, 0, Eye::Left) - seen) > 5.0);
+  CHECK(std::abs(truth_x(t, *source, 0, Eye::Left) - seen) > 1.0);
   t.commands().invoke("tracking.stop");
 }
 

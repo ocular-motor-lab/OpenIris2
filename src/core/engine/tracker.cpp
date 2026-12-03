@@ -28,6 +28,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -51,7 +52,6 @@ namespace {
 /// Why a calibration that needs the cameras waits (PLUGINS-SPEC 8.14 (d)).
 constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Settings, Rig).";
 
-constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists): a
 // generous bound, bytes per second.
 constexpr double kRecordingDataRate = 200e3;
@@ -260,7 +260,9 @@ Tracker::Tracker() {
       case State::Idle:
       case State::Error: return Live::Idle;
       case State::Recording: return Live::Recording;
-      default: return Live::Tracking;
+      // A calibration running holds what the steps run on as a recording does (with_live_side_paused refuses it): a setting that would
+      // change it is refused when it is set, not found out after it was.
+      default: return calibrating_.load(std::memory_order_acquire) ? Live::Recording : Live::Tracking;
     }
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
@@ -319,7 +321,12 @@ Tracker::Tracker() {
       // while tracking, the live side are made again at once (remake_views). A profile loading or a source installing rebuilds it all itself.
       if (is_camera_rig_path(path) && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0 &&
           (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
-        remake_views(path);
+        try {
+          remake_views(path);
+        } catch (const CommandError& e) {
+          // Refused before this where it can be (the state gate); what is left (tracking has finished) is said, never thrown out of a settings change.
+          add_event("core", "the views were not made again after " + path + " changed: " + e.what());
+        }
       }
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
@@ -2423,6 +2430,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     std::lock_guard lock(procedure_mutex_);
     run_ = ActiveRun{};
     run_.active = true;
+    calibrating_.store(true, std::memory_order_release);
     run_.component = component;
     run_.procedure = info->id;
     run_.name = info->name;
@@ -2509,6 +2517,7 @@ void Tracker::end_procedure(const std::string& ended, const std::string& message
       last_points_ = Json();
       live = std::move(run_.live);
       run_ = ActiveRun{};
+      calibrating_.store(false, std::memory_order_release);
     }
   }
   run_ended_.notify_all();
@@ -3002,6 +3011,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};
+    calibrating_.store(false, std::memory_order_release);
   }
   run_ended_.notify_all();
   ended.reset();
@@ -5905,8 +5915,8 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
       history_.pop_front();
     }
   } else {
-    // Live, about 10 s of the set time (none to go by: only the ring's size trims).
-    while (!history_.empty() && history_.front().time < row.time - kHistorySeconds) history_.pop_front();
+    // Live, kTraceHistorySeconds of the set time (none to go by: only the ring's size trims).
+    while (!history_.empty() && history_.front().time < row.time - kTraceHistorySeconds) history_.pop_front();
   }
 }
 
@@ -5918,6 +5928,25 @@ std::size_t first_row_of_last(const std::function<double(std::size_t)>& time, st
     --lo;
   }
   return lo;
+}
+
+std::pair<std::size_t, std::size_t> rows_between(const std::function<double(std::size_t)>& time, std::size_t count, double from,
+                                                 double until) {
+  const std::size_t run = first_row_of_last(time, count, std::numeric_limits<double>::infinity());
+  std::size_t a = run, b = count;
+  while (a < b) {  // the first row at or after `from`
+    const std::size_t mid = a + (b - a) / 2;
+    if (time(mid) < from) a = mid + 1;
+    else b = mid;
+  }
+  const std::size_t lo = a;
+  b = count;
+  while (a < b) {  // past the last row at or before `until`
+    const std::size_t mid = a + (b - a) / 2;
+    if (time(mid) <= until) a = mid + 1;
+    else b = mid;
+  }
+  return {lo, a};
 }
 
 std::vector<std::size_t> file_window_rows(const std::function<double(std::size_t)>& file_t, std::size_t count,
@@ -6014,13 +6043,15 @@ SampleRef Tracker::latest_sample() const {
 }
 
 // The rows of the history from `lo` on, evenly thinned to at most `max_points` (data_mutex_ held).
-Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
+Traces Tracker::traces_from(std::size_t lo, std::size_t max_points, std::size_t hi) const {
   Traces out;
   out.names = trace_columns();
   const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
   out.names.resize(channels);
   out.columns.resize(channels);
-  const std::size_t n = history_.size() - lo;
+  hi = std::min(hi, history_.size());
+  lo = std::min(lo, hi);
+  const std::size_t n = hi - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
   out.stride = stride;
   out.frame_number.reserve(n / stride + 1);
@@ -6028,7 +6059,7 @@ Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
   out.file_t.reserve(n / stride + 1);
   out.position.reserve(n / stride + 1);
   for (auto& c : out.columns) c.reserve(n / stride + 1);
-  for (std::size_t i = lo; i < history_.size(); i += stride) {
+  for (std::size_t i = lo; i < hi; i += stride) {
     const TraceRow& r = history_[i];
     out.time.push_back(r.time);
     out.frame_number.push_back(r.number);
@@ -6042,6 +6073,12 @@ Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
 Traces Tracker::trace_last(double seconds, std::size_t max_points) const {
   std::lock_guard lock(data_mutex_);
   return traces_from(first_row_of_last([&](std::size_t i) { return history_[i].time; }, history_.size(), seconds), max_points);
+}
+
+Traces Tracker::trace_between(double from, double until, std::size_t max_points) const {
+  std::lock_guard lock(data_mutex_);
+  const auto [lo, hi] = rows_between([&](std::size_t i) { return history_[i].time; }, history_.size(), from, until);
+  return traces_from(lo, max_points, hi);
 }
 
 Traces Tracker::trace_since(double since, std::size_t max_points) const {
@@ -8256,9 +8293,10 @@ void Tracker::register_commands() {
                  }});
   // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
   commands_.add({"traces.recent",
-                 "The traces kept (live, about 10 s; a file, 40 s of it either side of the frame shown), in the order "
+                 "The traces kept (live, 60 s; a file, 40 s of it either side of the frame shown), in the order "
                  "they arrived: {\"seconds\": the last seconds of the set time, from the newest row back (what a plot draws), "
-                 "or \"since\": a frame set's number, the rows of the sets after it (to ask for what is new; default: all; "
+                 "or \"from\" and \"until\": the rows whose set time is in between (a paused plot scrolled back or zoomed: a short "
+                 "span comes at full resolution), or \"since\": a frame set's number, the rows of the sets after it (to ask for what is new; default: all; "
                  "one beyond the newest is a run that started again: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
                  "{\"time\": [...], \"frame_number\": [...], \"file_t\": [...], \"position\": [...], \"columns\": {name: [...]}}, null "
@@ -8268,6 +8306,7 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) {
                    const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
                    const Traces tr = p.contains("seconds") ? trace_last(p.value("seconds", 0.0), max_points)
+                                     : p.contains("until") ? trace_between(p.value("from", -1e300), p["until"].get<double>(), max_points)
                                                            : trace_since(p.value("since", -1e300), max_points);
                    std::vector<std::string> wanted = p.value("columns", std::vector<std::string>{});
                    Json columns = Json::object();

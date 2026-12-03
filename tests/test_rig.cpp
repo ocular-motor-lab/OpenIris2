@@ -426,7 +426,7 @@ TEST_CASE("rig: the cameras don't change while recording, and do while tracking 
   CHECK(t.settings().set("rig.camera0.x", 55.0).empty());
   t.commands().invoke("recording.start", {{"name", "locked"}});
   // Recording: the rig's settings are refused, whoever asks, and the cameras aren't calibrated.
-  CHECK(t.settings().set("rig.camera0.x", 56.0) == "rig.camera0.x can't change while recording");
+  CHECK(t.settings().set("rig.camera0.x", 56.0) == "rig.camera0.x can't change while recording or calibrating");
   CHECK_FALSE(t.settings().set("rig.screen.distance", 700.0).empty());
   CHECK_THROWS_AS(t.commands().invoke("cameras.by_iris", {{"cameras", Json::array()}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("cameras.by_target", {{"views", Json::array()}}), CommandError);

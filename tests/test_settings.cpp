@@ -52,7 +52,7 @@ TEST_CASE("a setting changes only in the states its live level allows") {
   s.set_state_gate([&] { return now; });
   // Recording: only what can change while recording.
   CHECK(s.set("a.rate", 200.0) == "a.rate can only change while not tracking");
-  CHECK(s.set("a.pose", 2.0) == "a.pose can't change while recording");
+  CHECK(s.set("a.pose", 2.0) == "a.pose can't change while recording or calibrating");
   CHECK(s.set("a.gain", 2.0).empty());
   // Tracking: also what can change while tracking.
   now = Live::Tracking;
