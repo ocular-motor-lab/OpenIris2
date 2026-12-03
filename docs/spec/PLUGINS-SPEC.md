@@ -1405,7 +1405,7 @@ default eye's numbers (`EyeShape`: 10.4, 5.7, 7.8 mm), `kTypicalIrisMm`, `typica
 **A profile selects one by name:** `subject.population` (default `human`) **[open: name]**. Select
 only for now; editing one, or adding one, later **[open]**. The entries are a **database that ships with the
 program**, `populations/eye-models.json` (and any `*.json` there, in the installed copy and in each plugin's `populations/` folder, the first entry
-of a name winning: `population_folders()`, `EyePopulations`), the one owner of the numbers; Settings · Profile · **Eye model** chooses from it.
+of a name winning: `population_folders()`, `EyePopulations`), the one owner of the numbers; Settings · Active profile · **Eye model** chooses from it.
 **What a profile keeps:**
 the name (`subject.population`); and, when a person changed a number there, the whole edited copy (`subject.population_edited`, JSON, `based_on` naming its
 source; `subject.population` is then `edited`), so the profile opens the same wherever it goes and whatever the database says later. A run records both, so a
@@ -4460,7 +4460,7 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 ### 21.5 The Plugins tab
 
-Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
+Settings' *Plugins* tab, between *Active profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
 in three columns ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
 the left the core and the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a
 switch and its title (amber when it can't load, [17.4](#174-built-for-this-core-or-refused),

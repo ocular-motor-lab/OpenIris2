@@ -657,3 +657,25 @@ TEST_CASE("a profile's description is written live, unsaved until saved, kept by
   CHECK(listed("Basic synthetic eyes, 1000 Hz") == built_in_text);
   remove_folder(folder);
 }
+
+TEST_CASE("profile.read gives another profile's content without loading it; the one in use as it is now (D587)") {
+  const fs::path folder = temp_folder("read_profile");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  const std::string first = built_in_profiles()[0]["name"], second = built_in_profiles()[1]["name"];
+  t.load_profile(first);
+  t.commands().invoke("profile.describe", {{"description", "Not saved yet"}});
+  // The one in use: unsaved changes included.
+  CHECK(t.commands().invoke("profile.read", {{"name", first}}).at("profile").at("description") == "Not saved yet");
+  // Another: its own content, and nothing is loaded by reading it.
+  const auto other = t.commands().invoke("profile.read", {{"name", second}}).at("profile");
+  CHECK(other.at("name") == second);
+  CHECK(validate_profile(other).empty());
+  CHECK(t.current_profile() == first);
+  // Yours: its file's.
+  t.commands().invoke("profile.save", {{"name", "Mine"}});
+  t.load_profile(first);
+  CHECK(t.commands().invoke("profile.read", {{"name", "Mine"}}).at("profile").at("name") == "Mine");
+  CHECK_THROWS_AS(t.commands().invoke("profile.read", {{"name", "No such profile"}}), CommandError);
+  remove_folder(folder);
+}

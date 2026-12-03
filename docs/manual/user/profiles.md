@@ -25,17 +25,19 @@ use and copy but not overwrite. Which are listed depends on the plugins that are
 
 ## Make one
 
-Open **☰, Settings…**, tab **Profile**. The row at the top has the profile list and the buttons **New**, **Save**, **Save
-as…** and, for your own, **Delete…**. Under it are four views of the profile; the last, **Details**, is where you write its
-description (shown when you hover it in the list) and, for your own, rename it.
+Open **☰, Settings…**. Two tabs are about profiles. **Profiles** is the library: a search and every profile on the left, and
+a circle on each row that marks the profile in use (press it on another row to load that profile), and on the right the one you click: its description in full, a summary of what it holds (the cameras, lights and display, the eye model, and the steps of the pipeline), what it needs that is off, how many times you started it, and the
+buttons **New**, **Copy**, **Export…**, **Load…** and, for your own, **Delete…**. **Active profile** is the profile in
+use: its name, its description and **Save** and **Save as…** on top, then four views of it; the last, **Details**, is where you
+write its description (shown when you hover it in the list) and, for your own, rename it.
 
 - **New** asks for a name and a **camera type**, then *Create*: the profile is saved at once, loaded, and the *Data
   pipeline* view opens. It has that type's cameras at their default places, no lights, and **no steps**: you add them.
-- **From one that exists:** pick the nearest profile in the list (the built-in ones are below), change what is
-  different, and **Save as…** with a new name. A built-in profile cannot be saved over: *Save* is only for your own, and
+- **From one that exists:** Click the nearest profile in the library (the built-in ones are below) and press **Copy**: any profile can be copied (or change
+  what is different and **Save as…** with a new name). A built-in profile cannot be saved over: *Save* is only for your own, and
   its tooltip says *Save as… keeps the changes as a new profile*.
-- Changes are not saved until you save: the row says *N changes not saved*, and closing Settings or quitting asks.
-- **Switching profiles** is only possible while not tracking (*Stop tracking to change the profile*), and happens at once, without
+- Changes are not saved until you save: Active profile says *N changes not saved*, and closing Settings or quitting asks.
+- **Switching profiles** (the circle on its row in Profiles, or a double click on it) is only possible while not tracking (*Stop tracking to change the profile*), and happens at once, without
   asking about unsaved changes in the one you leave.
 
 The profile has three views: **Rig**, **Eye model** and **Data pipeline**. A good order is the one they are in: where
@@ -70,7 +72,7 @@ turn the plugin on.
 
 ## Share a profile
 
-In **Settings, Profile**, **Export…** writes the profile in use (with changes not yet saved) to a `.json` file you choose, and
+In **Settings, Profiles**, **Export…** writes the profile in use (with changes not yet saved) to a `.json` file you choose, and
 **Load…** on the other computer reads it: a copy goes into your profiles folder and loads. If a profile of that name is
 already there it asks to *Replace* it, *Keep both* or *Cancel*. Or copy `<name>.json` into the other computer's `profiles.folder`
 yourself: it is listed there if it is of version 6 and has a name. A profile loaded either way loads even if a plugin or a camera is missing (the missing step is marked). A real camera's serial number is one

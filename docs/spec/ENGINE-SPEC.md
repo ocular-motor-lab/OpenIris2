@@ -274,7 +274,9 @@ again. A rejected value is an error reply, shown as a notice, as now.
   without them it returns them. A panel removed takes its axis with it.
 - `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` exist. `profile.describe {description}` sets the
   description of the profile in use (live, unsaved until `profile.save`, which keeps it unless it is given another); `profile.status`
-  returns it as `description`.
+  returns it as `description`. `profile.read {name}` returns a profile's content as its file holds it, without loading it (the one in use
+  as `profile.export` gives it; another the built-in one's, the recording's own or the user's file): what the Profiles page summarizes
+  ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)).
 
 ### 5.7 Plugins, outputs, source and cameras
 
