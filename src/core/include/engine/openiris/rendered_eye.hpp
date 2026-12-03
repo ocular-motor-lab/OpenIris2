@@ -17,6 +17,8 @@
 // camera (its iris, its lids, its lashes).
 #pragma once
 
+#include <limits>
+
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -31,6 +33,7 @@
 #include "openiris/frameset.hpp"
 #include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/simulated_subject.hpp"
 #include "openiris/source.hpp"
 
@@ -116,6 +119,9 @@ struct RenderedEyeParams {
   int samples = 4;      ///< Rays per side of a pixel at edges (ray traced).
   int threads = 0;      ///< 0: all cores (ray traced; simple draws each camera on its own thread).
   double motion = 1.0;  ///< Scale of the eye movements; 0 keeps the eyes still.
+  /// How far the line of sight of the free movement meets the screen, mm (the rig's screen distance): each eye turns to that point from its own
+  /// place, so the eyes converge as a person's do. Infinity: both eyes make the same movements (a target at infinity).
+  double look_distance_mm = kDefaultDisplayDistanceMm;
   double torsion = 2.0; ///< deg, amplitude of torsion about the line of sight.
   bool listing = true;  ///< The eye follows Listing's law.
   double pupil_diameter = 4.0;   ///< mm, the real pupil.

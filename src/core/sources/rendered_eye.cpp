@@ -21,6 +21,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/eye_places.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/mix.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/simulated_subject.hpp"
@@ -1952,10 +1953,17 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   return r;
 }
 
-RenderedEyeState rendered_eye_state(Eye /*eye*/, double t, const RenderedEyeParams& p) {
+RenderedEyeState rendered_eye_state(Eye eye, double t, const RenderedEyeParams& p) {
   RenderedEyeState s;
   s.h = p.motion * (6.0 * std::sin(kTwoPi * 0.7 * t) + 15.0 * saccade_offset(t, 17));
   s.v = p.motion * (4.0 * std::sin(kTwoPi * 0.45 * t + 0.4) + 8.0 * saccade_offset(t, 91));
+  // The line of sight (the same sines and steps for both eyes) is toward a point on the screen at the rig's distance, seen from between the eyes;
+  // each eye turns to it from its own place, as it does to a calibration's target.
+  if (std::isfinite(p.look_distance_mm)) {
+    const Target own = eye_target({s.h, s.v}, rendered_subject_eye(p, eye), p.look_distance_mm);
+    s.h = own.h;
+    s.v = own.v;
+  }
   s.torsion = p.torsion * std::sin(kTwoPi * 0.23 * t);
   s.listing = p.listing;
   s.pupil_diameter = p.pupil_diameter * (1.0 + p.pupil_variation * std::sin(kTwoPi * 0.15 * t));
@@ -3099,6 +3107,7 @@ void RenderedEyeSource::refresh_params() const {
   get_i(p + "samples", params_.samples);
   get_i(p + "threads", params_.threads);
   get_d(p + "motion", params_.motion);
+  get_d(kRigScreenDistance, params_.look_distance_mm);  // the free movement converges on the screen
   get_d(p + "torsion", params_.torsion);
   get_b(p + "listing", params_.listing);
   get_d(p + "pupil_diameter", params_.pupil_diameter);
