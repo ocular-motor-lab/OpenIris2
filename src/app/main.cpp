@@ -2739,6 +2739,7 @@ class App {
   void draw_rig_3d(const std::vector<RigCamera>& cams, const oi::RigShared& shared, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::SetNextItemAllowOverlap();  // the view buttons over its corner are items after it: they take the pointer
     ImGui::InvisibleButton("##rig3d", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     const ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
@@ -4015,6 +4016,13 @@ class App {
           ImGui::PopID();
           ImGui::SameLine(0, 4);
         }
+        // Zoom in and out, about the middle of the view (Ctrl and the wheel zoom about the pointer).
+        ImGui::SameLine(0, 8);
+        if (ui::icon_button("zoom_out", Icon::None, "\xE2\x88\x92", Tone::Neutral)) rig_zoom_ = std::clamp(rig_zoom_ / 1.25f, 0.2f, 40.0f);
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom out (Ctrl and the wheel zoom too).");
+        ImGui::SameLine(0, 4);
+        if (ui::icon_button("zoom_in", Icon::None, "+", Tone::Neutral)) rig_zoom_ = std::clamp(rig_zoom_ * 1.25f, 0.2f, 40.0f);
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom in (Ctrl and the wheel zoom too).");
       }
       ImGui::EndChild();
       draw_rig_views(cams, shared, left_w);
