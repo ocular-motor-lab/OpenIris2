@@ -64,7 +64,7 @@ turn the plugin on.
 | Demo video | Real eyes from the sample videos, with torsion and the lids |
 | Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye, three cameras per eye, five cameras | Rigs of rendered eyes |
 | Simple synthetic eyes, five cameras, 500 Hz | A fast five-camera rig |
-| FLIR cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
+| Blackfly cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
 | Webcam (MediaPipe), Webcam (SaccadeJS) | A webcam: face, eyes, iris, gaze on the screen |
 | DPI, Varjo, SAM, species (marmoset, cat, ferret, mouse, rat, macaque) | The plugins of those names, off at first |
 

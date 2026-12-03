@@ -166,6 +166,14 @@ class FrameSource : public Component {
   virtual void declare_settings(Settings& settings) {}
   /// The standard `<its address>frame_rate` (Hz) and its limits; none: the source has no rate of its own to set.
   [[nodiscard]] virtual std::optional<NumberLimits> frame_rate_limits() const { return std::nullopt; }
+  /// The standard `<its address>trigger` (D585): whether the cameras are triggered together by hardware (true) or each runs free on its own clock
+  /// (false), with its default; none: the source can't say or choose (a webcam, a headset, a file). Where it is declared, cameras_triggered_together()
+  /// should follow it. What it does is the source's own.
+  [[nodiscard]] virtual std::optional<bool> trigger_default() const { return std::nullopt; }
+  /// Typical modes of the source's cameras (D585), each an image size and a frame rate picked together in the Rig's Cameras card, with
+  /// "Custom" after them; they travel with the frame rate standard (`ParamDesc::modes`). Default: none, only Custom. Not checked against the
+  /// limits: a camera gives the nearest it has.
+  [[nodiscard]] virtual std::vector<CameraMode> frame_modes() const { return {}; }
   /// What camera `camera` offers of the standard per-camera settings, `<its address>camera<N>.*`; none: the source has no such
   /// camera slot. Asked for each of kMaxCameras slots, whatever the rig's count.
   [[nodiscard]] virtual std::optional<CameraControls> camera_controls(int camera) const { return std::nullopt; }

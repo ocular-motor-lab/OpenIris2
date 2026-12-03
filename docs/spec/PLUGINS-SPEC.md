@@ -3090,12 +3090,21 @@ promised. The name, type, units, help and named values are the core's; the range
 
 | Standard | Setting | Type, units | Named value |
 |---|---|---|---|
-| `source.frame_rate` | `<address>frame_rate` (`source.cameras.webcam.frame_rate`) | double, Hz | 0: the source's own rate |
+| `source.frame_rate` | `<address>frame_rate` (`source.cameras.webcam.frame_rate`) | double, Hz | 0: the source's own rate; carries the source's typical modes (below) |
+| `source.trigger` | `<address>trigger` (`source.spinnaker.cameras.trigger`) | bool: *free running* / *hardware synced* | none; declared by a source that can trigger its cameras together (`FrameSource::trigger_default()`, the default), which does it its own way |
 | `camera.device` | `<address>camera<N>.device` (`source.spinnaker.cameras.camera0.device`) | int | none: the device's number in the system's list, from 0 (camera N starts at N) |
 | `camera.roi.x`, `.y`, `.width`, `.height` | `...camera<N>.roi.x` ... | int, px | x, y −1: centered; width, height 0: the whole sensor |
 | `camera.size.width`, `.height` | `...camera<N>.size.width` ... | int, px | none: what to ask for, the camera gives the nearest |
 | `camera.exposure` | `...camera<N>.exposure` | double, ms | 0: as long as the frame rate allows |
 | `camera.gain` | `...camera<N>.gain` | double, dB | none |
+
+**Typical modes** ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)): a source may declare a few
+(`FrameSource::frame_modes()`: width, height, frame rate), which travel in the `modes` of the `source.frame_rate` setting's description; the interface offers
+them in a drop-down with Custom, and a pick sets the rate and every camera's size (`camera.size.*`, else `camera.roi.width|height`) as one change. A mode is not a
+setting and not checked against the limits (a camera gives the nearest it has); the webcam declares 640 × 480, 1280 × 720 and 1920 × 1080 at 30 Hz, Spinnaker its default
+(720 × 450 at 500 Hz), the simulators none.
+
+The trigger (D585) was the Spinnaker plugin's own setting at the same path; it became a standard without changing its path or default, so it is now stable.
 
 A named value is offered where the source's range reaches it. A camera offers a window (Spinnaker, the simulators), a size (a webcam), both
 or neither. **A serial number is an extra** of a source whose devices have one (`source.spinnaker.cameras.camera<N>.serial`): when it is not empty
