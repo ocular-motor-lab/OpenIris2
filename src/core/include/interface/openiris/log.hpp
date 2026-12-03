@@ -43,10 +43,15 @@ const char* to_string(LogLevel level);
 /// files there, and installs the crash handlers. Until it's called, log() writes nowhere (tests,
 /// libraries); calling it again starts a new file.
 void start_log(const std::filesystem::path& folder, const std::string& program, int keep = 30);
-/// For a program with a window: tells the user when it has to close. An exception nothing caught shows
-/// a dialog (the error, and where the log is) before the program ends; a crash that can't (a signal)
-/// leaves a mark, which the next start shows. Call it after start_log.
+/// For a program with a window: tells the user when it has to close, with one dialog: what happened,
+/// where the log is, and (macOS) buttons to show the log and to copy a report for the issue tracker.
+/// An exception nothing caught shows it before the program ends, which then ends without the system's
+/// own crash dialog; a crash that can't (a signal) leaves a mark, which the next start shows. Call it
+/// after start_log.
 void tell_user_on_crash();
+/// What to paste into a bug report about the last crash in a log file: the version, the system, the
+/// profile, what happened, the backtrace and the log lines before it, the home folder written ~.
+[[nodiscard]] std::string crash_report(const std::filesystem::path& log_file);
 /// Where the log is written; empty if start_log() wasn't called.
 [[nodiscard]] std::filesystem::path log_path();
 /// The default log folder: <data folder>/logs.
