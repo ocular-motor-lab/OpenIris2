@@ -537,6 +537,9 @@ class Tracker {
   /// ({panel: [{column, label, eye}]}).
   [[nodiscard]] std::vector<std::string> trace_columns() const;
   [[nodiscard]] Json panel_lines_json() const;
+  /// The panels the outputs being produced offer, and the same for the panels in use (monitor.panels).
+  [[nodiscard]] Json panel_offered_json() const;
+  [[nodiscard]] Json panel_info_json_in_use() const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
   /// The newest published sample and the frames it was measured on, one per camera (empty where a
@@ -890,7 +893,8 @@ class Tracker {
   std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
   std::string current_description_;  // the one in use: loaded with the profile, edited live, saved with it
-  std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
+  std::vector<std::string> monitor_panels_;
+  bool monitor_panels_chosen_ = false;  ///< A profile or a client has set them; until then they follow what the steps produce.
   Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data
   Json profile_settings_ = Json::object();
   Json profile_baseline_;  // profile_content() when the profile was loaded or saved

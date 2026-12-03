@@ -264,14 +264,18 @@ again. A rejected value is an error reply, shown as a notice, as now.
 ### 5.6 Profile state
 
 - **`profile.status`:** `{"current": "…", "built_in": false, "unsaved": ["pipeline",
-  "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["horizontal",
-  "vertical"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
+  "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["oi/eye/angles:h",
+  "oi/eye/angles:v"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
   don't add or hide any, UI-SPEC 8.3, [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)); `values` is what
   reset goes back to: the profile's values.
 - **`monitor.panels {panels, axes}`** sets the panels for the session (saved with the profile), as
   `set_monitor_panels`, and their y axes (`{panel: {"span": fixed range, "center": fixed
   middle}}`, either or both; a panel not listed fits its data; checked, `monitor_axes_problem`);
-  without them it returns them. A panel removed takes its axis with it.
+  without them it returns them, with `offered` (the panels the outputs produced offer: `{id, title, units, help, group, lines}`, titled and
+  united from the output definitions, [D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)),
+  `info` (the same for each panel in use) and `lines`. A panel is `output:field` (`oi/eye/angles:h`) or an output's ID. A panel removed takes
+  its axis with it. A profile with no panel list starts with the eyes' horizontal and vertical angles when they are produced, else the pupil's
+  position, chosen when it is loaded.
 - `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` exist. `profile.describe {description}` sets the
   description of the profile in use (live, unsaved until `profile.save`, which keeps it unless it is given another); `profile.status`
   returns it as `description`. `profile.read {name}` returns a profile's content as its file holds it, without loading it (the one in use
@@ -376,10 +380,9 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   history keeps columns: up to 32 channels of float32, the rows allocated once. The base columns
   are always there (each eye's pupil position and size and gaze, the head's yaw, pitch and roll:
   the default panels and the Calibrate tab's trail); then each panel's (a panel added while
-  tracking starts its trace from then; a channel that changes column starts over). The panel kinds
-  and what each plots are the engine's (`monitor.hpp`; `monitor.panels` gives them, with each
-  panel's lines: its trace column, its name and whose it is, for the panel's key), and a panel can
-  be any output by its ID (`oi/torsion/angle`), plotting its numbers, named by the eye and, when
+  tracking starts its trace from then; a channel that changes column starts over). A panel is one number of an
+  output (`oi/eye/angles:h`), or an output's ID, which plots all its numbers (the head's yaw, pitch and roll; `monitor.panels` gives each
+  panel's title, units and lines, from the definitions, with each line's trace column, its name and whose it is, for the panel's key), named by the eye and, when
   it has several, the field (not its drawings: a polygon, radial or vector field has no line,
   [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
   offers the outputs being produced.

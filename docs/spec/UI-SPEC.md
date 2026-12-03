@@ -864,7 +864,7 @@ For running the experiment. The traces are large; the cameras are small.
   panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
   (left blue, right orange). [D307](../decisions/307-one-measure-per-trace-panel-panels.md)
 - **Each panel has its own key**, small, in its header: a stroke of each line's color and its name (*Left eye*, *Right
-  eye*, *Both eyes*; *Yaw*, *Pitch*, *Roll*; an output's numbers by their fields, *Horizontal
+  eye*, *Both eyes*; *Head yaw*, *Head pitch*, *Head roll*; an output's numbers by their fields, *Horizontal
   vergence*). Click one to hide or show it: on every panel with a line of that name, so hiding the
   left eye hides it everywhere. An eye's saccades and blinks stay shaded unless all its lines on
   that panel are hidden. The names and whose each line is come from the engine (`monitor.panels`),
@@ -876,34 +876,21 @@ For running the experiment. The traces are large; the cameras are small.
 - **You choose the panels:** add them (*+ Add panel*), and move or remove each from its header
   (up, down, remove). The layout is saved in the profile, so a torsion profile opens with a
   torsion panel.
-- **Default panels** for the current built-in profiles: **Horizontal** and **Vertical**.
-- **The panels available come from the measures being produced** ([SPEC 10](SPEC.md#10-measures)):
-  only what the current pipeline and source provide is offered. Over the versions:
-
-  | Panel | Measure | From |
-  |---|---|---|
-  | Horizontal position | pupil x, or gaze azimuth once calibrated | pupil stage |
-  | Vertical position | pupil y, or gaze elevation | pupil stage |
-  | Pupil size | pupil area | pupil stage |
-  | Velocity | eye speed, with the saccade threshold drawn | saccade component |
-  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the camera's frame, with the same sign | the 3D eye model; the torsion stage |
-  | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
-  | Glints | number found, positions | glint stage |
-  | Vergence | difference between the eyes | calibration |
-  | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
-  | Any measure | any output being produced, by its ID: one line per number it has | any stage or component |
-
-  **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
-  calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`, and *Both eyes*:
-  their half-way rotation when both are measured, a gap when one is lost, the eye's when only one is
-  calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
-  Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, there when torsion is measured
-  (a gap without), as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
-  turned against the reference, in the camera's frame and with the same sign), vergence and anything else are *Any measure*
-  (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
+- **A panel is one number of an output, named from its definition** ([D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)):
+  its title is the output's field's name (*Eye horizontal*, *Pupil center x*, *Raw torsion*), its units the field's, its tooltip the field's
+  help, with no name typed in the Monitor, in the app or the web client: the engine's `monitor.panels` gives them. An eye's numbers are a
+  panel each, never grouped: *Eye horizontal*, *Eye vertical*, *Eye torsion* and *Raw torsion* are four panels, the pupil's x and y two; what
+  one frame has once, the head's pose, is one panel (*Head angles*: *Head yaw*, *Head pitch*, *Head roll*). The eye panels add a *Both eyes*
+  line (the one place a panel plots a second output, `oi/gaze/conjugate_angles`).
+- **Default panels** of a profile with none of its own, chosen once when it is loaded from what its steps produce: *Eye horizontal* and *Eye
+  vertical*, in degrees, when eye angles are produced; else the pupil's x and y in image pixels, with a note that a one-point calibration
+  is enough to get a rough approximation in degrees. A panel never changes meaning (nothing switches when a calibration appears): an eye-angle panel with no data says
+  so in its plot (*A one-point calibration is enough to get a rough approximation in degrees*), and its lines appear in place.
+- **The panels offered come from the outputs being produced** ([SPEC 10](SPEC.md#10-measures)): *Add panel* lists them grouped by what is
+  measured (the output's family: Pupil, Eye, Head, Torsion…), by their titles. A drawing (a ring, an outline, a vector, a quaternion) has no
+  panel. Not built: Glints, Eye opening, saccade and blink shading with a legend.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),
-  [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md)
+  [D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
   plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
 - One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
@@ -914,7 +901,7 @@ For running the experiment. The traces are large; the cameras are small.
   first set ([SPEC 9.5](SPEC.md#95-clocks)), is the real time of a measurement, the same for both eyes; frames arrive in bursts
   when the computer is busy, and a line drawn by arrival is a staircase for a smooth movement on a fast source. 0 is the newest row's
   and the window the seconds before it (a camera that stops freezes the plot, as a pause does a file's); a row with no time is not
-  drawn. Velocity is the speed between frames over the time between them. Saccades and blinks are drawn from their
+  drawn. Saccades and blinks are drawn from their
   events' `time` (start to end), and events from other programs at theirs (the newest sample's time when they came). The web
   client's Monitor draws the same way. [D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)
 - **Playing a file, the panels follow the file, not the clock:** 0 is the
@@ -1139,10 +1126,10 @@ kind of drawing, and should share their primitives. (*Not yet:* the app draws th
 A profile lists its Monitor panels:
 
 ```json
-"monitor": { "panels": ["horizontal", "vertical", "oi/torsion/angle"] }
+"monitor": { "panels": ["oi/eye/angles:h", "oi/eye/angles:v", "oi/torsion/angle:angle"] }
 ```
 
-A panel is one of the kinds ([6.1](#61-trace-panels)) or any output's ID.
+A panel is one number of an output (`oi/eye/angles:h`) or an output's ID ([6.1](#61-trace-panels)). A profile with no list of its own starts with the default ([6.1](#61-trace-panels)).
 
 The Eyes tab's subject parameters are the steps': a profile doesn't add or hide any. A webcam's face
 score, blink ratio and field of view, and SAM's runtime, have nothing to show on the eye while they

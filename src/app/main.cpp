@@ -1328,28 +1328,26 @@ class App {
     return m;
   }
   [[nodiscard]] std::array<oi::EyeRegion, oi::kEyeCount> eye_mapping() { return first_views(views_list()); }
-  /// A Monitor panel (UI-SPEC 6.1): a built-in kind, or any output by its ID.
+  /// A Monitor panel (UI-SPEC 6.1) as the engine titles it, from the output definitions (D589): one number of an output, or an output's
+  /// numbers together.
   struct PanelInfo {
-    std::string id, title, units, help, output;
-    bool kind = false;  // a built-in kind (horizontal, head…)
+    std::string id, title, units, help, group;
   };
-  /// The built-in kinds, from the engine (monitor.panels).
-  [[nodiscard]] std::vector<PanelInfo> panel_kinds() {
+  [[nodiscard]] static PanelInfo panel_from(const oi::Json& k) {
+    return {k.value("id", ""), k.value("title", ""), k.value("units", ""), k.value("help", ""), k.value("group", "")};
+  }
+  /// The panels the outputs being produced offer.
+  [[nodiscard]] std::vector<PanelInfo> panels_offered() {
     std::vector<PanelInfo> out;
     const auto list = client_->query("monitor.panels");
-    for (const auto& k : list->value("kinds", oi::Json::array())) {
-      out.push_back({k.value("id", ""), k.value("title", ""), k.value("units", ""), k.value("help", ""), k.value("output", ""), true});
-    }
+    for (const auto& k : list->value("offered", oi::Json::array())) out.push_back(panel_from(k));
     return out;
   }
-  /// A panel by ID: a kind, or a measure the engine's build defines; nothing for anything else.
-  [[nodiscard]] std::optional<PanelInfo> panel_info(const std::string& id) {
-    for (auto& k : panel_kinds()) {
-      if (k.id == id) return k;
-    }
-    const oi::Json* d = output_definition(id);
-    if (!d || d->value("kind", "") != "measure") return std::nullopt;
-    return PanelInfo{id, d->value("name", id), "", d->value("description", std::string()), id, false};
+  /// A panel in use, by ID, from a `monitor.panels` answer; nothing for one no output defines (a profile from another build).
+  [[nodiscard]] static std::optional<PanelInfo> panel_info(const oi::Json& list, const std::string& id) {
+    const auto& info = list.value("info", oi::Json::object());
+    if (!info.contains(id)) return std::nullopt;
+    return panel_from(info.at(id));
   }
 
   /// A component the engine has: its name and what it does.
@@ -11978,8 +11976,7 @@ class App {
     if (sink == "monitor") {
       const auto panels = monitor_panels();
       for (const auto& p : panels) {
-        const auto k = panel_info(p);
-        if (k && id == k->output) return true;
+        if (id == p.substr(0, p.find(':'))) return true;  // "oi/eye/angles:h" plots oi/eye/angles
       }
       // Saccades and blinks are shaded on every panel.
       return !panels.empty() && (id.rfind("event/saccade", 0) == 0 || id.rfind("event/blink", 0) == 0);
@@ -15234,26 +15231,28 @@ class App {
         if (ImGui::IsItemHovered() && !k.help.empty()) ui::tooltip("%s", k.help.c_str());
         return true;
       };
+      // One list, grouped by what is measured (the output's family), each by its name from the definition.
       bool any = false;
-      for (const auto& k : panel_kinds()) any = offer(k) || any;
-      // Any other measure being produced: a panel of its own, one line per number (UI-SPEC 6.1).
-      bool header = false;
-      for (const auto& id : produced_outputs()) {
-        const auto k = panel_info(id);
-        if (!k || k->kind) continue;
-        bool plotted = false;  // a kind already plots it
-        for (const auto& kind : panel_kinds()) plotted = plotted || kind.output == id;
-        if (plotted || std::find(panels.begin(), panels.end(), id) != panels.end()) continue;
-        if (!header) {
-          ImGui::Separator();
-          ImGui::TextDisabled("Other outputs");
-          header = true;
+      const auto offered = panels_offered();
+      std::vector<std::string> groups;
+      for (const auto& k : offered) {
+        if (std::find(groups.begin(), groups.end(), k.group) == groups.end()) groups.push_back(k.group);
+      }
+      for (const auto& group : groups) {
+        bool header = false;
+        for (const auto& k : offered) {
+          if (k.group != group || std::find(panels.begin(), panels.end(), k.id) != panels.end()) continue;
+          if (!header) {
+            if (any) ImGui::Separator();
+            ImGui::TextDisabled("%s", group.c_str());
+            header = true;
+          }
+          any = offer(k) || any;
         }
-        any = offer(*k) || any;
       }
       if (!any) ImGui::TextDisabled("Every available panel is shown.");
       ImGui::Separator();
-      ImGui::TextDisabled("Outputs appear here when a step produces them.");
+      ImGui::TextDisabled("What the steps produce is offered here.");
       ImGui::EndPopup();
     }
     ImGui::SameLine(0, 12);
@@ -15376,19 +15375,6 @@ class App {
       }
       return out;
     };
-    auto per_eye = [&](const char* field) {
-      return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
-    };
-    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y");
-    std::array<std::vector<double>, 2> v;  // Velocity's: the speed, from the position
-    for (int e = 0; e < 2; ++e) {
-      v[e].assign(n, NAN);
-      for (std::size_t i = 1; i < n; ++i) {
-        if (when[i] > when[i - 1]) {
-          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (when[i] - when[i - 1]);
-        }
-      }
-    }
     // What each panel plots, from the engine: its lines, each named and whose (panels of any output too).
     const auto panel_list = client_->query("monitor.panels");
     const std::set<std::string> hidden_lines = monitor_hidden_lines();
@@ -15417,6 +15403,15 @@ class App {
     if (panels.empty()) {
       empty_state("No panels: add one with + Add panel.");
     }
+    // Positions in the image's pixels: degrees need a calibration (the one place the Monitor says so; a one-point one is enough).
+    if (std::find(produced.begin(), produced.end(), "oi/eye/angles") == produced.end()) {
+      bool pixels = false;
+      for (const auto& p : panels) {
+        const auto k = panel_info(*panel_list, p);
+        pixels = pixels || (k && k->units == "px");
+      }
+      if (pixels) ImGui::TextColored(col::vec(col::kTextFaint), "In image pixels. A one-point calibration is enough to get a rough approximation in degrees.");
+    }
     // Tight: each panel's header one line of text right over its plot, a small gap between panels.
     const float head_h = ImGui::GetTextLineHeight();
     const float head_gap = 2;
@@ -15435,7 +15430,7 @@ class App {
     int remove = -1;
     const bool aligned = ImPlot::BeginAlignedPlots("##monitor_plots");  // the plots' left edges line up whatever their tick labels' widths
     for (std::size_t pi = 0; pi < panels.size(); ++pi) {
-      const auto k = panel_info(panels[pi]);
+      const auto k = panel_info(*panel_list, panels[pi]);
       if (!k) continue;
       const bool last = pi + 1 == panels.size();
       // Its lines, colored by whose they are: the eyes theirs (a second number of an eye lighter),
@@ -15484,16 +15479,8 @@ class App {
         std::vector<double> y;
       };
       std::vector<Series> series;
-      if (panels[pi] == "velocity") {
-        for (const auto& [label, color] : key) {
-          const auto l = std::find_if(lines.begin(), lines.end(), [&](const Line& m) { return m.label == label; });
-          const int e = l->eye == "left" ? 0 : l->eye == "right" ? 1 : -1;
-          if (e >= 0 && !hidden(label)) series.push_back({label, color, v[static_cast<std::size_t>(e)]});
-        }
-      } else {
-        for (const auto& l : lines) {
-          if (!hidden(l.label)) series.push_back({l.label + "##" + l.column, l.color, column(l.column)});
-        }
+      for (const auto& l : lines) {
+        if (!hidden(l.label)) series.push_back({l.label + "##" + l.column, l.color, column(l.column)});
       }
       // Its y axis (UI-SPEC 6.1, the PI 2026-11-17): fitted to the data, or a fixed range, a fixed
       // middle, or both; kept with the profile (monitor.panels axes).
@@ -15681,6 +15668,18 @@ class App {
           const float px = ImPlot::PlotToPixels(at, 0).x;
           dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);
           if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
+        }
+        // Nothing to draw: say why, in the plot.
+        {
+          const bool any_data = std::any_of(series.begin(), series.end(), [](const auto& se) {
+            return std::any_of(se.y.begin(), se.y.end(), [](double v) { return std::isfinite(v); });
+          });
+          if (!any_data) {
+            std::string why = lines.empty() ? "No step produces " + k->title + "." : "No data yet.";
+            // The eye angles come from a gaze calibration (a one-point one is enough): the one panel that says so.
+            if (panels[pi].rfind("oi/eye/angles", 0) == 0) why += " A one-point calibration is enough to get a rough approximation in degrees.";
+            dl->AddText(ImVec2(pp.x + 12, pp.y + 10), col::kTextFaint, why.c_str());
+          }
         }
         ImPlot::PopPlotClipRect();
         for (const auto& s : series) {
