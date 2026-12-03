@@ -72,6 +72,10 @@ struct RenderedCameraParams {
   /// tracker flips it back (PLUGINS-SPEC 8.9); the presets and the previews draw the picture as the pipeline sees it, and this says
   /// what rig they make (`rendered_camera_rig`).
   bool mirror = true;
+  /// A camera drawn from the rig (`given`) delivers its picture turned the way the rig says it is mounted (CameraRig::rotation: the
+  /// degrees clockwise the tracker turns it back), so `right` and `down` are the delivered image's axes and the delivered image is
+  /// `width` × `height`; the pipeline's picture is that turned back, `height` × `width` for 90 and 270.
+  int turn = 0;
   double distance = 70.0;      ///< mm from the eye's center of rotation (virtual position, with a mirror).
   double azimuth = 0.0;        ///< deg, where the camera is seen from the eye, + to the subject's right.
   double elevation = -10.0;    ///< deg, + above the eye.

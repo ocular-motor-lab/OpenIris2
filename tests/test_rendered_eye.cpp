@@ -853,6 +853,32 @@ TEST_CASE("rendered eyes: the cameras are the rig's as of Start; changing the ri
   t.commands().invoke("tracking.stop");
 }
 
+TEST_CASE("rendered eyes: a camera mounted turned delivers a turned frame, and the pipeline still finds the pupil where the truth is", "[rendered]") {
+  for (const char* rotation : {"0", "90", "180", "270"}) {
+    INFO("rotation " << rotation);
+    Tracker t;
+    REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+    still_noiseless(t);
+    REQUIRE(t.settings().set("rig.camera0.rotation", std::string(rotation)).empty());
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    REQUIRE(wait_until([&] { return t.stats().live_processed > 5; }, 60.0));
+    auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+    REQUIRE(source);
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    const auto truth = source->truth(0, Eye::Left, s->info.frame_number);
+    REQUIRE(truth);
+    const auto c = s->read<out::PupilCenter>(0);
+    REQUIRE(c.good());
+    // The picture the pipeline sees is the turned-back one: 90 and 270 make it taller than wide.
+    const bool quarter = std::string(rotation) == "90" || std::string(rotation) == "270";
+    const ViewInfo& vi = s->info.views[0];
+    CHECK((vi.region.height > vi.region.width) == quarter);
+    CHECK(std::hypot(c->center.x - truth->pupil_x, c->center.y - truth->pupil_y) < 1.5);
+    t.commands().invoke("tracking.stop");
+  }
+}
+
 TEST_CASE("rendered eyes: every camera draws every light of the rig, at its own sensor, and a camera that sees no eye shows the noise on black", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());

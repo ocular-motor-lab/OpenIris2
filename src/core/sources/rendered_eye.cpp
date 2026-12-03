@@ -1710,6 +1710,15 @@ void pose_camera(RenderedCameraParams& cam, const CameraRig& rig, bool arrives) 
   cam.forward = c.forward();
   cam.right = cam.mirror ? -c.right() : c.right();
   cam.down = c.down();
+  // The tracker turns the delivered frame clockwise by `rotation` (then flips it): drawn turned the other way, it comes back upright.
+  cam.turn = arrives ? rig.rotation : 0;
+  const Vec3 r = cam.right, d = cam.down;
+  switch (cam.turn) {
+    case 90: cam.right = d; cam.down = -r; break;
+    case 180: cam.right = -r; cam.down = -d; break;
+    case 270: cam.right = -d; cam.down = r; break;
+    default: break;
+  }
   cam.pixel_size = 6.0;  // a lens in pixels: its focal length on the pixels the renderer takes
   cam.focal_length = rig.focal_px * cam.pixel_size * 1e-3;
   cam.width = rig.sensor_width;
@@ -1996,6 +2005,21 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& drawn, int camera, 
   RenderedEyeParams p = drawn;
   if (p.given) {
     auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
+    if (cam.turn != 0) {  // and turned back: its axes as the pipeline's picture has them, which is `height` × `width` for 90 and 270
+      const Vec3 r = cam.right, d = cam.down;
+      switch (cam.turn) {
+        case 90: cam.right = -d; cam.down = r; break;
+        case 180: cam.right = -r; cam.down = -d; break;
+        case 270: cam.right = d; cam.down = -r; break;
+        default: break;
+      }
+      if (cam.turn != 180) {
+        const int w = rendered_camera_width(drawn, camera), h = rendered_camera_height(drawn, camera);
+        cam.width = h;
+        cam.height = w;
+      }
+      cam.turn = 0;
+    }
     if (cam.mirror) {
       cam.mirror = false;
       cam.right = -cam.right;
