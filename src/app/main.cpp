@@ -15929,8 +15929,10 @@ class App {
         }
         // Nothing to draw: say why, in the plot.
         {
-          const bool any_data = std::any_of(series.begin(), series.end(), [](const auto& se) {
-            return std::any_of(se.y.begin(), se.y.end(), [](double v) { return std::isfinite(v); });
+          // Of every line of the panel, the hidden ones too: hiding all of them is not "no data".
+          const bool any_data = std::any_of(lines.begin(), lines.end(), [&](const Line& l) {
+            const auto y = column(l.column);
+            return std::any_of(y.begin(), y.end(), [](double v) { return std::isfinite(v); });
           });
           if (!any_data) {
             std::string why = lines.empty() ? "No step produces " + k->title + "." : "No data yet.";

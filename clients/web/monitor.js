@@ -182,7 +182,8 @@ function drawChart(c, bottom) {
     if (!(span > 1e-9)) span = 2;
     lo = mid - span / 2; hi = mid + span / 2; lastView[c.id] = { lo, hi };
   } else if (lastView[c.id]) ({ lo, hi } = lastView[c.id]);
-  else {   // nothing to draw: say why
+  else {   // nothing to draw: say why (not when every line is hidden, but has data)
+    if (c.lines.some((l) => values(c, l).some((v) => v != null))) return;
     g.fillStyle = css("--mute"); g.font = "11px system-ui";
     const why = !c.lines.length ? `No step produces ${c.kind.title}.` : "No data yet.";
     g.fillText(c.id.startsWith("oi/eye/angles") && c.lines.length ? why + " A one-point calibration is enough to get a rough approximation in degrees." : why, 12, 18);
