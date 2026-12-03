@@ -3952,6 +3952,23 @@ class App {
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
     ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
+    // The frame rate the source runs its cameras at: the same setting as in the Data pipeline's source step (found by its standard).
+    {
+      const auto view = client_->settings();
+      const auto snap = view->snapshot();
+      const auto& descs = view->descriptors();
+      const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
+      for (int i = 0; i < n; ++i) {
+        if (descs[static_cast<std::size_t>(i)].standard != "source.frame_rate") continue;
+        if (ImGui::BeginTable("##rigframerate", 2, ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+          draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), "Frame rate");
+          ImGui::EndTable();
+        }
+        break;
+      }
+    }
     ui::end_card();
     ImGui::Spacing();
   }
@@ -12884,6 +12901,7 @@ class App {
       }
       const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
+      if (descs[static_cast<std::size_t>(idx)].standard == "source.frame_rate") continue;  // the Rig's Cameras card has it
       if (const std::string folder = step_folder(step, path); folders.count(folder) > 0) {
         in_folder[folder].push_back(idx);
         continue;
