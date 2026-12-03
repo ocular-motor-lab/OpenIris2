@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <functional>
 
 #include <implot.h>
 
@@ -681,6 +682,25 @@ void tooltip(const char* fmt, ...) {
   va_start(args, fmt);
   std::vsnprintf(buf, sizeof buf, fmt, args);
   va_end(args);
+  // A hover hint waits a moment (kTooltipDelay) so it doesn't flash as the pointer passes over a control: the delay counts from the
+  // first frame this same hint was asked for without a break. Right after another hint (kTooltipWarm), the next shows at once, as in
+  // menus and toolbars. Whoever hovers decides when to ask; this only decides when it is shown.
+  {
+    constexpr double kTooltipDelay = 0.5, kTooltipWarm = 0.4;
+    static std::size_t last_hash = 0;
+    static int last_frame = -10;
+    static double started = 0, last_shown = -10;
+    const double now = ImGui::GetTime();
+    const std::size_t hash = std::hash<std::string>{}(buf);
+    if (hash != last_hash || ImGui::GetFrameCount() != last_frame + 1) {
+      started = now;  // a new hint, or the pointer left and came back
+      if (now - last_shown < kTooltipWarm) started = now - kTooltipDelay;
+    }
+    last_hash = hash;
+    last_frame = ImGui::GetFrameCount();
+    if (now - started < kTooltipDelay) return;
+    last_shown = now;
+  }
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
   if (ImGui::BeginTooltip()) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
