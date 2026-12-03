@@ -54,8 +54,9 @@ the cameras and lights are, which eye, then what tracks it.
 
 ## The profiles that come with the program
 
-They are listed under *OpenIris 2* on the start screen, and under the name of their plugin for the others. A profile whose plugin is off
-is hidden; one of yours that needs it says *(needs …)*.
+They are listed under *OpenIris 2* on the start screen, and under the name of their plugin for the others. A profile that a plugin
+brings is hidden while that plugin is off; any profile that uses a plugin that is off says *(needs …)*, and choosing it offers to
+turn the plugin on.
 
 | Profile | For |
 |---|---|

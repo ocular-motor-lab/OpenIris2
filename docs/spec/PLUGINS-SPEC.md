@@ -4433,9 +4433,10 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 - **Lists:** none of its pieces is offered; it's in the Plugins tab only (*not built:* under *Off*
   in the Plugins tab's list).
-- **Profiles:** a built-in one that needs it isn't listed (`events` off hides Webcam (SaccadeJS),
-  SAM's two and the Teledyne cameras' four); the user's own are listed, marked ("(needs DPI)"),
-  and choosing one offers to turn it on. [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+- **Profiles:** one that uses it is listed and marked ("(needs DPI)"), built-in or the user's (`events` off
+  marks SAM's two and the Teledyne cameras' four), and choosing it offers to turn the plugin on. The profiles a
+  plugin brings are not listed while that plugin is off: its module isn't loaded at the start, or they were taken
+  out with it (21.3). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md) (D98 hid the built-in ones.)
 - **A step whose plugin isn't here** (off, or not in this build): the profile loads, the step stays
   in its place with its settings and connections, saved unchanged, marked *Not available*, and
   isn't run. Tracking doesn't start (`plugin_problems`: "… isn't available (…): remove it, or
@@ -4693,8 +4694,8 @@ forbids.
 - **`source`** is an object with a `type` that is a non-empty string. The core's own sources'
   fields are checked (`video` needs `files`, `recording` needs `folder`); a plugin's source checks
   its own when it's made, failing the load with its message.
-- **Whether the source exists** is said where it is for steps: from a plugin that's off, the user's
-  profile is marked "Needs …", a built-in or a plugin's isn't listed (21.4); from no plugin here,
+- **Whether the source exists** is said where it is for steps: from a plugin that's off, a profile
+  that uses it is marked "Needs …" (21.4), and the profiles that plugin brings aren't listed; from no plugin here,
   choosing it fails naming the type and the plugins that didn't load (17.7), e.g. *unknown source
   type "lab_camera" (plugins that didn't load: …)*.
 

@@ -6691,11 +6691,11 @@ std::vector<ProfileInfo> Tracker::profiles() const {
                      true, {}, plugins_off_for(as_recorded_profile(*playback_->session, source_spec_))});
     }
   }
-  // A built-in profile that needs a plugin that's off isn't listed (PLUGINS-SPEC 21.4).
+  // A built-in profile that uses a plugin that's off is listed with what it needs, as a user's is (PLUGINS-SPEC 21.4, D584).
+  // The profiles of an off plugin are not here at all: its module isn't loaded, or they were taken out with it.
   for (const auto& p : built_in_profiles()) {
-    if (!plugins_off_for(p).empty()) continue;
     const std::string name = p["name"];
-    out.push_back({name, p.value("description", ""), true, {}, {}, ProfileRegistry::instance().plugin_of(name)});
+    out.push_back({name, p.value("description", ""), true, {}, plugins_off_for(p), ProfileRegistry::instance().plugin_of(name)});
   }
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
@@ -7766,8 +7766,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"profile.list",
                  "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
-                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}. A "
-                 "built-in profile that needs one isn't listed.",
+                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.",
                  StateSet::all(), [this](const Json&) {
                    Json out = Json::array();
                    for (const auto& p : profiles()) {

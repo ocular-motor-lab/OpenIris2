@@ -58,7 +58,7 @@ Delete a user profile: {"name": ...}.
 
 **Allowed while:** any state. **A query.**
 
-Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}. A built-in profile that needs one isn't listed.
+Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.
 
 ## `profile.load`
 

@@ -15,9 +15,7 @@
   "calibration": [
     "webcam.gaze.embedding"
   ],
-  "analysis": [
-    "events.saccades.velocity"
-  ],
+  "analysis": [],
   "settings": {
     "rig.camera0.fixed_to": "world",
     "rig.camera0.focal_px": 2000.0,
