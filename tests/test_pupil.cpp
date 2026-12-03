@@ -177,7 +177,7 @@ TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark thin
 TEST_CASE("the first pass takes the pupil, not hair at the picture's side that holds a wider dark disc") {
   // A wide picture, as a camera that sees the brow and the cheek gives (the PI's recording of 2026-12-02): the pupil is 7 % of the width,
   // in its iris on the skin, and down the picture's side a mass of hair as dark as the pupil, wider, a few strands loose from it. The
-  // widest dark disc is in the hair (the first pass before D588 took it); the pupil is the blob of a pupil's size and shape most darker
+  // widest dark disc is in the hair (the first pass before D589 took it); the pupil is the blob of a pupil's size and shape most darker
   // than what is around it.
   constexpr int kW = 640, kH = 400;
   constexpr double kPx = 230.4, kPy = 210.7, kPr = 22;

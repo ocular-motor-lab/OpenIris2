@@ -1,4 +1,4 @@
-# D588: The quick first pass takes, of the blobs a pupil's size and shape, the one darker than all around it
+# D589: The quick first pass takes, of the blobs a pupil's size and shape, the one darker than all around it
 
 - **Date:** 2026-12-02
 - **Who:** the PI, from a recording of two Teledyne FLIR cameras with wide views: "The fast pupil pass is not so good when there are other dark areas like shadows and eyelashes. it does a very poor job at actually picking the pupil … keep it simple and principled but hope it works better. See what is done in the literature. Before I had done some blob detector where the blobs with about the right size and shape get priority."

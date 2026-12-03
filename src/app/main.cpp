@@ -3223,12 +3223,21 @@ class App {
       const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       std::string tip;
+      // An image is drawn at its own proportions, centered in the tile (a camera whose frames are turned a quarter, or of another size, is not
+      // the first one's shape).
+      auto draw_fitted = [&](ImTextureID texture, int w, int h) {
+        dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
+        const float scale = std::min(size.x / static_cast<float>(w), size.y / static_cast<float>(h));
+        const ImVec2 shown(static_cast<float>(w) * scale, static_cast<float>(h) * scale);
+        const ImVec2 a(p0.x + (size.x - shown.x) * 0.5f, p0.y + (size.y - shown.y) * 0.5f);
+        dl->AddImage(texture, a, ImVec2(a.x + shown.x, a.y + shown.y));
+      };
       if (rig_real_previews_) {
         const bool has = c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)];
         if (has) {
           if (rig_camera_textures_.size() <= static_cast<std::size_t>(c.n)) rig_camera_textures_.resize(static_cast<std::size_t>(c.n) + 1);
           rig_camera_textures_[static_cast<std::size_t>(c.n)].update(*live[static_cast<std::size_t>(c.n)]);
-          dl->AddImage(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          draw_fitted(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), live[static_cast<std::size_t>(c.n)]->width(), live[static_cast<std::size_t>(c.n)]->height());
           tip = "The camera's image now. ";
         } else {
           dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
@@ -3240,7 +3249,7 @@ class App {
         std::lock_guard lock(rig_preview_mutex_);
         const RigPreview& pv = rig_previews_[c.n];
         if (pv.texture.id != 0 && pv.width > 0) {
-          dl->AddImage(pv.texture.im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          draw_fitted(pv.texture.im(), pv.width, pv.height);
           tip = pv.by.empty() ? std::string() : "Drawn by " + pv.by + ". ";
           if (pv.wanted != pv.fetched) tip += "Drawing again\xE2\x80\xA6 ";
         } else {
@@ -4415,9 +4424,14 @@ class App {
       return id;
     };
     auto steps = [&](const oi::Json& list) {
+      // A step is an ID or an object (oi::steps_from_json reads both, as the engine does).
       std::string t;
       if (!list.is_array()) return t;
-      for (const auto& st : list) t += (t.empty() ? "" : ", ") + title_of(st.value("step", std::string()));
+      try {
+        for (const auto& st : oi::steps_from_json(list, "profile")) t += (t.empty() ? "" : ", ") + title_of(st.component);
+      } catch (const std::invalid_argument&) {
+        return std::string();  // a list the engine would refuse says nothing here
+      }
       return t;
     };
     const std::string type = profile.value("source", oi::Json::object()).value("type", std::string());
@@ -4662,7 +4676,7 @@ class App {
   }
 
   /// Settings · Active profile (UI-SPEC 13.1, the PI 2026-12-02): the profile in use, edited. A heading with its whole name (the tab's
-  /// label is fixed: names are long), its description, how many changes are not saved, and Save and Save as…, which act on what is
+  /// label is fixed: names are long), how many changes are not saved, and Save and Save as…, which act on what is
   /// being edited; then its four views: Rig, Eye model, Data pipeline and Details. Choosing another profile is in Profiles.
   void draw_active_profile_tab() {
     const auto list = profiles();
@@ -4672,18 +4686,26 @@ class App {
       if (p.name == current) built_in = p.built_in;
     }
     const bool yours = !built_in;
-    std::string description;
-    if (const auto status = client_->query("profile.status")) description = status->value("description", std::string());
     auto width_of = [](const char* label) { return ImGui::CalcTextSize(label).x + 32; };
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     const float buttons = width_of("Save") + width_of("Save as…") + gap;
     const float left = ImGui::GetCursorPosX();
     const float full = ImGui::GetContentRegionAvail().x;
-    ImGui::PushFont(ui::fonts().large);
-    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - 2 * gap));
+    // How many changes are not saved: beside Save, not a row of its own.
+    const auto changes = unsaved_changes();
+    const std::string note = changes.empty() ? std::string()
+                                             : std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved" : " changes not saved");
+    const float note_w = note.empty() ? 0.0f : ImGui::CalcTextSize(note.c_str()).x + 24 + gap;
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - note_w - 2 * gap));
     ImGui::TextUnformatted(current.empty() ? "Default setup (synthetic eyes)" : current.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
+    if (!note.empty()) {
+      ImGui::SameLine(left + full - buttons - note_w);
+      ImGui::AlignTextToFramePadding();
+      ui::dot_text(col::kWarn, "%s", note.c_str());
+    }
     ImGui::SameLine(left + full - buttons);
     if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save"))) {
       if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
@@ -4696,17 +4718,6 @@ class App {
     if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…"))) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
       ImGui::OpenPopup("Save as");
-    }
-    if (!description.empty()) {
-      ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
-      ImGui::PushTextWrapPos(0);
-      ImGui::TextUnformatted(description.c_str());
-      ImGui::PopTextWrapPos();
-      ImGui::PopStyleColor();
-    }
-    const auto changes = unsaved_changes();
-    if (!changes.empty()) {
-      ui::dot_text(col::kWarn, "%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
     }
     ImGui::Spacing();
     draw_name_popup("Save as", "Save", list, false, [&](const std::string& name) {
@@ -11093,7 +11104,60 @@ class App {
     }
   }
 
+  /// The top of the Eyes tab: one Auto threshold for both eyes, in the format of the Cameras tab's Center eyes (UI-SPEC 5.3). It is offered for
+  /// the subject parameters in use that declare a command for it (ParamDesc::auto_command: the pupil threshold measured from the picture, the glint
+  /// threshold put back to its usual level), whatever they are: each command once, with no setting named, which does every eye.
+  void draw_eyes_top() {
+    std::vector<std::string> commands;
+    for (const auto& path : adjust_parameters()) {
+      if (!in_use(path)) continue;
+      const auto view = client_->settings();
+      int i = view->index_of(path + eye_suffix(oi::Eye::Left));
+      if (i < 0) i = view->index_of(path);
+      if (i < 0) continue;
+      const std::string& command = view->descriptors()[static_cast<std::size_t>(i)].auto_command;
+      if (!command.empty() && std::find(commands.begin(), commands.end(), command) == commands.end()) commands.push_back(command);
+    }
+    if (commands.empty()) return;
+    bool available = true;
+    for (const auto& command : commands) available = available && can(command);
+    if (ui::icon_button("auto_threshold", Icon::Eye, "Auto threshold", Tone::Primary, available)) measure_thresholds(commands);
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Set both eyes' thresholds once. The pupil threshold is the gray level the pupil is found at in each eye's image now (an eye with no "
+                  "pupil in its picture, a blink, keeps its value); the glint threshold goes back to its default, where a saturated glint is taken. They are not "
+                  "followed afterwards: they stay settings, saved with the profile.");
+    }
+    ImGui::Spacing();
+  }
+
+  /// Auto threshold: every eye's setting measured, and where each was set (its value and the range of levels the pupil holds over); the eyes
+  /// that could not be measured named with why (the others are set all the same).
+  void measure_thresholds(const std::vector<std::string>& commands) {
+    std::string done, failed;
+    for (const auto& command : commands) {
+      try {
+        const oi::Json r = client_->call(command, oi::Json::object());
+        for (const auto& one : r.at("settings")) {
+          std::string who = one.value("eye", "") + " eye";
+          if (one.value("view", 0) > 0) who += ", view " + std::to_string(one.value("view", 0) + 1);
+          if (one.contains("error")) {
+            failed += (failed.empty() ? "" : "; ") + one.value("label", "") + ", " + who + ": " + one.value("error", "");
+          } else if (one.contains("value")) {
+            const auto level = [&](const char* key) { return std::to_string(static_cast<int>(std::lround(one.at(key).get<double>()))); };
+            done += (done.empty() ? "" : "; ") + one.value("label", "") + ", " + who + ": " + level("value");
+            if (one.contains("level_low")) done += " (the same pupil from " + level("level_low") + " to " + level("level_high") + ")";
+          }
+        }
+      } catch (const std::exception& e) {
+        failed += (failed.empty() ? "" : "; ") + std::string(e.what());
+      }
+    }
+    if (!done.empty()) notify("Set " + done, false);
+    if (!failed.empty()) notify("Not measured: " + failed, true);
+  }
+
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    draw_eyes_top();
     const auto views = views_list();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
@@ -14929,7 +14993,7 @@ class App {
   template <class Cams>
   void draw_cameras_top(const std::vector<oi::FrameRef>& frames, const Cams& cams) {
     // Center eyes has something to do only for a camera whose ROI is smaller than its sensor: on a full frame it is left out.
-    bool any_roi = false, any_regions = false;
+    bool any_roi = false;
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (frames[c] && roi_group(static_cast<int>(c)) != nullptr) {
         const oi::Rect& r = frames[c]->info().roi;
@@ -14937,8 +15001,6 @@ class App {
         const int sh = c < cams.size() && cams[c].height > 0 ? cams[c].height : r.y + r.height;
         any_roi = any_roi || r.width < sw || r.height < sh;
       }
-      const oi::Value v = value_of(oi::camera_sees_path(static_cast<int>(c)));
-      any_regions = any_regions || !(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face");
     }
     if (any_roi) {
       if (ui::icon_button("center_eyes", Icon::Eye, "Center eyes", Tone::Primary, can("camera.center_roi"))) center_eyes();
@@ -14947,10 +15009,8 @@ class App {
                     "find the eye, if it can. One that shows no single eye, or whose ROI can't move, is left out.");
       }
       ImGui::SameLine(0, 14);
-    }
-    if (any_regions) {
       ImGui::AlignTextToFramePadding();
-      ui::caption("Drag an eye region to move it, a corner to resize it (a camera on one eye has the whole frame until you Set region). Move a camera's ROI with its arrows.");
+      ui::caption("Moves each camera's ROI so its eye is in the middle.");
     }
   }
 

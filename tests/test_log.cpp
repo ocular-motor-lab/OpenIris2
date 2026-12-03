@@ -200,6 +200,27 @@ TEST_CASE("an uncaught exception is written to the log with its message") {
 }
 #endif
 
+TEST_CASE("a crash report has the version, the profile, the crash with its backtrace and the lines before it, the home folder as ~") {
+  const auto dir = temp_folder("report");
+  fs::create_directories(dir);
+  const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "/Users/nobody";
+  std::ofstream(dir / "x.jsonl")
+      << R"({"time":"t1","level":"info","category":"core","thread":"main","message":"profile loaded: Demo video"})" << "\n"
+      << R"({"time":"t2","level":"info","category":"model","thread":"main","message":"model loaded: )" << home << R"(/m.json"})" << "\n"
+      << "\n*** CRASH: segmentation fault (SIGSEGV) in thread main\nBacktrace:\n0   OpenIris2   0x1 f + 4\n"
+      << R"({"time":"t3","level":"info","category":"core","thread":"main","message":"between"})" << "\n"
+      << "*** end of crash report\n";
+  const std::string r = crash_report(dir / "x.jsonl");
+  CHECK(r.find("version: ") != std::string::npos);
+  CHECK(r.find("profile: Demo video") != std::string::npos);
+  CHECK(r.find("*** CRASH: segmentation fault (SIGSEGV) in thread main") != std::string::npos);
+  CHECK(r.find("0   OpenIris2   0x1 f + 4") != std::string::npos);
+  CHECK(r.find("*** end of crash report") != std::string::npos);
+  CHECK(r.find("t2 info model: model loaded: ~/m.json") != std::string::npos);
+  CHECK(r.find(home + "/") == std::string::npos);
+  CHECK(r.find("between") == std::string::npos);  // a line that came in between is not in the backtrace
+}
+
 TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already holds sessions or profiles") {
   namespace fs = std::filesystem;
   const fs::path home = fs::temp_directory_path() / ("openiris2-home-" + std::to_string(std::rand()));

@@ -1559,6 +1559,13 @@ struct CenterRun {
   std::string error;      ///< What the command refused with, if it did.
   double truth_x = kNaN;  ///< The pupil's place on the sensor, in its own axes (a camera behind a mirror has the picture flipped).
   double truth_y = kNaN;
+  /// With `measure`: the left eye's pupil threshold after pupil.measure_threshold, and the first pass at that threshold on the frame the
+  /// pipeline has, against the pupil's place in that frame's axes (the ones the pipeline sees, the mirror undone).
+  double threshold_after = kNaN;
+  PupilMeasure first_pass;
+  PupilMeasure by_hand;  ///< The same first pass at the threshold a person would set for this brightness (40 at the default).
+  double frame_truth_x = kNaN;
+  double frame_truth_y = kNaN;
   /// The ROI's middle (pixel centers) against the pupil's place.
   [[nodiscard]] double off_x() const { return result["x"].get<int>() + 0.5 * (result["width"].get<int>() - 1) - truth_x; }
   [[nodiscard]] double off_y() const { return result["y"].get<int>() + 0.5 * (result["height"].get<int>() - 1) - truth_y; }
@@ -1572,6 +1579,7 @@ struct CenterCase {
   double gain_db = 0;
   double upper_lid = kNaN;  ///< Set: the lids as given (a closed eye).
   double lower_lid = kNaN;
+  bool measure = false;  ///< Run pupil.measure_threshold on the left eye's threshold, not camera.center_roi.
 };
 
 CenterRun run_center(CenterCase c) {
@@ -1604,9 +1612,24 @@ CenterRun run_center(CenterCase c) {
   run.truth_x = t.camera_mirror(0) ? sensor_width - 1 - truth.pupil_x : truth.pupil_x;
   run.truth_y = truth.pupil_y;
   try {
-    run.result = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+    run.result = c.measure ? t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.threshold.left"}})
+                           : t.commands().invoke("camera.center_roi", {{"camera", 0}});
   } catch (const CommandError& e) {
     run.error = e.what();
+  }
+  if (c.measure) {
+    auto& snapshot_set = t.settings();
+    run.threshold_after = std::get<double>(snapshot_set.snapshot()->value(snapshot_set.index_of("pipeline.pupil.threshold.left")));
+    const auto frames = t.latest_frames();
+    if (!frames.empty() && frames[0]) {
+      PupilParams pp;
+      pp.threshold = run.threshold_after;
+      run.first_pass = approximate_pupil(EyeImage{frames[0].get(), Eye::Left, frames[0]->info().roi, {}}, pp);
+      pp.threshold = 40 * c.exposure_ms / 0.8 * std::pow(10.0, c.gain_db / 20.0);
+      run.by_hand = approximate_pupil(EyeImage{frames[0].get(), Eye::Left, frames[0]->info().roi, {}}, pp);
+      run.frame_truth_x = truth.pupil_x;
+      run.frame_truth_y = truth.pupil_y;
+    }
   }
   t.commands().invoke("tracking.stop");
   return run;
@@ -1675,6 +1698,98 @@ TEST_CASE("rendered eyes: camera.center_roi on the headset and the DPI rig, two 
       CHECK(std::abs(r.off_y()) < 3.0);
     }
   }
+}
+
+TEST_CASE("rendered eyes: pupil.measure_threshold writes a threshold the first pass finds the pupil at, whatever the one it had", "[rendered]") {
+  // From a threshold far too low and far too high, on the goggles, the headset and the DPI rig, one light and two, at the default brightness, a
+  // quarter of it and four times it: the value written is the answer's, inside the range the same pupil holds over, and the first pass at it
+  // is on the pupil wherever the first pass at the threshold a person would set (40 at the default brightness) is: in a picture where it is not
+  // (another dark disc is wider than the pupil at that level) the threshold does not help either way, and the count says how often.
+  int cases = 0, by_hand = 0, found = 0;
+  struct Brightness {
+    double exposure_ms, gain_db;
+  };
+  for (const auto setup : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Dpi}) {
+    for (const auto lights : {RenderedLights::One, RenderedLights::Two}) {
+      for (const Brightness b : {Brightness{0.2, 0}, Brightness{0.8, 0}, Brightness{3.2, 0}}) {
+        for (const double before : {5.0, 250.0}) {
+          CenterCase c;
+          c.measure = true;
+          c.in_roi = true;
+          c.where.setup = setup;
+          c.where.lights = lights;
+          c.threshold = before;
+          c.exposure_ms = b.exposure_ms;
+          c.gain_db = b.gain_db;
+          const CenterRun r = run_center(c);
+          INFO(to_string(setup) << ", " << to_string(lights) << ", exposure " << b.exposure_ms << " ms, from " << before << ": " << r.result.dump()
+                                << r.error);
+          REQUIRE(r.error.empty());
+          CHECK(r.threshold_after == r.result["value"].get<double>());
+          CHECK(r.threshold_after >= r.result["level_low"].get<double>());
+          CHECK(r.threshold_after <= r.result["level_high"].get<double>());
+          ++cases;
+          const auto on_pupil = [&](const PupilMeasure& m) {
+            return m.good() && std::hypot(m.cx - r.frame_truth_x, m.cy - r.frame_truth_y) < 2.0;
+          };
+          by_hand += on_pupil(r.by_hand);
+          found += on_pupil(r.first_pass);
+          if (on_pupil(r.by_hand)) CHECK(on_pupil(r.first_pass));
+        }
+      }
+    }
+  }
+  WARN(cases << " cases: the first pass at the measured threshold is on the pupil in " << found << ", at the one a person would set in " << by_hand);
+}
+
+TEST_CASE("rendered eyes: pupil.measure_threshold without a setting sets both eyes at once", "[rendered]") {
+  // One camera on each eye, both thresholds far too low: the one command, with no setting, measures them together; each written value is the
+  // answer's, inside the range its pupil holds over; the glint threshold, moved, goes back to its default by its own command, with no picture read.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  RenderedEyeParams where;
+  where.motion = 0;
+  test::use_rig_of(t, RenderedEyeSource(where));
+  auto& set = t.settings();
+  const auto value_of = [&](const std::string& path) { return std::get<double>(set.snapshot()->value(set.index_of(path))); };
+  set.set("source.cameras.rendered.motion", 0.0);
+  REQUIRE(set.set("pipeline.pupil.threshold.left", 5.0).empty());
+  REQUIRE(set.set("pipeline.pupil.threshold.right", 5.0).empty());
+  REQUIRE(set.set("pipeline.glints.threshold.left", 100.0).empty());
+  REQUIRE(set.set("pipeline.glints.threshold.right", 100.0).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 20.0));
+  const Json r = t.commands().invoke("pupil.measure_threshold");
+  const Json g = t.commands().invoke("glints.reset_threshold");
+  t.commands().invoke("tracking.stop");
+  INFO(r.dump() << g.dump());
+  REQUIRE(r["settings"].size() == 2);
+  for (const Json& one : r["settings"]) {
+    INFO(one.dump());
+    REQUIRE(one.contains("value"));
+    CHECK(value_of(one["setting"].get<std::string>()) == one["value"].get<double>());
+    CHECK(one["value"].get<double>() >= one["level_low"].get<double>());
+    CHECK(one["value"].get<double>() <= one["level_high"].get<double>());
+    CHECK(one["value"].get<double>() > 5.0);
+  }
+  CHECK(r["settings"][0]["eye"] != r["settings"][1]["eye"]);
+  const auto declared = [&](const std::string& path) { return std::get<double>(set.descriptors()[set.index_of(path)].default_value); };
+  CHECK(value_of("pipeline.glints.threshold.left") == declared("pipeline.glints.threshold.left"));
+  CHECK(value_of("pipeline.glints.threshold.right") == declared("pipeline.glints.threshold.right"));
+}
+
+TEST_CASE("rendered eyes: pupil.measure_threshold on a closed eye says why, and writes nothing", "[rendered]") {
+  CenterCase c;
+  c.measure = true;
+  c.in_roi = true;
+  c.threshold = 77;
+  c.upper_lid = -20;  // the lids meet below the pupil
+  c.lower_lid = -20;
+  const CenterRun r = run_center(c);
+  INFO(r.result.dump() << r.error);
+  REQUIRE_FALSE(r.error.empty());
+  CHECK(r.error.find("can't find the pupil (") != std::string::npos);
+  CHECK(r.threshold_after == 77.0);
 }
 
 TEST_CASE("rendered eyes: camera.center_roi on a closed eye says why it can't center, and moves nothing", "[rendered]") {

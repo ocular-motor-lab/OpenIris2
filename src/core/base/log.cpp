@@ -99,7 +99,7 @@ std::string plain(std::string text) {
 }
 
 /// A dialog that tells the user why the program has to close, and waits for OK.
-void show_dialog(const std::string& title, const std::string& message) {
+[[maybe_unused]] void show_dialog(const std::string& title, const std::string& message) {
   const std::string t = plain(title), m = plain(message);
 #if defined(_WIN32)
   MessageBoxA(nullptr, m.c_str(), t.c_str(), MB_OK | MB_ICONERROR | MB_TOPMOST);
@@ -109,6 +109,138 @@ void show_dialog(const std::string& title, const std::string& message) {
 #else
   const std::string cmd = "zenity --error --title=\"" + t + "\" --text=\"" + m + "\" >/dev/null 2>&1";
   (void)!std::system(cmd.c_str());
+#endif
+}
+
+constexpr const char* kIssuesUrl = "https://github.com/ocular-motor-lab/OpenIris2/issues";
+
+/// The text with the home folder written ~: a report may be posted, and a path says who ran it.
+std::string redact_home(std::string text) {
+  const char* home = std::getenv("HOME");
+  if (home == nullptr || home[0] == '\0' || std::strlen(home) < 2) return text;
+  const std::string h = home;
+  for (std::size_t at = text.find(h); at != std::string::npos; at = text.find(h, at)) {
+    text.replace(at, h.size(), "~");
+  }
+  return text;
+}
+
+#if !defined(_WIN32)
+/// What a command prints (all of it, up to a few kB); empty when it can't run.
+std::string command_output(const std::string& command) {
+  std::string out;
+  if (std::FILE* p = ::popen(command.c_str(), "r")) {
+    char buf[512];
+    while (std::fgets(buf, sizeof buf, p) && out.size() < 4096) out += buf;
+    ::pclose(p);
+  }
+  while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+  return out;
+}
+#endif
+
+/// What to paste into a bug report about the crash a log holds (its last one): the version, the system,
+/// the profile, what happened, the backtrace and the lines before it. Home folder written ~.
+std::string build_report(const std::string& log_file) {
+  std::vector<std::string> lines;
+  if (std::FILE* f = std::fopen(log_file.c_str(), "r")) {
+    std::string line;
+    int c;
+    while ((c = std::fgetc(f)) != EOF) {
+      if (c == '\n') {
+        lines.push_back(std::move(line));
+        line.clear();
+      } else {
+        line += static_cast<char>(c);
+      }
+    }
+    if (!line.empty()) lines.push_back(std::move(line));
+    std::fclose(f);
+  }
+  std::size_t crash = lines.size();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (lines[i].rfind("*** CRASH:", 0) == 0) crash = i;  // the last one
+  }
+  std::string profile;
+  for (std::size_t i = 0; i < lines.size() && i < crash; ++i) {
+    const auto at = lines[i].find("profile loaded: ");
+    if (at != std::string::npos && lines[i].find("\"message\"") != std::string::npos) {
+      profile = lines[i].substr(at + 16, lines[i].find('"', at) - at - 16);
+    }
+  }
+  std::string r = "OpenIris 2 crash report\n";
+  r += "(Check it before posting: it has file paths, the profile's name and the last log lines.)\n\n";
+  r += "version: " + build_id() + "\n";
+#if !defined(_WIN32)
+  r += "system: " + command_output("uname -srm") + "\n";
+#if defined(__APPLE__)
+  r += "macOS: " + command_output("sw_vers -productVersion") + ", " + command_output("sysctl -n hw.model") + "\n";
+#endif
+#endif
+  if (!profile.empty()) r += "profile: " + profile + "\n";
+  r += "\n";
+  if (crash < lines.size()) {
+    for (std::size_t i = crash, shown = 0; i < lines.size() && shown < 80; ++i, ++shown) {
+      if (!lines[i].empty() && lines[i][0] == '{') continue;  // a log line that came in between
+      r += lines[i] + "\n";
+      if (lines[i].rfind("*** end of crash report", 0) == 0) break;
+    }
+  } else {
+    r += "(no crash in the log)\n";
+  }
+  r += "\nthe last log lines before it:\n";
+  std::vector<std::string> last;
+  for (std::size_t i = crash > lines.size() ? lines.size() : crash; i > 0 && last.size() < 30; --i) {
+    const std::string& l = lines[i - 1];
+    if (l.empty() || l[0] != '{') continue;
+    const auto j = nlohmann::json::parse(l, nullptr, false);
+    if (!j.is_object()) continue;
+    std::string m = j.value("message", std::string());
+    if (m.size() > 200) m = m.substr(0, 200) + "...";
+    last.push_back(j.value("time", std::string()) + " " + j.value("level", std::string()) + " " + j.value("category", std::string()) +
+                   ": " + m);
+  }
+  for (auto it = last.rbegin(); it != last.rend(); ++it) r += *it + "\n";
+  return redact_home(r);
+}
+
+/// The one dialog of a crash: what happened, where the log is, how to report it. On macOS with buttons
+/// to show the log and to copy a report for the issue tracker; it stays until Close.
+void crash_dialog(const std::string& title, const std::string& headline, const std::string& log_file) {
+#if defined(__APPLE__)
+  // AppleScript text inside a shell's single quotes: no quotes, backslashes, $ or `; a new line is \n.
+  auto script_text = [](const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+      if (c == '\n') out += "\\n";
+      else if (c == '"' || c == '\'' || c == '\\' || c == '$' || c == '`') out += ' ';
+      else out += c;
+    }
+    return out;
+  };
+  std::string note;
+  while (true) {
+    const std::string message = headline + "\n\nTo report it, click Copy report and paste it into a new issue at " + kIssuesUrl +
+                                "\n\nThe log: " + redact_home(log_file) + note;
+    const std::string answer = command_output("osascript -e 'display alert \"" + script_text(title) + "\" message \"" +
+                                              script_text(message) +
+                                              "\" as critical buttons {\"Close\", \"Show log\", \"Copy report\"} default button "
+                                              "\"Copy report\" cancel button \"Close\"' 2>/dev/null");
+    if (answer.find("Copy report") != std::string::npos) {
+      if (std::FILE* p = ::popen("pbcopy", "w")) {
+        const std::string report = build_report(log_file);
+        std::fwrite(report.data(), 1, report.size(), p);
+        ::pclose(p);
+        note = "\n\nThe report is on the clipboard.";
+      }
+    } else if (answer.find("Show log") != std::string::npos) {
+      if (log_file.find('\'') == std::string::npos) (void)!std::system(("open -R '" + log_file + "' >/dev/null 2>&1").c_str());
+    } else {
+      break;
+    }
+  }
+#else
+  show_dialog(title, headline + "\n\nThe log has the details: " + log_file);
 #endif
 }
 
@@ -148,7 +280,9 @@ void on_fatal_signal(int sig) {
   write_backtrace();
   crash_write("*** end of crash report\n");
   write_marker();
-  // Let the system finish the job (and write its own crash report).
+  // The app ends here, the log and the next start's dialog its report: the system's own crash dialog
+  // would be a second one. A server hands it back (and the system writes its crash report).
+  if (g_tell_user) ::_exit(128 + sig);
   std::signal(sig, SIG_DFL);
   std::raise(sig);
 }
@@ -223,9 +357,10 @@ LONG WINAPI on_unhandled_exception(EXCEPTION_POINTERS* info) {
   crash_write("Backtrace:\n");
   write_windows_backtrace(info);
   crash_write("*** end of crash report\n");
-  if (g_tell_user)
-    show_dialog("OpenIris 2 has to close", "OpenIris 2 hit an error it can't recover from and has to close.\n\nThe log has the details: " +
-                                               std::string(g_log_text));
+  if (g_tell_user) {
+    crash_dialog("OpenIris 2 has to close", "OpenIris 2 hit an error it can't recover from and has to close.", g_log_text);
+    g_told = true;
+  }
   return EXCEPTION_CONTINUE_SEARCH;
 }
 #endif
@@ -244,12 +379,22 @@ void on_terminate() {
   }
   const std::string text = "\n*** CRASH: terminate (" + what + ") in thread " + current_thread_name() + "\n";
   crash_write(text.c_str());
+#if !defined(_WIN32)
   if (g_tell_user) {
-    show_dialog("OpenIris 2 has to close",
-                "OpenIris 2 hit an error it can't recover from and has to close.\n\n" + what + "\n\nThe log has the details: " +
-                    std::string(g_log_text));
+    // The app: the backtrace here, one dialog, and out without abort() (the system would add its own).
+    crash_write("Backtrace:\n");
+    write_backtrace();
+    crash_write("*** end of crash report\n");
+    g_told = true;
+    crash_dialog("OpenIris 2 has to close", "OpenIris 2 hit an error it can't recover from and has to close.\n\n" + what, g_log_text);
+    ::_exit(134);
+  }
+#else
+  if (g_tell_user) {
+    crash_dialog("OpenIris 2 has to close", "OpenIris 2 hit an error it can't recover from and has to close.\n\n" + what, g_log_text);
     g_told = true;
   }
+#endif
   std::abort();  // the SIGABRT handler adds the backtrace
 }
 
@@ -315,6 +460,8 @@ void start_log(const fs::path& folder, const std::string& program, int keep) {
   log_info("log", program + " " + build_id() + " started; log " + path.string());
 }
 
+std::string crash_report(const fs::path& log_file) { return build_report(log_file.string()); }
+
 void tell_user_on_crash() {
   g_tell_user = true;
   if (!g_marker[0]) return;
@@ -329,8 +476,8 @@ void tell_user_on_crash() {
   }
   fs::remove(marker, ec);
   log_warning("log", "the last run ended in a crash; its log: " + previous);
-  show_dialog("OpenIris 2 closed unexpectedly",
-              "OpenIris 2 crashed the last time it ran.\n\nThe log has the details: " + previous);
+  while (!previous.empty() && (previous.back() == '\n' || previous.back() == '\r')) previous.pop_back();
+  crash_dialog("OpenIris 2 closed unexpectedly", "OpenIris 2 crashed the last time it ran.", previous);
 }
 
 fs::path log_path() {
