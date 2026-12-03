@@ -14919,8 +14919,10 @@ class App {
       const oi::Frame& f = *frames[c];
       textures_[c].update(f);
       const oi::Rect& roi = f.info().roi;
-      const int sensor_w = c < cams.size() && cams[c].width > 0 ? cams[c].width : roi.x + roi.width;
-      const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
+      // The sensor, at least as far as the frame reaches: a recording that says its frames sit at an offset but not how big
+      // the sensor is would otherwise draw the frame outside the sensor's rectangle.
+      const int sensor_w = std::max(c < cams.size() ? cams[c].width : 0, roi.x + roi.width);
+      const int sensor_h = std::max(c < cams.size() ? cams[c].height : 0, roi.y + roi.height);
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const auto roi_g = roi_group(static_cast<int>(c));  // the source's rectangle on this camera
       const bool has_roi = roi_g != nullptr;
