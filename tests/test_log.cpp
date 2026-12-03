@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <cctype>
 #include <cstdlib>
 
 #include <chrono>
@@ -203,23 +204,56 @@ TEST_CASE("an uncaught exception is written to the log with its message") {
 TEST_CASE("a crash report has the version, the profile, the crash with its backtrace and the lines before it, the home folder as ~") {
   const auto dir = temp_folder("report");
   fs::create_directories(dir);
+  // The home folder as the app takes it: on Windows %USERPROFILE% (HOME is seldom set there), its paths
+  // written with backslashes.
+#if defined(_WIN32)
+  const std::string home = std::getenv("USERPROFILE") ? std::getenv("USERPROFILE") : "C:\\Users\\nobody";
+  const std::string sep = "\\";
+#else
   const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "/Users/nobody";
-  std::ofstream(dir / "x.jsonl")
-      << R"({"time":"t1","level":"info","category":"core","thread":"main","message":"profile loaded: Demo video"})" << "\n"
-      << R"({"time":"t2","level":"info","category":"model","thread":"main","message":"model loaded: )" << home << R"(/m.json"})" << "\n"
-      << "\n*** CRASH: segmentation fault (SIGSEGV) in thread main\nBacktrace:\n0   OpenIris2   0x1 f + 4\n"
-      << R"({"time":"t3","level":"info","category":"core","thread":"main","message":"between"})" << "\n"
-      << "*** end of crash report\n";
+  const std::string sep = "/";
+#endif
+  auto line = [](const std::string& time, const std::string& category, const std::string& message) {
+    return nlohmann::json{{"time", time}, {"level", "info"}, {"category", category}, {"thread", "main"}, {"message", message}}.dump();
+  };
+  std::ofstream(dir / "x.jsonl") << line("t1", "core", "profile loaded: Demo video") << "\n"
+                                 << line("t2", "model", "model loaded: " + home + sep + "m.json") << "\n"
+                                 << "\n*** CRASH: segmentation fault (SIGSEGV) in thread main\nBacktrace:\n0   OpenIris2   0x1 f + 4\n"
+                                 << "1   " << home << sep << "lib.dll   0x2 g + 8\n"
+                                 << line("t3", "core", "between") << "\n"
+                                 << "*** end of crash report\n";
   const std::string r = crash_report(dir / "x.jsonl");
   CHECK(r.find("version: ") != std::string::npos);
   CHECK(r.find("profile: Demo video") != std::string::npos);
   CHECK(r.find("*** CRASH: segmentation fault (SIGSEGV) in thread main") != std::string::npos);
   CHECK(r.find("0   OpenIris2   0x1 f + 4") != std::string::npos);
   CHECK(r.find("*** end of crash report") != std::string::npos);
-  CHECK(r.find("t2 info model: model loaded: ~/m.json") != std::string::npos);
-  CHECK(r.find(home + "/") == std::string::npos);
+  CHECK(r.find("t2 info model: model loaded: ~" + sep + "m.json") != std::string::npos);
+  CHECK(r.find("1   ~" + sep + "lib.dll   0x2 g + 8") != std::string::npos);  // the crash's own lines too
+  CHECK(r.find(home) == std::string::npos);
   CHECK(r.find("between") == std::string::npos);  // a line that came in between is not in the backtrace
 }
+
+#if defined(_WIN32)
+TEST_CASE("a crash report on Windows writes the home folder ~ whatever its slashes and case") {
+  const auto dir = temp_folder("report-windows");
+  fs::create_directories(dir);
+  const char* profile = std::getenv("USERPROFILE");
+  REQUIRE(profile != nullptr);
+  std::string forward = profile;  // C:/Users/name, as a path's generic form writes it
+  for (char& c : forward) c = c == '\\' ? '/' : c;
+  std::string upper = profile;  // C:\USERS\NAME
+  for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  std::ofstream(dir / "x.jsonl")
+      << nlohmann::json{{"time", "t1"}, {"level", "info"}, {"category", "core"}, {"message", "data folder " + forward + "/OpenIris2"}}.dump()
+      << "\n"
+      << nlohmann::json{{"time", "t2"}, {"level", "info"}, {"category", "core"}, {"message", "log " + upper + "\\x.jsonl"}}.dump() << "\n"
+      << "\n*** CRASH: access violation in thread main\n*** end of crash report\n";
+  const std::string r = crash_report(dir / "x.jsonl");
+  CHECK(r.find("t1 info core: data folder ~/OpenIris2") != std::string::npos);
+  CHECK(r.find("t2 info core: log ~\\x.jsonl") != std::string::npos);
+}
+#endif
 
 TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already holds sessions or profiles") {
   namespace fs = std::filesystem;
