@@ -11,6 +11,7 @@
 #include <mutex>
 #include <memory>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "openiris/clock.hpp"
@@ -99,6 +100,10 @@ TEST_CASE("traces keep each row's time, however the rows arrive, and give the la
   std::this_thread::sleep_for(std::chrono::milliseconds(3000));
   const Traces all = t.trace_last(1e300, 100000);
   const Traces recent = t.trace_last(0.5, 100000);
+  // A paused Monitor's window, scrolled to: the rows whose time is in it, from the same history (D592).
+  const double mid = all.time[all.time.size() / 2];
+  const Traces between = t.trace_between(mid - 0.25, mid + 0.25, 100000);
+  const Traces thin = t.trace_between(mid - 0.25, mid + 0.25, 10);
   t.stop();
   REQUIRE(all.time.size() == all.frame_number.size());
   REQUIRE(all.time.size() > 200);
@@ -126,4 +131,26 @@ TEST_CASE("traces keep each row's time, however the rows arrive, and give the la
   std::size_t within = 0;
   for (double f : all.time) within += all.time.back() - f <= 0.5 ? 1 : 0;
   CHECK(recent.time.size() == within);
+  // trace_between: those rows of `all` whose time is in the window, and no others; thinned when asked.
+  REQUIRE_FALSE(between.time.empty());
+  std::size_t inside = 0;
+  for (double f : all.time) inside += (f >= mid - 0.25 && f <= mid + 0.25) ? 1 : 0;
+  CHECK(between.time.size() == inside);
+  CHECK(between.time.front() >= mid - 0.25);
+  CHECK(between.time.back() <= mid + 0.25);
+  CHECK(thin.time.size() <= 11);
+  CHECK(thin.stride > 1);
+}
+
+TEST_CASE("rows_between finds the rows of the newest run whose time is in a window") {
+  const std::vector<double> times = {0, 1, 2, 3, 4, 0.5, 1.5, 2.5, 3.5, 4.5};  // a source that started again at row 5
+  auto at = [&](std::size_t i) { return times[i]; };
+  auto [lo, hi] = rows_between(at, times.size(), 1.0, 3.0);
+  CHECK(lo == 6);  // the newest run only: 1.5, 2.5
+  CHECK(hi == 8);
+  std::tie(lo, hi) = rows_between(at, times.size(), -1.0, 100.0);
+  CHECK(lo == 5);
+  CHECK(hi == 10);
+  std::tie(lo, hi) = rows_between(at, times.size(), 10.0, 20.0);
+  CHECK(lo == hi);  // none
 }

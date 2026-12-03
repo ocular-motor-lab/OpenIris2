@@ -190,12 +190,20 @@ struct Traces {
 
 /// How much of a file's traces is kept around the frame shown (SPEC 16, UI-SPEC 6.1): this much of
 /// the file before it and after it, whenever it was processed: four times the Monitor's longest
-/// window (the PI, 2026-11-17: "4x that before and after"). Live, the last 10 s.
+/// window (the PI, 2026-11-17: "4x that before and after"). Live, the last kTraceHistorySeconds.
 inline constexpr double kTraceFileSpanSeconds = 40.0;
 
 /// How long a step's time is averaged over, and how much of it each ring keeps (SPEC 17.3): `pipeline.timing`'s default window. The PI,
 /// 2026-11-30: the last 10 seconds, whatever the frame rate.
 inline constexpr double kStepTimingSeconds = 10.0;
+
+/// How much of the live traces is kept (UI-SPEC 6.1, D592): the Monitor's longest window (20 s) with room to scroll back while paused.
+inline constexpr double kTraceHistorySeconds = 60.0;
+
+/// The rows [first, end) of the newest run whose set time is in [`from`, `until`] (rows in the order they arrived, `time(i)` each one's
+/// time): what a paused Monitor shows of a window it has scrolled to.
+std::pair<std::size_t, std::size_t> rows_between(const std::function<double(std::size_t)>& time, std::size_t count, double from,
+                                                 double until);
 
 /// The first of the rows that hold the last `seconds` of the set time (rows given in the order they arrived, `time(i)` each
 /// one's time): from the newest back, while the times go back by at most `seconds` and don't turn (a camera that started over
@@ -523,10 +531,13 @@ class Tracker {
   [[nodiscard]] const ClockFit& clock() const { return clock_fit_; }
   /// The fit as `status` and event notifications give it: {"offset", "rate"} (host = time + offset + rate * time), null before a set.
   [[nodiscard]] Json clock_json() const;
-  /// The live traces of the last `seconds` of the set time (kept for about 10 s): the rows from the newest back while their times
+  /// The live traces of the last `seconds` of the set time (kept for kTraceHistorySeconds): the rows from the newest back while their times
   /// go back by at most that and don't start over (a source restarted), at most `max_points` (evenly thinned): the columns the
   /// Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
   [[nodiscard]] Traces trace_last(double seconds, std::size_t max_points = 4000) const;
+  /// The live traces whose set time is from `from` to `until` (kept for kTraceHistorySeconds), at most `max_points` (evenly
+  /// thinned: a short span comes at full resolution): what a paused Monitor draws after scrolling or zooming.
+  [[nodiscard]] Traces trace_between(double from, double until, std::size_t max_points = 4000) const;
   /// The live traces of the frame sets after number `since` (all: a very negative one), the same: for a client that mirrors them,
   /// asking for what's new. A `since` beyond the newest row is a run that started again: all of them.
   [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
@@ -759,7 +770,7 @@ class Tracker {
   /// whose column changed start over.
   void plan_traces();
   /// The history's rows from `lo` on, thinned (data_mutex_ held): what trace_last and trace_since give.
-  [[nodiscard]] Traces traces_from(std::size_t lo, std::size_t max_points) const;
+  [[nodiscard]] Traces traces_from(std::size_t lo, std::size_t max_points, std::size_t hi = static_cast<std::size_t>(-1)) const;
   void fail(const std::string& message);
   void join_threads();
   // The live side of a run (PLUGINS-SPEC 18): what the steps run on, apart from the hardware and the grab threads.

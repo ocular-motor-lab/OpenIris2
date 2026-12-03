@@ -902,9 +902,15 @@ For running the experiment. The traces are large; the cameras are small.
   [D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
   plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
-- One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
+- One **time window** for all panels (2, 5, 10, 20 s), with all panels sharing the time axis,
   labeled once under the bottom panel; that panel is taller by it, so every plot is the same
   height.
+- **Pause** ([D592](../decisions/592-the-monitor-can-be-paused-to-scroll-back-and-zoom-in-time.md)): a button in the row of actions, left of
+  the window box, freezes every panel together (tracking and recording go on); it reads *Resume* while paused. Paused, dragging a plot
+  scrolls back in time, the wheel zooms the time span (the time under the pointer stays), a double click gives the window back; starting
+  to drag or scroll a live plot pauses it. 0 on the axis is the newest row when it was paused. The engine keeps 60 s of the live traces
+  (`kTraceHistorySeconds`), and the plot asks it for just the span in view, so a short span is at full resolution. *Resume* goes back to
+  live at the window set: the zoom and the scroll are not kept. Not for a file playing, which has its playback bar.
 - **The lines are drawn in the set's time, never by when rows arrived** (`time` of the traces,
   [ENGINE-SPEC 5.10](ENGINE-SPEC.md#510-history-and-the-rest)): the set time, the mean of the cameras' own times from the source's
   first set ([SPEC 9.5](SPEC.md#95-clocks)), is the real time of a measurement, the same for both eyes; frames arrive in bursts
@@ -922,9 +928,9 @@ For running the experiment. The traces are large; the cameras are small.
   engine keeps 40 s of the file either side of the frame shown, whenever processed (four times the
   longest window), so scrolling back over what was played
   shows it at once; ahead of what was played is empty until it plays. Live cameras go by the
-  clock, the last 10 s kept. [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
+  clock, the last 60 s kept. [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
-  2, 5 or 10 s, the engine keeping about 10.)
+  2, 5, 10 or 20 s, the engine keeping 60.)
 - **Each panel's y axis:** two small toggles in its header, by its arrows, **Range** and **Zero**. Neither: it fits
   the data. **Range**: the span shown when it was turned on stays, its middle following the
   median of the data in view (a trace that drifts stays in the panel, at the same scale), with

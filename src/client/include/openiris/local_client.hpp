@@ -39,6 +39,7 @@ class LocalClient final : public Client {
   [[nodiscard]] Display display() override;
   [[nodiscard]] std::shared_ptr<const DebugImage> debug_image(int view, const std::string& step, const std::string& id) override;
   [[nodiscard]] Traces trace_last(double seconds, std::size_t max_points) override;
+  [[nodiscard]] Traces trace_between(double from, double until, std::size_t max_points) override;
   [[nodiscard]] Traces trace_of_file(double before, double after, std::size_t max_points) override;
   [[nodiscard]] std::vector<Event> recent_events() override;
   [[nodiscard]] double now() override;
