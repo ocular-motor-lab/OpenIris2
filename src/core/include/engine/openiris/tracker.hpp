@@ -289,6 +289,9 @@ class Tracker {
   /// The setup in use as a profile file's content (unsaved changes included), named as the loaded profile, with its
   /// description: what Export writes to a file the person chooses (D581). Nothing is written or changed here.
   [[nodiscard]] Json export_profile() const;
+  /// A profile's content as a file would hold it, without loading it (D587): the one in use is as export_profile gives it, unsaved
+  /// changes included; another is the built-in profile's, the recording's own, or the user's file. Throws for a name not listed.
+  [[nodiscard]] Json read_profile(const std::string& name) const;
   /// Adds a profile read from a file to the user's profiles (D581): `profile` is its content (any version this build
   /// opens), `name` the name to keep it under (empty: its own). A built-in name, or one of yours without `replace`,
   /// is refused. Changes nothing of the setup in use; returns the file written.

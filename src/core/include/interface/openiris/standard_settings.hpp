@@ -59,6 +59,8 @@ struct CameraControls {
 [[nodiscard]] std::string camera_setting_path(const std::string& source, int camera, const std::string& leaf);
 /// "source.spinnaker.cameras.frame_rate" for the source "spinnaker.cameras".
 [[nodiscard]] std::string frame_rate_setting_path(const std::string& source);
+/// "source.spinnaker.cameras.trigger": the standard `source.trigger` (FrameSource::trigger_default).
+[[nodiscard]] std::string trigger_setting_path(const std::string& source);
 
 /// For a camera's `device` path ("source.spinnaker.cameras.camera1.device"), the path of its serial setting; empty for any other path. A person
 /// who changes the device number clears the serial (the settings' `set_brings`): the serial wins when it is not empty, and "the

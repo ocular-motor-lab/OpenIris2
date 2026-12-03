@@ -6,7 +6,7 @@ an eye position, and a calibration refines them.
 
 ## The rig
 
-*Settings, Profile, Rig.* On the left, a 3D drawing of the rig (drag to turn, Ctrl or Cmd and the wheel to zoom,
+*Settings, Active profile, Rig.* On the left, a 3D drawing of the rig (drag to turn, Ctrl or Cmd and the wheel to zoom,
 right-drag to move, double-click to reset; *Reset*, *Front*, *Side* and *Top* are buttons) and under it
 **what each camera would see**: a typical subject looking at the center of the screen, with the rig as it is. They are drawn again at each
 change, so you can move a camera or a light and watch the reflections move. Clicking a picture goes to that camera's card.
@@ -55,7 +55,7 @@ grid*, or *not calibrated*. Typing any measured number sets *typed in*.
 
 ## The eye model
 
-*Settings, Profile, Eye model.* **Kind of eye** is a list: the human eye, Le Grand's schematic eye, and the
+*Settings, Active profile, Eye model.* **Kind of eye** is a list: the human eye, Le Grand's schematic eye, and the
 eyes of the rhesus macaque, the common marmoset, the domestic cat, the mouse, the ferret and the rat (setting
 `subject.population`). On the left, a section of the eye to scale (hover a row of the table to light its part) and a
 picture of both eyes made from the model.

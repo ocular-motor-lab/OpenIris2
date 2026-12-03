@@ -6962,6 +6962,26 @@ Json Tracker::export_profile() const {
   return profile;
 }
 
+Json Tracker::read_profile(const std::string& name) const {
+  if (name == current_profile()) return export_profile();
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (name == kAsRecordedProfile && playback_ && playback_->kind == kRecordingSource && playback_->session) {
+      return as_recorded_profile(*playback_->session, source_spec_);
+    }
+  }
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) return p;
+  }
+  for (const auto& info : profiles()) {
+    if (info.built_in || info.name != name) continue;
+    std::ifstream in(info.file);
+    Json j = Json::parse(in, nullptr, false);
+    if (j.is_object()) return j;
+  }
+  throw CommandError("no profile named \"" + name + "\"");
+}
+
 std::string Tracker::import_profile(Json profile, const std::string& name, bool replace) {
   if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
   if (!name.empty()) profile["name"] = name;
@@ -7796,6 +7816,10 @@ void Tracker::register_commands() {
                  "The setup in use as a profile file's content, unsaved changes included: {\"profile\": {...}}. Writes nothing; "
                  "a client saves it to a file.",
                  StateSet::all(), [this](const Json&) { return Json{{"profile", export_profile()}}; }});
+  commands_.add({"profile.read",
+                 "A profile's content as its file holds it, without loading it: {\"name\": ...} gives {\"profile\": {...}}. The one in "
+                 "use is as profile.export gives it; another is the built-in one's, the recording's own, or the user's file.",
+                 StateSet::all(), [this](const Json& p) { return Json{{"profile", read_profile(p.at("name").get<std::string>())}}; }});
   commands_.add({"profile.import",
                  "Add a profile read from a file to yours: {\"profile\": its content, \"name\": the name to keep it under (optional), "
                  "\"replace\": true to overwrite one of yours of that name}. Refused when its version is not read, its name is a "

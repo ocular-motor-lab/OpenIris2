@@ -142,6 +142,11 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
   if (!d.standard.empty()) j["standard"] = d.standard;
+  if (!d.modes.empty()) {
+    nlohmann::json modes = nlohmann::json::array();
+    for (const auto& m : d.modes) modes.push_back({{"width", m.width}, {"height", m.height}, {"frame_rate", m.frame_rate}});
+    j["modes"] = std::move(modes);
+  }
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
   if (!d.lead.empty()) j["lead"] = d.lead;
@@ -196,6 +201,9 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
   d.standard = j.value("standard", std::string());
+  if (j.contains("modes") && j["modes"].is_array()) {
+    for (const auto& m : j["modes"]) d.modes.push_back({m.value("width", 0), m.value("height", 0), m.value("frame_rate", 0.0)});
+  }
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
   d.lead = j.value("lead", std::string());

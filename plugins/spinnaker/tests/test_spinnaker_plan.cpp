@@ -200,7 +200,7 @@ TEST_CASE("spinnaker: up to eight cameras set up while stopped, without opening 
 TEST_CASE("spinnaker: the five-camera profile gives the rendered bar's six views, each with its pupil sizes") {
   load_plugins();
   Tracker t;
-  REQUIRE(t.load_profile("FLIR cameras, five on a bar").empty());
+  REQUIRE(t.load_profile("Blackfly cameras, five on a bar").empty());
   REQUIRE(t.source()->cameras().size() == 5);
   // Camera 0 sees both eyes; 1 and 3 the left, 2 and 4 the right: three views of each eye, in
   // camera order, as the rendered five-camera rig's.
