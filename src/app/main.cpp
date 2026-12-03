@@ -4173,6 +4173,14 @@ class App {
     float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
     if (kHaveFileDialog) buttons += width_of("Export…", false) + width_of("Load…", false) + 2 * gap;
     if (yours) buttons += width_of("Delete…", false) + gap;
+    // What the list is: the profile in use, in words before it.
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushFont(ui::fonts().small);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+    ImGui::TextUnformatted("ACTIVE PROFILE");
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::SameLine(0, 10);
     ImGui::BeginDisabled(!can_load);
     draw_profile_picker("##profile_in_settings", list, selected,
                         std::max(220.0f, ImGui::GetContentRegionAvail().x - buttons - gap), false);
