@@ -978,8 +978,13 @@ class App {
   /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
   /// that declares it.
   void force_preview(const std::string& which) { forced_preview_ = which; }
-  /// The Eyes tab with Show all settings on (--adjust-all, for screenshots).
+  /// Every tab's Advanced drawer open, not remembered (--drawer, for screenshots).
   void show_adjust_all() { adjust_all_ = true; }
+  void show_drawers() {
+    smoke_screenshot_drawers_ = true;
+    for (View v : {View::Eyes, View::Cameras, View::Monitor, View::Calibrate, View::Debug}) drawer_open_[view_key(v)] = true;
+    drawers_loaded_ = true;
+  }
   /// The Eye model tab with a part of the drawing lit as if its row were hovered (--eye-part N, an `EyePart`), and its table scrolled to the end
   /// (--eye-scroll), for screenshots.
   void light_eye_part(int part) { eye_forced_part_ = part; }
@@ -10624,6 +10629,101 @@ class App {
 
   // ---- Tracking: Cameras, Eyes, Calibrate, Monitor (UI-SPEC 3) ----
 
+  // ---- The shared layout of a tab (UI-SPEC 3.1) ----
+
+  /// What a tab supplies to the shared layout: its actions (buttons on the tabs' row, to the right of them, one line), its
+  /// main area and its optional Advanced drawer on the right. A tab with no `advanced` has no drawer and no toggle.
+  struct ViewParts {
+    std::function<void()> actions, main, advanced;
+    bool scroll_main = false;  ///< the main area scrolls when it does not fit (otherwise it is drawn to fit)
+  };
+
+  /// The tab's key in the preferences' `advanced_open`.
+  static const char* view_key(View v) {
+    switch (v) {
+      case View::Eyes: return "eyes";
+      case View::Cameras: return "cameras";
+      case View::Monitor: return "monitor";
+      case View::Calibrate: return "calibrate";
+      case View::Debug: return "debug";
+    }
+    return "";
+  }
+
+  /// Whether a tab's Advanced drawer is open: each tab keeps its own, in the app's preferences (never in the profile).
+  bool drawer_open(View v) {
+    if (!drawers_loaded_) {
+      drawers_loaded_ = true;
+      const oi::Json open = read_preferences().value("advanced_open", oi::Json::object());
+      if (open.is_object()) {
+        for (const auto& [key, value] : open.items()) {
+          if (value.is_boolean()) drawer_open_[key] = value.get<bool>();
+        }
+      }
+    }
+    const auto it = drawer_open_.find(view_key(v));
+    return it != drawer_open_.end() && it->second;
+  }
+
+  void set_drawer_open(View v, bool open) {
+    drawer_open(v);  // read first
+    drawer_open_[view_key(v)] = open;
+    if (smoke_screenshot_drawers_) return;  // a smoke run changes nothing the user keeps
+    oi::Json prefs = read_preferences();
+    if (!prefs.contains("advanced_open") || !prefs["advanced_open"].is_object()) prefs["advanced_open"] = oi::Json::object();
+    prefs["advanced_open"][view_key(v)] = open;
+    write_preferences(prefs);
+  }
+
+  /// The tab's actions on the tabs' row, after a divider, and the one Advanced toggle at the row's right end.
+  void draw_view_bar(View v, const ViewParts& parts, float row_y, float row_h) {
+    const float line_h = ImGui::GetFrameHeight();
+    if (parts.actions) {
+      ImGui::SameLine(0, 14);
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y + 4), ImVec2(at.x, at.y + row_h - 4), col::kBorder, 1.5f);
+      ImGui::SameLine(0, 14);
+      ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
+      parts.actions();
+    }
+    if (!parts.advanced) return;
+    const float w = 118;
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
+    ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
+    const bool open = drawer_open(v);
+    if (ui::icon_button("advanced_toggle", Icon::Panel, "Advanced", open ? Tone::Primary : Tone::Neutral, true, 0, w)) set_drawer_open(v, !open);
+    if (ImGui::IsItemHovered()) ui::tooltip(open ? "Hide the advanced panel." : "Show the advanced panel: every setting of this tab.");
+  }
+
+  /// The tab's main area and, when open, its Advanced drawer at the right, scrolling by itself.
+  void draw_view_body(View v, const ViewParts& parts) {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const bool drawer = parts.advanced && drawer_open(v);
+    const float gap = 12;
+    const float drawer_w = drawer ? std::clamp(avail.x * 0.34f, 380.0f, 540.0f) : 0.0f;
+    ImGui::BeginChild("##main", ImVec2(drawer ? avail.x - drawer_w - gap : 0, 0), ImGuiChildFlags_None,
+                      parts.scroll_main ? 0 : ImGuiWindowFlags_NoScrollbar);
+    if (parts.main) parts.main();
+    ImGui::EndChild();
+    if (!drawer) return;
+    ImGui::SameLine(0, gap);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+    ImGui::BeginChild("##advanced", ImVec2(drawer_w, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+    parts.advanced();
+    ImGui::EndChild();
+  }
+
+  /// The tab's three parts, when it is on the shared layout; none for the others.
+  ViewParts view_parts(View v, const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    ViewParts parts;
+    (void)v;
+    (void)frames;
+    (void)sample;
+    return parts;
+  }
+
   void draw_tracking() {
     // In the order a session goes (the PI, 2026-11-15): the cameras, the tracking on each eye, the
     // calibration, then watching.
@@ -10636,44 +10736,44 @@ class App {
     for (int i = 0; i < count; ++i) {
       if (kTabViews[i] == view_) tab = i;
     }
+    // The newest sample and the frames it was measured on: overlays sit on their own frame.
+    const oi::Display display = client_->display();
+    const std::vector<oi::FrameRef>& frames = display.frames;
+    const bool have_frames = !frames.empty() && running();
+    const ViewParts parts = have_frames ? view_parts(view_, frames, display.sample) : ViewParts{};
+    const float row_y = ImGui::GetCursorPosY();
+    constexpr float kRowH = 34;
     ImGui::PushFont(ui::fonts().body);
-    if (ui::segmented("tabs", tabs, count, &tab, 34)) view_ = kTabViews[tab];
+    if (ui::segmented("tabs", tabs, count, &tab, static_cast<int>(kRowH))) view_ = kTabViews[tab];
     ImGui::PopFont();
-    if (view_ == View::Calibrate) {
-      draw_calibrate_header();
-    } else if (view_ == View::Debug) {
+    if (view_ == View::Debug) {
       ImGui::SameLine(0, 24);
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8);
       ui::caption("Each image is made only while it's open, on this computer only.");
-    } else if (view_ != View::Monitor) {
-      if (stats_.recording) {
-        ImGui::SameLine(0, 24);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
-        ui::pill("Recording: changes are logged", col::kRecord, true);
-      }
-    } else {
+    } else if (view_ == View::Monitor) {
       draw_monitor_header();
+    } else if (parts.actions || parts.advanced) {
+      draw_view_bar(view_, parts, row_y, kRowH);
+    } else if (stats_.recording) {
+      ImGui::SameLine(0, 24);
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
+      ui::pill("Recording: changes are logged", col::kRecord, true);
     }
+    ImGui::SetCursorPosY(row_y + kRowH);
     ImGui::Spacing();
 
     const bool playback = stats_.seekable && running();
     const float playback_h = playback ? ImGui::GetFrameHeight() + 26 : 0;
     const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
-    ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None,
-                      view_ == View::Eyes || view_ == View::Debug ? 0 : ImGuiWindowFlags_NoScrollbar);
-    // The newest sample and the frames it was measured on: overlays sit on their own frame.
-    const oi::Display display = client_->display();
-    const std::vector<oi::FrameRef>& frames = display.frames;
-    if (frames.empty() || !running()) {
+    ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Debug ? 0 : ImGuiWindowFlags_NoScrollbar);
+    if (!have_frames) {
       // Waiting for the first frames (a camera opening): a spinner and what's happening.
       const std::string text = busy_ ? busy_text() : starting_text();
       empty_state(text.c_str(), true);
-    } else if (view_ == View::Eyes) {
-      draw_eyes_view(frames, display.sample);
+    } else if (parts.main) {
+      draw_view_body(view_, parts);
     } else if (view_ == View::Cameras) {
       draw_cameras_view(frames, display.sample);
-    } else if (view_ == View::Calibrate) {
-      draw_calibrate(frames, display.sample);
     } else if (view_ == View::Debug) {
       draw_debug(display.sample);
     } else {
@@ -17378,6 +17478,9 @@ class App {
   std::string add_open_;       // the component whose whole description is open in it
   char add_filter_[128] = {};  // its search
   bool all_changed_only_ = false;
+  std::map<std::string, bool> drawer_open_;  // each tab's Advanced drawer (preferences' advanced_open), read once
+  bool drawers_loaded_ = false;
+  bool smoke_screenshot_drawers_ = false;  // --drawer: opened for a picture, not remembered
   bool adjust_all_ = false;  // the Eyes tab: every setting of the tracking steps, not just the subject's
   bool debug_open_all_ = false;  // the Debug tab: every image open (screenshots)
 };
@@ -17413,7 +17516,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Eyes, 1 Cameras, 2 Monitor, 3 Calibrate, 4 Debug (in debug mode)
 //   --debug-open  in Debug, every image open
-//   --adjust-all  in Eyes, Show all settings on
+//   --drawer      every tab's Advanced drawer open (not remembered)
 //   --eye-part N  with --settings 7 (Eye model): light part N of the drawing, as if its row were hovered (1 globe's radius, 2 cornea's center,
 //                 3 cornea's radius, 4 iris, 5 pupil's offset, 6 pupil size, 7 kappa, 8 reach, 9-12 the lens, 13-16 the derived rows)
 //   --eye-scroll  with --settings 7: the numbers scrolled to their end
@@ -17480,7 +17583,8 @@ int main(int argc, char** argv) {
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
-  bool adjust_all = false;  // --adjust-all
+  bool drawer = false;  // --drawer
+  bool adjust_all = false;
   int eye_part = -1;        // --eye-part
   bool eye_scroll = false;  // --eye-scroll
   bool debug_open = false;  // --debug-open
@@ -17529,6 +17633,7 @@ int main(int argc, char** argv) {
     else if (a == "--cameras-grid" && i + 1 < argc) cameras_grid = std::atoi(argv[++i]);
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
+    else if (a == "--drawer") drawer = true;
     else if (a == "--adjust-all") adjust_all = true;
     else if (a == "--eye-part" && i + 1 < argc) eye_part = std::atoi(argv[++i]);
     else if (a == "--eye-scroll") eye_scroll = true;
@@ -17636,6 +17741,7 @@ int main(int argc, char** argv) {
     // The profile used last time: only for the app's own engine; one it connects to stays as it is.
     if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
+    if (drawer) app.show_drawers();
     if (adjust_all) app.show_adjust_all();
     if (eye_part >= 0) app.light_eye_part(eye_part);
     if (eye_scroll) app.scroll_eye_table();
