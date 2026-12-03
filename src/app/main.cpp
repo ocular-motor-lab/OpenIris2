@@ -4651,7 +4651,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(static_cast<int>(Tab::Processing));  // Settings opens at Profile, its Data pipeline (UI-SPEC 13.1)
+          open_settings(static_cast<int>(Tab::Rig));  // Settings opens at Profile, its Rig (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");

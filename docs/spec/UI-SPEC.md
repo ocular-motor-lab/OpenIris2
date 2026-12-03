@@ -177,7 +177,7 @@ notice says so and the default setup is used. [D318](../decisions/318-the-last-p
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
 tracking). (The tabs are Profile · Plugins · System, 13.1; it opens from the ☰ menu,
-at Profile's Data pipeline, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
+at Profile's Rig, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
 component and its settings: its own, at the step's address, and its family's shared ones (the pupil threshold) in
