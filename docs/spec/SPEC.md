@@ -703,12 +703,15 @@ distorts it, and in patients it can be irregular. So:
   arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
   `pipeline.pupil.centroid.angles`, 4 to 128), in px.
-  - The origin is the area centroid. θ follows the image convention (from +x toward +y).
+  - The origin is where the rays start, stored with the radii: the centroid of the pixels darker than
+    the threshold, near the area centroid, which the rays then give
+    ([D596](../decisions/596-the-pupils-rays-are-cast-once-and-its-area-measured-once.md)). θ follows
+    the image convention (from +x toward +y).
   - **NaN where the edge wasn't seen** (hidden by an eyelid or a glint, or outside the image). The
     data says what was seen and what wasn't.
   - The radii themselves are stored, not a fitted model. Reader libraries compute Fourier
-    harmonics on demand: harmonic 0 is the mean radius, harmonic 1 is about 0 when the origin is
-    the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
+    harmonics on demand: harmonic 0 is the mean radius, harmonic 1 is the origin's offset from the
+    shape's center, and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
     the pupil step (`oi.pupil.centroid`) gives one too: the ellipse with its area's first

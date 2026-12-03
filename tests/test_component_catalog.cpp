@@ -342,8 +342,6 @@ TEST_CASE("components list their settings, per-eye ones once") {
       REQUIRE(s["per_eye"] == true);
       REQUIRE_FALSE(s.contains("preview"));
     }
-    // Not a subject parameter (2026-11-30): no preview, so not on every eye all the time.
-    if (s["path"] == "pipeline.pupil.min_radius") REQUIRE_FALSE(s.contains("preview"));
     if (s["path"] == "pipeline.pupil.centroid.angles") REQUIRE_FALSE(s.contains("preview"));
   }
   REQUIRE(thresholds == 1);

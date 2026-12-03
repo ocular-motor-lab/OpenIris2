@@ -13,6 +13,7 @@
 
 #include "openiris/eye_model.hpp"
 #include "openiris/eye_places.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/geometry.hpp"
 #include "openiris/outputs.hpp"
@@ -314,7 +315,7 @@ TEST_CASE("the sign a definition states is the sign the code writes", "[conventi
   }
 }
 
-TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels on a camera with finer pixels", "[conventions]") {
+TEST_CASE("a size at the eye is in millimeters: the smallest pupil is more pixels on a camera with finer pixels", "[conventions]") {
   register_builtin_stages();
   constexpr int w = 160, h = 120;
   // A dark disk of 20 px radius, the pupil, on a light image.
@@ -325,9 +326,11 @@ TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels 
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) f.writable()->mutable_data()[y * f.writable()->stride() + x] = std::hypot(x - 80.0, y - 60.0) <= 20.0 ? 10 : 200;
   }
-  auto found = [&](double focal_px, double min_radius_mm) {
+  // Whether the first pass finds it, and the pixel size at the eye, with camera 0's lens of this focal length (px): a pixel is the distance over it.
+  // `known`: the camera typed in; not known, its scale is only the default camera's guess, and the smallest pupil is 1 px.
+  auto found = [&](double focal_px, double& mm_per_px, bool known = true) {
     Settings settings;
-    declare_rig_cameras(settings);  // the rig's cameras, as a profile has them
+    declare_rig_cameras(settings);  // the rig's cameras, as a profile has them; no subject: the human's eye
     auto stage = StageRegistry::instance().create("oi.pupil_approx.blob");
     REQUIRE(stage);
     Declarations source(settings, "source.test.", "source", 0);
@@ -335,10 +338,10 @@ TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels 
     Declarations d(settings, "pipeline.pupil_approx.blob.", "oi.pupil_approx.blob", 1);
     stage->declare(d);
     const auto layout = SampleLayout::build({source.take(), d.take()}, {Eye::Left});
-    // The lens of camera 0, which the view looks through: a pixel is the distance over the focal length in pixels.
     REQUIRE(settings.set("rig.camera0.focal_px", focal_px).empty());
-    REQUIRE(settings.set("pipeline.pupil.min_radius", min_radius_mm).empty());
+    if (known) REQUIRE(settings.set("rig.camera0.calibration", std::string("typed")).empty());
     const auto snap = settings.snapshot();
+    mm_per_px = eye_view(snap->rig_ptr()->camera(0), 0).mm_per_px;
     auto sample = SampleBlock::make(layout);
     sample->info.views[static_cast<std::size_t>(layout->view_of(Eye::Left))].camera = 0;
     ViewContext v{EyeImage{f.get(), Eye::Left, Rect{0, 0, w, h}, {}}, layout->view_of(Eye::Left), *snap, *sample,
@@ -346,18 +349,25 @@ TEST_CASE("a size at the eye is in millimeters: the same setting is more pixels 
     stage->process(v);
     return sample->read<out::PupilApproxCenter>(layout->view_of(Eye::Left)).good();
   };
-  // The largest smallest-pupil (mm) that still finds a pupil of 20 px radius: it is the pupil's size in mm at the camera's scale, so a camera whose pixels are
-  // 4 times as large (a lens with a quarter of the focal length) allows 4 times as many mm.
-  auto largest_found = [&](double focal_px) {
-    double last = 0;
-    for (double mm = 0.05; mm < 20.0; mm *= 1.05) {
-      if (found(focal_px, mm)) last = mm;
+  // The finest camera that still takes the 20 px disk for a pupil: there, the smallest pupil (the subject's kind of eye's, as the cornea shows it,
+  // halved for a scale 2 times off, D595), in mm at the eye, is 20 px. On a coarser camera it is fewer pixels, on a finer one more, and the disk is too small.
+  double finest = 0, scale = kNaN;
+  for (double focal = 200; focal < 50000; focal *= 1.02) {
+    double mm_per_px = kNaN;
+    if (found(focal, mm_per_px)) {
+      finest = focal;
+      scale = mm_per_px;
     }
-    return last;
-  };
-  const double fine = largest_found(2318.84), coarse = largest_found(2318.84 / 4);
-  INFO("the largest smallest-pupil that finds it: " << fine << " mm on the fine camera, " << coarse << " mm on the coarse");
-  REQUIRE(fine > 0);
-  CHECK(coarse / fine > 3.6);
-  CHECK(coarse / fine < 4.4);
+  }
+  REQUIRE(finest > 0);
+  const EyePopulation& human = EyePopulations::instance().human();
+  const double smallest_mm = 0.5 * cornea_magnification(human.shape()) * human.mm(human.pupil_min) / 2.0;
+  INFO("the finest camera that finds it: " << finest << " px focal length, " << scale << " mm a pixel; the smallest pupil " << smallest_mm
+                                           << " mm, " << smallest_mm / scale << " px");
+  CHECK(smallest_mm / scale > 17.0);
+  CHECK(smallest_mm / scale < 23.0);
+  double unused = kNaN;
+  CHECK(found(finest / 4, unused));       // a coarser camera: a quarter as many pixels
+  CHECK_FALSE(found(finest * 1.5, unused));  // a finer one: half as many again, more than the disk
+  CHECK(found(finest * 1.5, unused, false));  // the same lens, not known: no smallest from a guess
 }

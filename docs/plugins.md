@@ -187,14 +187,24 @@ shared ones keep the name of what they describe (`pipeline.pupil.threshold`).
 
 **For developers:** a blob detector on a coarse grid of the pixels darker than the pupil
 threshold. The reflections in the pupil (bright spots up to 32 px across, enclosed by dark cells)
-count as dark. The pupil is the blob that holds the widest dark disc (centered on the cell farthest
-from any brighter one, by a chamfer distance), so a band along the lid or the wedge of a shaded eye
-corner loses to it even when it has more pixels. One erosion (a cell stays if its eight neighbors
-are dark too) cuts off what's under three cells thick (eyelashes, mascara, the lid's crease); the
-pupil's blob is grown back by that cell, and the result is its centroid and area. It takes about
-twice as long as a plain centroid of dark pixels: 13 µs for a 320 × 240 region (M2 Pro), a small
-part of the refined pupil's time. A dark area wider than the pupil (a background as dark as the
-pupil) still wins: set the eye's region or the threshold to leave it out.
+count as dark. One erosion (a cell stays if its eight neighbors are dark too) cuts off what's under
+three cells thick (eyelashes, mascara, the lid's crease); each dark region's blob, around its widest
+dark disc (the cell farthest from any brighter one, by a chamfer distance), is grown back by that
+cell. The pupil is, of the blobs a pupil's size and shape (a diameter from 3 % to half of the
+picture's width; the moments' major axis at most three times the minor, ElSe's limit; thick enough
+to survive the erosion, which a speck of mascara or a lash's tip is not), the one most
+darker than the ring of cells around it (within two cells), all around: the ring's mean level less
+the blob's (its cells darker than the threshold), times the share of the ring that is not dark
+(PuRe's test: a pupil is darker than the iris all around, a clump of lashes or a brow's tip only
+where it ends on the skin). Hair, a brow, a shadow in a wide picture can hold a wider dark disc than
+the pupil; they are longer, wider, or not darker than everything around them. When no blob is like a
+pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
+never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
+the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
+100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D594). It
+walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the
+default step on the Windows machine. A pupil as dark as a shadow it sits in is one blob with it: set
+the eye's region or the threshold to leave the shadow out.
 
 | | |
 |---|---|
@@ -206,8 +216,9 @@ pupil) still wins: set the eye's region or the threshold to leave it out.
 |---|---|---|---|
 | `pipeline.pupil_approx.blob.step` | 4 px | 1–16 | Grid step of the quick first search. |
 
-It also uses the pupil threshold, its smoothing and its smallest radius
-(`pipeline.pupil.threshold`, `pipeline.pupil.blur`, `pipeline.pupil.min_radius`, below): with smoothing, each cell reads the smoothed image at its point.
+It also uses the pupil threshold and its smoothing (`pipeline.pupil.threshold`, `pipeline.pupil.blur`,
+below): with smoothing, each cell reads the smoothed image at its point. Its smallest pupil is the
+pupil step's (below), and no setting.
 
 ### oi.glints.blob
 
@@ -239,9 +250,15 @@ reflections in the pupil or on its edge don't move it.
 
 **For developers:** from the first pass, the centroid of the pixels darker than the threshold
 within its size, a bit more; rays from there at N angles to where each leaves the pupil (crosses
-the threshold), out to the iris's radius at most. The largest pupil is the iris: the subject's iris
+the threshold), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
-calibration, else the rig's at a typical head's eye. A ray passes a glint (pixels brighter than
+calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
+that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
+recording of D594). The smallest is the subject's
+kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
+for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
+scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
+which nobody typed in or measured), 1 px. A pupil smaller is none (D595). The first pass takes it too. A ray passes a glint (pixels brighter than
 `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
 leaves that edge unseen.
 
@@ -263,8 +280,10 @@ spot inside the pupil too dim to be a glint, of one stopped by noise just short 
 one into an iris darker than the threshold. Then the area inside that edge, every pixel well inside
 counted fully (under a glint too), each pixel of a thin band at the edge weighted by its gray level
 between the pupil's and the iris's on its ray: its centroid, area and second moments, which give
-the ellipse. Twice, the second time from the first's centroid; the radial shape from the last. With
-too little of the edge seen, the dark pixels' centroid.
+the ellipse. Once: a second area from the first's centroid, and the rays cast again from it, changed
+nothing measurable, and took 55 % of the step's time (D596). The radial shape keeps its rays' origin,
+the dark pixels' centroid, which the contour stores with its radii. With too little of the edge seen,
+the dark pixels' centroid.
 
 Against the truth (the tests' rendered eyes, ray traced through the cornea), the worst pupil center
 went from 0.42 to 0.09 px off, and from 0.27 to 0.08 px through the cornea with P1 on the edge.
@@ -298,13 +317,12 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | the eyelids' outline of the frame before (`oi/eyelids/outline`, only with `pipeline.pupil.centroid.use_lids`) · eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the rig: the pixel size before a calibration |
+| **Reads** | the eyelids' outline of the frame before (`oi/eyelids/outline`, only with `pipeline.pupil.centroid.use_lids`) · eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius), the head and the slip (where the globe is: the pixel size at the eye, for the smallest pupil in mm) · the subject's kind of eye (`subject.population`: its smallest pupil) · the rig: the pixel size before a calibration |
 | **Produces** | pupil center (`oi/pupil/center`), area (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`), fitted shape (`oi/pupil/shape`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
-| `pipeline.pupil.min_radius` (**per eye**) | 0.1788 mm | 0.05–20 | Smallest pupil radius accepted, in mm at the eye (4 px at 0.0447 mm a pixel, the scale the defaults were made at). The largest is the iris's (above). |
 | `pipeline.pupil.centroid.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.centroid.harmonics` | 3 | 1–7 | Harmonics of the pupil's fitted shape after the center's: orders 2 up to this +1 (2: the ellipse, 3: an egg shape, 4: squarer). More follow the edge closer and ask more of it. |
 | `pipeline.pupil.centroid.harmonics_spread` | 0.05 mm | 0.005–5 | How far from round the fitted shape is expected to be: the spread of the ellipse's amplitude (order 2), in mm at the eye, as the globe in view scales it; an edge point is taken to be good to about 1 px. Less: pulled toward round harder. Higher orders are allowed less, by `harmonics_decay`. The center and the size are not pulled. Large: no pull. No scale at the eye: 1.1 px. |
