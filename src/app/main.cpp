@@ -4415,9 +4415,14 @@ class App {
       return id;
     };
     auto steps = [&](const oi::Json& list) {
+      // A step is an ID or an object (oi::steps_from_json reads both, as the engine does).
       std::string t;
       if (!list.is_array()) return t;
-      for (const auto& st : list) t += (t.empty() ? "" : ", ") + title_of(st.value("step", std::string()));
+      try {
+        for (const auto& st : oi::steps_from_json(list, "profile")) t += (t.empty() ? "" : ", ") + title_of(st.component);
+      } catch (const std::invalid_argument&) {
+        return {};  // a list the engine would refuse says nothing here
+      }
       return t;
     };
     const std::string type = profile.value("source", oi::Json::object()).value("type", std::string());
@@ -14929,7 +14934,7 @@ class App {
   template <class Cams>
   void draw_cameras_top(const std::vector<oi::FrameRef>& frames, const Cams& cams) {
     // Center eyes has something to do only for a camera whose ROI is smaller than its sensor: on a full frame it is left out.
-    bool any_roi = false, any_regions = false;
+    bool any_roi = false;
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (frames[c] && roi_group(static_cast<int>(c)) != nullptr) {
         const oi::Rect& r = frames[c]->info().roi;
@@ -14937,8 +14942,6 @@ class App {
         const int sh = c < cams.size() && cams[c].height > 0 ? cams[c].height : r.y + r.height;
         any_roi = any_roi || r.width < sw || r.height < sh;
       }
-      const oi::Value v = value_of(oi::camera_sees_path(static_cast<int>(c)));
-      any_regions = any_regions || !(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face");
     }
     if (any_roi) {
       if (ui::icon_button("center_eyes", Icon::Eye, "Center eyes", Tone::Primary, can("camera.center_roi"))) center_eyes();
@@ -14947,10 +14950,8 @@ class App {
                     "find the eye, if it can. One that shows no single eye, or whose ROI can't move, is left out.");
       }
       ImGui::SameLine(0, 14);
-    }
-    if (any_regions) {
       ImGui::AlignTextToFramePadding();
-      ui::caption("Drag an eye region to move it, a corner to resize it (a camera on one eye has the whole frame until you Set region). Move a camera's ROI with its arrows.");
+      ui::caption("Moves each camera's ROI so its eye is in the middle.");
     }
   }
 
