@@ -1119,22 +1119,24 @@ TEST_CASE("pupil.measure_threshold: the pupil threshold declares it, and it refu
   }
 }
 
-TEST_CASE("glints.reset_threshold puts every eye's glint threshold back to 250, reading no picture") {
+TEST_CASE("glints.reset_threshold puts every eye's glint threshold back to its declared default, reading no picture") {
   Tracker t;
   Watchdog dog(t, 30);
   auto& set = t.settings();
   const auto value_of = [&](const std::string& path) { return std::get<double>(set.snapshot()->value(set.index_of(path))); };
   REQUIRE(set.set("pipeline.glints.threshold.left", 100.0).empty());
   REQUIRE(set.set("pipeline.glints.threshold.right", 180.0).empty());
+  const auto declared = [&](const std::string& path) { return std::get<double>(set.descriptors()[set.index_of(path)].default_value); };
+  REQUIRE(declared("pipeline.glints.threshold.left") != 100.0);
   const Json r = t.commands().invoke("glints.reset_threshold");
   REQUIRE(r["settings"].size() >= 2);
   for (const Json& one : r["settings"]) {
     INFO(one.dump());
-    CHECK(one["value"] == 250.0);
+    CHECK(one["value"] == declared(one["setting"].get<std::string>()));
     CHECK(one.contains("eye"));
   }
-  CHECK(value_of("pipeline.glints.threshold.left") == 250.0);
-  CHECK(value_of("pipeline.glints.threshold.right") == 250.0);
+  CHECK(value_of("pipeline.glints.threshold.left") == declared("pipeline.glints.threshold.left"));
+  CHECK(value_of("pipeline.glints.threshold.right") == declared("pipeline.glints.threshold.right"));
 }
 
 TEST_CASE("camera.center_roi names the reason a camera failed to give the whole sensor") {

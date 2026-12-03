@@ -7319,17 +7319,16 @@ std::optional<EyeRegion> nth_view_of(const std::vector<EyeRegion>& views, Eye ey
 }  // namespace
 
 Json Tracker::reset_glint_thresholds() {
-  // A glint saturates the sensor, or nearly: a threshold just under its top gray level (255) takes the glints and nothing else of the
-  // picture (the PI, 2026-12-02). No search: nothing in the picture is read, so a threshold someone moved is put back where it is usually right.
-  constexpr double kGlintLevel = 250;
+  // A glint saturates the sensor, or nearly, so the threshold's declared default takes the glints and nothing else of the picture (the PI,
+  // 2026-12-02): no search and no number of its own here, nothing in the picture is read, a threshold someone moved goes back to its default.
   Json out = Json::array();
   for (const auto& d : settings_.descriptors()) {
     if (d.auto_command != "glints.reset_threshold" || d.eye < 0) continue;
     Json one = {{"setting", d.path}, {"label", d.label}, {"eye", d.eye == 1 ? "right" : "left"}, {"view", d.view}};
-    if (auto err = settings_.set(d.path, kGlintLevel, ChangeOrigin::Code); !err.empty()) {
+    if (auto err = settings_.set(d.path, d.default_value, ChangeOrigin::Code); !err.empty()) {
       one["error"] = err;
-    } else {
-      one["value"] = kGlintLevel;
+    } else if (const double* level = std::get_if<double>(&d.default_value)) {
+      one["value"] = *level;
     }
     out.push_back(std::move(one));
   }
@@ -7951,8 +7950,8 @@ void Tracker::register_commands() {
                    return p.contains("setting") ? measure_pupil_threshold(p.value("setting", std::string())) : measure_pupil_thresholds();
                  }});
   commands_.add({"glints.reset_threshold",
-                 "Put every eye's glint threshold (in each of its views) back to 250, just under the sensor's top gray level, where a "
-                 "glint, which saturates, is taken and nothing else is: it reads no picture and searches for no glint. Answers "
+                 "Put every eye's glint threshold (in each of its views) back to its default, where a glint, which saturates, is taken "
+                 "and nothing else is: it reads no picture and searches for no glint. Answers "
                  "{\"settings\": [{\"setting\", \"label\", \"eye\", \"view\", \"value\" | \"error\"}]}.",
                  StateSet::all(), [this](const Json&) { return reset_glint_thresholds(); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},

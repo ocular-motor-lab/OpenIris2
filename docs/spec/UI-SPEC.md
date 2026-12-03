@@ -658,8 +658,8 @@ says what it wrote. Two do today. The pupil threshold's, `pupil.measure_threshol
 setting but the smoothing is read) on the picture each eye's camera gives now, over the eye's region, and writes the middle (on a logarithmic scale) of
 the range of gray levels over which the same pupil is found; the notice gives that range ("Set Pupil threshold, left eye: 54 (the same pupil from 41
 to 71); Pupil threshold, right eye: 52 (…)"), and an eye with no pupil in its picture (a blink, a closed eye, a pupil no darker than its iris) is named
-with why and keeps its value, the other eye set all the same. The glint threshold's, `glints.reset_threshold`, puts it back to **250**, just under the
-sensor's top gray level, where a glint, which saturates, is taken and nothing else is (the PI): it reads no picture and searches for no glint.
+with why and keeps its value, the other eye set all the same. The glint threshold's, `glints.reset_threshold`, puts it back to its **default** (the
+declared one, 230 today), where a glint, which saturates, is taken and nothing else is (the PI): it reads no picture and searches for no glint.
 Neither is followed while tracking: the values stay settings, shown, saved in the profile, the same in a recording and its reprocessing
 ([#77](https://github.com/ocular-motor-lab/OpenIris2/issues/77), [D588](../decisions/588-an-auto-threshold-button-on-top-of-the-eyes-tab-sets-both-eyes-thresholds-once.md)).
 

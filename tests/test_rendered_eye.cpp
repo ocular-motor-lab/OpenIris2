@@ -1744,7 +1744,7 @@ TEST_CASE("rendered eyes: pupil.measure_threshold writes a threshold the first p
 
 TEST_CASE("rendered eyes: pupil.measure_threshold without a setting sets both eyes at once", "[rendered]") {
   // One camera on each eye, both thresholds far too low: the one command, with no setting, measures them together; each written value is the
-  // answer's, inside the range its pupil holds over; the glint threshold, moved, goes back to 250 by its own command, with no picture read.
+  // answer's, inside the range its pupil holds over; the glint threshold, moved, goes back to its default by its own command, with no picture read.
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   RenderedEyeParams where;
@@ -1773,8 +1773,9 @@ TEST_CASE("rendered eyes: pupil.measure_threshold without a setting sets both ey
     CHECK(one["value"].get<double>() > 5.0);
   }
   CHECK(r["settings"][0]["eye"] != r["settings"][1]["eye"]);
-  CHECK(value_of("pipeline.glints.threshold.left") == 250.0);
-  CHECK(value_of("pipeline.glints.threshold.right") == 250.0);
+  const auto declared = [&](const std::string& path) { return std::get<double>(set.descriptors()[set.index_of(path)].default_value); };
+  CHECK(value_of("pipeline.glints.threshold.left") == declared("pipeline.glints.threshold.left"));
+  CHECK(value_of("pipeline.glints.threshold.right") == declared("pipeline.glints.threshold.right"));
 }
 
 TEST_CASE("rendered eyes: pupil.measure_threshold on a closed eye says why, and writes nothing", "[rendered]") {

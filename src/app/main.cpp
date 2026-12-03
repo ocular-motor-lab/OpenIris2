@@ -11127,7 +11127,7 @@ class App {
     if (ui::icon_button("auto_threshold", Icon::Eye, "Auto threshold", Tone::Primary, available)) measure_thresholds(commands);
     if (ImGui::IsItemHovered()) {
       ui::tooltip("Set both eyes' thresholds once. The pupil threshold is the gray level the pupil is found at in each eye's image now (an eye with no "
-                  "pupil in its picture, a blink, keeps its value); the glint threshold goes back to 250, where a saturated glint is taken. They are not "
+                  "pupil in its picture, a blink, keeps its value); the glint threshold goes back to its default, where a saturated glint is taken. They are not "
                   "followed afterwards: they stay settings, saved with the profile.");
     }
     ImGui::Spacing();
