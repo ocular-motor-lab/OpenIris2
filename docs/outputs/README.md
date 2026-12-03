@@ -151,7 +151,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |
-| `fields` | The data, each with `id`, `name`, `type`, `units` (one for every column, or by part: below), `signs` (one for each column: below) and optionally `help`. |
+| `fields` | The data, each with `id`, `name`, `type`, `units` (one for every column, or by part: below), `signs` (one for each column: below) and optionally `help` and `"monitor": false` (the Monitor does not offer the field as a panel: a status, a drawing or a detail nobody plots; the field is still an output, recorded and read as any other). |
 
 **Every output also has a status and a quality** (SPEC 10.7), added by the core; they're not
 listed as fields. A recording has a status column for each output, and a quality column for those

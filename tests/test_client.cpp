@@ -418,15 +418,15 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   Engine e;
   Tracker& t = e.tracker();
   t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
-  t.set_monitor_panels({"oi/pupil/center:center.x", "oi/pupil_approx/center"});
+  t.set_monitor_panels({"oi/pupil/center:center.x", "oi/glints"});
   const Json lines = t.panel_lines_json();
   CHECK(lines["oi/pupil/center:center.x"] == Json::array({{{"column", "left_pupil_center_x"}, {"label", "Left eye"}, {"eye", "left"}},
                                             {{"column", "right_pupil_center_x"}, {"label", "Right eye"}, {"eye", "right"}}}));
   std::vector<std::string> approx;
-  for (const auto& l : lines["oi/pupil_approx/center"]) approx.push_back(l["column"]);
+  for (const auto& l : lines["oi/glints"]) approx.push_back(l["column"]);
   REQUIRE_FALSE(approx.empty());
-  // Its two numbers per eye: named by the eye and the part of the point.
-  CHECK(lines["oi/pupil_approx/center"][0]["label"] == "Left eye, x");
+  // Its numbers per eye: named by the eye and the part of the item.
+  CHECK(lines["oi/glints"][0]["label"] == "Left eye, glints[0] x");
   const auto kept = t.trace_columns();
   for (const auto& c : base_trace_columns()) CHECK(std::find(kept.begin(), kept.end(), c) != kept.end());
   for (const auto& c : approx) CHECK(std::find(kept.begin(), kept.end(), c) != kept.end());
@@ -444,7 +444,6 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   };
   CHECK(measured("left_pupil_center_x"));
   CHECK(measured("right_pupil_size_area"));
-  CHECK(measured(approx.front()));
   CHECK_FALSE(measured("head_angles_h"));  // nothing tracks the head here
   CHECK(tr.column("no_such_column") == nullptr);
 

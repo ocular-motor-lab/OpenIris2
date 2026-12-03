@@ -24,7 +24,7 @@
     },
     {
       "id": "t",
-      "name": "Conjugate torsion",
+      "name": "Conjugate false torsion",
       "type": "number",
       "units": "deg",
       "signs": "+ clockwise",
@@ -32,7 +32,7 @@
     },
     {
       "id": "listing_torsion",
-      "name": "Conjugate Listing torsion",
+      "name": "Conjugate torsion",
       "type": "number",
       "units": "deg",
       "signs": "+ clockwise",

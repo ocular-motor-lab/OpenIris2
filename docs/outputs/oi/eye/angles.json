@@ -23,7 +23,7 @@
     },
     {
       "id": "t",
-      "name": "Eye torsion",
+      "name": "Eye false torsion",
       "type": "number",
       "units": "deg",
       "signs": "+ clockwise",
@@ -31,7 +31,7 @@
     },
     {
       "id": "listing_torsion",
-      "name": "Listing torsion",
+      "name": "Eye torsion",
       "type": "number",
       "units": "deg",
       "signs": "+ clockwise",

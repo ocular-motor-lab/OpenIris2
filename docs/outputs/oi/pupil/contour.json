@@ -11,6 +11,7 @@
       "id": "contour",
       "name": "Pupil contour",
       "type": "radial",
+      "monitor": false,
       "units": {
         "origin": "px",
         "radii": "px"

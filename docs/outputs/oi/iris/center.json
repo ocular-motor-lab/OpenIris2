@@ -11,6 +11,7 @@
       "id": "center",
       "name": "Iris center",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",

@@ -576,6 +576,7 @@ nlohmann::json field_json(const FieldDef& f) {
     j["size_default"] = f.size_default;
   }
   if (f.small) j["small"] = true;
+  if (!f.monitor) j["monitor"] = false;
   if (!f.by_light_setting.empty()) j["by_light"] = {{"setting", f.by_light_setting}, {"value", f.by_light_value}};
   if (f.count_offset != 0 || f.data_offset != 0) {
     j["count_offset"] = f.count_offset;
@@ -604,6 +605,7 @@ FieldDef field_from_json(const nlohmann::json& j) {
   f.size_setting = j.value("size_setting", "");
   f.size_default = j.value("size_default", 0);
   f.small = j.value("small", false);
+  f.monitor = j.value("monitor", true);
   if (const auto it = j.find("by_light"); it != j.end()) {
     f.by_light_setting = it->value("setting", "");
     f.by_light_value = it->value("value", "");
