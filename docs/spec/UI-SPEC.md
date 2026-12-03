@@ -973,7 +973,8 @@ For running the experiment. The traces are large; the cameras are small.
 
 ## 7. Always visible
 
-- **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Calibrate/Stop
+- **Top bar:** the state (Idle, Tracking, Recording, Error), as a pill that, while tracking, is also the **stop** control (a stop
+  square in place of its dot; starting is the start screen's **Start**, idle being the start screen); **Calibrate/Stop
   calibrating** (the first calibration's procedure that shows several targets, *Start
   calibration*, greyed with why when it can't run, also while recording); **Record/Stop recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting

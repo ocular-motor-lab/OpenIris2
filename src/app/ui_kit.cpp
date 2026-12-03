@@ -601,6 +601,34 @@ void pill(const char* text, ImU32 dot, bool pulsing) {
   dl->AddText(ImVec2(dc.x + r + 8, a.y + (h - ts.y) * 0.5f), kText, text);
 }
 
+bool state_pill(const char* id, const char* text, ImU32 dot, bool stoppable, bool enabled) {
+  using namespace color;
+  const ImVec2 ts = ImGui::CalcTextSize(text);
+  const float h = ImGui::GetFrameHeight();
+  const float r = h * 0.16f;
+  const ImVec2 size(h * 0.45f + r * 2 + 8 + ts.x + h * 0.45f, h);
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::PushID(id);
+  ImGui::BeginDisabled(!enabled || !stoppable);
+  const bool clicked = ImGui::InvisibleButton("##state", size);
+  ImGui::EndDisabled();
+  const bool hot = stoppable && enabled && ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec4 d = vec(dot);
+  dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), ImGui::ColorConvertFloat4ToU32(ImVec4(d.x, d.y, d.z, hot ? 0.28f : 0.14f)), h * 0.5f);
+  const ImVec2 dc(a.x + h * 0.45f + r, a.y + h * 0.5f);
+  if (stoppable) {
+    // A stop square where the dot is: the pill stops what it names.
+    const float q = r * 1.25f;
+    dl->AddRectFilled(ImVec2(dc.x - q, dc.y - q), ImVec2(dc.x + q, dc.y + q), dot, 2.0f);
+  } else {
+    dl->AddCircleFilled(dc, r, dot);
+  }
+  dl->AddText(ImVec2(dc.x + r + 8, a.y + (h - ts.y) * 0.5f), kText, text);
+  ImGui::PopID();
+  return clicked;
+}
+
 void dot_text(ImU32 dot, const char* fmt, ...) {
   char buf[256];
   va_list args;

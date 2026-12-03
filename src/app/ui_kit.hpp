@@ -90,6 +90,9 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col);
 
 /// A rounded label with a colored dot: the state of the tracker, a status flag.
 void pill(const char* text, ImU32 dot, bool pulse = false);
+/// The same pill as a button that stops what it names: a stop square in place of the dot while `stoppable`. Returns true when
+/// clicked (never while it isn't stoppable or `enabled`). Draw a tooltip after it as for any item.
+bool state_pill(const char* id, const char* text, ImU32 dot, bool stoppable, bool enabled);
 /// A small colored dot followed by text, on the current line.
 void dot_text(ImU32 dot, const char* fmt, ...) IM_FMTARGS(2);
 /// Caption text: small and dim.

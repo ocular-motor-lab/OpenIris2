@@ -2059,8 +2059,11 @@ class App {
       label = "Offline";
       pulsing = false;
     }
-    ui::pill(label, dot, pulsing);
-    const float actions_w = 130 + 10 + 150 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
+    // The pill is the tracking control: while tracking it stops it (idle is the start screen, with its own Start).
+    const bool stoppable = running() || state == oi::State::Stopping;
+    if (ui::state_pill("statepill", label, dot, stoppable, can("tracking.stop") && state != oi::State::Stopping)) run("tracking.stop");
+    if (stoppable && ImGui::IsItemHovered()) ui::tooltip("Stop tracking (Enter)");
+    const float actions_w = 150 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
     const float centered_x = (ImGui::GetWindowWidth() - actions_w) * 0.5f;
     // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3),
     // shortened with "…" to the room left of the buttons (all of it when hovered).
@@ -2079,21 +2082,6 @@ class App {
     }
     const float center_x = std::max(text_end + 24, centered_x);
     ImGui::SameLine(center_x);
-    ImGui::SetCursorPosY((h - big) * 0.5f);
-    if (running() || state == oi::State::Stopping) {
-      if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Neutral, can("tracking.stop"), big, 130)) run("tracking.stop");
-      if (ImGui::IsItemHovered()) ui::tooltip("Stop tracking (Enter)");
-    } else {
-      if (ui::icon_button("start", Icon::Play, state == oi::State::Starting ? "Starting…" : "Start", Tone::Primary,
-                          can_start(), big, 130)) {
-        start_tracking();
-      }
-      if (!lost && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        const std::string why = missing_steps_text();
-        ui::tooltip("%s", why.empty() ? "Start tracking with the current source and settings (Space or Enter)" : why.c_str());
-      }
-    }
-    ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY((h - big) * 0.5f);
     draw_calibrate_button(big);
     ImGui::SameLine(0, 10);
