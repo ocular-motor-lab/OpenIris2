@@ -16,7 +16,7 @@ Proposed in conversation: one tab to choose a profile, as the Plugins tab choose
 - Settings opens on Active profile (the ☰ menu on its Rig; Edit the Rig; New and Copy the Data pipeline). `--settings` keeps its
   numbers, 0 now Active profile, and 9 is Profiles.
 
-**Chosen by the builder, not asked.** The engine's `profile.export` and `profile.save` work on the profile in use, and `profile.list` carries no camera type.
+**Revised by D587:** Copy works on any profile; Export… stays the profile in use's. **Chosen by the builder, not asked.** The engine's `profile.export` and `profile.save` work on the profile in use, and `profile.list` carries no camera type.
 So **Copy** and **Export…** are enabled only for the profile in use (the other's say to mark it in use first), and the camera type shows only
 for it. **Delete…** works on any of yours by name. **Copy** refuses a name that is taken (Save as… still overwrites, as before);
 it writes the profile in use, with changes not saved yet, under the new name and opens the Data pipeline. No engine command changed.

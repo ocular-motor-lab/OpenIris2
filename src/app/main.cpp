@@ -4424,17 +4424,16 @@ class App {
       }
       tip(can_load, "A new, empty profile: choose its camera type.", stop);
       ImGui::SameLine();
-      if (ui::icon_button("copy", Icon::None, "Copy", Tone::Neutral, can_load && active, 0, width_of("Copy", false))) {
-        std::snprintf(profile_name_, sizeof profile_name_, "%s copy", current.empty() ? "Default setup" : current.c_str());
+      if (ui::icon_button("copy", Icon::None, "Copy", Tone::Neutral, can_load, 0, width_of("Copy", false))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s copy", sel->name.c_str());
         ImGui::OpenPopup("Copy profile");
       }
-      tip(can_load && active, "A new profile of yours from this one, with the changes not saved yet; its Data pipeline opens.",
-          can_load ? "Mark it in use first (the circle on its row): a copy is made from the profile in use." : stop);
+      tip(can_load, "A new profile of yours from this one (the profile in use with the changes not saved yet), loaded; its Data pipeline opens.", stop);
       if (kHaveFileDialog) {
         ImGui::SameLine();
         if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, active, 0, width_of("Export…", false))) export_profile_ui();
         tip(active, "Write this profile, with changes not saved yet, to a file to take to another computer.",
-            "Mark it in use first (the circle on its row): the profile in use is the one written.");
+            "Only the profile in use is written: mark this one in use first (the circle on its row).");
         ImGui::SameLine();
         if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
         tip(can_load, "Add a profile from a file to yours, and load it.", stop);
@@ -4477,10 +4476,14 @@ class App {
       if (!idle()) ui::caption("Stop tracking to change the profile.");
     }
     draw_name_popup("Copy profile", "Copy", list, true, [&](const std::string& name) {
-      if (run("profile.save", {{"name", name}})) {
-        notify("Profile copied: " + name);
+      // Any profile: its content (profile.read; the one in use with its unsaved changes) added under the new name, then loaded.
+      try {
+        pending_import_ = client_->call("profile.read", {{"name", profiles_selected_}}).at("profile");
+        import_profile_ui(name, false);
         profiles_selected_ = name;
         open_settings(static_cast<int>(Tab::Processing));
+      } catch (const std::exception& e) {
+        notify(e.what(), true);
       }
     });
     draw_new_profile_popup(list);

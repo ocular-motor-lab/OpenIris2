@@ -11,8 +11,7 @@ order). A profile that states no rig (a built-in one that takes it from its came
 
 **New command `profile.read {name}`** (changing, not stable): a profile's content as its file holds it, without loading it. The
 one in use is as `profile.export` gives it, so unsaved changes show; another is the built-in profile's, the recording's own, or the
-user's file. This replaces D586's note that only the profile in use could be described: the summary works for every profile. Copy
-and Export… still act on the one in use.
+user's file. This replaces D586's note that only the profile in use could be described: the summary works for every profile. **Copy** therefore copies any profile (the PI: "copy should copy any"): `profile.read` then `profile.import` under the new name, then loaded, with the Data pipeline opened. **Export…** stays the profile in use only (the PI: "export just the active one"). This revises D586's note on Copy.
 
 **Not taken.** Thumbnails (the rig's 3D view, the eye drawing, the pipeline diagram). Loading each profile to read it (it would
 change the setup in use).

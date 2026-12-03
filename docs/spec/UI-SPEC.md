@@ -199,7 +199,7 @@ from; *Active profile* is the profile in use and four views of it: the graphical
   Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
   list does; a double click on the row is the same)
   (commands `profile.load`, `profile.new`, `profile.save`, `profile.export`, `profile.import`, `profile.delete`; renaming is in Details).
-  **Copy** and **Export…** act on the profile in use, so for another one they ask to mark it in use first ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)). While tracking, the list can be read
+  **Copy** makes a new profile of yours from the one selected, whichever it is (`profile.read`, then `profile.import` under the new name; the one in use is copied with its unsaved changes), loads it and opens its Data pipeline; a name already used is refused. **Export…** writes only the profile in use, so for another one it asks to mark it in use first ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)). While tracking, the list can be read
   but nothing that changes the profile can be pressed: *Stop tracking to change the profile.* Editing a profile is: mark it in use, change things in
   Active profile, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in

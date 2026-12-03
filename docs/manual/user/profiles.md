@@ -33,7 +33,7 @@ write its description (shown when you hover it in the list) and, for your own, r
 
 - **New** asks for a name and a **camera type**, then *Create*: the profile is saved at once, loaded, and the *Data
   pipeline* view opens. It has that type's cameras at their default places, no lights, and **no steps**: you add them.
-- **From one that exists:** Mark the nearest profile in the library as in use (the built-in ones are below), then **Copy** it (or change
+- **From one that exists:** Click the nearest profile in the library (the built-in ones are below) and press **Copy**: any profile can be copied (or change
   what is different and **Save as…** with a new name). A built-in profile cannot be saved over: *Save* is only for your own, and
   its tooltip says *Save as… keeps the changes as a new profile*.
 - Changes are not saved until you save: Active profile says *N changes not saved*, and closing Settings or quitting asks.
