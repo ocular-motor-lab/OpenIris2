@@ -199,9 +199,8 @@ from; *Active profile* is the profile in use and four views of it: the graphical
 [D392](../decisions/392-settings-profile-plugins-system.md), [D317](../decisions/317-only-the-settings-of-what-is.md), [D323](../decisions/323-a-live-camera-never-ends-a.md)
 
 - **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
-  ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each,
-  under *Most used* (the start screen's few: this recording's, the one in use, the ones started most, with their counts) and then by
-  who brings it; on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
+  ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each, by
+  who brings it (the start screen's list has the few used most; this one lists each once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
   how many times it was started, what it needs that is off, **What it holds** (a few lines read from the profile's content with `profile.read`, whichever profile it is, without loading it: the cameras, with what each sees, the lights, and the display; the eye model with its globe radius; the camera type and the steps of the pipeline, calibration and analysis by title; no thumbnails), and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
   Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
   list does; a double click on the row is the same)
@@ -1175,12 +1174,12 @@ What the current interface already does, kept as rules:
   everywhere: flush left (never indented like an item), small spaced capitals in full-strength
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
   (*As built,* the Settings view's groups are bars that open and close, 13.2.)
-- **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
+- **Keyboard:** Enter starts tracking (from the start screen; it never stops it: the top bar's pill does), R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
   there is no key for events. Space and the arrows do nothing to a file that is being reprocessed,
-  or that plays on another computer's engine. **As built:** when no file plays, Space starts and
-  stops tracking too, as Enter does; and the arrows move a slider that was just clicked (13.3).
-  **[open]** Should Space start and stop tracking? [D310](../decisions/310-no-keyboard-shortcuts-for-tabs-and.md)
+  or that plays on another computer's engine. **As built:** when no file plays, Space starts
+  tracking too, as Enter does; and the arrows move a slider that was just clicked (13.3).
+  **[open]** Should Space start tracking? [D310](../decisions/310-no-keyboard-shortcuts-for-tabs-and.md)
 - **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
   position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
