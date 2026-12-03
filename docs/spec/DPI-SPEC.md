@@ -436,7 +436,7 @@ On the rendered DPI eyes (Le Grand's eye, the realistic synthetic rig; the numbe
   with one light the data pin one mix of them and gaze holds, but which of the cornea and the lens makes the difference they cannot say.
 - **Not verified:** any real DPI eye (the renderer draws the same spheres the optics assumes, so the fit tracing them back is not a check of the optics; a real cornea is aspheric, the
   lens graded and tilted); the lens's decentration and tilt (the renderer does not draw them); a rig with more than one light; the second stage's correction on top of this fit; the P4's aberration leaking into the globe's numbers (not
-  separated); one run of the le-grand grid in about nine read 9° worst between the targets, on a machine loaded by other work, and was not reproduced or explained (the experiment test prints what the grid said when a run goes over 1°).
+  separated); readings 5° to 15° off on a machine loaded by other work (twice in the rendered comparison, 4 times in the experiment) were the test's wait, not the model (both eyes read the same wrong place, where the source's own motion had them, because the helper assumed the subject turns within 0.1 s of the latest sample); with the wait on the time the subject was shown, 9 runs of 2 grids each, 3 of them at the lowest priority, gave none (not proven by a deterministic reproduction).
 - **Not built:** a nonlinear function of P1 and P4; P1's and P4's per-light stages (above); a calibration of the dynamics.
 
 ## 10. Open questions

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,15 +111,14 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }
 
 /// Shows the eyes a target, then waits until the latest sample is from a frame taken once they had
-/// looked at it for 0.3 s. The rendered eyes turn to a target 0.15 s after it appears, in the
-/// frames' own time (hw_timestamp), from the source's newest frame: at most 0.1 s past the latest
-/// sample's. A wait on the frames, not on the clock: as fast as they render, or late on a busy
-/// computer.
+/// looked at it for 0.3 s. The rendered eyes turn to a target kSimulatedReactionS after it appears, in the
+/// frames' own time (hw_timestamp), counted from the source's newest frame, which `look_at` returns: ahead of
+/// the latest sample's by as much as the pipeline lags (a fixed margin, as this once took, fails on a busy
+/// computer: the sample comes from before the eyes turned and both eyes read where the source's own motion
+/// has them). A wait on the frames, not on the clock: as fast as they render, or late on a busy computer.
 bool look_at(Tracker& t, double h, double v) {
-  const auto s0 = t.latest_sample();
-  if (!s0) return false;
-  t.source()->subject()->look_at({h, v}, kFarAway);
-  const double from = s0->info.time + 0.1 + kSimulatedReactionS + 0.3;
+  if (!t.latest_sample()) return false;
+  const double from = t.source()->subject()->look_at({h, v}, kFarAway) + kSimulatedReactionS + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();
     return s && s->info.time >= from;
@@ -863,7 +863,18 @@ TEST_CASE("dpi on rendered eyes, experiment: an eye off its population's lens (b
           if (!gaze.good()) continue;
           const double error = std::hypot(gaze->h - h, gaze->v - v);
           (points == &inside ? in : out).push_back(error);
-          if (error > 1.0) WARN(population << ": " << to_string(eye) << " eye at (" << h << ", " << v << ") reads (" << gaze->h << ", " << gaze->v << ") at sample " << s->info.time);
+          if (error > 1.0) {
+            const auto glints = s->read<out::Glints>(eye);
+            const auto p4 = s->read<out::dpi::P4>(eye);
+            std::ostringstream seen;
+            if (glints.good() && p4.good()) {
+              const Point p1 = glints_center(*glints);
+              seen << "P1 " << p1.x << ", " << p1.y << " P4 " << p4->position.x << ", " << p4->position.y << " P4 - P1 " << p4->position.x - p1.x << ", "
+                   << p4->position.y - p1.y << " (" << glints->glints.count << " glints)";
+            }
+            WARN(population << ": " << to_string(eye) << " eye at (" << h << ", " << v << ") reads (" << gaze->h << ", " << gaze->v << ") at sample "
+                             << s->info.time << ": " << seen.str());
+          }
         }
       }
     }
