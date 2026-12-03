@@ -127,8 +127,8 @@ list) and **Remove this step**, and that its settings are kept and saved with th
   eyes*, *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
   ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
   list is all of them at once. Typing in the search field shows every match, grouped. A profile of
-  yours the app can no longer read (a format that's gone) isn't listed. Settings · Profile in
-  Settings groups them the same way.
+  yours the app can no longer read (a format that's gone) isn't listed. Settings · Profiles
+  groups them the same way ([13.1](#131-the-tabs)).
 - **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type with the rig it gives when
   it is chosen ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)), no steps, every other setting
   its default, nothing of the profile in use; and Settings opens on its Data pipeline to add the steps. **Copy**: a name, then a copy of the
@@ -141,14 +141,14 @@ list) and **Remove this step**, and that its settings are kept and saved with th
   while tracking) stay unsaved changes, and quitting offers to save them as a new profile.
   [D391](../decisions/391-built-in-profiles-stay-read-only.md), [D421](../decisions/421-rig-and-eyes-details.md)
 
-**When profiles are saved:** only when asked. New writes the copy at once; Save and Save as in Settings · Profile; and three questions. **Quitting** with
+**When profiles are saved:** only when asked. New writes the copy at once; Save and Save as in Settings · Active profile; and three questions. **Quitting** with
 unsaved changes asks Save (Save as new profile for a built-in one), Quit without saving, or
 Cancel. **Closing Settings** with changes made while it was open asks the same: Save, **Keep
 unsaved** (Settings closes, the changes stay in use and quitting asks again) or Cancel (back to
 Settings); changes from before it opened (the subject parameters in Eyes) don't ask by themselves.
 A camera calibration is a change to the profile like any other: applying it puts the lens and pose in the
 rig, which is the profile's, so they are unsaved until the profile is saved. Closing the calibration's
-tool asks nothing: Settings · Profile says how many changes are not saved, and closing Settings or quitting
+tool asks nothing: Settings · Active profile says how many changes are not saved, and closing Settings or quitting
 asks the question above; the iris's and the dot grid's *Apply* each say in a toast that the profile has the change.
 Saved on their own, outside profiles: the plugins that are on, this computer's folders, the last
 profile and the start counts.
@@ -176,8 +176,8 @@ Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a came
 notice says so and the default setup is used. [D318](../decisions/318-the-last-profile-loaded-is-remembered.md)
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
-tracking). (The tabs are Profile · Plugins · System, 13.1; it opens from the ☰ menu,
-at Profile's Rig, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
+tracking). (The tabs are Profiles · Active profile · Plugins · System, 13.1; it opens from the ☰ menu,
+at the Active profile's Rig, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
 component and its settings: its own, at the step's address, and its family's shared ones (the pupil threshold) in
@@ -185,30 +185,32 @@ the card of the last step that uses it. Steps change while idle or tracking (whi
 in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
 a plugin that's off, keeps its values but isn't shown; so do the *Eye regions* (each eye's region by
 hand) when a step finds the eyes every frame (a webcam's face step). The tabs
-([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and four
-views of it: **Settings**, every setting of what's in use, for anyone, with a search
-([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**, and **Details**; Settings opens
-on it. Settings that are one thing (a rectangle, a range) are one row
+([13.1](#131-the-tabs)): **Profiles · Active profile · Plugins · System**. *Profiles* is the library to choose
+from; *Active profile* is the profile in use and four views of it: the graphical **Rig**, **Eye model**, **Data pipeline** and
+**Details**; Settings opens on it. Settings that are one thing (a rectangle, a range) are one row
 ([13.3](#133-setting-controls)).
 [D392](../decisions/392-settings-profile-plugins-system.md), [D317](../decisions/317-only-the-settings-of-what-is.md), [D323](../decisions/323-a-live-camera-never-ends-a.md)
 
-- **Profiles:** the built-in and user profiles, one line each: the name (*LOADED* by the one in
-  use) and its description cut to fit, all of it on hover and, for the one selected, under the
-  list; a **search** above (every word, in the name or the description) with how many match.
-  Double-click loads. **Load**, **Save** (into the
-  loaded profile), **Save as…**, **Export…**, **Load…**, **Delete…** (commands `profile.load`, `profile.save`,
-  `profile.delete`; renaming is in Details). Editing a profile is: load it, change things in the other
-  tabs, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
+- **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
+  ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each,
+  under *Most used* (the start screen's few: this recording's, the one in use, the ones started most, with their counts) and then by
+  who brings it; on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use),
+  how many times it was started, what it needs that is off, and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
+  Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
+  list does; a double click on the row is the same)
+  (commands `profile.load`, `profile.new`, `profile.save`, `profile.export`, `profile.import`, `profile.delete`; renaming is in Details).
+  **Copy** and **Export…** act on the profile in use, so for another one they ask to mark it in use first. While tracking, the list can be read
+  but nothing that changes the profile can be pressed: *Stop tracking to change the profile.* Editing a profile is: mark it in use, change things in
+  Active profile, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
   yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
   *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
   this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
   Built-in profiles are read-only: Save as… a new name. A profile that uses a
-  plugin that's off, built-in or yours, is marked with what it needs (*Needs DPI, which is
-  off*, in amber), and loading it asks to turn that on first; the profiles a plugin brings are not
+  plugin that's off, built-in or yours, is marked with what it needs (*(needs DPI)* after its name), and marking it in use asks to turn that on first; the profiles a plugin brings are not
   listed while it is off
-  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md)
-- **Details** (after Data pipeline; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
+  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md), [D586](../decisions/586-settings-has-profiles-the-library-and-active-profile-the-one-in-use.md)
+- **Details** (after Data pipeline, in Active profile; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
   what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
   profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
   it is the start screen's hover help, an unsaved change like any other, and written by Save (a built-in profile's copy keeps
@@ -965,7 +967,7 @@ For running the experiment. The traces are large; the cameras are small.
   ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
   problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
   [D340](../decisions/340-the-top-bar-has-participant-and.md), [D411](../decisions/411-calibrate-in-the-toolbar.md)
-- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Rig,
+- **☰ menu**, from every screen and tab: **Settings…** (opens at Active profile, on its Rig,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
   was recorded yet; on the engine's computer only), **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build with
@@ -1469,14 +1471,15 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
 
 ### 13.1 The tabs
 
-**Profile · Plugins · System.** What belongs to the profile in use is in one tab; what belongs to
-this computer, whatever the profile, in the other two. [D392](../decisions/392-settings-profile-plugins-system.md),
+**Profiles · Active profile · Plugins · System.** The profiles to choose from are one tab and the profile in use another; what belongs to
+this computer, whatever the profile, is in the last two. The second tab's label is always *Active profile*, never the profile's name (names are long). [D392](../decisions/392-settings-profile-plugins-system.md),
 [D386](../decisions/386-the-plugins-tab-goes-second.md), [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
 
-- **Profile:** on top, the same list as the start screen ([4](#4-setup)), to change the profile
-  (idle only), with **New**, **Save** (yours only: a built-in profile stays as it is), **Save
-  as…**, and for yours **Delete…**; under it how many changes aren't saved in it (its description is on hover
-  in the list). Then four **views** of it, side by side in this order: **Rig** (the
+- **Profiles:** the library, as described in [4](#4-setup): a searchable list of every profile on the left and the selected one's page on the
+  right, with New, Copy, Export…, Load… and Delete…, and a radio button on each row for the profile in use.
+- **Active profile:** on its first line the profile's whole name in the large font (wrapping), its description under it in dim
+  text, how many changes aren't saved in it, and **Save** (yours only: a built-in profile stays as it is) and **Save as…**
+  beside it, which act on what is being edited. The start screen keeps its list; this tab has none. Then four **views** of it, side by side in this order: **Rig** (the
   cameras' places and lenses, the lights and the screen, drawn in 3D, [4](#4-setup)), **Eye model**
   (below) and **Data pipeline** (how things fit together: the steps are added, removed and set
   there), then **Details** (its name and description, [4](#4-setup)). There is
@@ -1522,14 +1525,14 @@ millimeters, degrees and the reach ratio, never as the fractions of the eye's si
   background when a number changes, as wide as the column lets it and no taller than a third of the
   tab. [D272](../decisions/272-the-portrait-the-eye-model-tab.md)
 
-**Settings opens at Profile, on its Data pipeline** from the ☰ menu, every time; it does not reopen
+**Settings opens at Active profile, on its Rig** from the ☰ menu, every time; it does not reopen
 at the tab last used ([7](#7-always-visible)). What opens Settings for a reason opens its view: the
 Rig box, the Recording box (System), Edit on the start screen (the Rig; a step whose component isn't
-here, that step's box in the Data pipeline), New (the Data pipeline). [D376](../decisions/376-settings-opens-at-profiles-every-time.md), [D421](../decisions/421-rig-and-eyes-details.md)
+here, that step's box in the Data pipeline), New and Copy (the Data pipeline), all in Active profile. [D376](../decisions/376-settings-opens-at-profiles-every-time.md), [D421](../decisions/421-rig-and-eyes-details.md)
 
 ### 13.2 The Settings view
 
-The Profile tab's **Settings** view: every setting of the profile in use.
+The Settings view: every setting of the profile in use.
 
 Every setting of what's in use (the rule of [4](#4-setup): the source in use, its cameras, the
 steps in use), one row each, organized by what a person wants to change rather than by how the

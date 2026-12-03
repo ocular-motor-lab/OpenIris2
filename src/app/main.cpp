@@ -189,16 +189,17 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 }
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
-/// What the Settings window shows (UI-SPEC 13.1): its tabs, Profile (Main) · Plugins (which are on,
-/// PLUGINS-SPEC 21.5) · System (recording too), and Profile's views: Rig (the
+/// What the Settings window shows (UI-SPEC 13.1): its tabs, Profiles (the library of profiles) · Active profile (Active) ·
+/// Plugins (which are on, PLUGINS-SPEC 21.5) · System (recording too), and the Active profile's views: Rig (the
 /// cameras' places and lenses, PLUGINS-SPEC 8.9) and Data pipeline (Processing: sources and every
 /// step). Acquiring is the sources' group of settings, shown in the pipeline when the source box is
 /// selected; Recording's are in System. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel, Details };
-// Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Rig, Eye model, Data
-// pipeline, Details: Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details), then what belongs to this computer.
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System};
-constexpr const char* kShownTabNames[] = {"Profile", "Plugins", "System"};
+enum class Tab { Active, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel, Details, Profiles };
+// Settings' tabs (UI-SPEC 13, the PI 2026-12-02): the profiles to choose from, the profile in use with its views (Rig, Eye model,
+// Data pipeline, Details: Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details), then what belongs to this computer. The
+// label "Active profile" is fixed: a profile's name is long, the tab would cut it.
+constexpr Tab kShownTabs[] = {Tab::Profiles, Tab::Active, Tab::Plugins, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profiles", "Active profile", "Plugins", "System"};
 
 struct Section {
   std::string prefix;
@@ -988,7 +989,7 @@ class App {
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
-  void show_profiles() { open_settings(static_cast<int>(Tab::Main)); }
+  void show_profiles() { open_settings(static_cast<int>(Tab::Profiles)); }
   void show_settings(int tab) { open_settings(tab); }
   /// The window is asked to close (UI-SPEC 7): true if it may. With changes to the profile not
   /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
@@ -4173,58 +4174,260 @@ class App {
     return out;
   }
 
-  /// Settings · Profile (UI-SPEC 13, the PI 2026-11-16): the profile in use, chosen from the same
-  /// list as the start screen, what can be done with it, and three views of it: Settings (for
-  /// anyone), Rig and Data pipeline.
-  void draw_profile_tab() {
+  /// A box asking for a profile's name (Save as…, Copy): `done` gets it when OK is pressed. `taken_refused`: a name a profile
+  /// already has is not accepted (Copy never overwrites).
+  void draw_name_popup(const char* id, const char* action, const std::vector<oi::ProfileInfo>& list, bool taken_refused,
+                       const std::function<void(const std::string&)>& done) {
+    if (!ImGui::BeginPopup(id)) return;
+    ImGui::TextUnformatted("Profile name");
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool taken = false;
+    for (const auto& p : list) taken = taken || p.name == profile_name_;
+    if (taken_refused && taken) ui::caption("A profile has that name.");
+    const bool ok = profile_name_[0] != 0 && !(taken_refused && taken);
+    if (ui::icon_button("ok", Icon::None, action, Tone::Primary, ok) || (enter && ok)) {
+      done(profile_name_);
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+
+  /// Settings · Profiles (UI-SPEC 13.1, the PI 2026-12-02): every profile to choose from, as the Plugins tab lists plugins. On the left a
+  /// search and the list by who brings them (the ones started most first); on the right the one selected, whole: its description,
+  /// what it needs that is off, how often it was started, and what can be done with it: New, Copy, Export…, Load…, Delete…
+  /// (yours). Choosing, which loads a profile, is not possible while tracking: the list can still be read.
+  void draw_profiles_tab() {
     const auto list = profiles();
     const std::string current = current_profile();
-    const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
-    bool built_in = current.empty();  // the default setup can't be saved over either
-    const oi::ProfileInfo* info = nullptr;
-    for (const auto& p : list) {
-      if (p.name == current) {
-        built_in = p.built_in;
-        info = &p;
-      }
+    if (profiles_selected_.empty() || std::none_of(list.begin(), list.end(), [&](const auto& p) { return p.name == profiles_selected_; })) {
+      profiles_selected_ = current;
     }
     const bool can_load = idle() && !busy_;
-    const bool yours = info && !built_in;
-    // The row: the list, then New, Save, Save as, and for yours Delete (its name and description are in Details).
-    auto width_of = [](const char* label, bool icon) {
-      return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float list_w = std::clamp(avail * 0.38f, 260.0f, 420.0f);
+    const auto top = frequent_profiles(list, current);  // also reads the start counts
+    auto starts_of = [&](const std::string& name) { return profile_starts_.value(name, 0); };
+
+    ImGui::BeginChild("##profiles_list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    ImGui::InputTextWithHint("##profiles_search", "Search profiles", profile_search_, sizeof profile_search_);
+    ImFont* small = ui::fonts().small;
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    // One row: the name (cut to fit, whole in the tip), a note on the right ("in use", "12 starts"); a double click is Use.
+    auto row = [&](const oi::ProfileInfo& p, const std::string& note, int section) {
+      ImGui::PushID(section);
+      ImGui::PushID(p.name.c_str());
+      // The radio marks the profile in use; pressing one on another row loads it (what Use was). Not while tracking.
+      ImGui::BeginDisabled(!can_load);
+      if (ImGui::RadioButton("##use", p.name == current) && p.name != current) choose_profile(p);
+      ImGui::EndDisabled();
+      {
+        // The empty circle is as dark as the list: outlined, so it is seen as something to press.
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddCircle(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), (b.y - a.y) * 0.5f - 1, col::kTextFaint, 0, 1.2f);
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", p.name == current ? "In use." : can_load ? "Use this profile." : "Stop tracking to change the profile.");
+      }
+      ImGui::SameLine(0, 4);
+      if (ImGui::Selectable("##row", p.name == profiles_selected_, ImGuiSelectableFlags_AllowDoubleClick)) {
+        profiles_selected_ = p.name;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && can_load && p.name != current) choose_profile(p);
+      }
+      const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+      const float pad = ImGui::GetStyle().FramePadding.x;
+      const float note_w = note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x + 12;
+      const std::string label = p.name + (p.needs.empty() ? std::string() : "  (needs " + needs_text(p.needs) + ")");
+      const std::string shown = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), label, r1.x - r0.x - 2 * pad - note_w);
+      if (shown != label && ImGui::IsItemHovered()) ui::tooltip("%s", p.name.c_str());
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->AddText(ImVec2(r0.x + pad, (r0.y + r1.y - ImGui::GetTextLineHeight()) * 0.5f), col::kText, shown.c_str());
+      if (!note.empty()) {
+        const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
+        dl->AddText(small, small_px, ImVec2(r1.x - w - 6, (r0.y + r1.y - small_px) * 0.5f), col::kTextFaint, note.c_str());
+      }
+      ImGui::PopID();
+      ImGui::PopID();
     };
-    const float gap = ImGui::GetStyle().ItemSpacing.x;
-    float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
-    if (kHaveFileDialog) buttons += width_of("Export…", false) + width_of("Load…", false) + 2 * gap;
-    if (yours) buttons += width_of("Delete…", false) + gap;
-    // What the list is: the profile in use, in words before it.
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(ui::fonts().small);
-    ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
-    ImGui::TextUnformatted("ACTIVE PROFILE");
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    ImGui::SameLine(0, 10);
-    ImGui::BeginDisabled(!can_load);
-    draw_profile_picker("##profile_in_settings", list, selected,
-                        std::max(220.0f, ImGui::GetContentRegionAvail().x - buttons - gap), false);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      if (!idle()) {
-        ui::tooltip("Stop tracking to change the profile.");
-      } else if (info && !info->description.empty()) {
-        ui::tooltip("%s%s", info->description.c_str(), built_in ? "\n\nBuilt in: it stays as it is; Save as… keeps changes as a new profile." : "");
+    const bool searching = profile_search_[0] != 0;
+    int shown = 0;
+    if (!searching && top.size() >= 2) {
+      ui::group_header("Most used", true);
+      for (const auto& [p, note] : top) row(*p, note, 1);
+    }
+    bool first = searching || top.size() < 2;
+    for (const auto& g : profile_groups(list)) {
+      bool header = false;
+      for (const oi::ProfileInfo* p : g.items) {
+        if (!profile_matches(*p, profile_search_)) continue;
+        if (!header) {
+          ui::group_header(g.title.c_str(), first);
+          header = true;
+          first = false;
+        }
+        ++shown;
+        const int n = starts_of(p->name);
+        row(*p, p->name == current ? "in use" : n == 0 ? std::string() : n == 1 ? std::string("1 start") : std::to_string(n) + " starts", 2);
       }
     }
-    ImGui::SameLine();
-    if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, true, 0, width_of("New", true))) {
-      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
-      ImGui::OpenPopup("New profile");
+    if (searching && shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
+    ImGui::EndChild();
+    ImGui::SameLine(0, 16);
+
+    ImGui::BeginChild("##profile_page", ImVec2(0, 0));
+    const oi::ProfileInfo* sel = nullptr;
+    for (const auto& p : list) {
+      if (p.name == profiles_selected_) sel = &p;
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("A new, empty profile: choose its camera type");
-    ImGui::SameLine();
-    if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save", false))) {
+    if (sel != nullptr) {
+      const bool active = sel->name == current;
+      const bool yours = !sel->built_in;
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(sel->name.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopFont();
+      const std::string brought = sel->name == "As recorded" ? "This recording"
+                                  : yours                    ? "Yours (a file in your profiles folder)"
+                                  : sel->plugin.empty()      ? "OpenIris 2 (built in)"
+                                                             : plugin_title(sel->plugin) + " (built in)";
+      ui::caption("%s%s", brought.c_str(), active ? " · in use" : "");
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      if (sel->description.empty()) {
+        ui::caption("No description. Write one in Active profile, Details.");
+      } else {
+        ImGui::TextUnformatted(sel->description.c_str());
+      }
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+      ui::begin_card("profile_facts");
+      auto fact = [](const char* label, const std::string& value) {
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", label);
+        ImGui::SameLine(120);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(value.c_str());
+        ImGui::PopTextWrapPos();
+      };
+      if (active) {
+        const SourceEntry* s = source_entry(stats_.source);
+        fact("Camera type", s != nullptr ? s->title : stats_.source);
+      } else {
+        fact("Camera type", "shown once it is in use");
+      }
+      const int n_starts = starts_of(sel->name);
+      fact("Started", n_starts == 0 ? "not yet on this computer" : n_starts == 1 ? "1 time" : std::to_string(n_starts) + " times");
+      if (!sel->needs.empty()) fact("Needs, off", needs_text(sel->needs) + ": marking it in use asks to turn them on.");
+      ui::end_card();
+      ImGui::Spacing();
+
+      auto width_of = [](const char* label, bool icon) {
+        return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
+      };
+      auto tip = [&](bool enabled, const char* text, const char* why) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("%s", enabled ? text : why);
+      };
+      const char* stop = "Stop tracking to change the profile.";
+      if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, can_load, 0, width_of("New", true))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+        ImGui::OpenPopup("New profile");
+      }
+      tip(can_load, "A new, empty profile: choose its camera type.", stop);
+      ImGui::SameLine();
+      if (ui::icon_button("copy", Icon::None, "Copy", Tone::Neutral, can_load && active, 0, width_of("Copy", false))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s copy", current.empty() ? "Default setup" : current.c_str());
+        ImGui::OpenPopup("Copy profile");
+      }
+      tip(can_load && active, "A new profile of yours from this one, with the changes not saved yet; its Data pipeline opens.",
+          can_load ? "Mark it in use first (the circle on its row): a copy is made from the profile in use." : stop);
+      if (kHaveFileDialog) {
+        ImGui::SameLine();
+        if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, active, 0, width_of("Export…", false))) export_profile_ui();
+        tip(active, "Write this profile, with changes not saved yet, to a file to take to another computer.",
+            "Mark it in use first (the circle on its row): the profile in use is the one written.");
+        ImGui::SameLine();
+        if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
+        tip(can_load, "Add a profile from a file to yours, and load it.", stop);
+      }
+      if (yours) {
+        ImGui::SameLine();
+        if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, can_load, 0, width_of("Delete…", false))) ImGui::OpenPopup("Delete");
+        tip(can_load, "Remove this profile's file.", stop);
+      }
+      if (!idle()) {
+        ImGui::Spacing();
+        ui::caption("%s", stop);
+      }
+      if (ImGui::BeginPopup("Delete")) {
+        ImGui::Text("Delete \"%s\"? Its file is removed.", sel->name.c_str());
+        if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
+          if (run("profile.delete", {{"name", sel->name}})) notify("Profile deleted: " + sel->name);
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
+    }
+    if (sel == nullptr) {
+      // The default setup is in use: it is not a profile in the list, so there is nothing to choose, only to make or load one.
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::TextUnformatted("Default setup (synthetic eyes)");
+      ImGui::PopFont();
+      ui::caption("In use. It is not a saved profile: Save as… in Active profile keeps it as one of yours.");
+      ImGui::Spacing();
+      if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, can_load, 0, ImGui::CalcTextSize("New").x + ImGui::GetFrameHeight() + 26)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+        ImGui::OpenPopup("New profile");
+      }
+      if (kHaveFileDialog) {
+        ImGui::SameLine();
+        if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, ImGui::CalcTextSize("Load…").x + 32)) load_profile_file_ui();
+      }
+      if (!idle()) ui::caption("Stop tracking to change the profile.");
+    }
+    draw_name_popup("Copy profile", "Copy", list, true, [&](const std::string& name) {
+      if (run("profile.save", {{"name", name}})) {
+        notify("Profile copied: " + name);
+        profiles_selected_ = name;
+        open_settings(static_cast<int>(Tab::Processing));
+      }
+    });
+    draw_new_profile_popup(list);
+    draw_profile_needs_popup(list);
+    draw_import_clash_popup();
+    ImGui::EndChild();
+  }
+
+  /// Settings · Active profile (UI-SPEC 13.1, the PI 2026-12-02): the profile in use, edited. A heading with its whole name (the tab's
+  /// label is fixed: names are long), its description, how many changes are not saved, and Save and Save as…, which act on what is
+  /// being edited; then its four views: Rig, Eye model, Data pipeline and Details. Choosing another profile is in Profiles.
+  void draw_active_profile_tab() {
+    const auto list = profiles();
+    const std::string current = current_profile();
+    bool built_in = current.empty();  // the default setup can't be saved over either
+    for (const auto& p : list) {
+      if (p.name == current) built_in = p.built_in;
+    }
+    const bool yours = !built_in;
+    std::string description;
+    if (const auto status = client_->query("profile.status")) description = status->value("description", std::string());
+    auto width_of = [](const char* label) { return ImGui::CalcTextSize(label).x + 32; };
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float buttons = width_of("Save") + width_of("Save as…") + gap;
+    const float left = ImGui::GetCursorPosX();
+    const float full = ImGui::GetContentRegionAvail().x;
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - 2 * gap));
+    ImGui::TextUnformatted(current.empty() ? "Default setup (synthetic eyes)" : current.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::SameLine(left + full - buttons);
+    if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save"))) {
       if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -4232,63 +4435,25 @@ class App {
                         : "Built-in profiles stay as they are: Save as… keeps the changes as a new profile.");
     }
     ImGui::SameLine();
-    if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…", false))) {
+    if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…"))) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
       ImGui::OpenPopup("Save as");
     }
-    if (kHaveFileDialog) {
-      ImGui::SameLine();
-      if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, true, 0, width_of("Export…", false))) export_profile_ui();
-      if (ImGui::IsItemHovered()) ui::tooltip("Write this profile, with changes not saved yet, to a file to take to another computer.");
-      ImGui::SameLine();
-      if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ui::tooltip(can_load ? "Add a profile from a file to yours, and load it." : "Stop tracking to change the profile.");
-      }
+    if (!description.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(description.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
     }
-    if (yours) {
-      ImGui::SameLine();
-      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, true, 0, width_of("Delete…", false))) {
-        ImGui::OpenPopup("Delete");
-      }
-    }
-    // What it is is in the list and the picker's tip; here only what isn't saved in it yet.
     const auto changes = unsaved_changes();
     if (!changes.empty()) {
-      ui::caption("%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
+      ui::dot_text(col::kWarn, "%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
     }
     ImGui::Spacing();
-
-    auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
-      if (!ImGui::BeginPopup(id)) return;
-      ImGui::TextUnformatted("Profile name");
-      ImGui::SetNextItemWidth(260);
-      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-      const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-      if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
-        done(profile_name_);
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
-    };
-    name_popup("Save as", "Save", [&](const std::string& name) {
+    draw_name_popup("Save as", "Save", list, false, [&](const std::string& name) {
       if (run("profile.save", {{"name", name}})) notify("Profile saved: " + name);
     });
-    if (ImGui::BeginPopup("Delete")) {
-      ImGui::Text("Delete \"%s\"? Its file is removed.", current.c_str());
-      if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
-        if (run("profile.delete", {{"name", current}})) notify("Profile deleted: " + current);
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
-    }
-    draw_new_profile_popup(list);
-    draw_profile_needs_popup(list);
-    draw_import_clash_popup();
 
     // Its four views (the PI: "inside the options to see the rig or to see the data pipeline"; Details 2026-12-01).
     const char* views[] = {"Rig", "Eye model", "Data pipeline", "Details"};
@@ -4684,7 +4849,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(static_cast<int>(Tab::Rig));  // Settings opens at Profile, its Rig (UI-SPEC 13.1)
+          open_settings(static_cast<int>(Tab::Rig));  // Settings opens at Active profile, its Rig (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
@@ -11277,11 +11442,11 @@ class App {
           case Tab::Processing:
           case Tab::Details:
             profile_view_ = static_cast<Tab>(asked);
-            asked = static_cast<int>(Tab::Main);
+            asked = static_cast<int>(Tab::Active);
             break;
           case Tab::Acquiring:
             profile_view_ = Tab::Processing;
-            asked = static_cast<int>(Tab::Main);
+            asked = static_cast<int>(Tab::Active);
             break;
           case Tab::Recording:
             asked = static_cast<int>(Tab::System);
@@ -11293,7 +11458,7 @@ class App {
           const int i = static_cast<int>(kShownTabs[k]);
           const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
-          if (settings_last_tab_ != i) profile_view_shown_ = Tab::Main;  // back on Profile: its view takes the keys again
+          if (settings_last_tab_ != i) profile_view_shown_ = Tab::Active;  // back on Active profile: its view takes the keys again
           settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
           draw_settings_tab(kShownTabs[k]);
@@ -11320,8 +11485,11 @@ class App {
     // The steps change while tracking too (the live side is made again for them); not while recording or calibrating.
     const bool can_edit_steps = can_change || (stats_.state == oi::State::Tracking && !busy_);
     switch (tab) {
-      case Tab::Main:
-        draw_profile_tab();
+      case Tab::Profiles:
+        draw_profiles_tab();
+        return;
+      case Tab::Active:
+        draw_active_profile_tab();
         return;
       case Tab::Acquiring:
       case Tab::Processing:
@@ -16802,6 +16970,7 @@ class App {
   bool settings_close_confirmed_ = false;
   std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened
   char profile_search_[128] = {};  // the profile list's search field
+  std::string profiles_selected_;  // Settings · Profiles: the one whose page is open (empty: the one in use)
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
@@ -16843,7 +17012,7 @@ class App {
   std::string eye_edit_error_;  // Eye model: why the last edit was refused
   int eye_forced_part_ = -1;    // --eye-part: a part lit for a screenshot
   bool eye_scroll_ = false;     // --eye-scroll
-  Tab profile_view_shown_ = Tab::Main;  // the one drawn last (Main: none yet)
+  Tab profile_view_shown_ = Tab::Active;  // the one drawn last (Active: none yet)
   double identify_until_ = 0;            // Identify displays flashes the numbers until this time
   std::string camera_way_pending_;      // a camera calibration to open once tracking, started for it, has a frame
   bool show_latency_ = false;
@@ -16924,8 +17093,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profiles    open Settings at the Profile tab
 //   --about       open About OpenIris 2 (the version and build)
 //   --plugin-page P open Settings, Plugins at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
-//   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
-//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model)
+//   --settings N  open Settings at tab N (0 Active profile, 1 the source in Data pipeline, 2 Data pipeline,
+//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model, 8 Details, 9 Profiles)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
 //                 "#add:<kind>": tracking, calibration, analysis, sink)
 //   --step-help   with --step: open its "About this step"

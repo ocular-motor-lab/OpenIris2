@@ -5,7 +5,7 @@ where the results go. This page also says what the other two tabs of *Settings*,
 
 ## The diagram
 
-*Settings, Profile, Data pipeline.* The picture runs from the **source** on the left through the **steps**, one box each, in
+*Settings, Active profile, Data pipeline.* The picture runs from the **source** on the left through the **steps**, one box each, in
 the order they run. A line joins a step to each step that reads what it gives, by name (the output's ID): when no step
 gives something a step reads, the line says *missing: nothing produces it*; a dim line is not used, a dashed one carries
 the last value (a model, a prediction). The boxes are in three bands:
