@@ -144,7 +144,7 @@ struct CameraTexture : Texture {
 
 // ---- Helpers ----
 
-/// "min_area" → "Min area".
+/// "min_area", "Min area".
 std::string humanize(std::string s) {
   for (char& c : s) {
     if (c == '_' || c == '.') c = ' ';
@@ -4196,6 +4196,74 @@ class App {
     ImGui::EndPopup();
   }
 
+  /// What a profile holds, read from its content (`profile.read`, D587) and not by loading it: the cameras, lights and display of its
+  /// rig, its eye model, and its pipeline's steps, as short lines for the Profiles page. A rig the file does not state is the one its
+  /// camera type gives when it is chosen.
+  std::vector<std::pair<std::string, std::string>> profile_summary(const oi::Json& profile) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const oi::Json settings = profile.value("settings", oi::Json::object());
+    auto number = [&](const char* path) { return settings.contains(path) && settings[path].is_number() ? settings[path].get<double>() : 0.0; };
+    auto text = [&](const char* path) { return settings.contains(path) && settings[path].is_string() ? settings[path].get<std::string>() : std::string(); };
+    auto plural = [](int n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); };
+    // The rig.
+    if (settings.contains("rig.cameras")) {
+      const int cams = static_cast<int>(number("rig.cameras")), lights = static_cast<int>(number("rig.lights"));
+      std::string sees;
+      for (int c = 0; c < cams; ++c) {
+        const std::string what = text(("rig.camera" + std::to_string(c) + ".sees").c_str());
+        sees += (c == 0 ? "" : ", ") + (what.empty() ? std::string("?") : what);
+      }
+      out.emplace_back("Cameras", plural(cams, "camera", "cameras") + (sees.empty() ? "" : ": " + sees));
+      out.emplace_back("Lights", lights == 0 ? "none" : plural(lights, "light", "lights"));
+      const double width = number("rig.screen.width"), distance = number("rig.screen.distance");
+      char display[96];
+      if (width > 0) std::snprintf(display, sizeof display, "%.0f mm wide, %.0f mm away", width, distance);
+      else std::snprintf(display, sizeof display, "the monitor's own size, %.0f mm away", distance);
+      out.emplace_back("Display", display);
+    } else {
+      out.emplace_back("Rig", "the cameras and lights its camera type gives when it is chosen");
+    }
+    // The eye model.
+    std::string kind = text("subject.population");
+    if (kind == "edited") {
+      const oi::Json e = oi::Json::parse(text("subject.population_edited"), nullptr, false);
+      kind = e.is_object() ? e.value("based_on", e.value("name", std::string("edited"))) + " (edited)" : "edited";
+    }
+    if (!kind.empty()) {
+      std::string line = kind;
+      if (const oi::EyePopulation* pop = oi::EyePopulations::instance().find(text("subject.population"))) {
+        char r[64];
+        std::snprintf(r, sizeof r, ", globe radius %.1f mm", pop->radius_mm);
+        line += r;
+      }
+      out.emplace_back("Eye model", line);
+    }
+    // The pipeline: the camera type, then the steps of each part, by title, in the order they run.
+    auto title_of = [&](const std::string& id) {
+      for (const auto& c : catalog()) {
+        if (c.value("id", "") == id) return c.value("name", id);
+      }
+      return id;
+    };
+    auto steps = [&](const oi::Json& list) {
+      std::string t;
+      if (!list.is_array()) return t;
+      for (const auto& st : list) t += (t.empty() ? "" : ", ") + title_of(st.value("step", std::string()));
+      return t;
+    };
+    const std::string type = profile.value("source", oi::Json::object()).value("type", std::string());
+    if (const SourceEntry* se = source_entry(type)) out.emplace_back("Source", se->title);
+    std::string tracking;
+    const oi::Json pipeline = profile.value("pipeline", oi::Json::object());  // held: items() of a temporary would dangle
+    for (const auto& [part, list] : pipeline.items()) {
+      if (const std::string t = steps(list); !t.empty()) tracking += (tracking.empty() ? "" : ", ") + t;
+    }
+    out.emplace_back("Tracking", tracking.empty() ? "no steps" : tracking);
+    if (const std::string cal = steps(profile.value("calibration", oi::Json::array())); !cal.empty()) out.emplace_back("Calibration", cal);
+    if (const std::string an = steps(profile.value("analysis", oi::Json::array())); !an.empty()) out.emplace_back("Analysis", an);
+    return out;
+  }
+
   /// Settings · Profiles (UI-SPEC 13.1, the PI 2026-12-02): every profile to choose from, as the Plugins tab lists plugins. On the left a
   /// search and the list by who brings them (the ones started most first); on the right the one selected, whole: its description,
   /// what it needs that is off, how often it was started, and what can be done with it: New, Copy, Export…, Load…, Delete…
@@ -4324,6 +4392,24 @@ class App {
       if (!sel->needs.empty()) fact("Needs, off", needs_text(sel->needs) + ": marking it in use asks to turn them on.");
       ui::end_card();
       ImGui::Spacing();
+      // What it holds: the rig, the eye model and the pipeline in a few lines each (read again when the selection or the changes move).
+      const std::string read_key = sel->name + "|" + current + "|" + std::to_string(unsaved_changes().size()) + "|" + std::to_string(busy_);
+      if (read_key != profile_read_key_ || (active && ImGui::GetTime() - profile_read_at_ > 2.0)) {
+        profile_read_key_ = read_key;
+        profile_read_at_ = ImGui::GetTime();
+        try {
+          profile_read_ = client_->call("profile.read", {{"name", sel->name}}).at("profile");
+        } catch (const std::exception&) {
+          profile_read_ = oi::Json();
+        }
+      }
+      if (profile_read_.is_object()) {
+        ui::begin_card("profile_summary");
+        ui::card_title("What it holds");
+        for (const auto& [label, value] : profile_summary(profile_read_)) fact(label.c_str(), value);
+        ui::end_card();
+        ImGui::Spacing();
+      }
 
       auto width_of = [](const char* label, bool icon) {
         return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
@@ -16970,6 +17056,9 @@ class App {
   bool settings_close_confirmed_ = false;
   std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened
   char profile_search_[128] = {};  // the profile list's search field
+  oi::Json profile_read_;          // Settings · Profiles: the selected profile's content (profile.read) for its summary
+  std::string profile_read_key_;
+  double profile_read_at_ = 0;
   std::string profiles_selected_;  // Settings · Profiles: the one whose page is open (empty: the one in use)
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos

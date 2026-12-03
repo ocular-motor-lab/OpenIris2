@@ -26,7 +26,7 @@ use and copy but not overwrite. Which are listed depends on the plugins that are
 ## Make one
 
 Open **☰, Settings…**. Two tabs are about profiles. **Profiles** is the library: a search and every profile on the left, and
-a circle on each row that marks the profile in use (press it on another row to load that profile), and on the right the one you click: its description in full, what it needs that is off, how many times you started it, and the
+a circle on each row that marks the profile in use (press it on another row to load that profile), and on the right the one you click: its description in full, a summary of what it holds (the cameras, lights and display, the eye model, and the steps of the pipeline), what it needs that is off, how many times you started it, and the
 buttons **New**, **Copy**, **Export…**, **Load…** and, for your own, **Delete…**. **Active profile** is the profile in
 use: its name, its description and **Save** and **Save as…** on top, then four views of it; the last, **Details**, is where you
 write its description (shown when you hover it in the list) and, for your own, rename it.

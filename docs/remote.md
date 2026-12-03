@@ -65,6 +65,7 @@ main ones:
 | `profile.describe` | `description`: the profile in use's description, an unsaved change until `profile.save` |
 | `profile.new` | `name`, `type` (a camera type, as `engine.describe`'s `camera_types` list them): a profile from scratch, loaded and saved as yours: that camera type with the rig it gives when it is chosen, no steps, every other setting at its default; nothing of the setup in use carries over. Idle only, and not while a file plays |
 | `profile.export` | the setup in use as a profile file's content, unsaved changes included: `profile`. Writes nothing; changing ([D581](decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)) |
+| `profile.read` | `name`: a profile's content as its file holds it, without loading it: `profile`. The one in use is as `profile.export` gives it. Changing ([D587](decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)) |
 | `profile.import` | `profile` (a file's content, any version this build opens), `name` (to keep it under; optional), `replace` (overwrite one of yours of that name): adds it to your profiles and returns `file`, `name`; does not load it. Changing |
 | `profile.rename`, `profile.delete` | `name`, `new_name`; `name` (your profiles only) |
 | `settings.save`, `settings.load` | `file`: every setting to or from a JSON file (a path on the engine's computer) |

@@ -194,12 +194,12 @@ from; *Active profile* is the profile in use and four views of it: the graphical
 - **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
   ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each,
   under *Most used* (the start screen's few: this recording's, the one in use, the ones started most, with their counts) and then by
-  who brings it; on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use),
-  how many times it was started, what it needs that is off, and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
+  who brings it; on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
+  how many times it was started, what it needs that is off, **What it holds** (a few lines read from the profile's content with `profile.read`, whichever profile it is, without loading it: the cameras, with what each sees, the lights, and the display; the eye model with its globe radius; the camera type and the steps of the pipeline, calibration and analysis by title; no thumbnails), and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
   Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
   list does; a double click on the row is the same)
   (commands `profile.load`, `profile.new`, `profile.save`, `profile.export`, `profile.import`, `profile.delete`; renaming is in Details).
-  **Copy** and **Export…** act on the profile in use, so for another one they ask to mark it in use first. While tracking, the list can be read
+  **Copy** and **Export…** act on the profile in use, so for another one they ask to mark it in use first ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)). While tracking, the list can be read
   but nothing that changes the profile can be pressed: *Stop tracking to change the profile.* Editing a profile is: mark it in use, change things in
   Active profile, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
   the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
