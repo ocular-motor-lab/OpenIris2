@@ -901,6 +901,7 @@ class Tracker {
   mutable std::mutex profile_mutex_;
   std::optional<PlaybackState> playback_;  // guarded by profile_mutex_; changed only while idle
   std::atomic<bool> reprocessing_{false};     // processing.run: from start to end, no scrolling
+  std::atomic<bool> calibrating_{false};     // a calibration run is active (run_.active, readable without its lock): the state gate
   std::atomic<bool> teaching_{false};         // ... for a calibration taught by the reference: nothing recorded
   // A model was fitted on the file while it played (one target on a paused frame, the reference
   // tracker): the models in effect hold for every frame, and a recording's own stop being replayed

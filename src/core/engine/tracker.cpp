@@ -260,7 +260,9 @@ Tracker::Tracker() {
       case State::Idle:
       case State::Error: return Live::Idle;
       case State::Recording: return Live::Recording;
-      default: return Live::Tracking;
+      // A calibration running holds what the steps run on as a recording does (with_live_side_paused refuses it): a setting that would
+      // change it is refused when it is set, not found out after it was.
+      default: return calibrating_.load(std::memory_order_acquire) ? Live::Recording : Live::Tracking;
     }
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
@@ -319,7 +321,12 @@ Tracker::Tracker() {
       // while tracking, the live side are made again at once (remake_views). A profile loading or a source installing rebuilds it all itself.
       if (is_camera_rig_path(path) && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0 &&
           (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
-        remake_views(path);
+        try {
+          remake_views(path);
+        } catch (const CommandError& e) {
+          // Refused before this where it can be (the state gate); what is left (tracking has finished) is said, never thrown out of a settings change.
+          add_event("core", "the views were not made again after " + path + " changed: " + e.what());
+        }
       }
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
@@ -2423,6 +2430,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     std::lock_guard lock(procedure_mutex_);
     run_ = ActiveRun{};
     run_.active = true;
+    calibrating_.store(true, std::memory_order_release);
     run_.component = component;
     run_.procedure = info->id;
     run_.name = info->name;
@@ -2509,6 +2517,7 @@ void Tracker::end_procedure(const std::string& ended, const std::string& message
       last_points_ = Json();
       live = std::move(run_.live);
       run_ = ActiveRun{};
+      calibrating_.store(false, std::memory_order_release);
     }
   }
   run_ended_.notify_all();
@@ -3002,6 +3011,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};
+    calibrating_.store(false, std::memory_order_release);
   }
   run_ended_.notify_all();
   ended.reset();
