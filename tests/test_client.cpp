@@ -301,7 +301,7 @@ TEST_CASE("change notices: each change names what it changed") {
   CHECK(heard_only({"profile"}));
   t.commands().invoke("settings.set", {{"path", "rig.camera0.sees"}, {"value", "right eye"}});
   CHECK(heard_only({"source", "profile"}));
-  t.commands().invoke("monitor.panels", {{"panels", {"horizontal"}}});
+  t.commands().invoke("monitor.panels", {{"panels", {"oi/pupil/center:center.x"}}});
   CHECK(heard_only({"profile"}));
   t.commands().invoke("recording.outputs", {{"outputs", {"oi/pupil/*"}}});
   CHECK(heard_only({"recording"}));
@@ -335,9 +335,9 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
   c.call("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 55.0}});
   CHECK_FALSE(c.query("profile.status")->at("unsaved").empty());
 
-  c.call("monitor.panels", {{"panels", {"vertical", "horizontal"}}});
-  CHECK(c.query("monitor.panels")->at("panels") == Json::array({"vertical", "horizontal"}));
-  CHECK_THROWS_AS(c.call("monitor.panels", {{"panels", "vertical"}}), CommandError);
+  c.call("monitor.panels", {{"panels", {"oi/pupil/center:center.y", "oi/pupil/center:center.x"}}});
+  CHECK(c.query("monitor.panels")->at("panels") == Json::array({"oi/pupil/center:center.y", "oi/pupil/center:center.x"}));
+  CHECK_THROWS_AS(c.call("monitor.panels", {{"panels", "oi/pupil/center:center.y"}}), CommandError);
 
   bool pupil_center = false;
   for (const auto& d : c.query("outputs.describe")->at("definitions")) {
@@ -418,9 +418,9 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   Engine e;
   Tracker& t = e.tracker();
   t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
-  t.set_monitor_panels({"horizontal", "oi/pupil_approx/center"});
+  t.set_monitor_panels({"oi/pupil/center:center.x", "oi/pupil_approx/center"});
   const Json lines = t.panel_lines_json();
-  CHECK(lines["horizontal"] == Json::array({{{"column", "left_pupil_center_x"}, {"label", "Left eye"}, {"eye", "left"}},
+  CHECK(lines["oi/pupil/center:center.x"] == Json::array({{{"column", "left_pupil_center_x"}, {"label", "Left eye"}, {"eye", "left"}},
                                             {{"column", "right_pupil_center_x"}, {"label", "Right eye"}, {"eye", "right"}}}));
   std::vector<std::string> approx;
   for (const auto& l : lines["oi/pupil_approx/center"]) approx.push_back(l["column"]);
@@ -449,7 +449,7 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   CHECK(tr.column("no_such_column") == nullptr);
 
   // A panel changed while tracking: its channel starts over (no other column's history in it).
-  t.set_monitor_panels({"horizontal"});
+  t.set_monitor_panels({"oi/pupil/center:center.x"});
   const auto after = t.trace_columns();
   CHECK(std::find(after.begin(), after.end(), approx.front()) == after.end());
   t.commands().invoke("tracking.stop");
@@ -457,27 +457,21 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   // Every line is named and says whose it is (UI-SPEC 6.1): both eyes together on the eye panels,
   // the head's angles by name, an output's several numbers by their fields. All the eye panels are the eye in the head
   // (no gaze in the world: issue #102).
-  const auto eye_v = panel_lines("eye_v", nullptr, Json::object());
-  REQUIRE(eye_v.size() == 3);
-  CHECK(eye_v[0].column == "left_eye_angles_v");
-  CHECK(eye_v[2].column == "gaze_conjugate_angles_v");
-  const auto eye_h = panel_lines("eye_h", nullptr, Json::object());
+  t.set_monitor_panels({"oi/eye/angles:h", "oi/eye/angles:v"});
+  const Json named = t.panel_lines_json();
+  const Json& eye_h = named["oi/eye/angles:h"];
   REQUIRE(eye_h.size() == 3);
-  CHECK(eye_h[0].column == "left_eye_angles_h");
-  CHECK(eye_h[1].column == "right_eye_angles_h");
-  CHECK(eye_h[2].column == "gaze_conjugate_angles_h");
-  CHECK(eye_h[2].label == "Both eyes");
-  CHECK(eye_h[2].eye == "both");
-  CHECK(find_panel_kind("gaze_h") == nullptr);  // gone with the gaze in the world
-  CHECK(find_panel_kind("gaze_v") == nullptr);
-  const auto head = panel_lines("head", nullptr, Json::object());
-  REQUIRE(head.size() == 3);
-  CHECK(head[0].label == "Yaw");
-  CHECK(head[0].eye.empty());
+  CHECK(eye_h[0]["column"] == "left_eye_angles_h");
+  CHECK(eye_h[1]["column"] == "right_eye_angles_h");
+  CHECK(eye_h[2]["column"] == "gaze_conjugate_angles_h");
+  CHECK(eye_h[2]["label"] == "Both eyes");
+  CHECK(eye_h[2]["eye"] == "both");
+  REQUIRE(named["oi/eye/angles:v"].size() == 3);
+  CHECK(named["oi/eye/angles:v"][2]["column"] == "gaze_conjugate_angles_v");
   t.set_monitor_panels({"oi/gaze/vergence"});
   const Json vergence = t.panel_lines_json()["oi/gaze/vergence"];
   REQUIRE(vergence.size() == 4);  // h, v, t and the Listing torsion
-  CHECK(vergence[0]["label"] == "Horizontal vergence");
+  CHECK(vergence[0]["label"] == "Horizontal vergence");  // (an output's whole panel: by its fields' names)
   CHECK(vergence[0]["eye"] == "");
 
   // An output's rings, outlines and weights are drawings, not traces: torsion's panel is its angle, and the panel of its
@@ -488,6 +482,32 @@ TEST_CASE("traces: the base columns, and the lines of a panel naming any output,
   const Json panels = t.panel_lines_json();
   REQUIRE(panels["oi/torsion/angle"].size() == 2);  // the angle of each eye
   CHECK(panels["oi/torsion/rings"].empty());
+}
+
+TEST_CASE("panels are named from the output definitions: one number each for an eye's, a frame's together (D589)") {
+  const auto h = panel_info("oi/eye/angles:h");
+  REQUIRE(h);
+  CHECK(h->title == "Eye horizontal");
+  CHECK(h->units == "deg");
+  CHECK(h->group == "Eye");
+  const auto x = panel_info("oi/pupil/center:center.x");
+  REQUIRE(x);
+  CHECK(x->title == "Pupil center x");
+  CHECK(x->units == "px");
+  const auto head = panel_info("oi/head/angles");
+  REQUIRE(head);
+  CHECK(head->title == "Head angles");
+  CHECK(head->units == "deg");
+  const auto raw = panel_info("oi/torsion/angle");
+  REQUIRE(raw);
+  CHECK(raw->title == "Raw torsion");
+  CHECK_FALSE(panel_info("horizontal"));  // a name of no output
+  CHECK_FALSE(panel_info("oi/eye/angles:nope"));
+  CHECK_FALSE(panel_info("oi/eye/orientation"));  // a quaternion: nothing to plot as a line
+  CHECK(parse_panel("oi/eye/angles:h").field == "h");
+  CHECK(parse_panel("oi/head/angles").field.empty());
+  CHECK(default_panels({"oi/eye/angles", "oi/pupil/center"}) == std::vector<std::string>{"oi/eye/angles:h", "oi/eye/angles:v"});
+  CHECK(default_panels({"oi/pupil/center"}) == std::vector<std::string>{"oi/pupil/center:center.x", "oi/pupil/center:center.y"});
 }
 
 TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
@@ -518,8 +538,15 @@ TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
   for (const auto& x : c.recent_events()) CHECK(x.message.find("traces.recent") == std::string::npos);
 
   const auto panels = c.query("monitor.panels");
-  CHECK(panels->at("kinds").size() == panel_kinds().size());
-  CHECK(panels->at("lines").contains("horizontal"));
+  CHECK_FALSE(panels->at("offered").empty());
+  for (const auto& p : panels->at("offered")) {
+    CHECK_FALSE(p.at("title").get<std::string>().empty());
+    CHECK_FALSE(p.at("group").get<std::string>().empty());
+  }
+  for (const auto& id : panels->at("panels")) {
+    CHECK(panels->at("info").contains(id.get<std::string>()));
+    CHECK(panels->at("lines").contains(id.get<std::string>()));
+  }
 
   // The client's view of the same: the tracker's, shared.
   const Display d = c.display();

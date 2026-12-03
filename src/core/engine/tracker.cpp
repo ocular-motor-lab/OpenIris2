@@ -1133,6 +1133,12 @@ void Tracker::declare_plugins() {
     if (!arrived.empty()) settings_.load_json(arrived, ChangeOrigin::Profile);  // a removed step's: declared by none
   }
   for (const auto& p : problems) add_event("core", "the steps don't fit together: " + p);
+  // Panels nothing has chosen yet (no profile loaded, none set) follow what the steps produce (D589).
+  if (!monitor_panels_chosen_) {
+    auto panels = default_panels(produced_outputs());
+    std::lock_guard lock(profile_mutex_);
+    monitor_panels_ = std::move(panels);
+  }
   plan_traces();  // the samples' layout changed: where each trace column is
 }
 
@@ -1168,8 +1174,7 @@ void Tracker::plan_traces() {
   // The outputs the base columns come from (base_trace_columns), then the panels'.
   std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles", "oi/head/angles"};
   for (const auto& panel : panels) {
-    const PanelKind* kind = find_panel_kind(panel);
-    const std::string output = kind ? kind->output : panel;
+    const std::string output = parse_panel(panel).output;
     if (std::find(outputs.begin(), outputs.end(), output) == outputs.end()) outputs.push_back(output);
     for (const auto& c : panel_columns(panel, layout.get(), settings)) {
       if (static_cast<int>(plan->names.size()) >= kTraceChannels) break;
@@ -1214,6 +1219,30 @@ void Tracker::plan_traces() {
 std::vector<std::string> Tracker::trace_columns() const {
   std::lock_guard lock(trace_plan_mutex_);
   return trace_plan_ ? trace_plan_->names : std::vector<std::string>{};
+}
+
+Json Tracker::panel_offered_json() const {
+  SampleLayoutPtr layout;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+  }
+  const Json settings = settings_.to_json();
+  Json out = Json::array();
+  for (const auto& p : panels_offered(produced_outputs(), layout.get(), settings)) {
+    Json one = panel_info_json(p);
+    one["lines"] = oi::panel_lines_json(panel_lines(p.id, layout.get(), settings));  // so a client can add it without asking again
+    out.push_back(std::move(one));
+  }
+  return out;
+}
+
+Json Tracker::panel_info_json_in_use() const {
+  Json out = Json::object();
+  for (const auto& p : monitor_panels()) {
+    if (const auto info = panel_info(p)) out[p] = panel_info_json(*info);
+  }
+  return out;
 }
 
 Json Tracker::panel_lines_json() const {
@@ -6874,12 +6903,14 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   // cameras, what each sees), each view with its own steps, and the samples laid out for them.
   build_pipelines();
   for (auto& problem : settings_.load_json(views_own, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
+  const std::vector<std::string> panels_default = default_panels(produced_outputs());  // chosen once, from what the steps produce (D589)
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
     current_description_ = profile.value("description", std::string());
     profile_settings_ = values;
-    monitor_panels_ = {"horizontal", "vertical"};
+    monitor_panels_ = panels_default;
+    monitor_panels_chosen_ = true;
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
       monitor_panels_ = profile["monitor"]["panels"].get<std::vector<std::string>>();
     }
@@ -7422,6 +7453,7 @@ void Tracker::set_monitor_panels(std::vector<std::string> panels) {
   {
     std::lock_guard lock(profile_mutex_);
     monitor_panels_ = std::move(panels);
+    monitor_panels_chosen_ = true;
     // A panel removed takes its axis with it.
     for (auto it = monitor_axes_.begin(); it != monitor_axes_.end();) {
       if (std::find(monitor_panels_.begin(), monitor_panels_.end(), it.key()) == monitor_panels_.end()) {
@@ -8197,8 +8229,8 @@ void Tracker::register_commands() {
                      set_monitor_panels(p["panels"].get<std::vector<std::string>>());
                    }
                    if (p.contains("axes")) set_monitor_axes(p["axes"]);
-                   return Json{{"panels", monitor_panels()}, {"axes", monitor_axes()}, {"kinds", panel_kinds_json()},
-                               {"lines", panel_lines_json()}};
+                   return Json{{"panels", monitor_panels()}, {"axes", monitor_axes()}, {"offered", panel_offered_json()},
+                               {"info", panel_info_json_in_use()}, {"lines", panel_lines_json()}};
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});

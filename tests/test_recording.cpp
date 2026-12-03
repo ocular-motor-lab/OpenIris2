@@ -152,11 +152,9 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(mediapipe::FaceDetection::def(), -1, "score") == "mediapipe_face_detection_score");  // only a leading oi/ is dropped
   CHECK(column_name(HeadOrientation::def(), -1, "quaternion.w") == "head_orientation_quaternion_w");
   CHECK(column_name(HeadAngles::def(), -1, "h") == "head_angles_h");
-  // The Torsion panel: the eye's third Fick angle, each eye.
-  const auto torsion = panel_lines("torsion", nullptr, nlohmann::json::object());
-  REQUIRE(torsion.size() == 2);
-  CHECK(torsion[0].column == column_name(EyeAngles::def(), 0, "t"));
-  CHECK(torsion[1].column == column_name(EyeAngles::def(), 1, "t"));
+  // The eye torsion panel: the eye's third Fick angle (the panel's lines are in the traces test).
+  CHECK(column_name(EyeAngles::def(), 0, "t") == "left_eye_angles_t");
+  CHECK(column_name(EyeAngles::def(), 1, "t") == "right_eye_angles_t");
   CHECK(column_name(EyeAngles::def(), 0, "listing_torsion") == "left_eye_angles_listing_torsion");
   CHECK(column_name(GazeVergence::def(), -1, "listing_torsion") == "gaze_vergence_listing_torsion");
   CHECK(column_name(EyeOrientation::def(), 1, "quaternion.w") == "right_eye_orientation_quaternion_w");
