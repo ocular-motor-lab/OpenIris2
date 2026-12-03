@@ -312,14 +312,14 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
 
   Tracker t;
   REQUIRE(t.analysis_config() == default_analysis());
-  // The profiles listed are the core's own, the rendered eyes and the P4 rigs among them: no webcams.
+  // The profiles listed are the core's own, the rendered eyes among them: no webcams, and no DPI rigs (the dpi plugin's).
   std::vector<std::string> names;
   for (const auto& p : t.profiles()) names.push_back(p.name);
   INFO(Json(names).dump());
   REQUIRE(std::find(names.begin(), names.end(), "Basic synthetic eyes, 1000 Hz") != names.end());
   REQUIRE(std::find(names.begin(), names.end(), "Webcam (MediaPipe)") == names.end());
   REQUIRE(std::find(names.begin(), names.end(), "Realistic synthetic eyes, five cameras") != names.end());
-  REQUIRE(std::find(names.begin(), names.end(), "Synthetic DPI rig (basic)") != names.end());
+  REQUIRE(std::find(names.begin(), names.end(), "Synthetic DPI rig (basic)") == names.end());
 
   t.load_profile("Basic synthetic eyes, 1000 Hz");
   REQUIRE(t.plugin_problems().empty());

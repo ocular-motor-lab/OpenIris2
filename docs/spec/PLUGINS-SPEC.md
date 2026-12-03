@@ -2724,7 +2724,7 @@ A camera, the head and an eye are each a pose and position, all related by matri
   through the camera's lens is built, 8.5.3.)
 
 **Tested against the truth** (`test_parallax.cpp`, `test_slip.cpp`, `test_calibration.cpp`,
-`test_rendered_eye.cpp`, `test_p4_rendered.cpp`) on rendered and synthetic eyes and the simulated
+`test_rendered_eye.cpp`, `plugins/dpi/tests/test_dpi_rendered.cpp`) on rendered and synthetic eyes and the simulated
 headset: each eye within 0.27° at 600 and 400 mm, the vergence within 0.02°; a subject off where
 the rig expects (2 mm, 1.5 mm, 3° of roll, eyes 3 mm closer) placed within 0.15 mm, gaze within
 0.3°; the head moved after a grid, the slip within 0.02 mm and 0.06°, gaze still within 0.3° (3° to
@@ -4610,10 +4610,11 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   ([21.3](#213-on-and-off)). Of two with the same name, the core's come first, then the plugins' in
   the order they load; a later one is left out, with a warning naming both.
 - **The core keeps only the profiles that use only the core** (`src/core/profiles/`): the basic,
-  realistic and simple synthetic eyes, the two synthetic DPI rigs (P4 is the core's) and the *Demo video* (torsion on). A
+  realistic and simple synthetic eyes and the *Demo video* (torsion on). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
-  `spinnaker`'s five; one that uses two plugins comes with the one it's for. A test checks
-  it. Each folder's README says why their settings are what they are. [D132](../decisions/132-profiles-live-in-their-plugins.md)
+  `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
+  it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's `use_p4` are the core's:
+  DPI is the kind of rig, not the core's ([D599](../decisions/599-the-dpi-profiles-are-the-dpi-plugins.md)). Each folder's README says why their settings are what they are. [D132](../decisions/132-profiles-live-in-their-plugins.md)
 - **`profile.list` names the plugin that brings each** (`plugin`), and the start screen groups them
   by it, under the plugin's title ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 

@@ -65,7 +65,7 @@ frame goes through them, then its profiles.
 | [`oi.gaze.eye_model`](#oigazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, eye orientation, the point on the rig's screen (each eye's and both eyes'); the torsion reference |
 | [`oi.gaze.regression`](#oigazeregression) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point |
 | [`oi.head.reference_fit`](#oiheadreference_fit) | calibration | a head tracker's pose | the head at rest (its heading and position), with a gaze calibration's one target |
-| [Profiles](../src/core/profiles/README.md): basic synthetic eyes (two), realistic synthetic eyes (five rigs), the synthetic DPI rigs (two), the demo video | profiles | | |
+| [Profiles](../src/core/profiles/README.md): basic synthetic eyes (two), realistic synthetic eyes (five rigs), the demo video | profiles | | |
 | **Saccades and blinks** ([`events`](../plugins/events/README.md)) · on at first | | | |
 | [`events.saccades.velocity`](#eventssaccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events |
 | [`events.blinks.status`](#eventsblinksstatus) | analysis | pupil status | blink events |
@@ -80,7 +80,7 @@ frame goes through them, then its profiles.
 | [`smoothing.gaze.smooth`](#smoothinggazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late |
 | **Teledyne cameras** ([`spinnaker`](../plugins/spinnaker/README.md)) · on at first | | | |
 | [`spinnaker.cameras`](#sources) | source | Teledyne cameras (Spinnaker SDK) | frames, from one camera or up to eight |
-| [Profiles](../plugins/spinnaker/profiles/README.md): one camera per eye, one for both eyes, one on one eye, five cameras, the DPI binocular rig | profiles | | |
+| [Profiles](../plugins/spinnaker/profiles/README.md): one camera per eye, one for both eyes, one on one eye, five cameras | profiles | | |
 | **Varjo headsets** ([`varjo`](../plugins/varjo/README.md)) · off at first | | | |
 | [`varjo.cameras`](#sources) | source | a Varjo headset's eye cameras, or a simulated headset | frames, the headset's pose, Varjo's gaze and pupil |
 | [Profiles](../plugins/varjo/profiles/README.md): the headset, a simulated headset | profiles | | |
@@ -481,7 +481,7 @@ No settings.
 **For users:** two stages for P4: `oi.p4.blob` finds P4 (the dim reflection from the back of the lens, seen through the pupil) and P4 − P1, which
 follows the eye's rotation and ignores small shifts, and `oi.eye.center` gives the eye's center from P1 and P4, for the slip. P1 is the corneal reflection the core's `oi.glints.blob` finds (one detector
 does both) and the pupil is `oi.pupil.centroid`'s. The gaze from P1 and P4 is the [3D eye model](#oigazeeye_model)'s, with its `use_p4` setting on.
-They are used by the profiles *DPI binocular rig* (the Spinnaker plugin's), *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the core's: they need no camera; the realistic one uses the rendered eyes). The method is **Ryan Ressmeyer's**
+They are used by the profiles *DPI binocular rig*, *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the `dpi` plugin's, [its README](../plugins/dpi/README.md): the synthetic ones need no camera, the realistic one uses the rendered eyes, the binocular one needs the Spinnaker plugin). The method is **Ryan Ressmeyer's**
 (OpenIrisDPI), re-implemented. Not yet checked on real images with P4.
 
 **For developers:** see [P4-SPEC](spec/P4-SPEC.md): the method, how it becomes four steps, the

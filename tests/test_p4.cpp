@@ -811,7 +811,7 @@ TEST_CASE("the DPI binocular rig's stages fit together, with Ryan's settings") {
   load_plugins();  // the profile comes with the spinnaker plugin's module, built where the SDK is
   const auto& profiles = built_in_profiles();
   const auto it = std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "DPI binocular rig"; });
-  if (it == profiles.end()) SKIP("no spinnaker plugin here, so no Teledyne profiles");
+  if (it == profiles.end()) SKIP("no dpi plugin or no spinnaker plugin here, so no DPI binocular rig");
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
   REQUIRE(t.load_profile("DPI binocular rig").empty());
@@ -839,11 +839,15 @@ TEST_CASE("P4, its signal and where it was expected are among the columns a reco
     for (const Column& c : table.columns()) names.insert(c.name);
     return names;
   };
+  load_plugins();  // the DPI profiles are the dpi plugin's
   for (const char* name : {"Synthetic DPI rig (basic)", "Synthetic DPI rig (realistic)"}) {
     INFO(name);
     const auto& profiles = built_in_profiles();
     const auto it = std::find_if(profiles.begin(), profiles.end(), [&](const Json& p) { return p["name"] == name; });
-    REQUIRE(it != profiles.end());
+    if (it == profiles.end()) {
+      WARN(name << ": no dpi plugin here, so its profile isn't checked");
+      continue;
+    }
     REQUIRE(validate_profile(*it).empty());
     CHECK_FALSE(it->contains("record"));
   }
@@ -862,7 +866,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   const auto& profiles = built_in_profiles();
   const auto it =
       std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "Synthetic DPI rig (basic)"; });
-  REQUIRE(it != profiles.end());
+  if (it == profiles.end()) SKIP("no dpi plugin here, so no synthetic DPI rig");
   Pipeline1 pl(kP4Stages);
   SyntheticParams sp;
   for (const auto& [path, value] : (*it)["settings"].items()) {

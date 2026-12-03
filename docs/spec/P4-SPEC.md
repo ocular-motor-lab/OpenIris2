@@ -151,11 +151,11 @@ drawn around its place on the Eyes tab while it's set.
 
 ## 6. Profiles that use it
 
-Three, each a profile like any other, listed with the others: the two synthetic ones are the core's
-([src/core/profiles/](../../src/core/profiles/)), the real rig's is the Spinnaker plugin's
-([plugins/spinnaker/profiles/](../../plugins/spinnaker/profiles/), listed while that plugin is on,
-[PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). Each has P4's step and the eye model with `use_p4`. "DPI" in their names is
-the kind of rig they are for (a camera with a high magnification and one light), nothing in the engine is named after it.
+Three, each a profile like any other, listed with the others while the `dpi` plugin is on: all are that plugin's
+([plugins/dpi/profiles/](../../plugins/dpi/profiles/), a plugin that brings only profiles and the tests that run them: it is off until someone turns it on,
+[PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins), [D599](../decisions/599-the-dpi-profiles-are-the-dpi-plugins.md)); the real rig's also needs the Spinnaker plugin's cameras.
+Each has P4's step and the eye model with `use_p4`, which are the core's. "DPI" in their names is the kind of rig they are for (a camera with a high magnification and one light),
+nothing in the engine is named after it.
 
 **"DPI binocular rig"**, for a real rig:
 
@@ -334,7 +334,7 @@ edge, half on the brighter iris, which pulls its centroid. Ryan's defaults would
 small eyes (a P1 under 3 px across, smoothed below a 245 threshold); they assume a P1 well over
 5 px across.
 
-On the rendered eyes (profile "Synthetic DPI rig (realistic)", `tests/test_p4_rendered.cpp`),
+On the rendered eyes (profile "Synthetic DPI rig (realistic)", `plugins/dpi/tests/test_dpi_rendered.cpp`),
 the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.45 px of the true
 centroid seen through the cornea, P1 within 0.16 px, P4 within 0.06 px, none missed; at the 18
 target positions of a ±8° and a ±5° grid, P4 within 0.05 px. Through the tracker with the profile,

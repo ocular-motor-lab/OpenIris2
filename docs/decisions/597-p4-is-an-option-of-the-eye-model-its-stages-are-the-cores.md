@@ -5,6 +5,8 @@
 - **Spec:** [P4-SPEC](../spec/P4-SPEC.md) (was DPI-SPEC), [PLUGINS-SPEC 8.8.2](../spec/PLUGINS-SPEC.md#882-p4-in-the-eye-model), [PLUGINS-SPEC 22.5](../spec/PLUGINS-SPEC.md#225-p4-in-the-core)
 - **Revises:** [D114](114-dpi-ships-with-openiris-2.md) (DPI as a shipped plugin) and, in [D590](590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md), the signal hook it fitted P4 through (`EyeModelSignal`)
 
+Revised 2026-12-03 by [D599](599-the-dpi-profiles-are-the-dpi-plugins.md): the three DPI profiles are the `dpi` plugin's (a plugin that brings only profiles), not the core's and not `spinnaker`'s.
+
 **Decided.**
 - **The fit is a model fit, not P1 and P4 as such.** P1 is the glint the eye model already fits (the cornea's sphere reflecting the light); P4 is one more reflection the fitted eye predicts, a point on the pupil's axis through the paraxial optics of the fitted cornea and the lens. Gaze is still the line of sight of that eye, found by running the model backwards on P1 and P4 as two measurements ([D598](598-gaze-from-p1-and-p4-runs-the-model-backwards-and-solves-the-eyes-shift.md)). Nothing about it is DPI's own, so nothing in the engine is named after it.
 - **`oi.gaze.eye_model` has a `use_p4` setting (off by default).** With it on, the one joint fit takes P4 with the pupil and the glints, its record keeps `p4` (the zero, the gains, the lens it came to, the residuals), and gaze, one target and by hand use it. The same component, the same procedures, the same second stage; `dpi.gaze.eye_model` is gone. The eye model's P4 part is `oi::eye_p4` (`src/core/eye_model/eye_p4.cpp`). The component's stable mark is unchanged: `oi/p4` is an optional input, and `use_p4` adds no need to a stable procedure that does not ask for it.

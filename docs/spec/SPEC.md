@@ -946,7 +946,7 @@ Calibration targets a program shows follow the run's events
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2:
-  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
+  `dpi` (dual Purkinje imaging profiles), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
   (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze).
   [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't

@@ -1,5 +1,5 @@
 // P1 and P4 through an eye population's cornea and lens (EyePopulation::purkinje, PLUGINS-SPEC 8.5.4): what P4 in the eye model needs, from the optics. Against the
-// ray tracer: tests/test_p4_rendered.cpp.
+// ray tracer: plugins/dpi/tests/test_dpi_rendered.cpp.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
