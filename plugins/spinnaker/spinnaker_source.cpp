@@ -151,6 +151,7 @@ class SpinnakerSource : public FrameSource {
 
   /// Together when the leader triggers the others (the trigger setting, D560); one camera is always in step with itself.
   [[nodiscard]] bool cameras_triggered_together() const override { return want_ <= 1 || trigger_; }
+  [[nodiscard]] std::optional<bool> trigger_default() const override { return true; }  // the standard source.trigger (D585)
 
   /// The newest latch of camera `camera`'s clock (refresh_clock_latch).
   [[nodiscard]] std::optional<ClockLatch> clock_latch(int camera) const override {
@@ -177,19 +178,14 @@ class SpinnakerSource : public FrameSource {
     return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};
   }
 
-  // The extras: which camera leads, and each camera's serial number. The frame rate and each camera's device, window, exposure and gain
-  // are the standards (D538), said below.
+  // The extras: which camera leads, and each camera's serial number. The frame rate, the trigger (`source.trigger`, D585) and each camera's
+  // device, window, exposure and gain are the standards (D538), said below.
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
     settings.declare_choice(settings_prefix() + "leader", "camera 0", spinnaker::leader_choices(),
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
                             Live::Idle);
-    settings.declare_bool(settings_prefix() + "trigger", true,
-                          "With several cameras: the leader triggers the others through their trigger wire, so they take each frame "
-                          "together (on), or each runs on its own clock at the frame rate (off: OpenIris pairs their frames by "
-                          "time, and the faster camera's extra frame every few minutes goes into no frame set; D560).",
-                          Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       settings.declare_text(settings_prefix() + "camera" + std::to_string(c) + ".serial", "",
                             "Serial number of this camera: it wins over the device number when it is not empty (empty: the device "

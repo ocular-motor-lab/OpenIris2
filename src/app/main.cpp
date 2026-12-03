@@ -4003,7 +4003,7 @@ class App {
     const auto snap = view->snapshot();
     const auto& descs = view->descriptors();
     const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
-    int rate = -1;
+    int rate = -1, trigger = -1;
     struct Size {
       int camera, width = -1, height = -1;
       bool window = false;
@@ -4014,6 +4014,7 @@ class App {
       const auto& d = descs[static_cast<std::size_t>(i)];
       if (d.standard.empty() || !in_use(d.path)) continue;
       if (d.standard == "source.frame_rate") rate = i;
+      else if (d.standard == "source.trigger") trigger = i;
       else if (const int camera = camera_of_setting(d.path); camera >= 0) {
         static constexpr const char* kStandards[4] = {"camera.size.width", "camera.size.height", "camera.roi.width", "camera.roi.height"};
         for (int k = 0; k < 4; ++k) {
@@ -4119,6 +4120,8 @@ class App {
         ImGui::PopID();
       }
     }
+    // Whether several cameras are triggered together or free running, for a source that can say (the standard, D585).
+    if (trigger >= 0 && cameras().size() > 1) draw_setting_row(descs[static_cast<std::size_t>(trigger)], snap->value(trigger), "Camera sync");
     ImGui::EndTable();
   }
 
@@ -4695,9 +4698,12 @@ class App {
     ImGui::Spacing();
     draw_source_details();
     ImGui::Spacing();
+    // How the cameras run, the same rows as in the Rig's Cameras card (one setting, two places: D585).
+    draw_rig_camera_modes();
+    ImGui::Spacing();
     // Its cameras' model (PLUGINS-SPEC 8.14), made from the rig: typed in there.
     ImGui::PushTextWrapPos(0);
-    ui::caption("The cameras' lens and pose, and the lights, are in the Rig.");
+    ui::caption("Each camera's own settings (exposure, gain, ROI, lens and pose) and the lights are in the Rig.");
     ImGui::PopTextWrapPos();
     if (ui::icon_button("rig", Icon::None, "Open the rig", Tone::Neutral)) profile_view_ = Tab::Rig;
     ImGui::Spacing();
@@ -13067,7 +13073,7 @@ class App {
       }
       const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
-      if (descs[static_cast<std::size_t>(idx)].standard == "source.frame_rate") continue;  // the Rig's Cameras card has it
+      if (const auto& st = descs[static_cast<std::size_t>(idx)].standard; st == "source.frame_rate" || st == "source.trigger") continue;  // drawn above (the source's card), as in the Rig
       if (const std::string folder = step_folder(step, path); folders.count(folder) > 0) {
         in_folder[folder].push_back(idx);
         continue;
@@ -13130,15 +13136,18 @@ class App {
       if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
       // The device's rows; a simulator's world (the subject, its look, the image) is in the Rig, folded.
       std::vector<char> show(blk.rows.size(), 1);
-      for (std::size_t r = 0; r < blk.rows.size(); ++r) show[r] = !descs[static_cast<std::size_t>(blk.rows[r].idx[0])].simulation;
+      for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+        const auto& d = descs[static_cast<std::size_t>(blk.rows[r].idx[0])];
+        show[r] = !d.simulation && d.standard != "source.frame_rate" && d.standard != "source.trigger";  // the two are drawn above, in the source's card, as in the Rig
+      }
       ImGui::PushID(static_cast<int>(b));
       draw_all_rows(blk, show);
       ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("What each camera sees, its eye regions, where its ROI is and its exposure: the Cameras tab. Its place, lens and ROI size, the "
-                "lights and a simulated world: the Rig.");
+    ui::caption("What each camera sees, its eye regions, where its ROI is and its gain: the Cameras tab. Its exposure, place, lens and ROI size, "
+                "the lights and a simulated world: the Rig.");
     ImGui::PopTextWrapPos();
   }
 

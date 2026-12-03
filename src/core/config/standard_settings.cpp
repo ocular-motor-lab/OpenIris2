@@ -22,6 +22,8 @@ std::string camera_setting_path(const std::string& source, int camera, const std
 
 std::string frame_rate_setting_path(const std::string& source) { return settings_address(SourceInfo::kArea, source) + "frame_rate"; }
 
+std::string trigger_setting_path(const std::string& source) { return settings_address(SourceInfo::kArea, source) + "trigger"; }
+
 namespace {
 
 /// One standard setting as the core declares it: the path, its standard's name, and the words the standard gives a special value.
@@ -167,6 +169,15 @@ void declare_source_settings_on(Settings& settings, FrameSource& source) {
     d.live = Live::Idle;
     if (rate->min <= 0) d.named = {{0.0, "the source's own rate"}};
     d.modes = source.frame_modes();
+    declare_stable(settings, std::move(d));
+  }
+  if (const auto trigger = source.trigger_default()) {
+    ParamDesc d = standard_desc(trigger_setting_path(type), "source.trigger", ParamType::Bool, *trigger, 0, 0, "",
+                                "With several cameras: they are triggered together by hardware, so they take each frame together (on), "
+                                "or each runs on its own clock at the frame rate (off: the frames are paired by time, and the faster "
+                                "camera's extra frame every few minutes goes into no frame set).");
+    d.live = Live::Idle;
+    d.words = {"free running", "hardware synced"};
     declare_stable(settings, std::move(d));
   }
   for (int c = 0; c < kMaxCameras; ++c) {

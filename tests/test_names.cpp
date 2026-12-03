@@ -937,7 +937,7 @@ TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is ref
 
 TEST_CASE("names 8: a setting named like a standard of its component's kind is declared from it") {
   Tracker t;
-  // The sources' standards (D538): the frame rate, and for each camera its device, window, size, exposure and gain. A
+  // The sources' standards (D538): the frame rate, the trigger (D585), and for each camera its device, window, size, exposure and gain. A
   // source's setting at one of those places is the core's declaration, says which, and is stable.
   const std::vector<std::string> of_camera = {"device", "roi.x", "roi.y", "roi.width", "roi.height", "size.width", "size.height", "exposure", "gain"};
   int of_sources = 0, extras = 0;
@@ -950,6 +950,8 @@ TEST_CASE("names 8: a setting named like a standard of its component's kind is d
       std::string leaf = path.substr(address.size()), standard;
       if (leaf == "frame_rate") {
         standard = "source.frame_rate";
+      } else if (leaf == "trigger") {  // a source that can trigger its cameras together (D585)
+        standard = "source.trigger";
       } else if (leaf.rfind("camera", 0) == 0) {
         const auto dot = leaf.find('.');
         const std::string number = dot == std::string::npos ? std::string() : leaf.substr(6, dot - 6);
