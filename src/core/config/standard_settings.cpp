@@ -166,6 +166,7 @@ void declare_source_settings_on(Settings& settings, FrameSource& source) {
                               "Frames per second of the cameras (what the source gives or plays at), as the camera allows it.");
     d.live = Live::Idle;
     if (rate->min <= 0) d.named = {{0.0, "the source's own rate"}};
+    d.modes = source.frame_modes();
     declare_stable(settings, std::move(d));
   }
   for (int c = 0; c < kMaxCameras; ++c) {

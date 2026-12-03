@@ -228,13 +228,18 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   world-fixed in amber), turned by dragging, zoomed with Ctrl (Cmd) and the wheel, moved by
   right-dragging, double-click to see it all, with buttons over its corner for the view to look
   from: **Reset** (all of it in sight), **Front**, **Side** and **Top**; as tall as the column
-  shows, the wheel alone scrolling the page. Under it, scrolled to, **what every camera would see**, all together: a typical subject's eyes looking at the screen's center,
+  shows, the wheel alone scrolling the page. Under it, scrolled to, a switch, **Renders** or **Cameras** ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)): **Renders** (the first) is **what every camera would see**, all together; **Cameras** shows each camera's own image as it is now (while tracking; else "No image") and asks for no render. The renders are: a typical subject's eyes looking at the screen's center,
   drawn with the rig as it is by a component that simulates eyes, each camera where its pose puts it and
   aimed where it points, the eye centered or not, again whenever the rig changes; as if
   facing the subject, the right eye's cameras on the left, each framed in its eye's color and
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
   scrolls to its camera's card and marks it. On the right, first, a **Cameras** card ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
-  the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
+  the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), then how the cameras run,
+  the settings by their standards ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)): a **Mode** drop-down of the typical modes the
+  camera type declares (a frame size and a frame rate, *1280 × 720 at 30 Hz*, picked together; a type with none shows no drop-down) with **Custom** last, which shows the
+  **Frame rate** and each camera's **Frame size** as numbers (a type with no modes shows them always); a camera's frame size is the size asked of it or, for a camera
+  with a window, that window's width and height (0: the whole sensor); the mode in use is the one every camera's size and the rate match, else Custom; the rate is off while tracking.
+  Each camera's **Exposure** and **Gain** follow (the same settings as in the Cameras tab, where they are beside the image: one setting, two places). Then how many
   cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
   two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
@@ -345,7 +350,7 @@ with the eye calibration ready; closing Settings does the same.
     [D322](../decisions/322-what-a-recording-keeps-is-chosen.md), [D357](../decisions/357-the-samples-files-dot-is-only.md)
   - **The source's card:** which source it is, read only, with its line; no dropdown and no *Source* in the Add row. The source is the
     profile's, chosen with the profile (the start screen's list has one for each kind of source), and its cameras and
-    lights are the Rig's (*Open the rig*). Then its device's settings (the webcam's camera, its size and frame rate), and
+    lights are the Rig's (*Open the rig*). Then its device's settings (the webcam's camera; its size and frame rate are the Rig's Cameras card), and
     each camera's: what it sees, the eye regions and the camera controls (easiest in the Cameras tab); in a card of its
     own, so the rows line up with the text above. A source that lists its devices (the Teledyne
     cameras', through their SDK, [PLUGINS-SPEC 21.2](PLUGINS-SPEC.md#212-what-stays-in-the-core))
@@ -615,7 +620,7 @@ Used for:
   hover over *Camera N*. The frames carry the same (`exposure_ms`, `gain_db` in the frames file,
   [file-formats.md](../file-formats.md#frame-timing-_framestsv)); an automatic exposure, which a
   camera that has one reports, is therefore recorded as it varied.
-  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md), [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md), [D368](../decisions/368-no-search-for-a-lost-eye.md)
+  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md), [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md), [D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md), [D368](../decisions/368-no-search-for-a-lost-eye.md)
 - **What the steps found, on each camera:** the marks the steps declare
   ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
   it names), and each view's on its camera (the pupil, the glints, the iris), with the square a

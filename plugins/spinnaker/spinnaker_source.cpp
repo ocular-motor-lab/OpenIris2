@@ -199,6 +199,9 @@ class SpinnakerSource : public FrameSource {
 
   [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{1, 2000, 500}; }
 
+  // Only the plugin's own default: which others a camera has depends on its sensor, which is not known here (Custom sets any).
+  [[nodiscard]] std::vector<CameraMode> frame_modes() const override { return {{720, 450, 500}}; }
+
   [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
     if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
     CameraControls c;

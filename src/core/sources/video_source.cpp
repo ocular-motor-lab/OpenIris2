@@ -376,6 +376,9 @@ class WebcamSource : public FrameSource {
   // source's `frame_rate`; the camera gives the size and rate it has nearest (UI-SPEC 13.3). The webcam has no extras.
   void declare_settings(Settings& settings) override { settings_ = &settings; }
   [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{1, 1000, want_fps_}; }
+  [[nodiscard]] std::vector<CameraMode> frame_modes() const override {
+    return {{640, 480, 30}, {1280, 720, 30}, {1920, 1080, 30}};  // what webcams commonly give; a camera gives the nearest it has
+  }
   [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
     if (camera != 0) return std::nullopt;
     CameraControls c;

@@ -3136,7 +3136,7 @@ class App {
     std::vector<std::vector<const RigCamera*>> rows;
     float tile_w = 0, tile_h = 0;
   };
-  RigViewsLayout rig_views_layout(const std::vector<RigCamera>& cams, float width) {
+  RigViewsLayout rig_views_layout(const std::vector<RigCamera>& cams, float width, float live_aspect = 0) {
     RigViewsLayout l;
     const int n = static_cast<int>(cams.size());
     if (n == 0) return l;
@@ -3160,8 +3160,8 @@ class App {
       for (const auto& g : groups) l.rows.back().insert(l.rows.back().end(), g.begin(), g.end());
     }
     l.tile_w = std::min(300.0f, (width - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row));
-    float aspect = 0.75f;  // until a view is drawn
-    {
+    float aspect = live_aspect > 0 ? live_aspect : 0.75f;  // until a view is drawn
+    if (live_aspect <= 0) {
       std::lock_guard lock(rig_preview_mutex_);
       for (const auto& c : cams) {
         const auto it = rig_previews_.find(c.n);
@@ -3178,11 +3178,34 @@ class App {
   /// Settings, Rig: what every camera would see of a typical subject looking at the screen's
   /// center, together, under the drawing (the PI, 2026-11-14), in the eyes' order as if facing the
   /// subject. Clicking one shows its camera's card.
-  void draw_rig_views(const std::vector<RigCamera>& cams, const oi::RigShared& shared, float width) {
-    const RigViewsLayout l = rig_views_layout(cams, width);
+  void draw_rig_views(const std::vector<RigCamera>& cams, const oi::RigShared& shared, float width,
+                      const std::vector<oi::FrameRef>& live) {
+    // What the previews are (D585): the renders of the rig, or the cameras' own images while tracking. Only the renders are asked for.
+    float live_aspect = 0;
+    if (rig_real_previews_) {
+      for (const auto& c : cams) {
+        if (c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)] && live[static_cast<std::size_t>(c.n)]->width() > 0) {
+          live_aspect = static_cast<float>(live[static_cast<std::size_t>(c.n)]->height()) / static_cast<float>(live[static_cast<std::size_t>(c.n)]->width());
+          break;
+        }
+      }
+    }
+    const RigViewsLayout l = rig_views_layout(cams, width, live_aspect);
     if (l.rows.empty()) return;
     ImGui::Dummy(ImVec2(0, 4));
-    ui::caption("%s", "What each camera would see: a typical subject looking at the screen's center, with the rig as it is.");
+    for (const bool real : {false, true}) {
+      ImGui::PushID(real ? "real" : "render");
+      if (ui::icon_button("previews", Icon::None, real ? "Cameras" : "Renders", rig_real_previews_ == real ? Tone::Primary : Tone::Neutral)) {
+        rig_real_previews_ = real;
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("%s", real ? "Show what the cameras see now (while tracking)."
+                               : "Show what the rig would see: a typical subject looking at the screen's center, drawn from the rig as it is.");
+      }
+      ImGui::PopID();
+      ImGui::SameLine(0, 4);
+    }
+    ui::caption("%s", rig_real_previews_ ? "What each camera sees now." : "What each camera would see: a typical subject looking at the screen's center, with the rig as it is.");
     const float gap = 10;
     std::vector<std::pair<const RigCamera*, bool>> order;  // each camera, and whether it starts a row
     for (const auto& row : l.rows) {
@@ -3199,7 +3222,20 @@ class App {
       const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       std::string tip;
-      {
+      if (rig_real_previews_) {
+        const bool has = c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)];
+        if (has) {
+          if (rig_camera_textures_.size() <= static_cast<std::size_t>(c.n)) rig_camera_textures_.resize(static_cast<std::size_t>(c.n) + 1);
+          rig_camera_textures_[static_cast<std::size_t>(c.n)].update(*live[static_cast<std::size_t>(c.n)]);
+          dl->AddImage(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          tip = "The camera's image now. ";
+        } else {
+          dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
+          const std::string t = "No image: tracking is not running.";
+          const ImVec2 ts = ImGui::CalcTextSize(t.c_str(), nullptr, false, size.x - 12);
+          dl->AddText(nullptr, 0, ImVec2(p0.x + 6, p0.y + (size.y - ts.y) * 0.5f), col::kTextDim, t.c_str(), nullptr, size.x - 12);
+        }
+      } else {
         std::lock_guard lock(rig_preview_mutex_);
         const RigPreview& pv = rig_previews_[c.n];
         if (pv.texture.id != 0 && pv.width > 0) {
@@ -3952,25 +3988,143 @@ class App {
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
     ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
-    // The frame rate the source runs its cameras at: the same setting as in the Data pipeline's source step (found by its standard).
-    {
-      const auto view = client_->settings();
-      const auto snap = view->snapshot();
-      const auto& descs = view->descriptors();
-      const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
-      for (int i = 0; i < n; ++i) {
-        if (descs[static_cast<std::size_t>(i)].standard != "source.frame_rate") continue;
-        if (ImGui::BeginTable("##rigframerate", 2, ImGuiTableFlags_SizingStretchProp)) {
-          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
-          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
-          draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), "Frame rate");
-          ImGui::EndTable();
-        }
-        break;
-      }
-    }
+    draw_rig_camera_modes();
     ui::end_card();
     ImGui::Spacing();
+  }
+
+  /// The Cameras card's controls of how the cameras run (D585), found by their standards (D538): the mode (a typical frame size and rate
+  /// together, from what the source declares: ParamDesc::modes) with Custom after them, which opens the frame rate and each camera's frame
+  /// size as numbers (a source with no modes shows them always); then each camera's exposure and gain. A frame size is the size asked of
+  /// the camera (`camera.size.*`) or its window's width and height (`camera.roi.width|height`: 0 is the whole sensor).
+  void draw_rig_camera_modes() {
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    const auto& descs = view->descriptors();
+    const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
+    int rate = -1;
+    struct Size {
+      int camera, width = -1, height = -1;
+      bool window = false;
+    };
+    std::vector<Size> sizes;
+    std::vector<int> exposure, gain;
+    std::map<int, std::array<int, 4>> found;  // per camera: the asked size's width and height, the window's width and height
+    for (int i = 0; i < n; ++i) {
+      const auto& d = descs[static_cast<std::size_t>(i)];
+      if (d.standard.empty() || !in_use(d.path)) continue;
+      if (d.standard == "source.frame_rate") rate = i;
+      else if (d.standard == "camera.exposure") exposure.push_back(i);
+      else if (d.standard == "camera.gain") gain.push_back(i);
+      else if (const int camera = camera_of_setting(d.path); camera >= 0) {
+        static constexpr const char* kStandards[4] = {"camera.size.width", "camera.size.height", "camera.roi.width", "camera.roi.height"};
+        for (int k = 0; k < 4; ++k) {
+          if (d.standard != kStandards[k]) continue;
+          found.try_emplace(camera, std::array<int, 4>{-1, -1, -1, -1}).first->second[static_cast<std::size_t>(k)] = i;
+        }
+      }
+    }
+    for (const auto& [camera, f] : found) {  // the size asked for wins over the window
+      if (f[0] >= 0 && f[1] >= 0) sizes.push_back({camera, f[0], f[1], false});
+      else if (f[2] >= 0 && f[3] >= 0) sizes.push_back({camera, f[2], f[3], true});
+    }
+    auto number = [&](int i) { return as_number(snap->value(i)); };
+    const std::vector<oi::CameraMode>* modes = rate >= 0 ? &descs[static_cast<std::size_t>(rate)].modes : nullptr;
+    if (!ImGui::BeginTable("##rigmodes", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+    bool custom = true;
+    if (modes && !modes->empty() && !sizes.empty()) {
+      // The mode in use: the one every camera's size and the rate match.
+      int current = -1;
+      for (std::size_t m = 0; m < modes->size() && current < 0; ++m) {
+        bool same = std::abs(number(rate) - (*modes)[m].frame_rate) < 1e-6;
+        for (const auto& z : sizes) same = same && number(z.width) == (*modes)[m].width && number(z.height) == (*modes)[m].height;
+        if (same) current = static_cast<int>(m);
+      }
+      custom = current < 0 || rig_mode_custom_;
+      auto label = [](const oi::CameraMode& m) {
+        char text[64];
+        std::snprintf(text, sizeof text, "%d \xC3\x97 %d at %g Hz", m.width, m.height, m.frame_rate);
+        return std::string(text);
+      };
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Mode");
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      const bool locked = setting_locked(descs[static_cast<std::size_t>(rate)]);
+      ImGui::BeginDisabled(locked);
+      if (ImGui::BeginCombo("##mode", custom ? "Custom" : label((*modes)[static_cast<std::size_t>(current)]).c_str())) {
+        for (std::size_t m = 0; m < modes->size(); ++m) {
+          if (!ImGui::Selectable(label((*modes)[m]).c_str(), !custom && static_cast<int>(m) == current)) continue;
+          std::vector<std::pair<std::string, oi::Value>> list;
+          list.emplace_back(descs[static_cast<std::size_t>(rate)].path, (*modes)[m].frame_rate);
+          for (const auto& z : sizes) {
+            list.emplace_back(descs[static_cast<std::size_t>(z.width)].path, std::int64_t{(*modes)[m].width});
+            list.emplace_back(descs[static_cast<std::size_t>(z.height)].path, std::int64_t{(*modes)[m].height});
+          }
+          client_->set_together(list, [this](const oi::Client::Reply& r) {
+            if (!r.ok) notify(r.error, true);
+          });
+          rig_mode_custom_ = false;
+        }
+        if (ImGui::Selectable("Custom", custom)) rig_mode_custom_ = true;
+        ImGui::EndCombo();
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("Frame size and frame rate together, as the camera type offers them. Custom sets each as a number; a camera gives the nearest it has.%s",
+                    locked ? "\nThe frame rate can't change while tracking." : "");
+      }
+    }
+    if (custom || !modes || modes->empty() || sizes.empty()) {
+      if (rate >= 0) draw_setting_row(descs[static_cast<std::size_t>(rate)], snap->value(rate), "Frame rate");
+      for (const auto& z : sizes) {
+        ImGui::PushID(z.camera);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", sizes.size() > 1 ? ("Frame size, camera " + std::to_string(z.camera)).c_str() : "Frame size");
+        ImGui::TableNextColumn();
+        const float box = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("\xC3\x97").x - 2 * ImGui::GetStyle().ItemInnerSpacing.x) / 2;
+        for (const int part : {0, 1}) {
+          const int i = part == 0 ? z.width : z.height;
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          if (part == 1) {
+            ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(col::vec(col::kTextDim), "\xC3\x97");
+            ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+          }
+          ImGui::PushID(part);
+          ImGui::SetNextItemWidth(box);
+          ImGui::BeginDisabled(setting_locked(d));
+          std::int64_t v = static_cast<std::int64_t>(number(i));
+          const std::int64_t lo = static_cast<std::int64_t>(d.min), hi = d.min < d.max ? static_cast<std::int64_t>(d.max) : std::numeric_limits<std::int32_t>::max();
+          if (ImGui::DragScalar("##size", ImGuiDataType_S64, &v, 1.0f, &lo, &hi, v == 0 && z.window ? "whole" : "%lld", ImGuiSliderFlags_AlwaysClamp)) {
+            set_setting(d.path, v);
+          }
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ui::tooltip("%s\nDrag a number sideways, or double-click it to type.%s", d.help.c_str(),
+                        z.window ? "\nThe window of the sensor the camera sends; 0 is the whole sensor." : "");
+          }
+          ImGui::PopID();
+        }
+        ImGui::PopID();
+      }
+    }
+    // Exposure and gain are the Cameras tab's too (one setting, two places: that one beside the image, to adjust watching it).
+    for (const auto* list : {&exposure, &gain}) {
+      for (const int i : *list) {
+        const auto& d = descs[static_cast<std::size_t>(i)];
+        const std::string what = d.standard == "camera.exposure" ? "Exposure" : "Gain";
+        draw_setting_row(d, snap->value(i), exposure.size() > 1 ? what + ", camera " + std::to_string(camera_of_setting(d.path)) : what);
+      }
+    }
+    ImGui::EndTable();
   }
 
   /// A small (?) after a card's title: the card's explanation, shown while the pointer is on it.
@@ -3986,7 +4140,9 @@ class App {
   void draw_rig_tab(bool can_change) {
     oi::RigShared shared;
     const auto cams = rig_cameras(shared);
-    request_rig_previews(cams, shared);
+    if (!rig_real_previews_) request_rig_previews(cams, shared);
+    const oi::Display display = client_->display();
+    const std::vector<oi::FrameRef> live = running() ? display.frames : std::vector<oi::FrameRef>{};
     const auto descs = client_->settings()->descriptors();
     const auto snap = client_->settings()->snapshot();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -4042,7 +4198,7 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("Zoom in (Ctrl and the wheel zoom too).");
       }
       ImGui::EndChild();
-      draw_rig_views(cams, shared, left_w);
+      draw_rig_views(cams, shared, left_w, live);
     }
     ImGui::EndChild();
     profile_splitter(avail, left_w);
@@ -16720,6 +16876,9 @@ class App {
   float rig_yaw_ = 35.0f, rig_pitch_ = 20.0f;  // Settings, Rig: how the drawing is turned
   int rig_selected_ = -1;   // Settings, Rig: the camera whose view was clicked
   int rig_scroll_to_ = -1;  // its card, to scroll to
+  bool rig_mode_custom_ = false;             // Rig, Cameras card: Custom was picked, so the frame size and rate are shown whatever the mode
+  bool rig_real_previews_ = false;           // Rig view: under the drawing, the cameras' own images (true) or the renders of the rig (D585)
+  std::vector<CameraTexture> rig_camera_textures_;  // those images
   float rig_zoom_ = 1.0f;
   double rig_target_[3] = {0, 0, 0};  // the world point at the middle of the drawing: what it turns about
   bool rig_target_set_ = false;
