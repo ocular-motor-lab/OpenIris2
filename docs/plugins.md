@@ -1014,8 +1014,8 @@ plays a person's files is opened with a `playback.` command instead.
 
 ## Plugins built outside OpenIris 2
 
-A plugin can also live in a repository of its own and be built against a build of OpenIris 2 with
-its **plugin kit** (`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
+A plugin can also live in a repository of its own and be built against the **plugin SDK** of an OpenIris 2
+(`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2); the author's guide is the [SDK manual](manual/sdk/README.md)).
 `cmake --install` puts its module in the user's plugins folder, where every program finds it; the
 Plugins tab lists it under *Added on this computer*, and it brings its own outputs and profiles. A
-small example, built and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).
+small example, built against an installed SDK and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).

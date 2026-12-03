@@ -145,7 +145,7 @@ These settle most design arguments.
 | **Analysis developer** | Write event detection or derived signals that run live or offline |
 | **Hardware integrator** | Add a camera, illuminator, head sensor or trigger I/O |
 | **Video analyst** | Track eyes in videos made elsewhere (a phone, OMLab Mobile, clinical clips), offline, and calibrate them as well as the video allows |
-| **Another lab's developer** | Build a plugin in its own repository, with the plugin kit, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)) |
+| **Another lab's developer** | Build a plugin in its own repository, with the plugin SDK, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)) |
 
 ## 4. Scope
 
@@ -545,7 +545,7 @@ below the eye is z = +30; to the subject's right of it, y = +); the angles peopl
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
   **w first**, in the named frame. They're unambiguous and have no gimbal lock. A rotation is a
   quaternion everywhere inside; angles exist only at the edges (settings, columns, plots), through one
-  conversion ([`euler.hpp`](../../src/core/include/openiris/euler.hpp)).
+  conversion ([`euler.hpp`](../../src/core/include/interface/openiris/euler.hpp)).
 - **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick**, always
   (sequence `ZYX`: horizontal, vertical, torsion), no setting, no other system (the quaternion is always
   recorded, so anyone can convert). Each angle is named by the axis it rotates about (z, y, x), never by its
@@ -1905,8 +1905,8 @@ Each list is the source; this is an index, as of 2026-11-15.
   - [19.7](PLUGINS-SPEC.md#197-not-in-this-draft-open): more than two processing threads, the rig's
     geometry as a model for a 3D pupil, a joint step on two views' images, the eye regions step's
     settings, batching a network over views.
-  - [22.8](PLUGINS-SPEC.md#228-open-questions): the plugin kit in an installed OpenIris 2,
-    licences, who can build a plugin while OpenIris 2's repository is private.
+  - [22.8](PLUGINS-SPEC.md#228-open-questions): the license's open items (issue 139), a runnable
+    plugin SDK, OpenCV for an outside plugin.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per

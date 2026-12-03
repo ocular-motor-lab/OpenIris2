@@ -50,8 +50,11 @@
 
 // The compiler and standard library, which must be the core's (C++ has no stable binary interface
 // between compilers or standard libraries). Major versions only: within one, compilers keep it.
+// Apple's compilers have no version here at all: Xcode's clang changes its major every release and
+// its libc++ keeps its ABI (OI_STDLIB_NAME_ says which), so a plugin built with any Xcode loads
+// (PLUGINS-SPEC 17.4). Not tested across Xcode versions.
 #if defined(__clang__) && defined(__apple_build_version__)
-#define OI_COMPILER_NAME_ "AppleClang " OI_STRINGIFY_(__clang_major__)
+#define OI_COMPILER_NAME_ "AppleClang"
 #elif defined(__clang__)
 #define OI_COMPILER_NAME_ "Clang " OI_STRINGIFY_(__clang_major__)
 #elif defined(__GNUC__)
@@ -76,7 +79,7 @@
 #else
 #define OI_STDLIB_NAME_ ""
 #endif
-/// "AppleClang 17, libc++ ABI 1": compared as text with the core's.
+/// "AppleClang, libc++ ABI 1" or "GCC 13, libstdc++": compared as text with the core's.
 #define OI_COMPILER_ID OI_COMPILER_NAME_ OI_STDLIB_NAME_
 
 // A test may build a module for another core on purpose (tests/plugins).

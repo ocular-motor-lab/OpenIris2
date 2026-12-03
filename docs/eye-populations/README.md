@@ -8,7 +8,7 @@ these pages follow its conventions, so a species' entry is read exactly as the h
 
 **Reconciled with the human page (2026-11-24, later).** The core's session wrote the human reference,
 [docs/eye-population.md](../eye-population.md), and the program's `EyePopulation`
-(`src/core/include/openiris/eye_population.hpp`). Three things in it change these pages' conventions, and the
+(`src/core/include/interface/openiris/eye_population.hpp`). Three things in it change these pages' conventions, and the
 pages' older entries (first drafted from the spec's 8.5.4 as of that morning) are superseded by each page's last
 section, *Reconciliation*: (1) **the fractions are measured from `B`**, the center the vertical turns are about
 (`Eye3D::rest_center`), not from a single center of rotation: the human's `B` is **12.5 mm behind the apex**

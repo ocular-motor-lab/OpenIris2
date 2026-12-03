@@ -33,26 +33,31 @@ from them.
 
 ### The SDK manual: for a plugin author
 
-The reader writes C++ against the plugin kit ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
+The reader writes C++ against the plugin SDK ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)), an
+archive that comes with each release.
 Plugins are C++ modules; a model trained in Python is exported to ONNX and run by a C++ step; there are no Python plugins
 ([#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)).
 
 | Part | Pages |
 |---|---|
-| What a plugin is | The architecture: the core, plugins, components, steps and outputs; what runs in what order; on and off. **The version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing` |
-| Get the kit | An installed OpenIris 2 that carries it, or a build folder; the compiler; `find_package(OpenIris2)`; building, installing and finding the plugin in the app |
-| The first plugin | The example plugin ([`tests/kit`](../../tests/kit/CMakeLists.txt)) read line by line |
-| Write a step | A frame-set or eye stage: what it reads and gives, settings, the per-frame function, the rules that keep it fast, a model through ONNX |
-| Write a source | Cameras, files, a headset: frames, the rig, the clock |
-| Write a calibration | Procedures, targets, models, the calibration record |
-| Write an analysis | Events, steps that read over time or ahead |
-| Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts |
-| Test, package, install | Testing against the rendered eyes' truth, Windows, the license |
-| Reference | The components' `developer` text, the definition format, the kit's CMake functions: *generated* |
+| Part | Page | State |
+|---|---|---|
+| What a plugin is | [The front page](sdk/README.md): the architecture in brief; **the version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing`; the license | *written* |
+| Get the SDK | [Get the SDK](sdk/get-the-sdk.md): which archive, what is in it, the compiler, `find_package(OpenIris2)` | *written* |
+| The first plugin | [The first plugin](sdk/first-plugin.md): the example plugin ([`tests/kit/example`](../../tests/kit/example/CMakeLists.txt)) file by file, built, installed, seen in the program | *written* |
+| Write a step | [Write a step](sdk/write-a-step.md): an eye step and a frame-set step, what a step declares and does, settings, the habits that keep it fast, a model through ONNX | *written* |
+| Test, package, install | [Test, package and install](sdk/test-package-install.md): loading a plugin into the program, a check program, the plugins folder, giving it to another lab, the license | *written* |
+| Write a source | Cameras, files, a headset: frames, the rig, the clock | next |
+| Write a calibration | Procedures, targets, models, the calibration record | next |
+| Write an analysis | Events, steps that read over time or ahead | next |
+| Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts | next |
+| Reference | The components' `developer` text, the definition format, the SDK's CMake functions: *generated* | next |
 
-Every code block of an SDK page is a **verbatim excerpt of the example plugin**, which the kit's test builds and
-loads, so the guide cannot show code that no longer compiles. The check (an excerpt block says `from=FILE` and the
-tool verifies it is in the file) is built with the first SDK page; none exists yet.
+Every `cpp`, `cmake` and `json` block of an SDK page is a **verbatim excerpt of a file of the repository**, mostly the
+example plugin, which the SDK's test builds against an installed copy, loads and runs, so the guide cannot show code that no
+longer compiles. The block says `from=FILE` after its language (`cpp from=tests/kit/example/plugin.cpp`), a line `// …` stands for lines left out,
+and `manual.py check` verifies that the block's lines are in the file in order and unchanged, taking off the indent of a
+class if the block does. A block with no `from=` fails the check. Commands (`bash`) are written by hand.
 
 ## Where the facts come from
 
@@ -241,7 +246,8 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 | [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |
 | The profile's user doc | [Set up a profile](user/profiles.md), written (the ledger points to it); the file's own keys are not written down yet |
 | Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
-| Everything marked 0.6 above, the SDK manual, the site | milestone 0.6 |
+| The SDK manual: the front page and four pages | written, their code checked against the example (`from=`); the other parts are next |
+| Everything else marked 0.6 above, the site's release | milestone 0.6 |
 
 ## Questions for the PI
 

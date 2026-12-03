@@ -1,4 +1,4 @@
-// The luminance behind a calibration's targets (src/core/include/openiris/calibration_background.hpp; the PI, 2026-11-25): a setting of the calibration, varied
+// The luminance behind a calibration's targets (src/core/include/internal/openiris/calibration_background.hpp; the PI, 2026-11-25): a setting of the calibration, varied
 // during each target's dwell on request, kept in the run with the pupil sizes it covered.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>

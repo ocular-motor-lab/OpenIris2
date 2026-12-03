@@ -113,15 +113,18 @@ target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_S
   OPENIRIS_OUTPUTS_GEN="$<TARGET_FILE:openiris_outputs_gen>")  # the fixtures' output definition files go through it (test_fixtures.cpp)
 add_dependencies(openiris_tests openiris_outputs_gen)
 
-# The plugin kit (PLUGINS-SPEC 22.2): a plugin outside this build (tests/kit), built with the kit
-# and loaded. Not when the plugins are built in: there's no kit then.
-if(NOT OPENIRIS_BUILTIN_PLUGINS)
-  add_test(NAME "plugin kit: a plugin built outside OpenIris 2 loads, with its output and profile"
+# The plugin SDK (PLUGINS-SPEC 22.2): installed, moved, and a plugin outside this build (tests/kit)
+# built against it and loaded. Not when the plugins are built in (there's no SDK then), nor without
+# ONNX Runtime (the example runs a network).
+if(NOT OPENIRIS_BUILTIN_PLUGINS AND OPENIRIS_HAVE_ONNXRUNTIME)
+  add_test(NAME "plugin kit: a plugin built outside OpenIris 2 against the installed SDK loads and runs"
            COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/kit -DBUILD=${CMAKE_CURRENT_BINARY_DIR}/kit
-                   -DKIT=${CMAKE_BINARY_DIR} "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+                   -DFROM=${CMAKE_BINARY_DIR} -DREPO=${CMAKE_SOURCE_DIR} -DSDK=${CMAKE_CURRENT_BINARY_DIR}/kit-sdk
+                   "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
                    "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" -DCXX=${CMAKE_CXX_COMPILER} -DCONFIG=$<CONFIG>
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/kit/run.cmake)
-  set_tests_properties("plugin kit: a plugin built outside OpenIris 2 loads, with its output and profile" PROPERTIES LABELS full)
+  set_tests_properties("plugin kit: a plugin built outside OpenIris 2 against the installed SDK loads and runs"
+                       PROPERTIES LABELS full)
 endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -129,6 +132,14 @@ if(Python3_Interpreter_FOUND)
   target_compile_definitions(openiris_tests PRIVATE
     OPENIRIS_TEST_PYTHON="${Python3_EXECUTABLE}"
     OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
+endif()
+
+# The layers of the core's headers (src/core/include/{interface,engine,internal}, D576): an interface header includes only
+# interface ones, an engine one no internal one, and the plugins of this repository include only the interface's.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME "header layers: the interface includes only itself and the plugins use only it"
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check-public-headers.py)
+  set_tests_properties("header layers: the interface includes only itself and the plugins use only it" PROPERTIES LABELS quick)
 endif()
 
 # The manual (docs/manual): its reference pages are made from the engine's own declarations and must

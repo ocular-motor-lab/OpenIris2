@@ -1,0 +1,8 @@
+{
+  "openiris2_profile": 6,
+  "name": "Kit example",
+  "description": "Synthetic eyes and the SDK example's two steps.",
+  "source": {"type": "oi.cameras.synthetic"},
+  "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "kit_example.value.constant", "kit_example.value.model"]},
+  "settings": {"source.cameras.synthetic.frame_rate": 250.0}
+}

@@ -181,7 +181,7 @@ reach ratio and the kinematics now, and rewriting the renderer's motion by the s
 have landed, none of this is touched. In order:
 
 1. **`EyeSurfaces`** (named so because `EyeGeometry` is the image model's, `eye_model.hpp`): the surfaces of section 2 in one struct built from a population (`EyeSurfaces::from_population`; its defaults are Le Grand's constants, so the
-   default draws Le Grand's eye), origin at `B`, used by every function of `rendered_eye.cpp`, the truth and the simple model alike, with the lids and the face in the orbit's frame. It is in `src/core/include/openiris/eye_surfaces.hpp`, `src/core/eye_model/eye_surfaces.cpp`;
+   default draws Le Grand's eye), origin at `B`, used by every function of `rendered_eye.cpp`, the truth and the simple model alike, with the lids and the face in the orbit's frame. It is in `src/core/include/engine/openiris/eye_surfaces.hpp`, `src/core/eye_model/eye_surfaces.cpp`;
    the renderer's parameters hold it as `RenderedEyeParams::geometry`. The `le-grand` population draws the default's picture (a test: fewer than 1 pixel in 1000 differs by more than 8 gray levels).
 2. **The registry and the database exist** (the core's `populations/` folder, read at start, a plugin's `populations/` folder too;
    `EyePopulation::from_json` wants every field a number, so a page's [open] fields are named stand-ins in the file, section 4): nothing to build for
