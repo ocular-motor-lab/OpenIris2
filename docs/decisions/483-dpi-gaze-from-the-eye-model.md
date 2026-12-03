@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** the PI
-- **Spec:** [DPI-SPEC 9](../spec/DPI-SPEC.md#9-gaze-from-the-eye-model-draft), [PLUGINS-SPEC 8.8.2](../spec/PLUGINS-SPEC.md#882-a-signal-the-eye-model-computes-gaze-from), [PLUGINS-SPEC 8.6](../spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)
+- **Spec:** [DPI-SPEC 9](../spec/DPI-SPEC.md#9-gaze-from-the-eye-model), [PLUGINS-SPEC 8.8.2](../spec/PLUGINS-SPEC.md#882-a-signal-the-eye-model-computes-gaze-from), [PLUGINS-SPEC 8.6](../spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)
 
 The PI, asking for a model-based DPI calibration: *"can we do a model based dpi calibration? maybe too many parameters? Can we fix some and fit it in a way that for the calibrated range gives the same result as the regression?"* Then: *"I just dont want to have the issue again that we add something like the manual model and that is not in the DPI one"*, *"would rather keep the pupil cr calibration neat"*, *"keep p1 and p4 separate as inputs always, in case our fit ends up giving them different weights, or a nonlinear function"*, and *"I don't think for now we want to make decisions each frame"*. Until then `gaze.dpi` was a regression on P1 and P4 as two points ([D91](091-dpi-reads-p1-and-p4-as-points.md), PLUGINS-SPEC 8.6). It was drafted as DPI-SPEC 9 in commit 945fec8 (*Not built*) and built in b98745e, the same day.
 
