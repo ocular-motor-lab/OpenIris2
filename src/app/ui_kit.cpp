@@ -487,6 +487,13 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
       dl->AddRectFilled(ImVec2(c.x - bw, top), ImVec2(c.x + bw, c.y + h * 0.85f), col, 1.5f);
       break;
     }
+    case Icon::Panel: {
+      // A window with a column on its right: the drawer.
+      const float w = h * 1.0f, hh = h * 0.8f;
+      dl->AddRect(ImVec2(c.x - w, c.y - hh), ImVec2(c.x + w, c.y + hh), col, 2.0f, 0, 1.6f);
+      dl->AddRectFilled(ImVec2(c.x + w * 0.25f, c.y - hh), ImVec2(c.x + w, c.y + hh), col, 2.0f, ImDrawFlags_RoundCornersRight);
+      break;
+    }
     case Icon::Menu:
       for (int i = -1; i <= 1; ++i) {
         const float y = c.y + static_cast<float>(i) * h * 0.6f;

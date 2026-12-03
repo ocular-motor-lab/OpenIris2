@@ -69,6 +69,13 @@ A typical session has three moments, with different needs:
   ([6](#6-monitor)). You switch between them freely at any time, recording or not. Re-adjusting in
   the middle of a session (the subject moved, the lighting changed) is common enough that it must
   not mean going back through a guided flow. [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
+- **One layout for a tab.** A tab is three parts: its **actions**, buttons on the tabs' row to the right of the tabs, after a
+  divider, that change when the tab changes; its **main area**, the large displays; and an optional **Advanced** drawer on the right,
+  with every setting of the tab, scrolling by itself so the main area stays in view. One **Advanced** button (a panel icon) at the right
+  end of the tabs' row opens and closes the drawer, with a **?** (Help) button beside it that explains what the screen is for and what to do on it, and **each tab remembers its own state** in the app's preferences
+  (`advanced_open`, never in the profile), closed at first. A tab with no drawer shows no button. Explanations are hover hints
+  (half a second), not lines on the page. Eyes and Calibrate are on it; Cameras and Monitor are not yet. In the code a tab supplies
+  three draw functions (`ViewParts`: actions, main, advanced). [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
 - In **debug mode** (a system setting) a fifth tab, **Debug**, comes after Monitor
   ([14](#14-debug)).
 - Starting tracking opens **Eyes** (the cameras' view, the first tab, is rarely needed). Starting or stopping a recording **does not
@@ -494,7 +501,7 @@ For checking the rig and fitting the subject: the first two tabs.
   image the face stage resampled (it follows the head), with the iris and the eyelid outline its
   steps declare ([8.2](#82-subject-parameters)). The face stage's subject settings (blink ratio,
   minimum score, field of view) are not per eye: they're shown once, below both eyes. (None of
-  them declares a preview, so none is a subject parameter: they show with *Show all settings*, and
+  them declares a preview, so none is a subject parameter: they show in the Advanced drawer, and
   in Settings · Tracking.) In the
   Cameras view a face camera shows each eye's square (not the face step's marks: the Cameras view
   has none); its eyes are found on every frame, so it has no eye regions to drag.
@@ -516,7 +523,9 @@ For checking the rig and fitting the subject: the first two tabs.
   per image on each row ([8.1](#81-per-eye-settings)); a parameter's preview shows on the image
   whose slider is in use. **Same for all its cameras** gives the eye's other cameras the first
   one's; **Copy to the other eye** copies camera by camera. [D65](../decisions/065-subject-parameters-are-each-views-own.md)
-- **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)).
+- **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)). The tab's actions (*Auto threshold*) are on
+  the tabs' row; under the eyes, what the images draw (*Overlays*), copying one eye's parameters to the other and *Edit data
+  pipeline*. The rest is the Advanced drawer ([5.3](#53-subject-parameters), [3](#3-screens)).
 - Each eye keeps its color everywhere: **left eye blue, right eye orange** (labels, traces,
   controls).
 
@@ -663,11 +672,11 @@ declared one, 230 today), where a glint, which saturates, is taken and nothing e
 Neither is followed while tracking: the values stay settings, shown, saved in the profile, the same in a recording and its reprocessing
 ([#77](https://github.com/ocular-motor-lab/OpenIris2/issues/77), [D588](../decisions/588-an-auto-threshold-button-on-top-of-the-eyes-tab-sets-both-eyes-thresholds-once.md)).
 
-**Show all settings** (a small switch at the bottom of the tab): under the eyes,
+**The Advanced drawer** (the Advanced button at the right end of the tabs' row, closed at first): on the right of the eyes,
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
-the Settings view has them ([13.2](#132-the-settings-view)), in two columns when the window is wide enough.
+the Settings view has them ([13.2](#132-the-settings-view)), in one column.
 Which settings change from subject to subject isn't always known in advance: this way any of them
-can be tried while watching the eyes: the pupil's smoothing and edge tolerance and the glint size are only here, their effect showing in the threshold's tint and the contour. The eyes stay in view while the list scrolls in its own area under them. Off when the app starts.
+can be tried while watching the eyes: the pupil's smoothing and edge tolerance and the glint size are only here, their effect showing in the threshold's tint and the contour. The eyes stay in view while the drawer scrolls by itself.
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md), [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
@@ -1133,8 +1142,8 @@ A panel is one number of an output (`oi/eye/angles:h`) or an output's ID ([6.1](
 
 The Eyes tab's subject parameters are the steps': a profile doesn't add or hide any. A webcam's face
 score, blink ratio and field of view, and SAM's runtime, have nothing to show on the eye while they
-change, so they aren't subject parameters: they're in the Settings view, and under the eyes
-with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
+change, so they aren't subject parameters: they're in the Settings view, and in the
+Eyes tab's Advanced drawer. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
 (The refusal is the one place the core still knows the old key; with no backward compatibility,
 such a profile could just as well have the key ignored, as other unknown keys are.)
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
@@ -1206,35 +1215,47 @@ such as `D12` after a rule links to the entry that explains it.
 
 ## 12. Calibrate
 
-A tab of the main window while tracking, between Eyes and Monitor. Calibrations
-([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Tracking like any
-other step; this tab runs them. (*As built,* they're added in Settings · Data pipeline, its
-*Calibration* button; their settings are in Tracking.)
+A tab of the main window while tracking, between Eyes and Monitor, on the shared layout ([3](#3-screens)). Calibrations
+([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Data pipeline like any
+other step; this tab runs them.
 
 ```
-┌────────────────────────────────┐ ┌─ Gaze  ● left ● right ● both ──────────────┐
-│ Cameras: calibration approxim… │ │    ○          ○          ◉      ┌──────┐   │
-│                  [Recalibrate] │ │                                 │  ◐   │   │
-├────────────────────────────────┤ │    ○          ○ ·~~●     ○      └──────┘   │
-│ [▶ Start calibration]          │ │                                 ┌──────┐   │
-│ Look at each target… 9 targets │ │    ○          ○          ○      │  ◐   │   │
-│ Done 10:42: error 0.2°         │ │                                 └──────┘   │
-│ ▸ Options (where targets show) │ │                                  (eyes)    │
-│ [▶ Drift correction]           │ │                                            │
-│ Look at the center target.     │ │                                            │
-│ ▸ Other ways                   │ │                                            │
-├─ Models in effect ─────────────┤ │                                            │
-│ ● Eye model              ↺     │ │                                            │
-│ [Save…] [Load…] [Clear the c…] │ │                                            │
-└────────────────────────────────┘ └────────────────────────────────────────────┘
+ Cameras Eyes [Calibrate] Monitor │ [▶ Start calibration] [▶ Drift correction] ▸ Other ways      [▣ Advanced]
+┌─────────────────────────────────┬──────────────────────────────────────────────────┬──────────────────────┐
+│ Done 10:42: estimated error 0.2°│ Gaze  ● left ● right ● both     left −9°, +1°    │ Start calibration    │
+│ On its own targets: …           │ Calibrated 10:42: 444 frames at 10 targets; …    │  Farthest target …   │
+├────────────┬────────────┬───────┤        ○ 0.22°*   ○ 0.14°   ○ 0.07°*            │  Targets, passes …   │
+│  (left eye)│ (right eye)│       │        ○ 0.19°    ○ 0.09°   ○ 0.12°              │ Drift correction     │
+├────────────┴────────────┘       │        ○ 0.09°*   ○ 0.21°   ○ 0.11°*             │  ☐ Also set torsion  │
+│ Left · pupil · x 288–369 · y …  │            ●~~~ gaze, with its trail             │ Gaze                 │
+│ (the pupil's range, the run)    │                                                  │ Models in effect     │
+│ Right · pupil · …               │                                                  │  …                   │
+└─────────────────────────────────┴──────────────────────────────────────────────────┴──────────────────────┘
 ```
 
-The eyes, small as Monitor's camera thumbnails with their marks, are part of the Gaze card, beside
-the field: what replaces the field (placing by hand, typing a file's fixations' targets) has no
-column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-eye.md)
-
+- **The actions** on the tabs' row: each procedure that shows targets is a button (*Start calibration*, the one target:
+  *Calibrate, 1 target* or *Drift correction*), the calibration it belongs to beside it when there are several, and an arrow, ***Other ways***,
+  that opens toward the right the procedures with no targets (*Calibrate by hand*, *From eye movements*, *Calibrate on the reference
+  tracker*) as more buttons, and closes again. While a procedure runs the row holds its progress and **Stop** alone ("Target 3 of 9 ·
+  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"). What a procedure does and makes is its button's hover hint,
+  not text on the page. [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
+- **The main area**, under the cameras' notice when there is one: **on
+  the left the eyes exactly as Monitor draws them** (the same function, the images small with their marks), and **under them, the per-eye
+  displays**: each eye's pupil, or what the calibration fits on, in its camera image: its range, the frames of the run (every frame
+  since it started, the last 0.3 s as a line, now as a dot; after it, each target's median numbered), with the choice of point when there are
+  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it and only the target screen, dashed, inside that, no position numbers. While a procedure places
+  the eye by hand, refines the model or has fixations to type targets for, its view takes the main area in place of the eyes and the gaze.
+  Above the display, in a caption row of its own (never drawn over what is beside it): **a verdict for each eye, good, fair or bad**, from
+  its largest error, **under 1° good, under 2° fair, more bad**, with *max* and whether it is the estimate's (on frames left out of the
+  fit, the larger of the eye's errors at the targets, extrapolated ones too) or the fit's own (each target's median distance), and
+  "Calibrated 10:42 · 444 frames at 10 targets". A procedure that did not fit says *Not fitted:* and why in the same row. Under the
+  actions there is no text: the notes and the last result are in the drawer, what a disabled button needs is its hover hint.
+- **The Advanced drawer** holds everything that is set or kept: each procedure's settings, what it needs that nothing tracks, its last result (the estimate, the fit's own error, a replaced one),  (the targets' options below, and its switch, *Also set the
+  torsion reference*), *Show the gaze on the calibration screen*, and **Models in effect** with the estimated-error tables, the head
+  model's lines, *Save the calibration…*, *Load a calibration…*, *Clear the calibration*. What a video does to the procedures
+  ([On a file](#on-a-file)) is a note at the top of the drawer. Closed at first, remembered by the tab.
 - **Cameras** ([PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
-  (d)): Calibrate holds no camera calibration, only what the eye calibration needs said. Every camera known by the
+  (d)): Calibrate holds no camera calibration, only what the eye calibration needs said, above the main area. Every camera known by the
   printed dot grid or typed in: nothing. A camera known only by the iris's size (none unknown): one muted line, "Cameras approximated
   by the iris. Improve in Settings, Rig.", because that is less than the dot grid or typed numbers. While a camera isn't
   calibrated: a notice at the top, "The cameras aren't calibrated: nothing that needs them can run.", with two choices.
@@ -1244,8 +1265,8 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   tool is; closing the tool returns here ([4](#4-setup)). Both need tracking, and say so when it isn't started. Forget,
   Recalibrate and the dot grid are the Rig's.
   [D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md)
-- **Procedures:** every procedure of the calibrations in use, each with what it makes and
-  what it needs; the ones few people need (Calibrate by hand) under **Other ways**, closed. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
+- **Procedures:** every procedure of the calibrations in use, each a button in the actions with what it makes and
+  what it needs in its hover hint; the ones few people need (Calibrate by hand) under **Other ways**. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting) and, when one eye alone sees the target,
   that eye ("Target 3 of 9 · collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"), with **Stop**; the result stays
@@ -1290,11 +1311,11 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   moved since the calibration (left, up and roll, from the head the calibration found, never from the
   correction before).
   Each procedure is its button, named so (no header line, no *Procedures* heading; the calibration
-  it belongs to beside it when there are several), its description under it, *Start calibration*
+  it belongs to beside it when there are several), its description in its hover hint, *Start calibration*
   first; the ones with no targets shown (Calibrate by
-  hand, From eye movements, Calibrate on the reference tracker) under **Other ways**, closed. Where
-  the targets are shown (the screen, its distance and width) is under **Options**, closed, in the
-  procedure that shows several. *Options*: **Farthest target**
+  hand, From eye movements, Calibrate on the reference tracker) under **Other ways**. Where
+  the targets are shown (the screen, its distance and width) is in the Advanced drawer, under the
+  procedure that shows several. Its settings: **Farthest target**
   (the procedure's `amplitude_setting`, horizontally), **Aspect ratio** (its `aspect_setting`: the
   top and bottom targets at the farthest over it, 4:3 by default) and **Targets** (its `count_setting`, how many in all:
   3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles: the same layouts for
@@ -1304,7 +1325,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   targets** (`calibration.target_eyes`, the core's, for every procedure that shows targets: Binocular;
   Monocular, both eyes; Monocular, left or right eye only; [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)), the off-the-screen
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
-  off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
+  off the screen: see Advanced"), and the screen as the rig has it, with *The screen, in Settings ·
   Rig*. The luminance behind the targets is set there too ([PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)):
   **Background luminance** (`calibration.background`, mid-gray by default), **Vary the background**
   (*off*, *sweep* or *steps*; off by default) and, for a varying one, **Background, darkest**,
@@ -1327,7 +1348,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   loaded, a clear, another run) it's dimmed and says so: "No longer in effect: replaced by
   JorgeOneTarget.json" (`calibration.status`'s `result.replaced`).
   [D248](../decisions/248-no-typical-iris-setting-the-screen.md)
-- **The gaze field shows the targets and where the eyes are, one view:** each eye's gaze now (a
+- <a id="gaze-display"></a>**The gaze field shows the targets and where the eyes are, one view:** each eye's gaze now (a
   dot with a short trail) and, after a calibration with targets, every frame it collected, at its
   target, where its fit puts each eye's gaze (small dots in the eye's color; none averaged), with
   each eye's median distance from their targets ("Calibrated 19:29:55, as its fit puts them: 412
@@ -1385,7 +1406,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   against what they need, how far the globes moved lately) and a bar. *Use it now* ends it with what it has, *Cancel* fits nothing. Its model's line in *Models in
   effect* says "placed by the iris", with how well each globe is known.
   [D242](../decisions/242-from-eye-movements-a-procedure.md)
-- **On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
+- <a id="on-a-file"></a>**On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
   says how each procedure runs: one target takes the next frame; more run on the subject's fixations
   (below), their **Run** reading *Run on fixations*. One target over a stretch of the file (SPEC
   16.9) runs through the commands; its row and the playback bar show how far, and a notice the
@@ -1428,7 +1449,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   that's still off the screen is never a silently empty screen: the target window says where it
   would be. While a procedure runs, keys other than Esc do nothing (Space doesn't stop
   tracking under the subject). [D334](../decisions/334-calibration-targets-must-fit-the-target.md)
-- **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which *Options* read and
+- **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which the drawer's settings read and
   open), to place targets in degrees, in three cases. **A local display:** the display to choose (0:
   a second display if there is one), the viewing distance and the display's width (0: as the display
   reports it), and under them the display's resolution, its size and where the size comes from,
@@ -1445,7 +1466,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   an engine elsewhere draws the targets on its own screen.
   [D41](../decisions/041-calibration-targets-are-shown-in-one.md),
   [D421](../decisions/421-rig-and-eyes-details.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
-  **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
+  **Show the gaze on the calibration screen** (in the Advanced drawer, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
   transparent and letting clicks through. It uses the calibration's screen point, or each eye's
@@ -1457,9 +1478,9 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   its line of sight meets the screen, seen from between the eyes as the targets are, so both sit on
   a target the eyes look at; the numbers beside the legend are each eye's own angles, about 3°
   inward at 60 cm (PLUGINS-SPEC 8.12).
-- **The eyes:** each camera's image, small, with what was found on it, as in Monitor: to see the
+- **The eyes:** each camera's image, small, with what was found on it, as Monitor draws them: to see the
   pupil is still found while the subject looks at the targets. In two or three columns when one
-  doesn't fit (three cameras per eye). Clicking one opens Eyes.
+  doesn't fit (three cameras per eye). Clicking one opens Eyes. They are on the left of the main area, the per-eye displays under them.
 - **The target window:** full screen, at the calibration's background luminance (mid-gray unless
   set otherwise), a white disk that shrinks while the eye gets there and holds while samples are
   collected, with a black center (on a bright background, a black disk with a white center); Esc

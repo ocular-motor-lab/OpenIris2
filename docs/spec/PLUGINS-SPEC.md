@@ -1324,7 +1324,7 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
 - **`rig.head_tolerance.{x, y, z, yaw, pitch, roll}`** are the rig's settings (mm and deg; defaults 0, 10, 10, 0, 0, 5), saved with the
   rig (`rigs.json`: `head_tolerance`); a run records them, so a fit again gives the same model.
   The Rig tab has a **Head** card for them: six rows, forward
-  (depth), left, up, yaw, pitch and roll, under *Screen*; they are in *Show all settings* too. Not looked at on screen yet.
+  (depth), left, up, yaw, pitch and roll, under *Screen*; they are in the Eyes tab's Advanced drawer too. Not looked at on screen yet.
   [D264](../decisions/264-head-tolerances-in-the-rig-settings.md)
 - **Outliers are left out, and said** (`fit_with_clipping`, `ResidualGroup`, `ClipOptions`). A grid's observation can be wrong where the
   model is not: the glint stage may pick a bright spot that is not the cornea's, and a sum of squares follows it. The joint fit's data are groups (an observation's pupil, x and
