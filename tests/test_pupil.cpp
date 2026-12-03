@@ -561,13 +561,6 @@ void eye(Painted& p, double cx, double cy, double r = 45) {
   p.disc(cx - 12, cy - 10, 4, 250);
 }
 
-/// What the pupil step knows of the picture's iris: the largest pupil it can show, the iris's radius.
-PupilParams eye_params() {
-  PupilParams pp;
-  pp.max_radius = 110;
-  return pp;
-}
-
 }  // namespace
 
 TEST_CASE("find_pupil finds the pupil whatever the gain, and never reads the threshold") {
@@ -578,7 +571,7 @@ TEST_CASE("find_pupil finds the pupil whatever the gain, and never reads the thr
     // The threshold is far too low and far too high for this picture, and makes no difference.
     PupilFound first;
     for (const double threshold : {1.0, 60.0, 254.0}) {
-      PupilParams pp = eye_params();
+      PupilParams pp;
       pp.threshold = threshold;
       const PupilFound found = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, pp);
       INFO("gain " << scale << ", threshold " << threshold << ": " << found.why);
@@ -611,7 +604,7 @@ TEST_CASE("find_pupil: the pupil is not the shaded corner that is darker than it
   }
   for (const double scale : {0.5, 1.0, 1.8}) {
     const Frame& f = p.render(scale);
-    const PupilFound found = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, eye_params());
+    const PupilFound found = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, PupilParams{});
     INFO("gain " << scale << ": " << found.why);
     REQUIRE(found.measure.good());
     CHECK(std::hypot(found.measure.cx - 380, found.measure.cy - 250) < 2.0);
@@ -625,7 +618,7 @@ TEST_CASE("find_pupil: a pupil under the lid is the part that shows; one cut by 
     for (int x = 0; x < p.w; ++x) p.at(x, y) = 150;
   }
   const Frame& f = p.render(1.0);
-  const PupilFound covered = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, eye_params());
+  const PupilFound covered = find_pupil(EyeImage{&f, Eye::Left, {}, {}}, PupilParams{});
   REQUIRE(covered.measure.good());
   CHECK(covered.measure.cy > 220);  // the visible part's center is below the pupil's
   CHECK(covered.measure.cy < 245);
@@ -634,14 +627,14 @@ TEST_CASE("find_pupil: a pupil under the lid is the part that shows; one cut by 
   Painted q;
   eye(q, 20, 220, 45);  // the picture ends 20 px from its center
   const Frame& g = q.render(1.0);
-  const PupilFound cut = find_pupil(EyeImage{&g, Eye::Left, {}, {}}, eye_params());
+  const PupilFound cut = find_pupil(EyeImage{&g, Eye::Left, {}, {}}, PupilParams{});
   REQUIRE(cut.measure.good());
   CHECK(cut.at_edge);
 }
 
 TEST_CASE("find_pupil says why it found nothing, and finds nothing") {
   Painted flat;
-  PupilFound found = find_pupil(EyeImage{&flat.render(1.0, 0.0), Eye::Left, {}, {}}, eye_params());
+  PupilFound found = find_pupil(EyeImage{&flat.render(1.0, 0.0), Eye::Left, {}, {}}, PupilParams{});
   CHECK_FALSE(found.measure.good());
   CHECK(found.why.find("contrast") != std::string::npos);
   CHECK(std::isnan(found.level));
@@ -651,7 +644,7 @@ TEST_CASE("find_pupil says why it found nothing, and finds nothing") {
   for (int k = 0; k < 40; ++k) {
     for (int y = 100; y < 300; ++y) lashes.at(100 + 9 * k + (y - 100) / 10, y) = 15;
   }
-  found = find_pupil(EyeImage{&lashes.render(1.0), Eye::Left, {}, {}}, eye_params());
+  found = find_pupil(EyeImage{&lashes.render(1.0), Eye::Left, {}, {}}, PupilParams{});
   CHECK_FALSE(found.measure.good());
   CHECK_FALSE(found.why.empty());
 
@@ -659,15 +652,15 @@ TEST_CASE("find_pupil says why it found nothing, and finds nothing") {
   Painted bright;
   bright.disc(300, 220, 110, 60);
   bright.disc(300, 220, 45, 230);
-  found = find_pupil(EyeImage{&bright.render(1.0), Eye::Left, {}, {}}, eye_params());
+  found = find_pupil(EyeImage{&bright.render(1.0), Eye::Left, {}, {}}, PupilParams{});
   CHECK_FALSE(found.measure.good());
 
-  // A speck, far under any pupil of this iris, is not one, whatever the pupil step's smallest radius.
+  // A speck, far under a tenth of the picture's width, is not a pupil: the finder's own floor, whatever the pupil step's smallest radius.
   Painted speck;
   eye(speck, 300, 220, 45);
   speck.disc(300, 220, 100, 150);  // the iris and the pupil gone
   speck.disc(500, 400, 8, 15);
-  PupilParams small = eye_params();
+  PupilParams small;
   small.min_radius = 2;
   found = find_pupil(EyeImage{&speck.render(1.0), Eye::Left, {}, {}}, small);
   CHECK_FALSE(found.measure.good());
