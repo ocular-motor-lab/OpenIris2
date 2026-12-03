@@ -252,7 +252,8 @@ within its size, a bit more; rays from there at N angles to where each leaves th
 the threshold), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
-that is off (a rig's typed roughly: 1.8 times on the recording of D585). The smallest is the subject's
+that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
+recording of D585). The smallest is the subject's
 kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
 for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
 scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
