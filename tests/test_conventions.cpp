@@ -350,7 +350,7 @@ TEST_CASE("a size at the eye is in millimeters: the smallest pupil is more pixel
     return sample->read<out::PupilApproxCenter>(layout->view_of(Eye::Left)).good();
   };
   // The finest camera that still takes the 20 px disk for a pupil: there, the smallest pupil (the subject's kind of eye's, as the cornea shows it,
-  // halved for a scale 2 times off, D586), in mm at the eye, is 20 px. On a coarser camera it is fewer pixels, on a finer one more, and the disk is too small.
+  // halved for a scale 2 times off, D589), in mm at the eye, is 20 px. On a coarser camera it is fewer pixels, on a finer one more, and the disk is too small.
   double finest = 0, scale = kNaN;
   for (double focal = 200; focal < 50000; focal *= 1.02) {
     double mm_per_px = kNaN;

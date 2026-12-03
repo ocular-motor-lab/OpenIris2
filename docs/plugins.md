@@ -110,8 +110,9 @@ one image of both eyes. Needs a build with OpenCV's DNN and calib3d modules (the
 
 **For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
 The detector runs only when the face is lost; otherwise the mesh looks where the face was in the
-previous frame. Head pose from six landmarks and the camera's field of view. Runs on the first
-camera that sees the face.
+previous frame. Head pose from six landmarks of a generic face and an assumed field of view of the
+camera (a webcam doesn't report its own), so its distance is approximate. Runs on the first camera
+that sees the face.
 
 | | |
 |---|---|
@@ -123,7 +124,7 @@ camera that sees the face.
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.webcam.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
-| `pipeline.webcam.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
+| `pipeline.webcam.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, assumed: a webcam doesn't report its own, so the default is a typical one. A wrong value scales the head's distance and position, not its angles: with 65, a camera of 60 reads about 10 % too far and one of 70 about 9 % too near. |
 
 ### webcam.eyes.mediapipe
 
@@ -200,7 +201,7 @@ the pupil; they are longer, wider, or not darker than everything around them. Wh
 pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
 never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
 the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
-100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D585). It
+100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D588). It
 walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the
 default step on the Windows machine. A pupil as dark as a shadow it sits in is one blob with it: set
 the eye's region or the threshold to leave the shadow out.
@@ -253,11 +254,11 @@ the threshold), out to twice the iris's radius at most. The largest pupil is the
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
 that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
-recording of D585). The smallest is the subject's
+recording of D588). The smallest is the subject's
 kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
 for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
 scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
-which nobody typed in or measured), 1 px. A pupil smaller is none (D586). The first pass takes it too. A ray passes a glint (pixels brighter than
+which nobody typed in or measured), 1 px. A pupil smaller is none (D589). The first pass takes it too. A ray passes a glint (pixels brighter than
 `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
 leaves that edge unseen.
 

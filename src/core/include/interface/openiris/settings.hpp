@@ -143,6 +143,15 @@ struct NamedValue {
   bool operator==(const NamedValue&) const = default;
 };
 
+/// A typical way to run a source's cameras (D585): the image size and the frame rate, picked together. The size is what every
+/// camera is asked for (`camera.size.*`) or its window's width and height (`camera.roi.width|height`), whichever the source has.
+struct CameraMode {
+  int width = 0;
+  int height = 0;
+  double frame_rate = 0;
+  bool operator==(const CameraMode&) const = default;
+};
+
 /// What several settings that are one thing are (UI-SPEC 13.3), and so how they're drawn.
 enum class GroupKind : std::uint8_t { Rectangle, Size, Point, Place, Angles, Range };
 /// "rectangle", "size", "point", "place", "angles", "range".
@@ -216,6 +225,9 @@ struct ParamDesc {
   /// What the core declares as common to a kind of component is what it promises: declaring one marks the setting stable.
   /// An interface or a script finds a camera's exposure by it, whatever the source.
   std::string standard;
+  /// For the standard `source.frame_rate`: the typical modes the source declares (D585), each a size and a rate set together. Empty: none,
+  /// the size and the rate are only set one by one ("Custom").
+  std::vector<CameraMode> modes;
   /// The family whose shared setting this is (families.hpp, PLUGINS-SPEC 25.4): "pupil" for `pipeline.pupil.threshold`, declared from the
   /// family's record, one value for every method; empty: a component's own, or the engine's.
   std::string family;
@@ -347,7 +359,7 @@ class Settings {
   /// Declares a setting and returns its index. Declaring the same path again returns the
   /// existing index (the type must match).
   int declare(ParamDesc desc);
-  /// What a camera's settings are declared under that are ParamDesc::with_image (its exposure and gain, how it is
+  /// What a camera's settings are declared under that are ParamDesc::with_image (its gain, how it is
   /// mounted): everything declared while one exists on this thread has the flag.
   class WithImage {
    public:

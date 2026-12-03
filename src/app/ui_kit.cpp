@@ -622,14 +622,26 @@ void caption(const char* fmt, ...) {
   ImGui::PopFont();
 }
 
-void begin_card(const char* id, float height) {
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, color::kCard);
+namespace {
+std::vector<ImU32> g_card_accents;  // the open cards' accents (cards nest)
+}
+
+void begin_card(const char* id, float height, ImU32 accent) {
+  g_card_accents.push_back(accent);
+  const ImU32 bg = accent ? color::kPanel : color::kCard;  // a darker gray: the accent is only the bar
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
   ImGui::BeginChild(id, ImVec2(0, height),
                     ImGuiChildFlags_AlwaysUseWindowPadding | (height <= 0 ? ImGuiChildFlags_AutoResizeY : 0));
 }
 
 void end_card() {
+  const ImU32 accent = g_card_accents.empty() ? 0 : g_card_accents.back();
+  if (!g_card_accents.empty()) g_card_accents.pop_back();
+  if (accent) {
+    const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 3, p.y + s.y), (accent & ~IM_COL32_A_MASK) | (140u << IM_COL32_A_SHIFT));  // subdued
+  }
   ImGui::EndChild();
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();

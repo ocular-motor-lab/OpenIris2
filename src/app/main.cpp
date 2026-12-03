@@ -144,7 +144,7 @@ struct CameraTexture : Texture {
 
 // ---- Helpers ----
 
-/// "min_area" → "Min area".
+/// "min_area", "Min area".
 std::string humanize(std::string s) {
   for (char& c : s) {
     if (c == '_' || c == '.') c = ' ';
@@ -189,16 +189,17 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 }
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
-/// What the Settings window shows (UI-SPEC 13.1): its tabs, Profile (Main) · Plugins (which are on,
-/// PLUGINS-SPEC 21.5) · System (recording too), and Profile's views: Rig (the
+/// What the Settings window shows (UI-SPEC 13.1): its tabs, Profiles (the library of profiles) · Active profile (Active) ·
+/// Plugins (which are on, PLUGINS-SPEC 21.5) · System (recording too), and the Active profile's views: Rig (the
 /// cameras' places and lenses, PLUGINS-SPEC 8.9) and Data pipeline (Processing: sources and every
 /// step). Acquiring is the sources' group of settings, shown in the pipeline when the source box is
 /// selected; Recording's are in System. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel, Details };
-// Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Rig, Eye model, Data
-// pipeline, Details: Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details), then what belongs to this computer.
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System};
-constexpr const char* kShownTabNames[] = {"Profile", "Plugins", "System"};
+enum class Tab { Active, Acquiring, Processing, Plugins, Recording, System, Rig, EyeModel, Details, Profiles };
+// Settings' tabs (UI-SPEC 13, the PI 2026-12-02): the profiles to choose from, the profile in use with its views (Rig, Eye model,
+// Data pipeline, Details: Tab::Rig, Tab::EyeModel, Tab::Processing, Tab::Details), then what belongs to this computer. The
+// label "Active profile" is fixed: a profile's name is long, the tab would cut it.
+constexpr Tab kShownTabs[] = {Tab::Profiles, Tab::Active, Tab::Plugins, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profiles", "Active profile", "Plugins", "System"};
 
 struct Section {
   std::string prefix;
@@ -988,7 +989,7 @@ class App {
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
-  void show_profiles() { open_settings(static_cast<int>(Tab::Main)); }
+  void show_profiles() { open_settings(static_cast<int>(Tab::Profiles)); }
   void show_settings(int tab) { open_settings(tab); }
   /// The window is asked to close (UI-SPEC 7): true if it may. With changes to the profile not
   /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
@@ -2739,6 +2740,7 @@ class App {
   void draw_rig_3d(const std::vector<RigCamera>& cams, const oi::RigShared& shared, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::SetNextItemAllowOverlap();  // the view buttons over its corner are items after it: they take the pointer
     ImGui::InvisibleButton("##rig3d", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     const ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
@@ -3135,7 +3137,7 @@ class App {
     std::vector<std::vector<const RigCamera*>> rows;
     float tile_w = 0, tile_h = 0;
   };
-  RigViewsLayout rig_views_layout(const std::vector<RigCamera>& cams, float width) {
+  RigViewsLayout rig_views_layout(const std::vector<RigCamera>& cams, float width, float live_aspect = 0) {
     RigViewsLayout l;
     const int n = static_cast<int>(cams.size());
     if (n == 0) return l;
@@ -3159,8 +3161,8 @@ class App {
       for (const auto& g : groups) l.rows.back().insert(l.rows.back().end(), g.begin(), g.end());
     }
     l.tile_w = std::min(300.0f, (width - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row));
-    float aspect = 0.75f;  // until a view is drawn
-    {
+    float aspect = live_aspect > 0 ? live_aspect : 0.75f;  // until a view is drawn
+    if (live_aspect <= 0) {
       std::lock_guard lock(rig_preview_mutex_);
       for (const auto& c : cams) {
         const auto it = rig_previews_.find(c.n);
@@ -3177,11 +3179,34 @@ class App {
   /// Settings, Rig: what every camera would see of a typical subject looking at the screen's
   /// center, together, under the drawing (the PI, 2026-11-14), in the eyes' order as if facing the
   /// subject. Clicking one shows its camera's card.
-  void draw_rig_views(const std::vector<RigCamera>& cams, const oi::RigShared& shared, float width) {
-    const RigViewsLayout l = rig_views_layout(cams, width);
+  void draw_rig_views(const std::vector<RigCamera>& cams, const oi::RigShared& shared, float width,
+                      const std::vector<oi::FrameRef>& live) {
+    // What the previews are (D585): the renders of the rig, or the cameras' own images while tracking. Only the renders are asked for.
+    float live_aspect = 0;
+    if (rig_real_previews_) {
+      for (const auto& c : cams) {
+        if (c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)] && live[static_cast<std::size_t>(c.n)]->width() > 0) {
+          live_aspect = static_cast<float>(live[static_cast<std::size_t>(c.n)]->height()) / static_cast<float>(live[static_cast<std::size_t>(c.n)]->width());
+          break;
+        }
+      }
+    }
+    const RigViewsLayout l = rig_views_layout(cams, width, live_aspect);
     if (l.rows.empty()) return;
     ImGui::Dummy(ImVec2(0, 4));
-    ui::caption("%s", "What each camera would see: a typical subject looking at the screen's center, with the rig as it is.");
+    for (const bool real : {false, true}) {
+      ImGui::PushID(real ? "real" : "render");
+      if (ui::icon_button("previews", Icon::None, real ? "Cameras" : "Renders", rig_real_previews_ == real ? Tone::Primary : Tone::Neutral)) {
+        rig_real_previews_ = real;
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("%s", real ? "Show what the cameras see now (while tracking)."
+                               : "Show what the rig would see: a typical subject looking at the screen's center, drawn from the rig as it is.");
+      }
+      ImGui::PopID();
+      ImGui::SameLine(0, 4);
+    }
+    ui::caption("%s", rig_real_previews_ ? "What each camera sees now." : "What each camera would see: a typical subject looking at the screen's center, with the rig as it is.");
     const float gap = 10;
     std::vector<std::pair<const RigCamera*, bool>> order;  // each camera, and whether it starts a row
     for (const auto& row : l.rows) {
@@ -3198,7 +3223,20 @@ class App {
       const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       std::string tip;
-      {
+      if (rig_real_previews_) {
+        const bool has = c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)];
+        if (has) {
+          if (rig_camera_textures_.size() <= static_cast<std::size_t>(c.n)) rig_camera_textures_.resize(static_cast<std::size_t>(c.n) + 1);
+          rig_camera_textures_[static_cast<std::size_t>(c.n)].update(*live[static_cast<std::size_t>(c.n)]);
+          dl->AddImage(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          tip = "The camera's image now. ";
+        } else {
+          dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
+          const std::string t = "No image: tracking is not running.";
+          const ImVec2 ts = ImGui::CalcTextSize(t.c_str(), nullptr, false, size.x - 12);
+          dl->AddText(nullptr, 0, ImVec2(p0.x + 6, p0.y + (size.y - ts.y) * 0.5f), col::kTextDim, t.c_str(), nullptr, size.x - 12);
+        }
+      } else {
         std::lock_guard lock(rig_preview_mutex_);
         const RigPreview& pv = rig_previews_[c.n];
         if (pv.texture.id != 0 && pv.width > 0) {
@@ -3248,7 +3286,7 @@ class App {
     }
     const bool same = std::all_of(known.begin(), known.end(), [&](const std::string& k) { return k == known.front(); });
     const bool any = std::any_of(known.begin(), known.end(), [](const std::string& k) { return k != "none"; });
-    ui::begin_card("rigcalibration");
+    ui::begin_card("rigcalibration", 0, col::kGood);
     ui::card_title("Camera calibration");
     ImGui::PushTextWrapPos(0);
     std::string how;
@@ -3907,10 +3945,11 @@ class App {
     return c;
   }
   /// The row near the top of the Rig: *Add camera* and *Add light*, greyed at the limits and where the count can't change now, the tooltip saying why.
+  /// Add camera and Add light, in a line (over the drawing's corner: what they add is drawn there).
   void draw_rig_add_row() {
     bool first = true;
     for (const CountControl& c : {camera_count_control(), light_count_control()}) {
-      if (!first) ImGui::SameLine();
+      if (!first) ImGui::SameLine(0, 4);
       first = false;
       ImGui::PushID(c.noun.c_str());
       if (ui::icon_button("add", Icon::Plus, ("Add " + c.noun).c_str(), Tone::Neutral, c.can_edit && c.count < c.most)) c.add();
@@ -3919,7 +3958,6 @@ class App {
       }
       ImGui::PopID();
     }
-    ImGui::Spacing();
   }
   /// A Close icon at the top right of the card of camera or light `n` (of `c.count`), on the card's title line, which starts at `x0` and is `width` wide: it removes
   /// the card's, and is greyed where the last is not this one (the others keep their numbers) and as Add is.
@@ -3942,17 +3980,150 @@ class App {
     const auto described = client_->query("source.describe");
     const oi::Json type = described ? described->value("camera_type", oi::Json::object()) : oi::Json::object();
     const std::string title = type.value("title", std::string());
-    ui::begin_card("rigcameras");
+    ui::begin_card("rigcameras", 0, col::kGood);
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Cameras");
     ImGui::PopFont();
     title_help("One type for all the cameras, chosen with the profile (the start screen's list has a profile for each type).");
+    ui::caption("%s", "What every camera shares; each one's own settings are in its card below.");
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
     ImGui::TextColored(col::vec(col::kAccent), "%s", title.empty() ? "none" : title.c_str());
+    draw_rig_camera_modes();
     ui::end_card();
     ImGui::Spacing();
+  }
+
+  /// The Cameras card's controls of how the cameras run (D585), found by their standards (D538): the mode (a typical frame size and rate
+  /// together, from what the source declares: ParamDesc::modes) with Custom after them, which opens the frame rate and one frame size for all
+  /// the cameras. A frame size is the size asked of
+  /// the camera (`camera.size.*`) or its window's width and height (`camera.roi.width|height`: 0 is the whole sensor).
+  void draw_rig_camera_modes() {
+    const auto view = client_->settings();
+    const auto snap = view->snapshot();
+    const auto& descs = view->descriptors();
+    const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
+    int rate = -1, trigger = -1;
+    struct Size {
+      int camera, width = -1, height = -1;
+      bool window = false;
+    };
+    std::vector<Size> sizes;
+    std::map<int, std::array<int, 4>> found;  // per camera: the asked size's width and height, the window's width and height
+    for (int i = 0; i < n; ++i) {
+      const auto& d = descs[static_cast<std::size_t>(i)];
+      if (d.standard.empty() || !in_use(d.path)) continue;
+      if (d.standard == "source.frame_rate") rate = i;
+      else if (d.standard == "source.trigger") trigger = i;
+      else if (const int camera = camera_of_setting(d.path); camera >= 0) {
+        static constexpr const char* kStandards[4] = {"camera.size.width", "camera.size.height", "camera.roi.width", "camera.roi.height"};
+        for (int k = 0; k < 4; ++k) {
+          if (d.standard != kStandards[k]) continue;
+          found.try_emplace(camera, std::array<int, 4>{-1, -1, -1, -1}).first->second[static_cast<std::size_t>(k)] = i;
+        }
+      }
+    }
+    for (const auto& [camera, f] : found) {  // the size asked for wins over the window
+      if (f[0] >= 0 && f[1] >= 0) sizes.push_back({camera, f[0], f[1], false});
+      else if (f[2] >= 0 && f[3] >= 0) sizes.push_back({camera, f[2], f[3], true});
+    }
+    auto number = [&](int i) { return as_number(snap->value(i)); };
+    const std::vector<oi::CameraMode>* modes = rate >= 0 ? &descs[static_cast<std::size_t>(rate)].modes : nullptr;
+    if (!ImGui::BeginTable("##rigmodes", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+    bool custom = true;
+    if (modes && !modes->empty() && !sizes.empty()) {
+      // The mode in use: the one every camera's size and the rate match.
+      int current = -1;
+      for (std::size_t m = 0; m < modes->size() && current < 0; ++m) {
+        bool same = std::abs(number(rate) - (*modes)[m].frame_rate) < 1e-6;
+        for (const auto& z : sizes) same = same && number(z.width) == (*modes)[m].width && number(z.height) == (*modes)[m].height;
+        if (same) current = static_cast<int>(m);
+      }
+      custom = current < 0 || rig_mode_custom_;
+      auto label = [](const oi::CameraMode& m) {
+        char text[64];
+        std::snprintf(text, sizeof text, "%d \xC3\x97 %d at %g Hz", m.width, m.height, m.frame_rate);
+        return std::string(text);
+      };
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Mode");
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      const bool locked = setting_locked(descs[static_cast<std::size_t>(rate)]);
+      ImGui::BeginDisabled(locked);
+      if (ImGui::BeginCombo("##mode", custom ? "Custom" : label((*modes)[static_cast<std::size_t>(current)]).c_str())) {
+        for (std::size_t m = 0; m < modes->size(); ++m) {
+          if (!ImGui::Selectable(label((*modes)[m]).c_str(), !custom && static_cast<int>(m) == current)) continue;
+          std::vector<std::pair<std::string, oi::Value>> list;
+          list.emplace_back(descs[static_cast<std::size_t>(rate)].path, (*modes)[m].frame_rate);
+          for (const auto& z : sizes) {
+            list.emplace_back(descs[static_cast<std::size_t>(z.width)].path, std::int64_t{(*modes)[m].width});
+            list.emplace_back(descs[static_cast<std::size_t>(z.height)].path, std::int64_t{(*modes)[m].height});
+          }
+          client_->set_together(list, [this](const oi::Client::Reply& r) {
+            if (!r.ok) notify(r.error, true);
+          });
+          rig_mode_custom_ = false;
+        }
+        if (ImGui::Selectable("Custom", custom)) rig_mode_custom_ = true;
+        ImGui::EndCombo();
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("Frame size and frame rate together, as the camera type offers them. Custom sets each as a number; a camera gives the nearest it has.%s",
+                    locked ? "\nThe frame rate can't change while tracking." : "");
+      }
+    }
+    if (custom || !modes || modes->empty() || sizes.empty()) {
+      if (rate >= 0) draw_setting_row(descs[static_cast<std::size_t>(rate)], snap->value(rate), "Frame rate");
+      if (!sizes.empty()) {  // one size for every camera (they share the mode): the first camera's is shown, an edit sets all
+        const Size& z = sizes.front();
+        ImGui::PushID("framesize");
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "Frame size");
+        ImGui::TableNextColumn();
+        const float box = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("\xC3\x97").x - 2 * ImGui::GetStyle().ItemInnerSpacing.x) / 2;
+        for (const int part : {0, 1}) {
+          const int i = part == 0 ? z.width : z.height;
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          if (part == 1) {
+            ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(col::vec(col::kTextDim), "\xC3\x97");
+            ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+          }
+          ImGui::PushID(part);
+          ImGui::SetNextItemWidth(box);
+          ImGui::BeginDisabled(setting_locked(d));
+          std::int64_t v = static_cast<std::int64_t>(number(i));
+          const std::int64_t lo = static_cast<std::int64_t>(d.min), hi = d.min < d.max ? static_cast<std::int64_t>(d.max) : std::numeric_limits<std::int32_t>::max();
+          if (ImGui::DragScalar("##size", ImGuiDataType_S64, &v, 1.0f, &lo, &hi, v == 0 && z.window ? "whole" : "%lld", ImGuiSliderFlags_AlwaysClamp)) {
+            std::vector<std::pair<std::string, oi::Value>> list;
+            for (const auto& other : sizes) list.emplace_back(descs[static_cast<std::size_t>(part == 0 ? other.width : other.height)].path, v);
+            client_->set_together(list, [this](const oi::Client::Reply& r) {
+              if (!r.ok) notify(r.error, true);
+            });
+          }
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ui::tooltip("%s\nThe same for every camera. Drag a number sideways, or double-click it to type.%s", d.help.c_str(),
+                        z.window ? "\nThe window of the sensor the camera sends; 0 is the whole sensor." : "");
+          }
+          ImGui::PopID();
+        }
+        ImGui::PopID();
+      }
+    }
+    // Whether several cameras are triggered together or free running, for a source that can say (the standard, D585).
+    if (trigger >= 0 && cameras().size() > 1) draw_setting_row(descs[static_cast<std::size_t>(trigger)], snap->value(trigger), "Camera sync");
+    ImGui::EndTable();
   }
 
   /// A small (?) after a card's title: the card's explanation, shown while the pointer is on it.
@@ -3968,7 +4139,9 @@ class App {
   void draw_rig_tab(bool can_change) {
     oi::RigShared shared;
     const auto cams = rig_cameras(shared);
-    request_rig_previews(cams, shared);
+    if (!rig_real_previews_) request_rig_previews(cams, shared);
+    const oi::Display display = client_->display();
+    const std::vector<oi::FrameRef> live = running() ? display.frames : std::vector<oi::FrameRef>{};
     const auto descs = client_->settings()->descriptors();
     const auto snap = client_->settings()->snapshot();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -4015,9 +4188,18 @@ class App {
           ImGui::PopID();
           ImGui::SameLine(0, 4);
         }
+        // Zoom in and out, about the middle of the view (Ctrl and the wheel zoom about the pointer).
+        ImGui::SameLine(0, 8);
+        if (ui::icon_button("zoom_out", Icon::None, "\xE2\x88\x92", Tone::Neutral)) rig_zoom_ = std::clamp(rig_zoom_ / 1.25f, 0.2f, 40.0f);
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom out (Ctrl and the wheel zoom too).");
+        ImGui::SameLine(0, 4);
+        if (ui::icon_button("zoom_in", Icon::None, "+", Tone::Neutral)) rig_zoom_ = std::clamp(rig_zoom_ * 1.25f, 0.2f, 40.0f);
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom in (Ctrl and the wheel zoom too).");
+        ImGui::SameLine(0, 16);
+        draw_rig_add_row();
       }
       ImGui::EndChild();
-      draw_rig_views(cams, shared, left_w);
+      draw_rig_views(cams, shared, left_w, live);
     }
     ImGui::EndChild();
     profile_splitter(avail, left_w);
@@ -4033,17 +4215,16 @@ class App {
       }
       ImGui::EndTable();
     };
-    draw_rig_add_row();
     const CountControl cameras_count = camera_count_control();
+    draw_rig_calibration(cams);  // first: it is about all the cameras, as the card under it is
     draw_rig_cameras_card();
-    draw_rig_calibration(cams);
     for (const auto& c : cams) {
       ImGui::PushID(c.n);
       if (rig_scroll_to_ == c.n) {  // its view was clicked
         ImGui::SetScrollHereY(0.0f);
         rig_scroll_to_ = -1;
       }
-      ui::begin_card("rigcam");
+      ui::begin_card("rigcam", 0, col::kGood);
       const float card_x0 = ImGui::GetCursorPosX(), card_width = ImGui::GetContentRegionAvail().x;
       ImGui::PushFont(ui::fonts().title);
       ImGui::TextColored(col::vec(rig_selected_ == c.n ? col::kAccent : col::kText), "Camera %d", c.n);
@@ -4059,6 +4240,20 @@ class App {
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "rotation", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
       rows("##lens", {p + "focal_px", p + "sensor_width", p + "sensor_height"}, cut);
+      // Its exposure and gain (the source's settings, found by their standards; the Cameras tab has them beside the image too).
+      if (ImGui::BeginTable("##exposure", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.54f);
+        const int n = std::min<int>(static_cast<int>(descs.size()), snap->size());
+        for (const char* standard : {"camera.exposure", "camera.gain"}) {
+          for (int i = 0; i < n; ++i) {
+            const auto& d = descs[static_cast<std::size_t>(i)];
+            if (d.standard != standard || camera_of_setting(d.path) != c.n || !in_use(d.path)) continue;
+            draw_setting_row(d, snap->value(i), d.standard == "camera.exposure" ? "Exposure" : "Gain");
+          }
+        }
+        ImGui::EndTable();
+      }
       // What the camera sends: the source's ROI on it (its size is set here; the Cameras tab moves it).
       if (const auto roi = roi_group(c.n); roi && ImGui::BeginTable("##roi", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.46f);
@@ -4075,7 +4270,7 @@ class App {
       ImGui::Spacing();
     }
     if (cams.empty()) ui::caption("%s", "No camera.");
-    ui::begin_card("rigshared");
+    ui::begin_card("rigshared", 0, col::kLight);
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Lights");
     ImGui::PopFont();
@@ -4148,58 +4343,349 @@ class App {
     return out;
   }
 
-  /// Settings · Profile (UI-SPEC 13, the PI 2026-11-16): the profile in use, chosen from the same
-  /// list as the start screen, what can be done with it, and three views of it: Settings (for
-  /// anyone), Rig and Data pipeline.
-  void draw_profile_tab() {
+  /// A box asking for a profile's name (Save as…, Copy): `done` gets it when OK is pressed. `taken_refused`: a name a profile
+  /// already has is not accepted (Copy never overwrites).
+  void draw_name_popup(const char* id, const char* action, const std::vector<oi::ProfileInfo>& list, bool taken_refused,
+                       const std::function<void(const std::string&)>& done) {
+    if (!ImGui::BeginPopup(id)) return;
+    ImGui::TextUnformatted("Profile name");
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool taken = false;
+    for (const auto& p : list) taken = taken || p.name == profile_name_;
+    if (taken_refused && taken) ui::caption("A profile has that name.");
+    const bool ok = profile_name_[0] != 0 && !(taken_refused && taken);
+    if (ui::icon_button("ok", Icon::None, action, Tone::Primary, ok) || (enter && ok)) {
+      done(profile_name_);
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+
+  /// What a profile holds, read from its content (`profile.read`, D587) and not by loading it: the cameras, lights and display of its
+  /// rig, its eye model, and its pipeline's steps, as short lines for the Profiles page. A rig the file does not state is the one its
+  /// camera type gives when it is chosen.
+  std::vector<std::pair<std::string, std::string>> profile_summary(const oi::Json& profile) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const oi::Json settings = profile.value("settings", oi::Json::object());
+    auto number = [&](const char* path) { return settings.contains(path) && settings[path].is_number() ? settings[path].get<double>() : 0.0; };
+    auto text = [&](const char* path) { return settings.contains(path) && settings[path].is_string() ? settings[path].get<std::string>() : std::string(); };
+    auto plural = [](int n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); };
+    // The rig.
+    if (settings.contains("rig.cameras")) {
+      const int cams = static_cast<int>(number("rig.cameras")), lights = static_cast<int>(number("rig.lights"));
+      std::string sees;
+      for (int c = 0; c < cams; ++c) {
+        const std::string what = text(("rig.camera" + std::to_string(c) + ".sees").c_str());
+        sees += (c == 0 ? "" : ", ") + (what.empty() ? std::string("?") : what);
+      }
+      out.emplace_back("Cameras", plural(cams, "camera", "cameras") + (sees.empty() ? "" : ": " + sees));
+      out.emplace_back("Lights", lights == 0 ? "none" : plural(lights, "light", "lights"));
+      const double width = number("rig.screen.width"), distance = number("rig.screen.distance");
+      char display[96];
+      if (width > 0) std::snprintf(display, sizeof display, "%.0f mm wide, %.0f mm away", width, distance);
+      else std::snprintf(display, sizeof display, "the monitor's own size, %.0f mm away", distance);
+      out.emplace_back("Display", display);
+    } else {
+      out.emplace_back("Rig", "the cameras and lights its camera type gives when it is chosen");
+    }
+    // The eye model.
+    std::string kind = text("subject.population");
+    if (kind == "edited") {
+      const oi::Json e = oi::Json::parse(text("subject.population_edited"), nullptr, false);
+      kind = e.is_object() ? e.value("based_on", e.value("name", std::string("edited"))) + " (edited)" : "edited";
+    }
+    if (!kind.empty()) {
+      std::string line = kind;
+      if (const oi::EyePopulation* pop = oi::EyePopulations::instance().find(text("subject.population"))) {
+        char r[64];
+        std::snprintf(r, sizeof r, ", globe radius %.1f mm", pop->radius_mm);
+        line += r;
+      }
+      out.emplace_back("Eye model", line);
+    }
+    // The pipeline: the camera type, then the steps of each part, by title, in the order they run.
+    auto title_of = [&](const std::string& id) {
+      for (const auto& c : catalog()) {
+        if (c.value("id", "") == id) return c.value("name", id);
+      }
+      return id;
+    };
+    auto steps = [&](const oi::Json& list) {
+      std::string t;
+      if (!list.is_array()) return t;
+      for (const auto& st : list) t += (t.empty() ? "" : ", ") + title_of(st.value("step", std::string()));
+      return t;
+    };
+    const std::string type = profile.value("source", oi::Json::object()).value("type", std::string());
+    if (const SourceEntry* se = source_entry(type)) out.emplace_back("Source", se->title);
+    std::string tracking;
+    const oi::Json pipeline = profile.value("pipeline", oi::Json::object());  // held: items() of a temporary would dangle
+    for (const auto& [part, list] : pipeline.items()) {
+      if (const std::string t = steps(list); !t.empty()) tracking += (tracking.empty() ? "" : ", ") + t;
+    }
+    out.emplace_back("Tracking", tracking.empty() ? "no steps" : tracking);
+    if (const std::string cal = steps(profile.value("calibration", oi::Json::array())); !cal.empty()) out.emplace_back("Calibration", cal);
+    if (const std::string an = steps(profile.value("analysis", oi::Json::array())); !an.empty()) out.emplace_back("Analysis", an);
+    return out;
+  }
+
+  /// Settings · Profiles (UI-SPEC 13.1, the PI 2026-12-02): every profile to choose from, as the Plugins tab lists plugins. On the left a
+  /// search and the list by who brings them (the ones started most first); on the right the one selected, whole: its description,
+  /// what it needs that is off, how often it was started, and what can be done with it: New, Copy, Export…, Load…, Delete…
+  /// (yours). Choosing, which loads a profile, is not possible while tracking: the list can still be read.
+  void draw_profiles_tab() {
     const auto list = profiles();
     const std::string current = current_profile();
-    const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
-    bool built_in = current.empty();  // the default setup can't be saved over either
-    const oi::ProfileInfo* info = nullptr;
-    for (const auto& p : list) {
-      if (p.name == current) {
-        built_in = p.built_in;
-        info = &p;
-      }
+    if (profiles_selected_.empty() || std::none_of(list.begin(), list.end(), [&](const auto& p) { return p.name == profiles_selected_; })) {
+      profiles_selected_ = current;
     }
     const bool can_load = idle() && !busy_;
-    const bool yours = info && !built_in;
-    // The row: the list, then New, Save, Save as, and for yours Delete (its name and description are in Details).
-    auto width_of = [](const char* label, bool icon) {
-      return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float list_w = std::clamp(avail * 0.38f, 260.0f, 420.0f);
+    const auto top = frequent_profiles(list, current);  // also reads the start counts
+    auto starts_of = [&](const std::string& name) { return profile_starts_.value(name, 0); };
+
+    ImGui::BeginChild("##profiles_list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    ImGui::InputTextWithHint("##profiles_search", "Search profiles", profile_search_, sizeof profile_search_);
+    ImFont* small = ui::fonts().small;
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    // One row: the name (cut to fit, whole in the tip), a note on the right ("in use", "12 starts"); a double click is Use.
+    auto row = [&](const oi::ProfileInfo& p, const std::string& note, int section) {
+      ImGui::PushID(section);
+      ImGui::PushID(p.name.c_str());
+      // The radio marks the profile in use; pressing one on another row loads it (what Use was). Not while tracking.
+      ImGui::BeginDisabled(!can_load);
+      if (ImGui::RadioButton("##use", p.name == current) && p.name != current) choose_profile(p);
+      ImGui::EndDisabled();
+      {
+        // The empty circle is as dark as the list: outlined, so it is seen as something to press.
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddCircle(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), (b.y - a.y) * 0.5f - 1, col::kTextFaint, 0, 1.2f);
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", p.name == current ? "In use." : can_load ? "Use this profile." : "Stop tracking to change the profile.");
+      }
+      ImGui::SameLine(0, 4);
+      if (ImGui::Selectable("##row", p.name == profiles_selected_, ImGuiSelectableFlags_AllowDoubleClick)) {
+        profiles_selected_ = p.name;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && can_load && p.name != current) choose_profile(p);
+      }
+      const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+      const float pad = ImGui::GetStyle().FramePadding.x;
+      const float note_w = note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x + 12;
+      const std::string label = p.name + (p.needs.empty() ? std::string() : "  (needs " + needs_text(p.needs) + ")");
+      const std::string shown = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), label, r1.x - r0.x - 2 * pad - note_w);
+      if (shown != label && ImGui::IsItemHovered()) ui::tooltip("%s", p.name.c_str());
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->AddText(ImVec2(r0.x + pad, (r0.y + r1.y - ImGui::GetTextLineHeight()) * 0.5f), col::kText, shown.c_str());
+      if (!note.empty()) {
+        const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
+        dl->AddText(small, small_px, ImVec2(r1.x - w - 6, (r0.y + r1.y - small_px) * 0.5f), col::kTextFaint, note.c_str());
+      }
+      ImGui::PopID();
+      ImGui::PopID();
     };
-    const float gap = ImGui::GetStyle().ItemSpacing.x;
-    float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
-    if (kHaveFileDialog) buttons += width_of("Export…", false) + width_of("Load…", false) + 2 * gap;
-    if (yours) buttons += width_of("Delete…", false) + gap;
-    // What the list is: the profile in use, in words before it.
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(ui::fonts().small);
-    ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
-    ImGui::TextUnformatted("ACTIVE PROFILE");
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    ImGui::SameLine(0, 10);
-    ImGui::BeginDisabled(!can_load);
-    draw_profile_picker("##profile_in_settings", list, selected,
-                        std::max(220.0f, ImGui::GetContentRegionAvail().x - buttons - gap), false);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      if (!idle()) {
-        ui::tooltip("Stop tracking to change the profile.");
-      } else if (info && !info->description.empty()) {
-        ui::tooltip("%s%s", info->description.c_str(), built_in ? "\n\nBuilt in: it stays as it is; Save as… keeps changes as a new profile." : "");
+    const bool searching = profile_search_[0] != 0;
+    int shown = 0;
+    if (!searching && top.size() >= 2) {
+      ui::group_header("Most used", true);
+      for (const auto& [p, note] : top) row(*p, note, 1);
+    }
+    bool first = searching || top.size() < 2;
+    for (const auto& g : profile_groups(list)) {
+      bool header = false;
+      for (const oi::ProfileInfo* p : g.items) {
+        if (!profile_matches(*p, profile_search_)) continue;
+        if (!header) {
+          ui::group_header(g.title.c_str(), first);
+          header = true;
+          first = false;
+        }
+        ++shown;
+        const int n = starts_of(p->name);
+        row(*p, p->name == current ? "in use" : n == 0 ? std::string() : n == 1 ? std::string("1 start") : std::to_string(n) + " starts", 2);
       }
     }
-    ImGui::SameLine();
-    if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, true, 0, width_of("New", true))) {
-      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
-      ImGui::OpenPopup("New profile");
+    if (searching && shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
+    ImGui::EndChild();
+    ImGui::SameLine(0, 16);
+
+    ImGui::BeginChild("##profile_page", ImVec2(0, 0));
+    const oi::ProfileInfo* sel = nullptr;
+    for (const auto& p : list) {
+      if (p.name == profiles_selected_) sel = &p;
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("A new, empty profile: choose its camera type");
-    ImGui::SameLine();
-    if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save", false))) {
+    if (sel != nullptr) {
+      const bool active = sel->name == current;
+      const bool yours = !sel->built_in;
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(sel->name.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopFont();
+      const std::string brought = sel->name == "As recorded" ? "This recording"
+                                  : yours                    ? "Yours (a file in your profiles folder)"
+                                  : sel->plugin.empty()      ? "OpenIris 2 (built in)"
+                                                             : plugin_title(sel->plugin) + " (built in)";
+      ui::caption("%s%s", brought.c_str(), active ? " · in use" : "");
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      if (sel->description.empty()) {
+        ui::caption("No description. Write one in Active profile, Details.");
+      } else {
+        ImGui::TextUnformatted(sel->description.c_str());
+      }
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+      ui::begin_card("profile_facts");
+      auto fact = [](const char* label, const std::string& value) {
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", label);
+        ImGui::SameLine(120);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(value.c_str());
+        ImGui::PopTextWrapPos();
+      };
+      if (active) {
+        const SourceEntry* s = source_entry(stats_.source);
+        fact("Camera type", s != nullptr ? s->title : stats_.source);
+      } else {
+        fact("Camera type", "shown once it is in use");
+      }
+      const int n_starts = starts_of(sel->name);
+      fact("Started", n_starts == 0 ? "not yet on this computer" : n_starts == 1 ? "1 time" : std::to_string(n_starts) + " times");
+      if (!sel->needs.empty()) fact("Needs, off", needs_text(sel->needs) + ": marking it in use asks to turn them on.");
+      ui::end_card();
+      ImGui::Spacing();
+      // What it holds: the rig, the eye model and the pipeline in a few lines each (read again when the selection or the changes move).
+      const std::string read_key = sel->name + "|" + current + "|" + std::to_string(unsaved_changes().size()) + "|" + std::to_string(busy_);
+      if (read_key != profile_read_key_ || (active && ImGui::GetTime() - profile_read_at_ > 2.0)) {
+        profile_read_key_ = read_key;
+        profile_read_at_ = ImGui::GetTime();
+        try {
+          profile_read_ = client_->call("profile.read", {{"name", sel->name}}).at("profile");
+        } catch (const std::exception&) {
+          profile_read_ = oi::Json();
+        }
+      }
+      if (profile_read_.is_object()) {
+        ui::begin_card("profile_summary");
+        ui::card_title("What it holds");
+        for (const auto& [label, value] : profile_summary(profile_read_)) fact(label.c_str(), value);
+        ui::end_card();
+        ImGui::Spacing();
+      }
+
+      auto width_of = [](const char* label, bool icon) {
+        return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
+      };
+      auto tip = [&](bool enabled, const char* text, const char* why) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("%s", enabled ? text : why);
+      };
+      const char* stop = "Stop tracking to change the profile.";
+      if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, can_load, 0, width_of("New", true))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+        ImGui::OpenPopup("New profile");
+      }
+      tip(can_load, "A new, empty profile: choose its camera type.", stop);
+      ImGui::SameLine();
+      if (ui::icon_button("copy", Icon::None, "Copy", Tone::Neutral, can_load, 0, width_of("Copy", false))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s copy", sel->name.c_str());
+        ImGui::OpenPopup("Copy profile");
+      }
+      tip(can_load, "A new profile of yours from this one (the profile in use with the changes not saved yet), loaded; its Data pipeline opens.", stop);
+      if (kHaveFileDialog) {
+        ImGui::SameLine();
+        if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, active, 0, width_of("Export…", false))) export_profile_ui();
+        tip(active, "Write this profile, with changes not saved yet, to a file to take to another computer.",
+            "Only the profile in use is written: mark this one in use first (the circle on its row).");
+        ImGui::SameLine();
+        if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
+        tip(can_load, "Add a profile from a file to yours, and load it.", stop);
+      }
+      if (yours) {
+        ImGui::SameLine();
+        if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, can_load, 0, width_of("Delete…", false))) ImGui::OpenPopup("Delete");
+        tip(can_load, "Remove this profile's file.", stop);
+      }
+      if (!idle()) {
+        ImGui::Spacing();
+        ui::caption("%s", stop);
+      }
+      if (ImGui::BeginPopup("Delete")) {
+        ImGui::Text("Delete \"%s\"? Its file is removed.", sel->name.c_str());
+        if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
+          if (run("profile.delete", {{"name", sel->name}})) notify("Profile deleted: " + sel->name);
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
+    }
+    if (sel == nullptr) {
+      // The default setup is in use: it is not a profile in the list, so there is nothing to choose, only to make or load one.
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::TextUnformatted("Default setup (synthetic eyes)");
+      ImGui::PopFont();
+      ui::caption("In use. It is not a saved profile: Save as… in Active profile keeps it as one of yours.");
+      ImGui::Spacing();
+      if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, can_load, 0, ImGui::CalcTextSize("New").x + ImGui::GetFrameHeight() + 26)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+        ImGui::OpenPopup("New profile");
+      }
+      if (kHaveFileDialog) {
+        ImGui::SameLine();
+        if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, ImGui::CalcTextSize("Load…").x + 32)) load_profile_file_ui();
+      }
+      if (!idle()) ui::caption("Stop tracking to change the profile.");
+    }
+    draw_name_popup("Copy profile", "Copy", list, true, [&](const std::string& name) {
+      // Any profile: its content (profile.read; the one in use with its unsaved changes) added under the new name, then loaded.
+      try {
+        pending_import_ = client_->call("profile.read", {{"name", profiles_selected_}}).at("profile");
+        import_profile_ui(name, false);
+        profiles_selected_ = name;
+        open_settings(static_cast<int>(Tab::Processing));
+      } catch (const std::exception& e) {
+        notify(e.what(), true);
+      }
+    });
+    draw_new_profile_popup(list);
+    draw_profile_needs_popup(list);
+    draw_import_clash_popup();
+    ImGui::EndChild();
+  }
+
+  /// Settings · Active profile (UI-SPEC 13.1, the PI 2026-12-02): the profile in use, edited. A heading with its whole name (the tab's
+  /// label is fixed: names are long), its description, how many changes are not saved, and Save and Save as…, which act on what is
+  /// being edited; then its four views: Rig, Eye model, Data pipeline and Details. Choosing another profile is in Profiles.
+  void draw_active_profile_tab() {
+    const auto list = profiles();
+    const std::string current = current_profile();
+    bool built_in = current.empty();  // the default setup can't be saved over either
+    for (const auto& p : list) {
+      if (p.name == current) built_in = p.built_in;
+    }
+    const bool yours = !built_in;
+    std::string description;
+    if (const auto status = client_->query("profile.status")) description = status->value("description", std::string());
+    auto width_of = [](const char* label) { return ImGui::CalcTextSize(label).x + 32; };
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float buttons = width_of("Save") + width_of("Save as…") + gap;
+    const float left = ImGui::GetCursorPosX();
+    const float full = ImGui::GetContentRegionAvail().x;
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::PushTextWrapPos(left + std::max(120.0f, full - buttons - 2 * gap));
+    ImGui::TextUnformatted(current.empty() ? "Default setup (synthetic eyes)" : current.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::SameLine(left + full - buttons);
+    if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save"))) {
       if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -4207,63 +4693,25 @@ class App {
                         : "Built-in profiles stay as they are: Save as… keeps the changes as a new profile.");
     }
     ImGui::SameLine();
-    if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…", false))) {
+    if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…"))) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
       ImGui::OpenPopup("Save as");
     }
-    if (kHaveFileDialog) {
-      ImGui::SameLine();
-      if (ui::icon_button("export", Icon::None, "Export…", Tone::Neutral, true, 0, width_of("Export…", false))) export_profile_ui();
-      if (ImGui::IsItemHovered()) ui::tooltip("Write this profile, with changes not saved yet, to a file to take to another computer.");
-      ImGui::SameLine();
-      if (ui::icon_button("loadfile", Icon::None, "Load…", Tone::Neutral, can_load, 0, width_of("Load…", false))) load_profile_file_ui();
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ui::tooltip(can_load ? "Add a profile from a file to yours, and load it." : "Stop tracking to change the profile.");
-      }
+    if (!description.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(description.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
     }
-    if (yours) {
-      ImGui::SameLine();
-      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, true, 0, width_of("Delete…", false))) {
-        ImGui::OpenPopup("Delete");
-      }
-    }
-    // What it is is in the list and the picker's tip; here only what isn't saved in it yet.
     const auto changes = unsaved_changes();
     if (!changes.empty()) {
-      ui::caption("%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
+      ui::dot_text(col::kWarn, "%s", (std::to_string(changes.size()) + (changes.size() == 1 ? " change not saved." : " changes not saved.")).c_str());
     }
     ImGui::Spacing();
-
-    auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
-      if (!ImGui::BeginPopup(id)) return;
-      ImGui::TextUnformatted("Profile name");
-      ImGui::SetNextItemWidth(260);
-      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-      const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-      if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
-        done(profile_name_);
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
-    };
-    name_popup("Save as", "Save", [&](const std::string& name) {
+    draw_name_popup("Save as", "Save", list, false, [&](const std::string& name) {
       if (run("profile.save", {{"name", name}})) notify("Profile saved: " + name);
     });
-    if (ImGui::BeginPopup("Delete")) {
-      ImGui::Text("Delete \"%s\"? Its file is removed.", current.c_str());
-      if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
-        if (run("profile.delete", {{"name", current}})) notify("Profile deleted: " + current);
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
-    }
-    draw_new_profile_popup(list);
-    draw_profile_needs_popup(list);
-    draw_import_clash_popup();
 
     // Its four views (the PI: "inside the options to see the rig or to see the data pipeline"; Details 2026-12-01).
     const char* views[] = {"Rig", "Eye model", "Data pipeline", "Details"};
@@ -4504,9 +4952,12 @@ class App {
     ImGui::Spacing();
     draw_source_details();
     ImGui::Spacing();
+    // How the cameras run, the same rows as in the Rig's Cameras card (one setting, two places: D585).
+    draw_rig_camera_modes();
+    ImGui::Spacing();
     // Its cameras' model (PLUGINS-SPEC 8.14), made from the rig: typed in there.
     ImGui::PushTextWrapPos(0);
-    ui::caption("The cameras' lens and pose, and the lights, are in the Rig.");
+    ui::caption("Each camera's own settings (exposure, gain, ROI, lens and pose) and the lights are in the Rig.");
     ImGui::PopTextWrapPos();
     if (ui::icon_button("rig", Icon::None, "Open the rig", Tone::Neutral)) profile_view_ = Tab::Rig;
     ImGui::Spacing();
@@ -4659,7 +5110,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(static_cast<int>(Tab::Rig));  // Settings opens at Profile, its Rig (UI-SPEC 13.1)
+          open_settings(static_cast<int>(Tab::Rig));  // Settings opens at Active profile, its Rig (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
@@ -11252,11 +11703,11 @@ class App {
           case Tab::Processing:
           case Tab::Details:
             profile_view_ = static_cast<Tab>(asked);
-            asked = static_cast<int>(Tab::Main);
+            asked = static_cast<int>(Tab::Active);
             break;
           case Tab::Acquiring:
             profile_view_ = Tab::Processing;
-            asked = static_cast<int>(Tab::Main);
+            asked = static_cast<int>(Tab::Active);
             break;
           case Tab::Recording:
             asked = static_cast<int>(Tab::System);
@@ -11268,7 +11719,7 @@ class App {
           const int i = static_cast<int>(kShownTabs[k]);
           const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
-          if (settings_last_tab_ != i) profile_view_shown_ = Tab::Main;  // back on Profile: its view takes the keys again
+          if (settings_last_tab_ != i) profile_view_shown_ = Tab::Active;  // back on Active profile: its view takes the keys again
           settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
           draw_settings_tab(kShownTabs[k]);
@@ -11295,8 +11746,11 @@ class App {
     // The steps change while tracking too (the live side is made again for them); not while recording or calibrating.
     const bool can_edit_steps = can_change || (stats_.state == oi::State::Tracking && !busy_);
     switch (tab) {
-      case Tab::Main:
-        draw_profile_tab();
+      case Tab::Profiles:
+        draw_profiles_tab();
+        return;
+      case Tab::Active:
+        draw_active_profile_tab();
         return;
       case Tab::Acquiring:
       case Tab::Processing:
@@ -12876,6 +13330,7 @@ class App {
       }
       const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
+      if (const auto& st = descs[static_cast<std::size_t>(idx)].standard; st == "source.frame_rate" || st == "source.trigger") continue;  // drawn above (the source's card), as in the Rig
       if (const std::string folder = step_folder(step, path); folders.count(folder) > 0) {
         in_folder[folder].push_back(idx);
         continue;
@@ -12938,15 +13393,18 @@ class App {
       if (!in_cameras || blk.role != "source" || blk.rows.empty()) continue;
       // The device's rows; a simulator's world (the subject, its look, the image) is in the Rig, folded.
       std::vector<char> show(blk.rows.size(), 1);
-      for (std::size_t r = 0; r < blk.rows.size(); ++r) show[r] = !descs[static_cast<std::size_t>(blk.rows[r].idx[0])].simulation;
+      for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+        const auto& d = descs[static_cast<std::size_t>(blk.rows[r].idx[0])];
+        show[r] = !d.simulation && d.standard != "source.frame_rate" && d.standard != "source.trigger";  // the two are drawn above, in the source's card, as in the Rig
+      }
       ImGui::PushID(static_cast<int>(b));
       draw_all_rows(blk, show);
       ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("What each camera sees, its eye regions, where its ROI is and its exposure: the Cameras tab. Its place, lens and ROI size, the "
-                "lights and a simulated world: the Rig.");
+    ui::caption("What each camera sees, its eye regions, where its ROI is and its gain: the Cameras tab. Its exposure, place, lens and ROI size, "
+                "the lights and a simulated world: the Rig.");
     ImGui::PopTextWrapPos();
   }
 
@@ -16694,6 +17152,9 @@ class App {
   float rig_yaw_ = 35.0f, rig_pitch_ = 20.0f;  // Settings, Rig: how the drawing is turned
   int rig_selected_ = -1;   // Settings, Rig: the camera whose view was clicked
   int rig_scroll_to_ = -1;  // its card, to scroll to
+  bool rig_mode_custom_ = false;             // Rig, Cameras card: Custom was picked, so the frame size and rate are shown whatever the mode
+  bool rig_real_previews_ = false;           // Rig view: under the drawing, the cameras' own images (true) or the renders of the rig (D585)
+  std::vector<CameraTexture> rig_camera_textures_;  // those images
   float rig_zoom_ = 1.0f;
   double rig_target_[3] = {0, 0, 0};  // the world point at the middle of the drawing: what it turns about
   bool rig_target_set_ = false;
@@ -16776,6 +17237,10 @@ class App {
   bool settings_close_confirmed_ = false;
   std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened
   char profile_search_[128] = {};  // the profile list's search field
+  oi::Json profile_read_;          // Settings · Profiles: the selected profile's content (profile.read) for its summary
+  std::string profile_read_key_;
+  double profile_read_at_ = 0;
+  std::string profiles_selected_;  // Settings · Profiles: the one whose page is open (empty: the one in use)
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
@@ -16817,7 +17282,7 @@ class App {
   std::string eye_edit_error_;  // Eye model: why the last edit was refused
   int eye_forced_part_ = -1;    // --eye-part: a part lit for a screenshot
   bool eye_scroll_ = false;     // --eye-scroll
-  Tab profile_view_shown_ = Tab::Main;  // the one drawn last (Main: none yet)
+  Tab profile_view_shown_ = Tab::Active;  // the one drawn last (Active: none yet)
   double identify_until_ = 0;            // Identify displays flashes the numbers until this time
   std::string camera_way_pending_;      // a camera calibration to open once tracking, started for it, has a frame
   bool show_latency_ = false;
@@ -16898,8 +17363,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profiles    open Settings at the Profile tab
 //   --about       open About OpenIris 2 (the version and build)
 //   --plugin-page P open Settings, Plugins at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
-//   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
-//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model)
+//   --settings N  open Settings at tab N (0 Active profile, 1 the source in Data pipeline, 2 Data pipeline,
+//                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model, 8 Details, 9 Profiles)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
 //                 "#add:<kind>": tracking, calibration, analysis, sink)
 //   --step-help   with --step: open its "About this step"

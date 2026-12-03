@@ -11,7 +11,7 @@ namespace oi {
 
 struct PupilParams {
   double threshold = 60;  ///< Gray level; darker is pupil.
-  double min_radius = 4;  ///< px: the smallest pupil accepted (the pupil steps: the subject's kind of eye's smallest, halved, D586)
+  double min_radius = 4;  ///< px: the smallest pupil accepted (the pupil steps: the subject's kind of eye's smallest, halved, D589)
   double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
   int harmonics = 3;      ///< Harmonics of the fitted shape after the center's: orders 2 to harmonics + 1 (pupil_shape.hpp).
@@ -44,7 +44,7 @@ struct PupilHandles {
   Param<double> harmonics_decay;
   Param<double> glint_level;
   /// The settings as the algorithms take them: `lid_margin` and `harmonics_spread` are in mm at the eye, in pixels by `mm_per_px`
-  /// (eye_scale: NaN, no scale: 2 px; the spread's 1.1 px). Not the smallest pupil, which is the subject's kind of eye's (D586).
+  /// (eye_scale: NaN, no scale: 2 px; the spread's 1.1 px). Not the smallest pupil, which is the subject's kind of eye's (D589).
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye, double mm_per_px) const;
 };
 
@@ -55,9 +55,9 @@ Rect eye_region(const EyeImage& image);
 /// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
 /// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
 /// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark); when none is, the
-/// blob that holds the widest dark disc (D585).
+/// blob that holds the widest dark disc (D588).
 /// It reads the threshold, `min_radius`, `blur` and `coarse_step`; its other sizes are shares of the picture, none the rig's or the eye
-/// model's (its step gives `min_radius` from the subject's kind of eye, D586).
+/// model's (its step gives `min_radius` from the subject's kind of eye, D589).
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
 /// What find_pupil found, or why not.

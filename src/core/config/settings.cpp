@@ -37,7 +37,7 @@ const char* origin_name(ChangeOrigin o) {
 /// is no problem, its value is left out. Each with what does its work now. A path is retired when it is one of these or one's value for an
 /// eye or a view (`.left`, `.right_2`).
 constexpr std::string_view kRetired[] = {
-    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D586)
+    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D589)
 };
 
 bool retired(std::string_view path) {
@@ -157,6 +157,11 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
   if (!d.standard.empty()) j["standard"] = d.standard;
+  if (!d.modes.empty()) {
+    nlohmann::json modes = nlohmann::json::array();
+    for (const auto& m : d.modes) modes.push_back({{"width", m.width}, {"height", m.height}, {"frame_rate", m.frame_rate}});
+    j["modes"] = std::move(modes);
+  }
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
   if (!d.lead.empty()) j["lead"] = d.lead;
@@ -211,6 +216,9 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
   d.standard = j.value("standard", std::string());
+  if (j.contains("modes") && j["modes"].is_array()) {
+    for (const auto& m : j["modes"]) d.modes.push_back({m.value("width", 0), m.value("height", 0), m.value("frame_rate", 0.0)});
+  }
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
   d.lead = j.value("lead", std::string());
