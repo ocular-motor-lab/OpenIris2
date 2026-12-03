@@ -789,3 +789,42 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
   CHECK(worst(model.inside) < worst(regression.inside) + 0.05);
   CHECK(worst(model.inside) < 0.3);
 }
+
+TEST_CASE("dpi on rendered eyes, experiment: after a grid, the head drifts (no slip steps): P1's weight and the gaze", "[rendered][experiment]") {
+  // The same grid as above, then the head 1.5 mm left and 1 mm down with the slip's steps off (the profile's default): gaze from P4 and w P1
+  // moves by (1 - w) times the shift, so a P1 weight of 1.08 reads a 1.5 mm drift as about half a degree.
+  Tracker t;
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+  REQUIRE(t.plugin_problems().empty());
+  set(t, "source.cameras.rendered.motion", 0.0);
+  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  t.commands().invoke("calibration.start", {{"component", "dpi.gaze.eye_model"}, {"procedure", "grid"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  const auto model = t.models().get("oi/eye/model");
+  REQUIRE(model);
+  const Json signal = model->values["left"]["signal"];
+  auto error_at = [&](double h, double v) {
+    REQUIRE(look_at(t, h, v));
+    sleep_until(now() + 1.0);
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    std::array<double, 2> e{};
+    for (const Eye eye : kEyes) {
+      const auto gaze = s->read<out::EyeAngles>(eye);
+      REQUIRE(gaze.good());
+      e[static_cast<std::size_t>(index(eye))] = std::hypot(gaze->h - h, gaze->v - v);
+    }
+    return e;
+  };
+  const auto before = error_at(3, -2);
+  set(t, "source.cameras.rendered.head_y", -1.5);
+  set(t, "source.cameras.rendered.head_z", 1.0);
+  const auto after = error_at(3, -2);
+  t.commands().invoke("tracking.stop");
+  WARN("after a grid (P4's sphere " << signal["radius_mm"].get<double>() << " mm, P1's weight " << signal["p1_weight"].get<double>() << "): gaze error at (3, -2) before the drift "
+                                    << before[0] << "° / " << before[1] << "° (left / right), after 1.5 mm left and 1 mm down " << after[0] << "° / " << after[1] << "°");
+}
