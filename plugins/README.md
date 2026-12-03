@@ -27,12 +27,12 @@ recordings) and webcams, and one infrared path that tracks, calibrates and measu
 pupil and glint stages, the 3D eye model (which also sets the torsion reference), the regression
 on the pupil, the head reference ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
 
-A plugin can also live in a repository of its own, built against a build of OpenIris 2 with its
-plugin kit and installed in the user's plugins folder
+A plugin can also live in a repository of its own, built against the plugin SDK of an OpenIris 2
+and installed in the user's plugins folder
 ([PLUGINS-SPEC 22](../docs/spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)): the
 same recipe as the plugins here (`openiris2_add_plugin`, [cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)),
-with its `outputs/` and `profiles/` folders; [tests/kit](../tests/kit/CMakeLists.txt) is a small
-example.
+with its `outputs/` and `profiles/` folders; [tests/kit/example](../tests/kit/example/CMakeLists.txt)
+is a small example, and the [SDK manual](../docs/manual/sdk/README.md) is the author's guide.
 
 ## Writing a plugin
 

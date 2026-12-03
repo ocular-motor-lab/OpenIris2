@@ -329,6 +329,97 @@ def check_rules(path):
     return bad
 
 
+# A line of an excerpt that says lines were left out; what stands between two of them is found in order.
+GAP = re.compile(r"^\s*(//|#)?\s*…\s*$")
+
+
+def excerpt_problem(lines, file_lines):
+    """Why the block's lines are not an excerpt of the file's, or None. The block's lines are in the file in order and
+    unchanged, each run between gaps on consecutive lines, the whole at the file's own indentation or at less (a block
+    taken from inside a class says the same lines with the class's indent removed from all of them)."""
+    runs, run = [], []
+    for line in lines:
+        if GAP.match(line):
+            if run:
+                runs.append(run)
+            run = []
+        elif line.strip() or run:
+            run.append(line.rstrip())
+    if run:
+        runs.append(run)
+    while runs and not any(l.strip() for l in runs[-1]):
+        runs.pop()
+    if not runs:
+        return "the block is empty"
+    where = 0
+    for run in runs:
+        found = None
+        for start in range(where, len(file_lines) - len(run) + 1):
+            first = file_lines[start]
+            if first.strip() != run[0].strip():
+                continue
+            cut = (len(first) - len(first.lstrip())) - (len(run[0]) - len(run[0].lstrip()))
+            if cut < 0:
+                continue
+            ok = True
+            for want, have in zip(run, file_lines[start:start + len(run)]):
+                if want.strip() == "":
+                    ok = ok and have.strip() == ""
+                else:
+                    ok = ok and have.startswith(" " * cut) and have[cut:] == want
+                if not ok:
+                    break
+            if ok:
+                found = start
+                break
+        if found is None:
+            return f"these lines are not in the file, in this order and unchanged: {run[0].strip()[:70]!r} …"
+        where = found + len(run)
+    return None
+
+
+def check_the_excerpt_check():
+    """The rules above keep their promises (a page's code is the plugin's): what the file says passes, and a changed, dropped,
+    reordered or invented line does not."""
+    file = ["namespace n {", "class A {", " public:", "  void f() {", "    one();", "    two();", "    three();", "  }", "};", "}"]
+    cases = [
+        (["void f() {", "  one();", "  two();", "  three();", "}"], True),       # the file's lines, the class's indent taken off
+        (["void f() {", "  one();", "  // …", "  three();", "}"], True),         # lines left out, said so
+        (["void f() {", "  one();", "  three();", "}"], False),                  # a line dropped without saying
+        (["void f() {", "  one();", "  two(1);", "}"], False),                   # a line changed
+        (["  two();", "  // …", "  one();"], False),                             # out of order
+        (["void g() {", "  one();"], False),                                      # invented
+        (["    one();"], True),                                                    # at the file's own indent
+        (["one();", "  two();"], False),                                          # a block's lines keep their relative indent
+    ]
+    bad = []
+    for lines, want in cases:
+        if (excerpt_problem(lines, file) is None) != want:
+            bad.append(f"the excerpt check {'refused' if want else 'accepted'} {lines}")
+    return bad
+
+
+def check_excerpts(path):
+    """The code of an SDK page is the example plugin's, not typed in: a `cpp`, `cmake` or `json` block says the file it is
+    from (`from=tests/kit/example/plugin.cpp`) and its lines are in that file, unchanged. Other pages may say `from=` too."""
+    bad = []
+    in_sdk = path.parent == MANUAL / "sdk"
+    for b in blocks_of(path):
+        source = b.options.get("from")
+        if source is None:
+            if in_sdk and b.language in ("cpp", "cmake", "json") and not b.run:
+                bad.append((b.line, f"a {b.language} block of the SDK manual is an excerpt of a file: from=<file in the repository>"))
+            continue
+        file = ROOT / source
+        if not file.is_file():
+            bad.append((b.line, f"from={source}: no such file"))
+            continue
+        problem = excerpt_problem(b.lines, file.read_text(encoding="utf-8").splitlines())
+        if problem:
+            bad.append((b.line, f"not an excerpt of {source}: {problem}"))
+    return bad
+
+
 def check_links():
     """Every link and image of every page, README included, leads to a file and to a heading that exists.
     scripts/check-links.py does it for the files git lists; this does it for these even before they are added."""
@@ -353,10 +444,13 @@ def check_links():
 
 def check(engine):
     problems = 0
+    for line in check_the_excerpt_check():
+        problems += 1
+        print(f"scripts/manual.py: {line}")
     problems += generate(engine, check=True)
     with engine.client() as oi:
         for page in pages():
-            found = [(n, m) for n, m in check_rules(page) + check_names(oi, page)]
+            found = [(n, m) for n, m in check_rules(page) + check_names(oi, page) + check_excerpts(page)]
             for number, message in sorted(found):
                 problems += 1
                 print(f"{rel(page)}:{number}: {message}")

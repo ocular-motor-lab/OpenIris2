@@ -921,6 +921,53 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
   CHECK(h.back() == 3.0f);
 }
 
+namespace {
+// A calibration with one quick target whose fit throws, as a fit on odd data can: for the failed-fit test.
+class ThrowingFitForTest : public Calibration {
+ public:
+  void declare(Declarations& d) override {
+    d.describe("Throws (test)", "For tests", "A fit that throws (tests).", "Nothing.");
+    out_ = d.provide<out::GazeConjugateAngles>();
+  }
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override {
+    ProcedureInfo p;
+    p.id = "once";
+    p.name = "Once";
+    p.targets = {Target{}};
+    p.settle_seconds = 0.05;
+    p.collect_seconds = 0.1;
+    return {p};
+  }
+  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const Models&, const SettingsSnapshot&) override {
+    throw std::runtime_error("the fit threw");
+  }
+  void apply(SampleBlock&, const Models&, const SettingsSnapshot&) override {}
+
+ private:
+  Out<out::GazeConjugateAngles> out_;
+};
+}  // namespace
+
+TEST_CASE("a fit that throws ends the procedure as failed, and a new one starts: nothing is left fitting") {
+  declare_test_family();
+  CalibrationRegistry::instance().add({"test", "throwing_fit", "A fit that throws (tests).", [] { return std::make_unique<ThrowingFitForTest>(); }});
+  Tracker t;
+  test::use_rig_of_source(t);
+  t.set_calibration(Json::array({"oi.test.throwing_fit"}));
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  for (int again = 0; again < 2; ++again) {  // the second start is the point: the first one's failure left nothing running
+    t.commands().invoke("calibration.start", {{"component", "oi.test.throwing_fit"}, {"procedure", "once"}});
+    REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
+    const Json result = t.calibration_status()["result"];
+    CHECK(result["ok"] == false);
+    CHECK(result["message"].get<std::string>().find("the fit threw") != std::string::npos);
+    CHECK(t.state() == State::Tracking);  // the run goes on: a failed fit is not a failed run
+  }
+  t.commands().invoke("tracking.stop");
+}
+
 TEST_CASE("the gaze's range is kept in the record and the basis is not a column; the definitions say how to read both (PLUGINS-SPEC 8.8)") {
   GazeRange grid;  // a ±10° grid
   grid.add(-10, -10);

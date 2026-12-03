@@ -150,12 +150,12 @@ TEST_CASE("names: the core's families are D545's, each with what it does; a plug
   CHECK(FamilyRegistry::instance().declared_by("saccades") == "events");
   CHECK(FamilyRegistry::instance().declared_by("blinks") == "events");
   CHECK(FamilyRegistry::instance().declared_by("nothing").empty());
-  // The settings a family's members share: the pupil's three and the glints' one, at the family, the two thresholds promised.
+  // The settings a family's members share: the pupil's two and the glints' one, at the family, the two thresholds promised.
   const auto pupil = FamilyRegistry::instance().find("pupil");
   REQUIRE(pupil);
   std::vector<std::string> shared;
   for (const auto& s : pupil->settings) shared.push_back(family_setting_path(*pupil, s));
-  CHECK(shared == std::vector<std::string>{"pipeline.pupil.threshold", "pipeline.pupil.min_radius", "pipeline.pupil.blur"});
+  CHECK(shared == std::vector<std::string>{"pipeline.pupil.threshold", "pipeline.pupil.blur"});
   CHECK(pupil->settings[0].mark == Mark::Stable);
   CHECK(pupil->settings[1].mark == Mark::Changing);
   const auto glints = FamilyRegistry::instance().find("glints");
@@ -173,7 +173,7 @@ TEST_CASE("names: components.describe gives the families, and for each component
   REQUIRE(families.count("pupil") == 1);
   CHECK(families["pupil"].at("function") == "measure the pupil");
   CHECK(families["pupil"].at("plugin") == "core");
-  REQUIRE(families["pupil"].at("settings").size() == 3);
+  REQUIRE(families["pupil"].at("settings").size() == 2);
   CHECK(families["pupil"]["settings"][0].at("path") == "pipeline.pupil.threshold");
   CHECK(families["pupil"]["settings"][0].at("per_eye") == true);
   CHECK(families["pupil"]["settings"][0].at("mark") == "stable");
@@ -576,7 +576,7 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
     }
   }
   CHECK(own > 60);
-  CHECK(shared >= 7);  // the pupil's three, read by two steps, and the glints' threshold
+  CHECK(shared >= 5);  // the pupil's two, read by two steps, and the glints' threshold
   // No source of this build is refused for where its settings are (the tests' own, which another case registers to be
   // refused, apart).
   int sources = 0;
@@ -602,11 +602,12 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
     CHECK(paths.count(std::string("pipeline.pupil.centroid.") + leaf) == 1);
     CHECK(paths.count(std::string("pipeline.pupil.") + leaf) == 0);
   }
-  for (const char* leaf : {"threshold", "min_radius", "blur"}) CHECK(paths.count(std::string("pipeline.pupil.") + leaf) == 1);
+  for (const char* leaf : {"threshold", "blur"}) CHECK(paths.count(std::string("pipeline.pupil.") + leaf) == 1);
+  CHECK(paths.count("pipeline.pupil.min_radius") == 0);  // the smallest pupil is the subject's kind of eye's (D595)
   const Json first_pass = describe_components("oi.pupil_approx.blob")[0];
   std::set<std::string> approx;
   for (const auto& s : first_pass.at("settings")) approx.insert(s.at("path").get<std::string>());
-  CHECK(approx == std::set<std::string>{"pipeline.pupil.threshold", "pipeline.pupil.min_radius", "pipeline.pupil.blur", "pipeline.pupil_approx.blob.step"});
+  CHECK(approx == std::set<std::string>{"pipeline.pupil.threshold", "pipeline.pupil.blur", "pipeline.pupil_approx.blob.step"});
 }
 
 TEST_CASE("names 4: a component that declares a setting outside its address is refused when it registers") {
@@ -937,7 +938,7 @@ TEST_CASE("names 1, 2, 6, 7: a module whose names do not follow the model is ref
 
 TEST_CASE("names 8: a setting named like a standard of its component's kind is declared from it") {
   Tracker t;
-  // The sources' standards (D538): the frame rate, and for each camera its device, window, size, exposure and gain. A
+  // The sources' standards (D538): the frame rate, the trigger (D585), and for each camera its device, window, size, exposure and gain. A
   // source's setting at one of those places is the core's declaration, says which, and is stable.
   const std::vector<std::string> of_camera = {"device", "roi.x", "roi.y", "roi.width", "roi.height", "size.width", "size.height", "exposure", "gain"};
   int of_sources = 0, extras = 0;
@@ -950,6 +951,8 @@ TEST_CASE("names 8: a setting named like a standard of its component's kind is d
       std::string leaf = path.substr(address.size()), standard;
       if (leaf == "frame_rate") {
         standard = "source.frame_rate";
+      } else if (leaf == "trigger") {  // a source that can trigger its cameras together (D585)
+        standard = "source.trigger";
       } else if (leaf.rfind("camera", 0) == 0) {
         const auto dot = leaf.find('.');
         const std::string number = dot == std::string::npos ? std::string() : leaf.substr(6, dot - 6);

@@ -221,8 +221,9 @@ void declare_camera_rig(Settings& s, int camera) {
                    "The camera sees the eye through a mirror (a hot mirror), so its images arrive flipped left to right: they are flipped "
                    "back, with the rotation, before anything sees them, so every view, step and recording has the eye as a camera facing it "
                    "would see it (the pupil moves left in the image when the eye turns to the subject's right). The pose and the lens below "
-                   "describe that image. While tracking, the steps are made again for it and what was fitted is forgotten.", kRigLive);
-    Settings::AsTurns as_turns;  // buttons side by side, each an up arrow turned by it
+                   "describe that image. While tracking, the steps are made again for it and what was fitted is forgotten.", kRigLive,
+                   {"directly", "via mirror"});
+    Settings::AsTurns as_turns("with up pointing");  // buttons side by side, each an up arrow turned by it
     s.declare_choice(p + "rotation", "0", {"0", "90", "180", "270"},
                      "How the camera is mounted: its images are turned clockwise by this many degrees (upside down: 180; on "
                      "its side: 90 or 270) before anything sees them, so every view, step and recording has the eye upright. "
@@ -246,16 +247,18 @@ void declare_camera_rig(Settings& s, int camera) {
   s.declare_double(p + "roll", d.roll, -180, 180, "deg",
                    "The camera's orientation in the world, as Euler angles: roll, about the camera's own axis, positive clockwise seen from behind "
                    "the camera (its image turns the other way). With yaw and pitch.", kRigLive);
-  s.declare_double(p + "focal_px", d.focal_px, 1, 1e6, "px",
-                   "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
-                   "the distance, the size of a pixel at the eye.", kRigLive);
+  s.declare_double(p + "focal_px", d.focal_px, 100, 50000, "px",  // a few mm to a long lens over a 3 to 5 µm pixel: a slider over a range that holds real lenses
+                   "The lens's focal length in pixels: from one in mm, divide by the pixel's pitch in mm (8 mm on 3.45 µm "
+                   "pixels: 8 / 0.00345 = 2319). With the distance, the size of a pixel at the eye. In pixels, so the sensor's size in mm does not matter, "
+                   "but it is for the image as delivered: a smaller image made by scaling (a webcam asked for fewer "
+                   "pixels) scales it and the lens's center with it; a crop (the ROI) leaves it.", kRigLive);
   s.declare_choice(p + "calibration", to_string(d.calibration), {"none", "typed", "iris", "board"},
                    "How this camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or the source's "
                    "exact numbers), by the iris, with the printed dot grid (board); none: not calibrated, and nothing "
                    "that needs the cameras can run.", kRigLive);
-  s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
+  s.declare_double(p + "principal_x", d.principal_x, -2000, 2000, "px",
                    "Where the lens's axis meets the sensor, from its center (0: the center).", kRigLive);
-  s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", kRigLive);
+  s.declare_double(p + "principal_y", d.principal_y, -2000, 2000, "px", "As principal_x, down.", kRigLive);
   s.declare_int(p + "sensor_width", d.sensor_width, 0, 20000, "px",
                 "The sensor's whole width (0: not known). With the lens's center, where the camera points in its "
                 "images, so where each eye is in the rig.", kRigLive);
@@ -279,10 +282,10 @@ void declare_camera_rig(Settings& s, int camera) {
   center.camera = camera;
   s.declare_group(std::move(center));
   for (const char* k : {"k1", "k2", "k3"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).", kRigLive);
+    s.declare_double(p + k, 0.0, -2, 2, "", "Radial distortion, as OpenCV's (0: none).", kRigLive);
   }
   for (const char* k : {"p1", "p2"}) {
-    s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
+    s.declare_double(p + k, 0.0, -0.2, 0.2, "", "Tangential distortion, as OpenCV's (0: none).", kRigLive);
   }
   declare_rig_shared(s);
 }
@@ -330,7 +333,7 @@ void declare_rig_shared(Settings& s) {
     monitor.type = ParamType::Int;
     monitor.default_value = std::int64_t{d.screen_monitor};
     monitor.min = 0;
-    monitor.max = 16;
+    monitor.max = 9;
     monitor.help = "The screen the calibration's targets are shown on: 0 picks a second screen if there is one; 1, 2… a "
                    "given screen.";
     monitor.typed = true;

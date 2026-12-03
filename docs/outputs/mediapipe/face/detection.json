@@ -11,6 +11,7 @@
       "id": "camera",
       "name": "Camera",
       "type": "number",
+      "monitor": false,
       "signs": "none",
       "help": "Index of the camera that sees the face."
     },
@@ -18,6 +19,7 @@
       "id": "score",
       "name": "Score",
       "type": "number",
+      "monitor": false,
       "signs": "none",
       "help": "0 to 1: how sure the detector is that there's a face."
     },
@@ -25,6 +27,7 @@
       "id": "outline",
       "name": "Face outline",
       "type": "polygon",
+      "monitor": false,
       "units": "px",
       "signs": {
         "points.x": "+ right",
@@ -36,6 +39,7 @@
       "id": "search_center",
       "name": "Search center",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",
@@ -46,6 +50,7 @@
       "id": "search_size",
       "name": "Search size",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none",
       "help": "Side of the square the face was searched in."
@@ -54,6 +59,7 @@
       "id": "search_angle",
       "name": "Search angle",
       "type": "number",
+      "monitor": false,
       "units": "deg",
       "signs": "+ clockwise",
       "help": "Rotation of that square, in degrees, clockwise as the image is shown."
@@ -62,6 +68,7 @@
       "id": "process_time",
       "name": "Time",
       "type": "number",
+      "monitor": false,
       "units": "ms",
       "signs": "none",
       "help": "Time spent finding the face and the eyes in this frame."

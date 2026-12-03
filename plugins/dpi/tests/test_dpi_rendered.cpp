@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,15 +111,14 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }
 
 /// Shows the eyes a target, then waits until the latest sample is from a frame taken once they had
-/// looked at it for 0.3 s. The rendered eyes turn to a target 0.15 s after it appears, in the
-/// frames' own time (hw_timestamp), from the source's newest frame: at most 0.1 s past the latest
-/// sample's. A wait on the frames, not on the clock: as fast as they render, or late on a busy
-/// computer.
+/// looked at it for 0.3 s. The rendered eyes turn to a target kSimulatedReactionS after it appears, in the
+/// frames' own time (hw_timestamp), counted from the source's newest frame, which `look_at` returns: ahead of
+/// the latest sample's by as much as the pipeline lags (a fixed margin, as this once took, fails on a busy
+/// computer: the sample comes from before the eyes turned and both eyes read where the source's own motion
+/// has them). A wait on the frames, not on the clock: as fast as they render, or late on a busy computer.
 bool look_at(Tracker& t, double h, double v) {
-  const auto s0 = t.latest_sample();
-  if (!s0) return false;
-  t.source()->subject()->look_at({h, v}, kFarAway);
-  const double from = s0->info.time + 0.1 + kSimulatedReactionS + 0.3;
+  if (!t.latest_sample()) return false;
+  const double from = t.source()->subject()->look_at({h, v}, kFarAway) + kSimulatedReactionS + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();
     return s && s->info.time >= from;
@@ -296,11 +296,12 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   REQUIRE(result["ok"] == true);
   const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
-  for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere, P1's weight 1
+  for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("signal"));
-    CHECK(model->values[eye]["signal"]["radius_mm"].get<double>() == le_grand().turn_radius_mm);
-    CHECK(model->values[eye]["signal"]["p1_weight"].get<double>() == 1.0);
+    // P4 on the average lens's turn from the cornea's center the model has, the population's.
+    const double a1 = model->values[eye]["cornea_offset_mm"].get<double>();
+    CHECK(std::abs(model->values[eye]["signal"]["a4_mm"].get<double>() - (le_grand().turn_radius_mm + a1)) < 1e-9);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
     REQUIRE(look_at(t, h, v));
@@ -788,4 +789,110 @@ TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regres
   // beyond it, the sphere extrapolates better (0.21° against 0.26°).
   CHECK(worst(model.inside) < worst(regression.inside) + 0.05);
   CHECK(worst(model.inside) < 0.3);
+}
+
+TEST_CASE("dpi on rendered eyes, experiment: after a grid, the head drifts (no slip steps)", "[rendered][experiment]") {
+  // The same grid as above, then the head 1.5 mm left and 1 mm down with the slip's steps off (the profile's default). P1 and P4 move with the head
+  // alike, so what is left is the light's direction from the eye (1.8 mm at 300 mm is 0.34°), which P4 − P1 sees (2026-12-02: 0.35° with P1's weight
+  // pinned at 1; 0.9° to 1.0° when the fit could take P1's weight 1.08, R 6.1 mm).
+  Tracker t;
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+  REQUIRE(t.plugin_problems().empty());
+  set(t, "source.cameras.rendered.motion", 0.0);
+  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  t.commands().invoke("calibration.start", {{"component", "dpi.gaze.eye_model"}, {"procedure", "grid"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  const auto model = t.models().get("oi/eye/model");
+  REQUIRE(model);
+  const Json signal = model->values["left"]["signal"];
+  auto error_at = [&](double h, double v) {
+    REQUIRE(look_at(t, h, v));
+    sleep_until(now() + 1.0);
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    std::array<double, 2> e{};
+    for (const Eye eye : kEyes) {
+      const auto gaze = s->read<out::EyeAngles>(eye);
+      REQUIRE(gaze.good());
+      e[static_cast<std::size_t>(index(eye))] = std::hypot(gaze->h - h, gaze->v - v);
+    }
+    return e;
+  };
+  const auto before = error_at(3, -2);
+  set(t, "source.cameras.rendered.head_y", -1.5);
+  set(t, "source.cameras.rendered.head_z", 1.0);
+  const auto after = error_at(3, -2);
+  t.commands().invoke("tracking.stop");
+  WARN("after a grid (P1 turns on " << signal["turn_mm"]["p1"].get<double>() << " mm, P4 on " << signal["a4_mm"].get<double>() << " mm): gaze error at (3, -2) before the drift "
+                                    << before[0] << "° / " << before[1] << "° (left / right), after 1.5 mm left and 1 mm down " << after[0] << "° / " << after[1] << "°");
+}
+
+TEST_CASE("dpi on rendered eyes, experiment: an eye off its population's lens (berkeley-emmetropic, widths)", "[rendered][experiment]") {
+  // The rendered eyes are Le Grand's (the lens the renderer draws), the eye model's population the Berkeley emmetropic one, whose lens has widths
+  // and a mean that is not Le Grand's: the lens depth, thickness and back radius are free within them (D590), one mix of them what the grid pins. What
+  // the fit does with an eye its population doesn't describe, and the gaze it gives, against the same grid with Le Grand's own population.
+  const std::vector<std::pair<double, double>> inside{{4, 4}, {-4, 4}, {4, -4}, {-4, -4}, {0, 6}, {6, 0}, {0, -6}, {-6, 0}, {2, -3}, {-3, 2}};
+  const std::vector<std::pair<double, double>> beyond{{9, 0}, {-9, 0}, {0, 9}, {0, -9}};
+  auto run = [&](const std::string& population) {
+    Tracker t;
+    REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+    set(t, "subject.population", population);
+    set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
+    set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+    set(t, "calibration.dpi.gaze.eye_model.amplitude", 8.0);
+    set(t, "source.cameras.rendered.frame_rate", 30.0);
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+    t.commands().invoke("calibration.start", {{"component", "dpi.gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    const Json result = t.calibration_status()["result"];
+    INFO(result.dump());
+    REQUIRE(result["ok"] == true);
+    std::vector<double> in, out;
+    for (const auto* points : {&inside, &beyond}) {
+      for (const auto& [h, v] : *points) {
+        REQUIRE(look_at(t, h, v));
+        const auto s = t.latest_sample();
+        REQUIRE(s);
+        for (const Eye eye : kEyes) {
+          const auto gaze = s->read<out::EyeAngles>(eye);
+          if (!gaze.good()) continue;
+          const double error = std::hypot(gaze->h - h, gaze->v - v);
+          (points == &inside ? in : out).push_back(error);
+          if (error > 1.0) {
+            const auto glints = s->read<out::Glints>(eye);
+            const auto p4 = s->read<out::dpi::P4>(eye);
+            std::ostringstream seen;
+            if (glints.good() && p4.good()) {
+              const Point p1 = glints_center(*glints);
+              seen << "P1 " << p1.x << ", " << p1.y << " P4 " << p4->position.x << ", " << p4->position.y << " P4 - P1 " << p4->position.x - p1.x << ", "
+                   << p4->position.y - p1.y << " (" << glints->glints.count << " glints)";
+            }
+            WARN(population << ": " << to_string(eye) << " eye at (" << h << ", " << v << ") reads (" << gaze->h << ", " << gaze->v << ") at sample "
+                             << s->info.time << ": " << seen.str());
+          }
+        }
+      }
+    }
+    const auto model = t.models().get("oi/eye/model");
+    REQUIRE(model);
+    t.commands().invoke("tracking.stop");
+    const double worst_in = in.empty() ? kNaN : *std::max_element(in.begin(), in.end());
+    const double worst_out = out.empty() ? kNaN : *std::max_element(out.begin(), out.end());
+    WARN(population << ": between the targets within " << worst_in << "° on " << in.size() << ", beyond within " << worst_out << "° on " << out.size()
+                    << "; left eye's signal " << model->values["left"]["signal"].dump() << "; cornea " << model->values["left"]["cornea_radius_mm"] << " mm; fitted " << model->values["left"]["fitted"].dump()
+                    << "; priors " << model->values["left"]["priors"].dump());
+    if (worst_in > 1.0 || worst_out > 1.0) {  // a grid that went wrong: what it said
+      WARN(population << ": a grid that went wrong: " << result["message"].get<std::string>() << "; left " << model->values["left"].dump().substr(0, 3000));
+    }
+    return worst_in;
+  };
+  const double own = run("le-grand");
+  const double off = run("berkeley-emmetropic");
+  CHECK(own < 0.3);
+  CHECK(off < 0.5);
 }

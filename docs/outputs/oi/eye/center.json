@@ -11,6 +11,7 @@
       "id": "center",
       "name": "Eye's center",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",
@@ -21,6 +22,7 @@
       "id": "steady",
       "name": "Eye's center, steady",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",

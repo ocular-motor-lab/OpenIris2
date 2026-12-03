@@ -315,7 +315,7 @@ class DpiP4Stage : public Stage {
                                                    "taken for P4. In mm at the eye.")};
     // The same search as P1's and the glint stage's (PLUGINS-SPEC 8.5.3): where P1 and the pupil put it (model), around the pupil, or the whole pupil, within
     // the size in mm (what 40 px was, at the DPI camera's scale: about 1.2 mm; 1.5 here).
-    search_ = declare_glint_search(s, d.prefix(), "model", "P4", "dpi/p4/predicted", 1.5);
+    search_ = declare_glint_search(s, d.prefix(), "model", "P4", "P4", "dpi/p4/predicted", 1.5);
     (void)d.require<out::ImageEye>("The eye's image.");
     glints_ = d.require<out::Glints>("The center of the glints' pattern (P1: with one light, its one reflection's center): what to leave out, and where P4 should be; without it, no P4.");
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
@@ -325,12 +325,8 @@ class DpiP4Stage : public Stage {
     p4_ = d.provide<out::dpi::P4>("Position and size (area, px²) of P4, as a glint's.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
     signal_ = d.provide<out::dpi::P4MinusP1>("P4 minus P1.");
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size", .color = 0xFF5FD7FFu,
-               .label = "P4"});
-    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p4/predicted", .field = "position",
-               .color = 0xFF5FD799u});
-    // The search around it, drawn as a circle of its diameter (as P1's).
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4/predicted", .field = "position", .size = "search", .color = 0xFF5FD766u});
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size", .color = 0xFF5FD7FFu});
+    // Where it is searched (the predicted place and the search round it) is the search radius setting's own preview, not an overlay (the PI, 2026-12-01).
   }
 
   void process(ViewContext& v) override {

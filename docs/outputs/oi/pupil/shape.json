@@ -5,24 +5,26 @@
   "scope": "view",
   "status": "proposed",
   "user": "The pupil's outline as a smooth closed curve: its center, its size, and how far it is from round (an ellipse, an egg, …).",
-  "developer": "The pupil's edge as the radius r(θ) = radius + Σ (cosines_k cos(kθ) + sines_k sin(kθ)) about a fitted center, for the orders k = 2 to harmonics + 1 (pipeline.pupil.centroid.harmonics): order 2 is the ellipse (amplitude about half the difference of its axes, long axis at atan2(sines_2, cosines_2) / 2), 3 an egg shape, and so on. Order 1 is a shifted circle, so it is not stored: the center is the point where order 1 vanishes. Fitted to the radii the pupil step measured (oi/pupil/contour) by least squares with the center free, a penalty on orders 2 and up that grows with k² (round where the data say nothing), and robust weights (a few rays far from the rest count less). It fills where the edge was not seen: that part is the fit's, not a measurement; gap says how long the longest such stretch is, and the quality how much of the edge was seen, 0 to 1. Not measured when fewer than 6 rays saw the edge. Angles go from +x toward +y. Positions and radii are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0). Fitted in the image: the cornea and the viewing angle are in it.",
+  "developer": "The pupil's edge as the radius r(θ) = radius + Σ (cosines_k cos(kθ) + sines_k sin(kθ)) about a fitted center, for the orders k = 2 to harmonics + 1 (pipeline.pupil.centroid.harmonics): order 2 is the ellipse (amplitude about half the difference of its axes, long axis at atan2(sines_2, cosines_2) / 2), 3 an egg shape, and so on. The center is fitted with the shape, so there is no order 1 (a shifted circle) to store. Fitted to the edge points the pupil step measured (oi/pupil/contour) as one loss, minimized over the center, the radius and the harmonics together: robust (Huber's) on each point's radial residual, so a few rays far from the rest count less, plus a penalty on orders 2 and up that grows with the order (round where the data say nothing). It fills where the edge was not seen: that part is the fit's, not a measurement; gap says how long the longest such stretch is, and the quality how much of the edge was seen, 0 to 1. Not measured when fewer than 6 rays saw the edge. Angles go from +x toward +y. Positions and radii are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0). Fitted in the image: the cornea and the viewing angle are in it.",
   "quality": "The fraction of the pupil's edge that was seen, 0 to 1: the rest is filled by the fit.",
   "fields": [
     {
       "id": "center",
       "name": "Shape center",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",
         "y": "+ down"
       },
-      "help": "Where order 1 vanishes: the center of the fitted curve."
+      "help": "The center of the fitted curve, fitted with its shape."
     },
     {
       "id": "radius",
       "name": "Mean radius",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none",
       "help": "Order 0: the radius of the circle the curve is closest to."
@@ -31,6 +33,7 @@
       "id": "cosines",
       "name": "Cosine terms",
       "type": "vector",
+      "monitor": false,
       "units": "px",
       "signs": {
         "values": "+ right"
@@ -47,6 +50,7 @@
       "id": "sines",
       "name": "Sine terms",
       "type": "vector",
+      "monitor": false,
       "units": "px",
       "signs": {
         "values": "+ down"
@@ -63,6 +67,7 @@
       "id": "gap",
       "name": "Longest gap",
       "type": "number",
+      "monitor": false,
       "units": "deg",
       "signs": "none",
       "help": "The longest stretch of the edge no ray saw (an eyelid, a glint): 0 when the whole edge was seen."

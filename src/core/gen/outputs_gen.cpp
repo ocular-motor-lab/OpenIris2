@@ -262,6 +262,10 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
     }
   }
   out << indent << var << ".type = FieldType::" << field_type_enum(t) << ";\n";
+  if (f.contains("monitor")) {
+    if (!f["monitor"].is_boolean()) fail(d, "field \"" + f.at("id").get<std::string>() + "\": \"monitor\" is true or false");
+    if (!f["monitor"].get<bool>()) out << indent << var << ".monitor = false;\n";
+  }
   out << indent << var << ".offset = offsetof(" << owner << ", " << m << ");\n";
   if (t == "radial" || t == "vector" || t == "polygon" || t == "list") {
     const std::string ft = "decltype(" + owner + "::" + m + ")";

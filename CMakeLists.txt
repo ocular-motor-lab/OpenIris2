@@ -25,6 +25,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# Visual Studio's generator compiles a target's files one at a time unless asked: /MP compiles them
+# in parallel, a compiler per processor, ours and the downloaded dependencies' (docs/building.md,
+# "Windows"). Ninja schedules every file itself.
+if(MSVC AND CMAKE_GENERATOR MATCHES "^Visual Studio")
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+endif()
+
 option(OPENIRIS_BUILD_APP "Build the user interface (needs OpenGL)" ON)
 option(OPENIRIS_BUILD_TESTS "Build the tests" ON)
 option(OPENIRIS_WITH_OPENCV "Enable video file sources through OpenCV, if OpenCV is found" ON)
@@ -39,7 +46,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Every plugin module; the programs depend on it, so building one builds the modules it loads.
 add_custom_target(openiris_plugins)
-# How a plugin is built, here and outside OpenIris 2 with the plugin kit (PLUGINS-SPEC 22.2), with
+# How a plugin is built, here and outside OpenIris 2 with the plugin SDK (PLUGINS-SPEC 22.2), with
 # what it builds against here; and the warnings for our own targets.
 if(APPLE)
   set(OPENIRIS2_MODULE_SUFFIX .dylib)  # what the loader looks for (plugin_loader.cpp)
@@ -71,8 +78,8 @@ endif()
 
 # `cmake --install` and `package`: a copy that runs on another computer (docs/building.md).
 include(cmake/Package.cmake)
-# The plugin kit, for plugins built outside OpenIris 2 (PLUGINS-SPEC 22.2).
-include(cmake/PluginKit.cmake)
+# The plugin SDK, for plugins built outside OpenIris 2 (PLUGINS-SPEC 22.2): the component OpenIris2_sdk.
+include(cmake/Sdk.cmake)
 
 if(OPENIRIS_BUILD_TESTS)
   enable_testing()

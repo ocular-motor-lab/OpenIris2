@@ -10,8 +10,7 @@
       "oi.pupil_approx.blob",
       "oi.glints.blob",
       "oi.pupil.centroid",
-      "oi.torsion.iris",
-      "oi.eyelids.edges"
+      "oi.torsion.iris"
     ]
   },
   "calibration": [
@@ -47,9 +46,9 @@
   },
   "monitor": {
     "panels": [
-      "horizontal",
-      "vertical",
-      "oi/torsion/angle"
+      "oi/pupil/center:center.x",
+      "oi/pupil/center:center.y",
+      "oi/torsion/angle:angle"
     ]
   }
 }

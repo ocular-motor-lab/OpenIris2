@@ -17,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 
@@ -27,6 +28,7 @@
 #include "openiris/log.hpp"
 #include "openiris/settings.hpp"
 #include "spinnaker_plan.hpp"
+#include "spinnaker_scan.hpp"
 
 namespace oi {
 
@@ -149,6 +151,7 @@ class SpinnakerSource : public FrameSource {
 
   /// Together when the leader triggers the others (the trigger setting, D560); one camera is always in step with itself.
   [[nodiscard]] bool cameras_triggered_together() const override { return want_ <= 1 || trigger_; }
+  [[nodiscard]] std::optional<bool> trigger_default() const override { return true; }  // the standard source.trigger (D585)
 
   /// The newest latch of camera `camera`'s clock (refresh_clock_latch).
   [[nodiscard]] std::optional<ClockLatch> clock_latch(int camera) const override {
@@ -175,19 +178,14 @@ class SpinnakerSource : public FrameSource {
     return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};
   }
 
-  // The extras: which camera leads, and each camera's serial number. The frame rate and each camera's device, window, exposure and gain
-  // are the standards (D538), said below.
+  // The extras: which camera leads, and each camera's serial number. The frame rate, the trigger (`source.trigger`, D585) and each camera's
+  // device, window, exposure and gain are the standards (D538), said below.
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
     settings.declare_choice(settings_prefix() + "leader", "camera 0", spinnaker::leader_choices(),
                             "With several cameras: the one that runs on its own clock and triggers all the others (any "
                             "camera can, they're wired the same). One of the cameras used.",
                             Live::Idle);
-    settings.declare_bool(settings_prefix() + "trigger", true,
-                          "With several cameras: the leader triggers the others through their trigger wire, so they take each frame "
-                          "together (on), or each runs on its own clock at the frame rate (off: OpenIris pairs their frames by "
-                          "time, and the faster camera's extra frame every few minutes goes into no frame set; D560).",
-                          Live::Idle);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       settings.declare_text(settings_prefix() + "camera" + std::to_string(c) + ".serial", "",
                             "Serial number of this camera: it wins over the device number when it is not empty (empty: the device "
@@ -196,6 +194,9 @@ class SpinnakerSource : public FrameSource {
   }
 
   [[nodiscard]] std::optional<NumberLimits> frame_rate_limits() const override { return NumberLimits{1, 2000, 500}; }
+
+  // Only the plugin's own default: which others a camera has depends on its sensor, which is not known here (Custom sets any).
+  [[nodiscard]] std::vector<CameraMode> frame_modes() const override { return {{720, 450, 500}}; }
 
   [[nodiscard]] std::optional<CameraControls> camera_controls(int camera) const override {
     if (camera < 0 || camera >= kMaxSpinCameras) return std::nullopt;
@@ -285,9 +286,58 @@ class SpinnakerSource : public FrameSource {
     } catch (const Spinnaker::Exception& e) {
       throw std::runtime_error(std::string("Spinnaker: can't start acquiring: ") + e.what());
     }
+    acquiring_ = true;
   }
 
-  void stop() override { stopping_ = true; }
+  void stop() override {
+    stopping_ = true;
+    acquiring_ = false;
+  }
+
+  /// The whole sensor, for centering the window on the eye (UI-SPEC 5.2). A Teledyne camera can't change the size of its window while it
+  /// streams, and stopping the stream breaks what cameras triggered together share (their frame numbers start again, so their frames no
+  /// longer pair). So the sensor is taken in tiles, the window moving from place to place while the stream goes on (spinnaker_scan.hpp):
+  /// the camera's own thread moves it and copies a frame from each place; the frames go on to the pipeline all the while, as when the
+  /// ROI is moved by hand (a few frames of other parts of the sensor, no gap). Needs the camera to say in each frame where its window
+  /// was (the chunk data), or a frame can't be told from one that was on its way before the move.
+  bool grab_full_frame(int camera, Frame& frame) override {
+    if (camera < 0 || camera >= kMaxSpinCameras) return false;
+    const auto c = static_cast<std::size_t>(camera);
+    int tiles = 1;
+    {
+      std::lock_guard lock(mutex_);
+      if (camera >= count_) {
+        if (count_ == 0) throw std::runtime_error("the cameras open when tracking starts: start tracking, then center the eyes");
+        return false;
+      }
+      if (!acquiring_) throw std::runtime_error("the camera is not streaming");
+      if (!roi_chunks_[c]) {
+        throw std::runtime_error("the camera does not say in each frame where its window sits (the chunk data OffsetX and OffsetY), so a frame "
+                                 "from a new place can't be told from one that was on its way");
+      }
+      const int w = std::max(1, cfg_[c].width), h = std::max(1, cfg_[c].height);
+      tiles = ((info_[c].sensor_w + w - 1) / w) * ((info_[c].sensor_h + h - 1) / h);
+    }
+    auto request = std::make_shared<spinnaker::SensorGrab>();
+    {
+      std::lock_guard lock(scan_mutex_);
+      if (scan_[c]) throw std::runtime_error("the camera is already taking the picture of its sensor");
+      scan_[c] = request;
+    }
+    // The camera's thread takes each tile from a frame of that place: some frames each, at the camera's rate.
+    const spinnaker::SensorGrab::Picture picture = request->wait(3.0 + 0.5 * tiles);
+    frame.resize(picture.width, picture.height);
+    for (int y = 0; y < picture.height; ++y) {
+      std::memcpy(frame.mutable_row(y), picture.pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(picture.width),
+                  static_cast<std::size_t>(picture.width));
+    }
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.role = FrameRole::Eye;
+    info.roi = Rect{0, 0, picture.width, picture.height};
+    info.source_position = -1;
+    return true;
+  }
 
   bool grab(int camera, Frame& frame) override {
     if (camera < 0 || camera >= count_) return false;
@@ -354,6 +404,7 @@ class SpinnakerSource : public FrameSource {
       info.exposure_ms = exposure_ms;
       info.gain_db = gain_db;
       image->Release();
+      scan_frame(camera, frame);
       return true;
     }
     return false;
@@ -736,6 +787,71 @@ class SpinnakerSource : public FrameSource {
     }
   }
 
+  // The camera as a scan of the sensor sees it: asked on the camera's own thread, which is where this is called from.
+  class ScanCamera : public spinnaker::SensorGrab::Camera {
+   public:
+    ScanCamera(SpinnakerSource& source, int camera) : source_(source), c_(camera) {}
+
+    spinnaker::ScanLimits limits() override {
+      const auto cc = static_cast<std::size_t>(c_);
+      spinnaker::ScanLimits l;
+      l.sensor_w = source_.info_[cc].sensor_w;
+      l.sensor_h = source_.info_[cc].sensor_h;
+      l.tile_w = source_.cfg_[cc].width;
+      l.tile_h = source_.cfg_[cc].height;
+      try {
+        Spinnaker::CameraPtr cam = source_.cams_[cc];
+        l.x_inc = static_cast<int>(std::max<std::int64_t>(1, cam->OffsetX.GetInc()));
+        l.y_inc = static_cast<int>(std::max<std::int64_t>(1, cam->OffsetY.GetInc()));
+        l.x_max = static_cast<int>(cam->OffsetX.GetMax());
+        l.y_max = static_cast<int>(cam->OffsetY.GetMax());
+      } catch (const Spinnaker::Exception& e) {
+        throw std::runtime_error(std::string("reading where the window can sit: ") + e.what());
+      }
+      return l;
+    }
+
+    std::pair<int, int> place() override {
+      const auto cc = static_cast<std::size_t>(c_);
+      return {source_.roi_now_[cc][0], source_.roi_now_[cc][1]};
+    }
+
+    std::pair<int, int> move(int x, int y) override {
+      try {
+        source_.set_offset(c_, x, y);
+      } catch (const Spinnaker::Exception& e) {
+        throw std::runtime_error(std::string("moving the window: ") + e.what());
+      }
+      return place();
+    }
+
+   private:
+    SpinnakerSource& source_;
+    int c_;
+  };
+
+  // A scan of the sensor under way (grab_full_frame): the frame goes to it, and on to the pipeline all the same.
+  void scan_frame(int c, const Frame& frame) {
+    const auto cc = static_cast<std::size_t>(c);
+    std::shared_ptr<spinnaker::SensorGrab> request;
+    {
+      std::lock_guard lock(scan_mutex_);
+      request = scan_[cc];
+    }
+    if (!request) return;
+    ScanCamera camera(*this, c);
+    const Rect& at = frame.info().roi;
+    if (request->on_frame(camera, at.x, at.y, frame.width(), frame.height(), frame.row(0), static_cast<std::size_t>(frame.stride()))) {
+      std::lock_guard lock(scan_mutex_);
+      if (scan_[cc] == request) scan_[cc].reset();
+    }
+  }
+
+  bool scanning(int c) const {
+    std::lock_guard lock(scan_mutex_);
+    return scan_[static_cast<std::size_t>(c)] != nullptr;
+  }
+
   void set_offset(int c, int x, int y) {
     const auto cc = static_cast<std::size_t>(c);
     Spinnaker::CameraPtr cam = cams_[cc];
@@ -792,6 +908,7 @@ class SpinnakerSource : public FrameSource {
   // own thread, between frames.
   void apply_live_settings(int c) {
     if (!settings_) return;
+    if (scanning(c)) return;  // the window is being moved from place to place: what was asked is applied when it is back
     const auto cc = static_cast<std::size_t>(c);
     const std::uint64_t v = settings_->snapshot()->version();
     if (v == seen_version_[cc]) return;
@@ -823,6 +940,11 @@ class SpinnakerSource : public FrameSource {
   }
 
   void release_cameras() {
+    acquiring_ = false;
+    {
+      std::lock_guard lock(scan_mutex_);
+      scan_.fill(nullptr);
+    }
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       auto& cam = cams_[static_cast<std::size_t>(c)];
       if (!cam.IsValid()) continue;
@@ -890,6 +1012,9 @@ class SpinnakerSource : public FrameSource {
   std::array<double, kMaxSpinCameras> need_{};  // bytes per second each camera sends
   std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};
+  std::atomic<bool> acquiring_{false};  // the cameras stream (from Start to Stop)
+  mutable std::mutex scan_mutex_;       // scan_: a request made by the thread that wants the sensor's picture, taken up by the camera's thread
+  std::array<std::shared_ptr<spinnaker::SensorGrab>, kMaxSpinCameras> scan_{};
   int count_ = 0;  // cameras opened
   const int want_;  // the rig's cameras: with more than one, they're wired so that one (the leader) triggers all the others (docs/hardware.md)
   int leader_ = 0;

@@ -1,8 +1,8 @@
 # The core's fingerprint (PLUGINS-SPEC 17.4): a hash of the headers a plugin is compiled against,
-# the core's (include/openiris) and the generated output types. A plugin module built with other
-# headers is refused, since a class's layout may differ. Run at every build; the header is
-# rewritten only when the fingerprint changes.
-#   cmake -DHEADERS=<folder> -DGENERATED=<outputs.hpp> -DOUTPUT=<core_abi.h> -P CoreAbi.cmake
+# the interface's (include/interface/openiris, D576) and the generated output types. A plugin
+# module built with other headers is refused, since a class's layout may differ. Run at every
+# build; the header is rewritten only when the fingerprint changes.
+#   cmake -DHEADERS=<include/interface/openiris> -DGENERATED=<outputs.hpp> -DOUTPUT=<core_abi.h> -P CoreAbi.cmake
 file(GLOB_RECURSE headers RELATIVE ${HEADERS} ${HEADERS}/*.hpp ${HEADERS}/*.h)
 list(SORT headers)
 set(all "")

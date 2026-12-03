@@ -1,0 +1,18 @@
+{
+  "id": "kit_example/value",
+  "name": "Kit example's value",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A number the SDK's example writes: 42 unless its setting says another.",
+  "developer": "Written by kit_example.value.constant, a step of the SDK's example plugin.",
+  "fields": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "number",
+      "units": "",
+      "signs": "none"
+    }
+  ]
+}

@@ -58,7 +58,7 @@ Delete a user profile: {"name": ...}.
 
 **Allowed while:** any state. **A query.**
 
-Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}. A built-in profile that needs one isn't listed.
+Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.
 
 ## `profile.load`
 
@@ -76,13 +76,13 @@ Rename a user profile: {"name": ..., "new_name": ...}.
 
 **Allowed while:** any state. **Changes something.**
 
-Save the current setup as a user profile: {"name": ..., "description": ...}.
+Save the current setup as a user profile: {"name": ..., "description": optional, sets it; absent, the one in use is kept}.
 
 ## `profile.status`
 
 **Allowed while:** any state. **A query.**
 
-The profile in use: {"current", "built_in", "unsaved" (what changed since it was loaded or saved), "adjust" (the subject parameters of the Adjust tab), "monitor_panels", "values" (the settings it sets: what reset goes back to)}.
+The profile in use: {"current", "built_in", "unsaved" (what changed since it was loaded or saved), "adjust" (the subject parameters of the Adjust tab), "monitor_panels", "values" (the settings it sets: what reset goes back to), "description" (as written now)}.
 
 ## `recording.check`
 

@@ -55,7 +55,7 @@ median latency 0.183 ms against 0.182 ms on `main`, a difference within run-to-r
   Anything with a heavy or optional dependency is a plugin in `plugins/<name>/`, with its code,
   tests and README.
 - **How a plugin registers.** It writes one block, `OI_PLUGIN(name, version, description) { … }`
-  ([openiris/plugin.hpp](../src/core/include/openiris/plugin.hpp)). The build turns it into a
+  ([openiris/plugin.hpp](../src/core/include/interface/openiris/plugin.hpp)). The build turns it into a
   module, `build/bin/plugins/openiris-<name>.dylib` (`.dll`, `.so`). Or, with the CMake option
   `OPENIRIS_BUILTIN_PLUGINS=ON`, into part of the core, as before.
 - **Where plugins are looked for**, in this order (the first copy of a plugin wins):

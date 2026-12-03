@@ -9,10 +9,10 @@ status bar is also in the log: ☰ menu, *Log…*.
 |---|---|---|
 | **Start** is grey, tooltip *Can't start: … isn't available* | A step of the profile comes from a plugin that is off or missing | *Settings, Data pipeline*: replace or remove the step, or turn the plugin on in *Settings, Plugins* ([data pipeline](data-pipeline.md)) |
 | Red toast and back to Setup when you press **Start** | The source did not start: a camera not found, or held by another program | Check the cable; quit the other program. The toast has the engine's words |
-| *can't open camera N. If macOS asked for camera access…* | macOS has not given the app the camera | Allow it in System Settings, Privacy & Security, Camera, and press **Start** again |
+| *camera access is denied for the app running OpenIris 2…* | You answered No to macOS's camera question (the first **Start** waits for your answer) | Allow it in System Settings, Privacy & Security, Camera, and press **Start** again |
 | **Record** is grey, tooltip *Start tracking first, then record* | Recording needs tracking | Press **Start** |
 | **Calibrate** is grey | Not tracking, recording, or the profile has no calibration with targets (the tooltip says which), or the cameras are not calibrated | [Calibrate](calibrate.md) |
-| The profile list says *(needs …)* beside a profile | Its plugin is off | *Settings, Plugins*: turn it on |
+| The profile list says *(needs …)* beside a profile | A plugin it uses is off | Choose it and answer *Turn on and load*, or *Settings, Plugins*: turn it on |
 
 ## While tracking and recording
 

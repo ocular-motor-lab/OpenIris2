@@ -16,10 +16,6 @@
     "oi.gaze.eye_model"
   ],
   "settings": {
-    "pipeline.pupil.min_radius.left_2": 0.75,
-    "pipeline.pupil.min_radius.left_3": 0.8,
-    "pipeline.pupil.min_radius.right_2": 0.75,
-    "pipeline.pupil.min_radius.right_3": 0.8,
     "pipeline.pupil.threshold.left": 40.0,
     "pipeline.pupil.threshold.right": 40.0,
     "recording.video_format": "oivid",

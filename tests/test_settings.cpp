@@ -52,7 +52,7 @@ TEST_CASE("a setting changes only in the states its live level allows") {
   s.set_state_gate([&] { return now; });
   // Recording: only what can change while recording.
   CHECK(s.set("a.rate", 200.0) == "a.rate can only change while not tracking");
-  CHECK(s.set("a.pose", 2.0) == "a.pose can't change while recording");
+  CHECK(s.set("a.pose", 2.0) == "a.pose can't change while recording or calibrating");
   CHECK(s.set("a.gain", 2.0).empty());
   // Tracking: also what can change while tracking.
   now = Live::Tracking;
@@ -499,4 +499,20 @@ TEST_CASE("settings: typed numbers, named values and groups go to JSON and back"
   CHECK(d.group->parts == g.parts);
   CHECK(d.group->named == g.named);
   CHECK_THROWS_AS(group_kind_from_string("circle"), std::invalid_argument);
+}
+
+TEST_CASE("a setting that went on purpose loads from an older file as no problem, and only that one") {
+  Settings s;
+  s.declare_double("pipeline.pupil.threshold", 60, 0, 255, "gray level", "");
+  // pipeline.pupil.min_radius went (D595): the smallest pupil is the subject's kind of eye's. A profile of release 0.2 names it, for each eye and view.
+  const auto problems = s.load_json(nlohmann::json{{"pipeline.pupil.min_radius.left", 0.18},
+                                                   {"pipeline.pupil.min_radius.right_2", 0.75},
+                                                   {"pipeline.pupil.min_radius", 0.18},
+                                                   {"pipeline.pupil.threshold", 40.0}},
+                                    ChangeOrigin::Profile);
+  CHECK(problems.empty());
+  CHECK(s.to_json().at("pipeline.pupil.threshold") == 40.0);
+  // A name that only starts like it, or a setting nobody had, is still unknown.
+  CHECK(s.load_json(nlohmann::json{{"pipeline.pupil.min_radiusx", 1.0}}, ChangeOrigin::Profile).size() == 1);
+  CHECK(s.load_json(nlohmann::json{{"pipeline.pupil.no_such", 1.0}}, ChangeOrigin::Profile).size() == 1);
 }

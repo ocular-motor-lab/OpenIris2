@@ -264,15 +264,23 @@ again. A rejected value is an error reply, shown as a notice, as now.
 ### 5.6 Profile state
 
 - **`profile.status`:** `{"current": "…", "built_in": false, "unsaved": ["pipeline",
-  "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["horizontal",
-  "vertical"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
+  "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["oi/eye/angles:h",
+  "oi/eye/angles:v"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
   don't add or hide any, UI-SPEC 8.3, [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)); `values` is what
   reset goes back to: the profile's values.
 - **`monitor.panels {panels, axes}`** sets the panels for the session (saved with the profile), as
   `set_monitor_panels`, and their y axes (`{panel: {"span": fixed range, "center": fixed
   middle}}`, either or both; a panel not listed fits its data; checked, `monitor_axes_problem`);
-  without them it returns them. A panel removed takes its axis with it.
-- `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` exist.
+  without them it returns them, with `offered` (the panels the outputs produced offer: `{id, title, units, help, group, lines}`, titled and
+  united from the output definitions, [D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)),
+  `info` (the same for each panel in use) and `lines`. A panel is `output:field` (`oi/eye/angles:h`) or an output's ID. A panel removed takes
+  its axis with it. A profile with no panel list starts with the eyes' horizontal and vertical angles when they are produced, else the pupil's
+  position, chosen when it is loaded.
+- `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` exist. `profile.describe {description}` sets the
+  description of the profile in use (live, unsaved until `profile.save`, which keeps it unless it is given another); `profile.status`
+  returns it as `description`. `profile.read {name}` returns a profile's content as its file holds it, without loading it (the one in use
+  as `profile.export` gives it; another the built-in one's, the recording's own or the user's file): what the Profiles page summarizes
+  ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)).
 
 ### 5.7 Plugins, outputs, source and cameras
 
@@ -372,17 +380,18 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
   history keeps columns: up to 32 channels of float32, the rows allocated once. The base columns
   are always there (each eye's pupil position and size and gaze, the head's yaw, pitch and roll:
   the default panels and the Calibrate tab's trail); then each panel's (a panel added while
-  tracking starts its trace from then; a channel that changes column starts over). The panel kinds
-  and what each plots are the engine's (`monitor.hpp`; `monitor.panels` gives them, with each
-  panel's lines: its trace column, its name and whose it is, for the panel's key), and a panel can
-  be any output by its ID (`oi/torsion/angle`), plotting its numbers, named by the eye and, when
+  tracking starts its trace from then; a channel that changes column starts over). A panel is one number of an
+  output (`oi/eye/angles:h`), or an output's ID, which plots all its numbers (the head's yaw, pitch and roll; `monitor.panels` gives each
+  panel's title, units and lines, from the definitions, with each line's trace column, its name and whose it is, for the panel's key), named by the eye and, when
   it has several, the field (not its drawings: a polygon, radial or vector field has no line,
   [D542](../decisions/542-a-panel-plots-the-numbers-of-an-output-not-its-drawings.md)); the Monitor
   offers the outputs being produced.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md)
-  - **`traces.recent {seconds | since, max_points}`** returns that history:
+  - **`traces.recent {seconds | from, until | since, max_points}`** returns that history:
     `{"time": [...], "frame_number": [...], "file_t": [...], "position": [...], "columns": {"left_eye_angles_h": [...], …}}`, thinned evenly
-    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `since` the
+    like `trace_last`. `seconds` is the last seconds of the set time, from the newest row back (what a plot draws); `from` and `until` the rows whose set
+    time is in between (`trace_between`: a paused Monitor scrolled back or zoomed in time; a short span comes at full resolution; live the
+    engine keeps `kTraceHistorySeconds`, 60 s, [D592](../decisions/592-the-monitor-can-be-paused-to-scroll-back-and-zoom-in-time.md)); `since` the
     rows of the frame sets after a number, for a client that mirrors the history and asks for what is new (the remote client does,
     every 100 ms). A remote interface calls it when it connects.
   - **A plot draws by the set time, never by arrival** ([D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)). The set time (`time`, [SPEC 9.5](SPEC.md#95-clocks): the mean
@@ -405,7 +414,7 @@ code to work unchanged on a remote sample, the remote client rebuilds the same s
     newest of each frame (the remote client keeps and answers the same from `traces.recent`).
     [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
   - **Then the remote client keeps its own:** it subscribes to samples at full rate with the panels'
-    outputs (`remote.subscribe {"samples": true, "outputs": […]}`) and keeps the last 10 s
+    outputs (`remote.subscribe {"samples": true, "outputs": […]}`) and keeps the last 60 s
     in the same form. A sample per message is fine at 1000 Hz on a local network (about 0.5 MB/s);
     several per message can come later.
 - **Events:** `event` notifications, and **`events.recent`** for the ones before the
@@ -566,17 +575,16 @@ The local client holds the engine and reads the tracker directly underneath:
   its own pool, laid out as `samples.layout` says. The interface gets `FrameRef` and `SampleRef`
   exactly as from the local client.
 - When the connection drops, the client says so (`connection()`) and tries again every second; the
-  interface shows *Connection lost, reconnecting…* and disables its controls. On reconnecting it
+  interface says so and disables its controls ([UI-SPEC 3](UI-SPEC.md#3-screens)). On reconnecting it
   fetches everything again.
 - **As built** (`src/client/remote_client.cpp`, and `openiris2 --connect host:port`):
   - Until the engine has been reached once, the app shows *Connecting to host:port…* and nothing
     else; then everything is fetched (every query `remote.commands` marks, the events, the traces),
-    and it's ready. When the connection drops, the status bar says so in red and the app keeps
-    showing the last state; commands fail with a notice until it's back. Its controls stay
-    enabled (disabling them is still to do).
+    and it's ready. When the connection drops, the app keeps showing the last state, dimmed and
+    marked, with its controls disabled until it's back ([UI-SPEC 3](UI-SPEC.md#3-screens)).
   - An engine of another `protocol` ([8](#8-versions-and-compatibility)): the screen says *This app and
     the engine are different versions* and what each speaks, and which to use; once it has been
-    reached before, the status bar says *Engine of another protocol*. Nothing but `remote.hello` is
+    reached before, the window says so as it does for a lost connection. Nothing but `remote.hello` is
     sent to it, the connection is closed and not tried again by itself.
   - The settings are a mirror: a `Settings` object declared from `settings.describe` (previews
     included), its values kept by `settings` notifications. A change from this interface applies

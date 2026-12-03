@@ -36,8 +36,8 @@ someone in your lab: [set up a profile](profiles.md) says how. Here, the profile
 9. **Press Stop** to end tracking and go back to Setup. From the ☰ menu, *Open recordings folder* shows
    where the sessions are.
 
-> **Enter and Space stop tracking.** With live cameras, Enter and Space start and stop tracking, and
-> stopping tracking while a recording runs ends the recording too. Keys are ignored while a text box has
+> **Stopping tracking ends the recording.** With live cameras, Enter and Space start tracking from the start screen; they never
+> stop it. Click the state pill in the top bar to stop tracking: stopping while a recording runs ends the recording too. Keys are ignored while a text box has
 > the focus, so click somewhere else after typing the participant's name, or R will be typed into the box.
 
 ## The four tabs
@@ -45,7 +45,7 @@ someone in your lab: [set up a profile](profiles.md) says how. Here, the profile
 The tabs are *Cameras*, *Eyes*, *Calibrate* and *Monitor*; you change tab by clicking. They show the same run in four ways.
 
 **Cameras** shows each camera's picture with its region, the box the tracker works in. If the eye is not in the middle of the
-box, drag the box or press *Center eye*; *Full sensor* shows the whole picture. A change here is a change to the profile:
+box, drag the box or press *Center eyes* (one button for every camera); a camera's *Full sensor* shows its whole picture. A change here is a change to the profile:
 save it, or the app asks when you quit.
 
 ![The Cameras tab: one picture for each camera, with its region and the camera's settings](../media/app-cameras.png)

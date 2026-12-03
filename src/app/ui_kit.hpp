@@ -76,7 +76,7 @@ void apply_theme(float scale);
 
 // ---- Widgets ----
 
-enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset, Menu, Lock };
+enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset, Menu, Lock, Panel };
 enum class Tone { Primary, Danger, Neutral, Ghost };
 
 /// A button with a drawn icon and an optional label. `height` 0: the normal control height.
@@ -90,12 +90,17 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col);
 
 /// A rounded label with a colored dot: the state of the tracker, a status flag.
 void pill(const char* text, ImU32 dot, bool pulse = false);
+/// The same pill as a button that stops what it names: a stop square in place of the dot while `stoppable`. Returns true when
+/// clicked (never while it isn't stoppable or `enabled`). Draw a tooltip after it as for any item.
+bool state_pill(const char* id, const char* text, ImU32 dot, bool stoppable, bool enabled);
 /// A small colored dot followed by text, on the current line.
 void dot_text(ImU32 dot, const char* fmt, ...) IM_FMTARGS(2);
 /// Caption text: small and dim.
 void caption(const char* fmt, ...) IM_FMTARGS(1);
 /// Starts a card (a rounded panel); end it with end_card(). Height 0 fits the content.
-void begin_card(const char* id, float height = 0);
+/// `accent` (0: none) makes the card a darker gray and draws a subdued bar of it down the card's left edge, to tell kinds of cards apart (the Rig's
+/// cameras from its lights).
+void begin_card(const char* id, float height = 0, ImU32 accent = 0);
 void end_card();
 /// Title text inside a card.
 void card_title(const char* text);
@@ -103,8 +108,6 @@ void card_title(const char* text);
 /// in full-strength text, with a rule across the rest of the row and space above (UI-SPEC 9).
 /// `first`: no space above (the first group).
 void group_header(const char* text, bool first = false);
-/// The same, clickable (a help list: the group's own page). True when clicked.
-bool group_header_button(const char* text, bool first, bool selected);
 /// A padlock at the end of a row, the size of a control: what can't change now, and why when
 /// hovered (`why`).
 void lock_mark(const char* why);
@@ -132,6 +135,8 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
 /// A row of joined buttons for clockwise turns, `degrees` (0, 90, 180, 270), each an up arrow turned by it and its degrees, one
 /// selected: where the top of something ends up. Returns true when the choice changed.
 bool turns(const char* id, const int* degrees, int count, int* current, float height = 0);
+/// The same choice as a drop-down of `width`: the arrow turned by the chosen degrees, and the list of them. Returns true when the choice changed.
+bool turns_combo(const char* id, const int* degrees, int count, int* current, float width);
 /// A spinning arc: something is starting or loading.
 void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col);
 /// Pulse 0..1 for blinking indicators.

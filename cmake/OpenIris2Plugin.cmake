@@ -1,6 +1,6 @@
 # How a plugin is built (PLUGINS-SPEC 17, 22.2): the same recipe for the plugins shipped with
 # OpenIris 2 (oi_add_plugin, plugins/CMakeLists.txt) and for plugins built outside it with the
-# plugin kit (find_package(OpenIris2), whose OpenIris2Config.cmake includes this file).
+# plugin SDK (find_package(OpenIris2), whose OpenIris2Config.cmake includes this file).
 #
 #   openiris2_add_plugin(<name> ENTRY <file with OI_PLUGIN> SOURCES <files…>
 #                        [DESCRIPTION <one line>] [VERSION <its version>]
@@ -163,6 +163,10 @@ function(openiris2_add_plugin name)
     install(TARGETS ${module} LIBRARY DESTINATION "${OPENIRIS2_INSTALL_PLUGINS_DIR}"
                               RUNTIME DESTINATION "${OPENIRIS2_INSTALL_PLUGINS_DIR}")
     if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/models)
+      # Its models folder, next to the module where it is built and where it is installed: the one lookup
+      # for models finds it in each plugins folder (PLUGINS-SPEC 17.6), so OPENIRIS_PLUGINS is enough.
+      add_custom_command(TARGET ${module} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/models $<TARGET_FILE_DIR:${module}>/models)
       install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/models/ DESTINATION "${OPENIRIS2_INSTALL_PLUGINS_DIR}/models")
     endif()
   endif()

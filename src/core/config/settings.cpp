@@ -6,6 +6,7 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -30,6 +31,20 @@ const char* origin_name(ChangeOrigin o) {
     case ChangeOrigin::Code: return "code";
   }
   return "code";
+}
+
+/// Settings that went on purpose, which a file of an earlier release (a profile, a settings file, a recording's) may still name: loading one
+/// is no problem, its value is left out. Each with what does its work now. A path is retired when it is one of these or one's value for an
+/// eye or a view (`.left`, `.right_2`).
+constexpr std::string_view kRetired[] = {
+    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D595)
+};
+
+bool retired(std::string_view path) {
+  for (const std::string_view base : kRetired) {
+    if (path.starts_with(base) && (path.size() == base.size() || path[base.size()] == '.')) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -97,7 +112,7 @@ bool logged_origin(ChangeOrigin origin) { return origin == ChangeOrigin::Ui || o
 /// Why a setting can't change in the state the engine is in (the gate), or empty when it can.
 std::string locked_now(const ParamDesc& d, const Settings::StateGate& gate) {
   if (!gate || gate() <= d.live) return {};
-  return d.live == Live::Idle ? "can only change while not tracking" : "can't change while recording";
+  return d.live == Live::Idle ? "can only change while not tracking" : "can't change while recording or calibrating";
 }
 
 nlohmann::json named_to_json(const std::vector<NamedValue>& named) {
@@ -142,8 +157,16 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
   if (!d.standard.empty()) j["standard"] = d.standard;
+  if (!d.modes.empty()) {
+    nlohmann::json modes = nlohmann::json::array();
+    for (const auto& m : d.modes) modes.push_back({{"width", m.width}, {"height", m.height}, {"frame_rate", m.frame_rate}});
+    j["modes"] = std::move(modes);
+  }
+  if (!d.auto_command.empty()) j["auto_command"] = d.auto_command;
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
+  if (!d.lead.empty()) j["lead"] = d.lead;
+  if (!d.words.empty()) j["words"] = d.words;
   if (d.simulation) j["simulation"] = true;
   if (!d.section.empty()) j["section"] = d.section;
   if (!d.choices.empty()) j["choices"] = d.choices;
@@ -194,8 +217,14 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
   d.standard = j.value("standard", std::string());
+  if (j.contains("modes") && j["modes"].is_array()) {
+    for (const auto& m : j["modes"]) d.modes.push_back({m.value("width", 0), m.value("height", 0), m.value("frame_rate", 0.0)});
+  }
+  d.auto_command = j.value("auto_command", std::string());
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
+  d.lead = j.value("lead", std::string());
+  d.words = j.value("words", std::vector<std::string>());
   d.simulation = j.value("simulation", false);
   d.section = j.value("section", std::string());
   if (const auto it = j.find("live"); it != j.end()) {
@@ -293,12 +322,13 @@ Preview Preview::tint(Test test, std::string level, std::string width, std::uint
   return p;
 }
 
-Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting) {
+Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting, std::string label) {
   Preview p;
   p.kind = Kind::Circle;
   p.circle = {std::move(setting), size};
   p.center = std::move(center);
   p.color = color;
+  p.label = std::move(label);
   return p;
 }
 
@@ -370,7 +400,10 @@ nlohmann::json to_json(const Preview& p) {
       if (p.test == Preview::Test::Band && !p.width.empty()) j["width"] = p.width;
       if (!p.blur.empty()) j["blur"] = p.blur;
       break;
-    case Preview::Kind::Circle: j["circle"] = circle(p.circle); break;
+    case Preview::Kind::Circle:
+      j["circle"] = circle(p.circle);
+      if (!p.label.empty()) j["label"] = p.label;
+      break;
     case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
     case Preview::Kind::Zoom:
       j["zoom"] = {{"window_mm", p.window_mm}, {"level", {{"output", p.level_output}, {"field", p.level_field}}}};
@@ -411,6 +444,7 @@ Preview preview_from_json(const nlohmann::json& j) {
   } else if (j.contains("circle")) {
     p.kind = Preview::Kind::Circle;
     p.circle = circle(j["circle"]);
+    p.label = j.value("label", std::string());
   } else if (j.contains("range")) {
     p.kind = Preview::Kind::Range;
     p.min = circle(j["range"].value("min", nlohmann::json()));
@@ -479,6 +513,7 @@ Settings::~Settings() = default;
 namespace {
 thread_local bool scope_with_image = false;  // Settings::WithImage
 thread_local bool scope_turns = false;       // Settings::AsTurns
+thread_local std::string scope_lead;         // Settings::AsTurns, its lead
 thread_local bool scope_simulation = false;  // Settings::AsSimulation
 thread_local std::string scope_section;      // Settings::section
 }  // namespace
@@ -493,7 +528,10 @@ int Settings::declare(ParamDesc desc) {
   const bool standard = !desc.standard.empty();
   const std::string standard_path = standard ? desc.path : std::string();
   if (scope_with_image) desc.with_image = true;
-  if (scope_turns && desc.type == ParamType::Choice) desc.turns = true;
+  if (scope_turns && desc.type == ParamType::Choice) {
+    desc.turns = true;
+    desc.lead = scope_lead;
+  }
   if (scope_simulation && !desc.with_image) {
     desc.simulation = true;
     if (desc.section.empty()) desc.section = scope_section;
@@ -544,8 +582,14 @@ thread_local int scope_rank = 0;
 Settings::WithImage::WithImage() : was_(scope_with_image) { scope_with_image = true; }
 Settings::WithImage::~WithImage() { scope_with_image = was_; }
 
-Settings::AsTurns::AsTurns() : was_(scope_turns) { scope_turns = true; }
-Settings::AsTurns::~AsTurns() { scope_turns = was_; }
+Settings::AsTurns::AsTurns(std::string lead) : was_(scope_turns), was_lead_(scope_lead) {
+  scope_turns = true;
+  scope_lead = std::move(lead);
+}
+Settings::AsTurns::~AsTurns() {
+  scope_turns = was_;
+  scope_lead = was_lead_;
+}
 
 Settings::AsSimulation::AsSimulation() : was_(scope_simulation), was_section_(scope_section) { scope_simulation = true; }
 Settings::AsSimulation::~AsSimulation() {
@@ -633,13 +677,14 @@ int Settings::declare_int(std::string path, std::int64_t def, std::int64_t min, 
   return declare(std::move(d));
 }
 
-int Settings::declare_bool(std::string path, bool def, std::string help, Live live) {
+int Settings::declare_bool(std::string path, bool def, std::string help, Live live, std::vector<std::string> words) {
   ParamDesc d;
   d.path = std::move(path);
   d.type = ParamType::Bool;
   d.default_value = def;
   d.help = std::move(help);
   d.live = live;
+  if (words.size() == 2) d.words = std::move(words);
   return declare(std::move(d));
 }
 
@@ -1095,6 +1140,7 @@ std::vector<std::string> Settings::load_json(const nlohmann::json& values, Chang
     return problems;
   }
   for (const auto& [path, v] : values.items()) {
+    if (retired(path)) continue;
     if (std::string err = set_json(path, v, origin); !err.empty()) problems.push_back(err);
   }
   return problems;

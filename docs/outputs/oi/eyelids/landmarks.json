@@ -11,6 +11,7 @@
       "id": "inner_corner",
       "name": "Inner corner",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",
@@ -22,6 +23,7 @@
       "id": "outer_corner",
       "name": "Outer corner",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",

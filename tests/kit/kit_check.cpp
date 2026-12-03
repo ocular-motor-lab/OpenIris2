@@ -1,7 +1,8 @@
-// The plugin kit's check (PLUGINS-SPEC 22.2), run by run.cmake: the example plugin, built outside
-// OpenIris 2's build with its kit, loads as an added plugin; registers its step, its output and its
-// profile; and runs in the tracker. Exits 0 if so, and otherwise says what failed.
+// The SDK's check (PLUGINS-SPEC 22.2), run by run.cmake: the example plugin, built outside OpenIris 2's
+// build against the installed SDK, loads as an added plugin; registers its steps, outputs and
+// profile; and runs in the tracker, its network included. Exits 0 if so, and otherwise says what failed.
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -10,6 +11,7 @@
 #include <thread>
 
 #include "kit_example/outputs.hpp"
+#include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
@@ -36,7 +38,7 @@ void set_env(const char* name, const std::string& value) {
 
 int main() {
   namespace fs = std::filesystem;
-  // Only its own module, every plugin on, and preferences of its own: as OpenIris 2's tests.
+  // Only its own module (its models are in its folder), every plugin on, and preferences of its own: as OpenIris 2's tests.
   const fs::path preferences =
       fs::temp_directory_path() / ("openiris2-kit-check-" + std::to_string(std::random_device{}()));
   fs::create_directories(preferences);
@@ -54,9 +56,12 @@ int main() {
   }
   KIT_CHECK(loaded);
   KIT_CHECK(oi::StageRegistry::instance().plugin_of("kit_example.value.constant") == "kit_example");
-  const oi::OutputDef* value = oi::OutputCatalog::instance().find("kit_example/value");
-  KIT_CHECK(value != nullptr);
-  KIT_CHECK(oi::OutputCatalog::instance().source_of(*value) == "kit_example");
+  KIT_CHECK(oi::StageRegistry::instance().plugin_of("kit_example.value.model") == "kit_example");
+  for (const char* id : {"kit_example/value", "kit_example/value/doubled"}) {
+    const oi::OutputDef* def = oi::OutputCatalog::instance().find(id);
+    KIT_CHECK(def != nullptr);
+    KIT_CHECK(oi::OutputCatalog::instance().source_of(*def) == "kit_example");
+  }
 
   bool ran = false;
   {
@@ -65,12 +70,20 @@ int main() {
     for (const auto& p : t.profiles()) listed = listed || (p.name == "Kit example" && p.built_in);
     KIT_CHECK(listed);
     KIT_CHECK(t.load_profile("Kit example").empty());
+    // The step's setting is at its address, with its default; changed, the step writes what it says.
+    const std::string setting = "pipeline.kit_example.value.constant.value";
+    KIT_CHECK(t.commands().invoke("settings.get", {{"path", setting}}) == 42.0);
+    t.commands().invoke("settings.set", {{"path", setting}, {"value", 7.0}});
     t.commands().invoke("tracking.start");
-    for (int i = 0; i < 100 && !ran; ++i) {
+    for (int i = 0; i < 200 && !ran; ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
       if (const auto sample = t.latest_sample()) {
-        const auto v = sample->read<oi::out::kit_example::Value>(oi::Eye::Left);
-        ran = v.good() && v->value == 42;
+        const auto value = sample->read<oi::out::kit_example::Value>(oi::Eye::Left);
+        const auto doubled = sample->read<oi::out::kit_example::ValueDoubled>(oi::Eye::Left);
+        const auto center = sample->read<oi::out::PupilCenter>(oi::Eye::Left);
+        // The network doubles the pupil's x, as float32.
+        ran = value.good() && value->value == 7.0 && doubled.good() && center.good() &&
+              std::abs(doubled->value - 2.0 * center->center.x) < 1e-3;
       }
     }
     t.commands().invoke("tracking.stop");
@@ -78,6 +91,6 @@ int main() {
   std::error_code ec;
   fs::remove_all(preferences, ec);
   KIT_CHECK(ran);
-  std::cout << "kit check: the example plugin, built with the kit, loaded and ran\n";
+  std::cout << "kit check: the example plugin, built against the installed SDK, loaded and ran\n";
   return 0;
 }

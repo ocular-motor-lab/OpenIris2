@@ -1,3 +1,4 @@
+#include "openiris/eye_region.hpp"
 #include "openiris/calibration_background.hpp"
 #include "openiris/calibration_estimate.hpp"
 #include "openiris/euler.hpp"
@@ -27,6 +28,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -48,9 +50,8 @@ namespace fs = std::filesystem;
 namespace {
 
 /// Why a calibration that needs the cameras waits (PLUGINS-SPEC 8.14 (d)).
-constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Calibrate, Cameras).";
+constexpr const char* kCamerasNotCalibrated = "The cameras aren't calibrated: calibrate them first (Settings, Rig).";
 
-constexpr double kHistorySeconds = 10.0;
 // What a recording writes besides the camera videos (samples, events, frame lists): a
 // generous bound, bytes per second.
 constexpr double kRecordingDataRate = 200e3;
@@ -259,7 +260,9 @@ Tracker::Tracker() {
       case State::Idle:
       case State::Error: return Live::Idle;
       case State::Recording: return Live::Recording;
-      default: return Live::Tracking;
+      // A calibration running holds what the steps run on as a recording does (with_live_side_paused refuses it): a setting that would
+      // change it is refused when it is set, not found out after it was.
+      default: return calibrating_.load(std::memory_order_acquire) ? Live::Recording : Live::Tracking;
     }
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
@@ -314,8 +317,17 @@ Tracker::Tracker() {
           remount_camera(camera, camera_rotation(camera), std::get<bool>(value), by_person);
         }
       }
-      // What a camera sees changes the views, and each view's eye: while tracking the live side is made again from them (remake_views).
-      if (is_camera_rig_path(path) && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0) remake_views(path);
+      // What a person has a camera see changes the views, and each view's eye: what is declared from them (the columns, the eyes' settings) and,
+      // while tracking, the live side are made again at once (remake_views). A profile loading or a source installing rebuilds it all itself.
+      if (is_camera_rig_path(path) && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0 &&
+          (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
+        try {
+          remake_views(path);
+        } catch (const CommandError& e) {
+          // Refused before this where it can be (the state gate); what is left (tracking has finished) is said, never thrown out of a settings change.
+          add_event("core", "the views were not made again after " + path + " changed: " + e.what());
+        }
+      }
       // The lights change while tracking: what was fitted on the glints is forgotten when a person changes them (its pupil-to-glint
       // vector was made with the other lights); a fit on the pupil alone doesn't depend on them.
       if ((path == kRigLights || is_light_rig_path(path) || path == kRigLightsFixedTo) && (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote)) {
@@ -1128,6 +1140,12 @@ void Tracker::declare_plugins() {
     if (!arrived.empty()) settings_.load_json(arrived, ChangeOrigin::Profile);  // a removed step's: declared by none
   }
   for (const auto& p : problems) add_event("core", "the steps don't fit together: " + p);
+  // Panels nothing has chosen yet (no profile loaded, none set) follow what the steps produce (D589).
+  if (!monitor_panels_chosen_) {
+    auto panels = default_panels(produced_outputs());
+    std::lock_guard lock(profile_mutex_);
+    monitor_panels_ = std::move(panels);
+  }
   plan_traces();  // the samples' layout changed: where each trace column is
 }
 
@@ -1163,8 +1181,7 @@ void Tracker::plan_traces() {
   // The outputs the base columns come from (base_trace_columns), then the panels'.
   std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/eye/angles", "oi/gaze/conjugate_angles", "oi/head/angles"};
   for (const auto& panel : panels) {
-    const PanelKind* kind = find_panel_kind(panel);
-    const std::string output = kind ? kind->output : panel;
+    const std::string output = parse_panel(panel).output;
     if (std::find(outputs.begin(), outputs.end(), output) == outputs.end()) outputs.push_back(output);
     for (const auto& c : panel_columns(panel, layout.get(), settings)) {
       if (static_cast<int>(plan->names.size()) >= kTraceChannels) break;
@@ -1209,6 +1226,30 @@ void Tracker::plan_traces() {
 std::vector<std::string> Tracker::trace_columns() const {
   std::lock_guard lock(trace_plan_mutex_);
   return trace_plan_ ? trace_plan_->names : std::vector<std::string>{};
+}
+
+Json Tracker::panel_offered_json() const {
+  SampleLayoutPtr layout;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+  }
+  const Json settings = settings_.to_json();
+  Json out = Json::array();
+  for (const auto& p : panels_offered(produced_outputs(), layout.get(), settings)) {
+    Json one = panel_info_json(p);
+    one["lines"] = oi::panel_lines_json(panel_lines(p.id, layout.get(), settings));  // so a client can add it without asking again
+    out.push_back(std::move(one));
+  }
+  return out;
+}
+
+Json Tracker::panel_info_json_in_use() const {
+  Json out = Json::object();
+  for (const auto& p : monitor_panels()) {
+    if (const auto info = panel_info(p)) out[p] = panel_info_json(*info);
+  }
+  return out;
 }
 
 Json Tracker::panel_lines_json() const {
@@ -1340,15 +1381,22 @@ void Tracker::remount_camera(int camera, int degrees, bool mirror, bool by_perso
 
 void Tracker::remake_views(const std::string& path) {
   std::lock_guard lifecycle(lifecycle_mutex_);
-  if (states_.state() != State::Tracking) return;  // not tracking: the views are made when it starts
-  with_live_side_paused([&] {
-    // The views, the eye of each (one pipeline per view of an eye) and the layout the samples are read by. What was fitted to what
-    // the camera showed of an eye is forgotten, as when a camera is remounted: it shows another eye now, or the same from elsewhere.
+  const State st = states_.state();
+  auto apply = [&] {
+    // The views, the eye of each (one pipeline per view of an eye) and the layout the samples and the recording's columns are read by.
     make_pipelines();
     declare_plugins();
     for (const auto& p : plugin_problems()) add_event("core", "the steps don't fit the views after " + path + " changed: " + p);
-    forget_models("", path + " changed");
-  });
+  };
+  if (st == State::Tracking) {
+    with_live_side_paused([&] {
+      apply();
+      // What was fitted to what the camera showed of an eye is forgotten, as when a camera is remounted: it shows another eye now, or the same from elsewhere.
+      forget_models("", path + " changed");
+    });
+  } else if (st == State::Idle || st == State::Error) {
+    apply();
+  }
 }
 
 void Tracker::sync_mounting() {
@@ -1429,10 +1477,7 @@ std::vector<EyeRegion> Tracker::views() const {
       }
       const Rect sent = sends(c);
       if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
-        const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
-        const int x1 = std::min(set.x + set.width, sent.x + sent.width);
-        const int y1 = std::min(set.y + set.height, sent.y + sent.height);
-        set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+        set = intersection(set, sent);
       }
       const EyeRegion* src = nullptr;
       for (const auto& v : from_source) {
@@ -1474,6 +1519,16 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
     if (r.camera < 0) r = v;
   }
   return m;
+}
+
+int Tracker::eye_seen_by(int camera) const {
+  int eye = -1, seen = 0;
+  for (const EyeRegion& r : views()) {
+    if (r.camera != camera || r.both) continue;
+    if (seen == 0 || index(r.eye) != eye) ++seen;
+    eye = index(r.eye);
+  }
+  return seen == 1 ? eye : -1;
 }
 
 namespace {
@@ -1876,7 +1931,7 @@ Json Tracker::cameras_status() const {
   Json out = Json::array();
   for (std::size_t c = 0; c < n; ++c) {
     const CameraRig rig = camera_rig(*snap, static_cast<int>(c));
-    const int eye = source_ ? source_->eye_seen_by(static_cast<int>(c)) : -1;
+    const int eye = source_ ? eye_seen_by(static_cast<int>(c)) : -1;
     out.push_back({{"camera", c},
                    {"eye", eye == 0 ? "left" : eye == 1 ? "right" : "both"},
                    {"calibration", to_string(rig.calibration)},
@@ -1897,7 +1952,7 @@ Json Tracker::cameras_iris() {
     int eye_seen = -1;
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) eye_seen = source_->eye_seen_by(im.camera);
+      if (source_) eye_seen = eye_seen_by(im.camera);
     }
     const double side = eye_seen == 0 ? -0.5 : eye_seen == 1 ? 0.5 : 0.0;  // the left eye to -y
     const EyePopulation kind = population_of(*snap);  // the subject's kind of eye: where its eyes are and how far its apex is
@@ -1964,7 +2019,7 @@ Json Tracker::cameras_by_iris(const Json& p) {
       double sum = 0;
       for (const double x : widths) sum += x;
       const double iris_px = sum / static_cast<double>(widths.size());  // a camera that sees both eyes: their mean
-      const int eye = source_->eye_seen_by(c);
+      const int eye = eye_seen_by(c);
       const double iris_mm = population_of(*snap).iris_mm();  // assumed: nobody knows their own (PLUGINS-SPEC 8.13): the subject's kind of eye's
       // The camera where the rig has it: only its focal length (the PI, 2026-11-23).
       CameraRig rig;
@@ -2040,7 +2095,7 @@ Json Tracker::cameras_target(const Json& p) {
     int eye = -1;
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) eye = source_->eye_seen_by(im.camera);
+      if (source_) eye = eye_seen_by(im.camera);
     }
     // The camera from the eye's center as the rig says now, to start the distance from.
     const Vec3 eye_center = eye >= 0 ? usual_eye_places(population_of(*snap).eye_distance_mm())[static_cast<std::size_t>(eye)] : Vec3{.x = 0.0, .y = 0.0, .z = 0.0};
@@ -2099,7 +2154,7 @@ Json Tracker::cameras_by_target(const Json& p) {
     const auto infos = camera_infos();
     for (const auto& [c, views] : by_camera) {
       if (c < 0 || c >= static_cast<int>(infos.size())) throw CommandError("no camera " + std::to_string(c));
-      const int eye = source_->eye_seen_by(c);
+      const int eye = eye_seen_by(c);
       const auto& info = infos[static_cast<std::size_t>(c)];
       TargetFit fit;
       std::string why;
@@ -2375,6 +2430,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     std::lock_guard lock(procedure_mutex_);
     run_ = ActiveRun{};
     run_.active = true;
+    calibrating_.store(true, std::memory_order_release);
     run_.component = component;
     run_.procedure = info->id;
     run_.name = info->name;
@@ -2461,6 +2517,7 @@ void Tracker::end_procedure(const std::string& ended, const std::string& message
       last_points_ = Json();
       live = std::move(run_.live);
       run_ = ActiveRun{};
+      calibrating_.store(false, std::memory_order_release);
     }
   }
   run_ended_.notify_all();
@@ -2775,7 +2832,14 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     });
   };
   if (c.calibration) {
-    r = c.calibration->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    // A fit that throws (odd data) is a fit that failed: the run ends with its message, never left fitting.
+    try {
+      r = c.calibration->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+    } catch (const std::exception& e) {
+      r = FitResult{};
+      r.ok = false;
+      r.message = std::string("the fit failed: ") + e.what();
+    }
     own_models_only(c.calibration, r);
   } else {
     r.message = "the component is gone";
@@ -2784,7 +2848,13 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   if (c.calibration && r.ok) {
     for (const auto& other : calibrations_) {
       if (!other || other.get() == c.calibration || !other->joins(c.calibration->id(), c.procedure)) continue;
-      FitResult joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+      FitResult joined;
+      try {
+        joined = other->fit(c.procedure, c.samples, Models(&models_), *snapshot);
+      } catch (const std::exception& e) {
+        log_warning("calibration", "a joined fit failed: " + std::string(e.what()));
+        continue;
+      }
       own_models_only(other.get(), joined);
       if (!joined.ok) continue;
       for (auto& m : joined.models) r.models.push_back(std::move(m));
@@ -2803,7 +2873,11 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   // corrects it, having none of its own to give, carries the estimate of the model it corrects (the grid's) forward.
   ErrorEstimate estimate;
   if (c.calibration && r.ok) {
-    estimate = estimate_error(*c.calibration, c.procedure, c.samples, models_, *snapshot, &apply_mutex_);
+    try {
+      estimate = estimate_error(*c.calibration, c.procedure, c.samples, models_, *snapshot, &apply_mutex_);
+    } catch (const std::exception& e) {
+      estimate.why = std::string("the estimate failed: ") + e.what();
+    }
   } else {
     estimate.why = c.calibration ? "not fitted" : "the component is gone";
   }
@@ -2937,6 +3011,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};
+    calibrating_.store(false, std::memory_order_release);
   }
   run_ended_.notify_all();
   ended.reset();
@@ -5840,8 +5915,8 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
       history_.pop_front();
     }
   } else {
-    // Live, about 10 s of the set time (none to go by: only the ring's size trims).
-    while (!history_.empty() && history_.front().time < row.time - kHistorySeconds) history_.pop_front();
+    // Live, kTraceHistorySeconds of the set time (none to go by: only the ring's size trims).
+    while (!history_.empty() && history_.front().time < row.time - kTraceHistorySeconds) history_.pop_front();
   }
 }
 
@@ -5853,6 +5928,25 @@ std::size_t first_row_of_last(const std::function<double(std::size_t)>& time, st
     --lo;
   }
   return lo;
+}
+
+std::pair<std::size_t, std::size_t> rows_between(const std::function<double(std::size_t)>& time, std::size_t count, double from,
+                                                 double until) {
+  const std::size_t run = first_row_of_last(time, count, std::numeric_limits<double>::infinity());
+  std::size_t a = run, b = count;
+  while (a < b) {  // the first row at or after `from`
+    const std::size_t mid = a + (b - a) / 2;
+    if (time(mid) < from) a = mid + 1;
+    else b = mid;
+  }
+  const std::size_t lo = a;
+  b = count;
+  while (a < b) {  // past the last row at or before `until`
+    const std::size_t mid = a + (b - a) / 2;
+    if (time(mid) <= until) a = mid + 1;
+    else b = mid;
+  }
+  return {lo, a};
 }
 
 std::vector<std::size_t> file_window_rows(const std::function<double(std::size_t)>& file_t, std::size_t count,
@@ -5949,13 +6043,15 @@ SampleRef Tracker::latest_sample() const {
 }
 
 // The rows of the history from `lo` on, evenly thinned to at most `max_points` (data_mutex_ held).
-Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
+Traces Tracker::traces_from(std::size_t lo, std::size_t max_points, std::size_t hi) const {
   Traces out;
   out.names = trace_columns();
   const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
   out.names.resize(channels);
   out.columns.resize(channels);
-  const std::size_t n = history_.size() - lo;
+  hi = std::min(hi, history_.size());
+  lo = std::min(lo, hi);
+  const std::size_t n = hi - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
   out.stride = stride;
   out.frame_number.reserve(n / stride + 1);
@@ -5963,7 +6059,7 @@ Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
   out.file_t.reserve(n / stride + 1);
   out.position.reserve(n / stride + 1);
   for (auto& c : out.columns) c.reserve(n / stride + 1);
-  for (std::size_t i = lo; i < history_.size(); i += stride) {
+  for (std::size_t i = lo; i < hi; i += stride) {
     const TraceRow& r = history_[i];
     out.time.push_back(r.time);
     out.frame_number.push_back(r.number);
@@ -5977,6 +6073,12 @@ Traces Tracker::traces_from(std::size_t lo, std::size_t max_points) const {
 Traces Tracker::trace_last(double seconds, std::size_t max_points) const {
   std::lock_guard lock(data_mutex_);
   return traces_from(first_row_of_last([&](std::size_t i) { return history_[i].time; }, history_.size(), seconds), max_points);
+}
+
+Traces Tracker::trace_between(double from, double until, std::size_t max_points) const {
+  std::lock_guard lock(data_mutex_);
+  const auto [lo, hi] = rows_between([&](std::size_t i) { return history_[i].time; }, history_.size(), from, until);
+  return traces_from(lo, max_points, hi);
 }
 
 Traces Tracker::trace_since(double since, std::size_t max_points) const {
@@ -6655,11 +6757,11 @@ std::vector<ProfileInfo> Tracker::profiles() const {
                      true, {}, plugins_off_for(as_recorded_profile(*playback_->session, source_spec_))});
     }
   }
-  // A built-in profile that needs a plugin that's off isn't listed (PLUGINS-SPEC 21.4).
+  // A built-in profile that uses a plugin that's off is listed with what it needs, as a user's is (PLUGINS-SPEC 21.4, D584).
+  // The profiles of an off plugin are not here at all: its module isn't loaded, or they were taken out with it.
   for (const auto& p : built_in_profiles()) {
-    if (!plugins_off_for(p).empty()) continue;
     const std::string name = p["name"];
-    out.push_back({name, p.value("description", ""), true, {}, {}, ProfileRegistry::instance().plugin_of(name)});
+    out.push_back({name, p.value("description", ""), true, {}, plugins_off_for(p), ProfileRegistry::instance().plugin_of(name)});
   }
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
@@ -6838,11 +6940,14 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
   // cameras, what each sees), each view with its own steps, and the samples laid out for them.
   build_pipelines();
   for (auto& problem : settings_.load_json(views_own, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
+  const std::vector<std::string> panels_default = default_panels(produced_outputs());  // chosen once, from what the steps produce (D589)
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
+    current_description_ = profile.value("description", std::string());
     profile_settings_ = values;
-    monitor_panels_ = {"horizontal", "vertical"};
+    monitor_panels_ = panels_default;
+    monitor_panels_chosen_ = true;
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
       monitor_panels_ = profile["monitor"]["panels"].get<std::vector<std::string>>();
     }
@@ -6898,8 +7003,9 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
+  if (!description.empty()) describe_profile(description);  // given with the save: it is the profile's
   const Json content = profile_content();
-  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}, {"description", description}};
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name}};
   for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
@@ -6912,6 +7018,60 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   if (!out) throw CommandError("can't write " + file.string());
   out << profile.dump(2) << '\n';
   add_event("core", "profile saved: " + name);
+  changed({"profile"});
+  return file.string();
+}
+
+Json Tracker::export_profile() const {
+  const std::string name = current_profile();
+  Json profile = {{"openiris2_profile", kProfileVersion}, {"name", name.empty() ? "Exported profile" : name}};
+  const Json content = profile_content();
+  for (const auto& [key, value] : content.items()) profile[key] = value;
+  return profile;
+}
+
+Json Tracker::read_profile(const std::string& name) const {
+  if (name == current_profile()) return export_profile();
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (name == kAsRecordedProfile && playback_ && playback_->kind == kRecordingSource && playback_->session) {
+      return as_recorded_profile(*playback_->session, source_spec_);
+    }
+  }
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) return p;
+  }
+  for (const auto& info : profiles()) {
+    if (info.built_in || info.name != name) continue;
+    std::ifstream in(info.file);
+    Json j = Json::parse(in, nullptr, false);
+    if (j.is_object()) return j;
+  }
+  throw CommandError("no profile named \"" + name + "\"");
+}
+
+std::string Tracker::import_profile(Json profile, const std::string& name, bool replace) {
+  if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
+  if (!name.empty()) profile["name"] = name;
+  const std::string kept = profile["name"];
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == kept) throw CommandError("\"" + kept + "\" is a built-in profile: choose another name");
+  }
+  if (kept == kAsRecordedProfile) throw CommandError("\"" + kept + "\" is a recording's own profile: choose another name");
+  const std::string file_name = profile_file_name(kept);
+  if (file_name.empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  const auto snap = settings_.snapshot();
+  const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
+  const fs::path file = folder / file_name;
+  std::error_code ec;
+  if (fs::exists(file, ec) && !replace) throw CommandError("a profile named \"" + kept + "\" already exists");
+  fs::create_directories(folder);
+  {
+    std::ofstream out(file);
+    if (!out) throw CommandError("can't write " + file.string());
+    out << profile.dump(2) << '\n';
+  }
+  add_event("core", "profile imported: " + kept);
   changed({"profile"});
   return file.string();
 }
@@ -7002,6 +7162,19 @@ void Tracker::rename_profile(const std::string& name, const std::string& new_nam
   throw CommandError("no profile named \"" + name + "\"");
 }
 
+void Tracker::describe_profile(const std::string& description) {
+  {
+    std::lock_guard lock(profile_mutex_);
+    current_description_ = description;
+  }
+  changed({"profile"});
+}
+
+std::string Tracker::current_description() const {
+  std::lock_guard lock(profile_mutex_);
+  return current_description_;
+}
+
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
@@ -7025,7 +7198,8 @@ Json Tracker::profile_content() const {
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
-  return {{"source", source_spec_},
+  return {{"description", current_description_},
+          {"source", source_spec_},
           {"pipeline", pipeline_config_},
           {"analysis", analysis_config_},
           {"calibration", calibration_config_},
@@ -7060,6 +7234,39 @@ std::vector<std::string> Tracker::unsaved_changes() const {
   return out;
 }
 
+Json Tracker::center_rois() {
+  int count = 0;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    if (!source_) throw CommandError("no source");
+    count = static_cast<int>(source_->cameras().size());
+  }
+  Json out = Json::array();
+  for (int c = 0; c < count; ++c) {
+    Json one = {{"camera", c}};
+    bool shows_eye = false;
+    for (const auto& v : views()) shows_eye = shows_eye || (v.camera == c && !v.both);
+    bool moves = false;
+    {
+      std::shared_lock source_lock(source_mutex_);
+      moves = source_ && settings_.index_of(camera_setting_path(source_->id(), c, "roi.x")) >= 0;
+    }
+    if (!shows_eye) {
+      one["skipped"] = "it shows no single eye";
+    } else if (!moves) {
+      one["skipped"] = "its ROI can't move";
+    } else {
+      try {
+        one.update(center_roi(c));
+      } catch (const CommandError& e) {
+        one["error"] = e.what();  // the others are centered all the same
+      }
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"cameras", std::move(out)}};
+}
+
 Json Tracker::center_roi(int camera) {
   std::shared_lock source_lock(source_mutex_);
   if (!source_) throw CommandError("no source");
@@ -7075,58 +7282,81 @@ Json Tracker::center_roi(int camera) {
     const Value& v = snap->value(i);
     return v.index() == 1 ? static_cast<double>(std::get<std::int64_t>(v)) : std::get<double>(v);
   };
-  // The eye this camera shows (the first, if it shows both).
+  // The eye this camera shows alone (its first view's); a camera that shows none can't be centered.
   Eye eye = Eye::Left;
-  const auto mapping = eye_mapping();
-  for (Eye e : kEyes) {
-    if (mapping[static_cast<std::size_t>(index(e))].camera == camera) {
-      eye = e;
+  bool shows_eye = false;
+  for (const auto& v : views()) {
+    if (v.camera == camera && !v.both) {
+      eye = v.eye;
+      shows_eye = true;
       break;
     }
   }
+  if (!shows_eye) throw CommandError("camera " + std::to_string(camera) + " shows no single eye");
   const std::string suffix = eye == Eye::Left ? ".left" : ".right";
 
-  // Where the eye is, in sensor coordinates: from a full-sensor frame if the source can take one
-  // (found with the pupil's quick first pass and this eye's own parameters), else the last sample.
+  // Where the eye is, in the sensor's axes. Found with find_pupil, which takes its level from the picture and never reads the pupil's
+  // threshold (the camera's gain, exposure or light moved it) and its sizes from the picture's width, not the rig's scale or the eye
+  // model's iris (the first time a system is used it has neither yet: this comes first): in the frame the camera streams now, if the eye
+  // is in it, with no gap in the stream; else in a full-sensor frame, if the source can take one; else it is where the last tracked sample
+  // had the pupil.
+  PupilParams pp;
+  pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));  // the smoothing the pupil step reads the picture with
+  const int sw = cams[static_cast<std::size_t>(camera)].width;
+  const int sh = cams[static_cast<std::size_t>(camera)].height;
   double cx = kNaN;
   double cy = kNaN;
+  double level = kNaN;
   std::string how;
+  std::vector<std::string> not_found;  // each way tried that found nothing, and why
+  // `frame` is as the camera sent it, or as the pipeline sees it (`flipped`: behind a mirror, the sensor's columns the other way).
+  auto look = [&](const Frame& frame, bool flipped, const std::string& name) {
+    const PupilFound found = find_pupil(EyeImage{&frame, eye, frame.info().roi, {}}, pp);
+    if (!found.measure.good()) {
+      not_found.push_back(name + ": " + found.why);
+      return false;
+    }
+    if (found.at_edge && name == "ROI frame") {  // some of it may be outside the ROI: the whole sensor says
+      not_found.push_back(name + ": the pupil reaches the edge of the ROI");
+      return false;
+    }
+    cx = flipped ? sw - 1 - found.measure.cx : found.measure.cx;
+    cy = found.measure.cy;
+    level = found.level;
+    how = name;
+    return true;
+  };
   {
-    FramePool pool(1, cams[static_cast<std::size_t>(camera)].width, cams[static_cast<std::size_t>(camera)].height);
+    const auto streamed = latest_frames();
+    const auto c = static_cast<std::size_t>(camera);
+    if (c < streamed.size() && streamed[c]) look(*streamed[c], camera_mirror(camera), "ROI frame");
+  }
+  if (std::isnan(cx)) {
+    FramePool pool(1, sw, sh);
     FrameRef f = pool.acquire();
-    if (f && source_->grab_full_frame(camera, *f.writable())) {
-      PupilParams pp;
-      pp.threshold = num("pipeline.pupil.threshold" + suffix);
-      pp.min_radius = num("pipeline.pupil.min_radius" + suffix);  // mm at the eye: in pixels at the rig's scale for this camera
-      pp.blur = static_cast<int>(num("pipeline.pupil.blur" + suffix));
-      if (pp.min_radius <= 0) {
-        pp = PupilParams{};  // no pupil step: its defaults
-      } else {
-        const auto rig = snap->rig_ptr();
-        const double mm_per_px = rig ? eye_view(rig->camera(camera), index(eye)).mm_per_px : 0.0;
-        pp.min_radius = mm_per_px > 0 ? std::max(1.0, pp.min_radius / mm_per_px) : 1.0;
-      }
-      const EyeImage image{f.get(), eye, f->info().roi, {}};
-      const PupilMeasure m = approximate_pupil(image, pp);
-      if (m.good()) {
-        cx = m.cx;
-        cy = m.cy;
-        how = "full-sensor frame";
-      }
+    try {
+      if (f && source_->grab_full_frame(camera, *f.writable())) look(*f, false, "full-sensor frame");
+      else not_found.push_back("full-sensor frame: the source can't take one");
+    } catch (const std::exception& e) {  // it tried and failed: its own reason
+      not_found.push_back(std::string("full-sensor frame: ") + e.what());
     }
   }
   if (std::isnan(cx)) {
     const SampleRef s = latest_sample();
     if (const auto c = s ? s->read<out::PupilCenter>(eye) : Output<out::PupilCenter>{}; c.good()) {
-      cx = camera_mirror(camera) ? cams[static_cast<std::size_t>(camera)].width - 1 - c->center.x : c->center.x;  // the sample's image is flipped
+      cx = camera_mirror(camera) ? sw - 1 - c->center.x : c->center.x;  // the sample's image is flipped
       cy = c->center.y;
       how = "last sample";
+    } else {
+      not_found.push_back("last sample: no pupil tracked");
     }
   }
-  if (std::isnan(cx)) throw CommandError("can't find the eye: no pupil found on camera " + std::to_string(camera));
+  if (std::isnan(cx)) {
+    std::string why;
+    for (const auto& one : not_found) why += (why.empty() ? "" : "; ") + one;
+    throw CommandError("can't find the eye (" + why + ")");
+  }
 
-  const int sw = cams[static_cast<std::size_t>(camera)].width;
-  const int sh = cams[static_cast<std::size_t>(camera)].height;
   int w = static_cast<int>(num(prefix + "width"));
   int h = static_cast<int>(num(prefix + "height"));
   if (w <= 0 || w > sw) w = sw;
@@ -7137,7 +7367,92 @@ Json Tracker::center_roi(int camera) {
   for (const auto& [k, v] : {std::pair<const char*, int>{"x", x}, {"y", y}, {"width", w}, {"height", h}}) {
     if (auto err = settings_.set(prefix + k, static_cast<std::int64_t>(v), ChangeOrigin::Code); !err.empty()) throw CommandError(err);
   }
-  return Json{{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
+  Json out = {{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
+  if (!std::isnan(level)) out["level"] = level;  // the gray level the eye was found at (the picture's own, not the pupil step's threshold)
+  if (!not_found.empty()) out["missed"] = not_found;  // the places looked in before that one, and why each gave nothing
+  return out;
+}
+
+namespace {
+
+/// The eye's `n`th view that a camera shows (PLUGINS-SPEC 19.4: its first, or an other one's), or none.
+std::optional<EyeRegion> nth_view_of(const std::vector<EyeRegion>& views, Eye eye, int n) {
+  int seen = 0;
+  for (const auto& v : views) {
+    if (!v.both && v.eye == eye && v.tracked() && seen++ == n) return v;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+Json Tracker::reset_glint_thresholds() {
+  // A glint saturates the sensor, or nearly, so the threshold's declared default takes the glints and nothing else of the picture (the PI,
+  // 2026-12-02): no search and no number of its own here, nothing in the picture is read, a threshold someone moved goes back to its default.
+  Json out = Json::array();
+  for (const auto& d : settings_.descriptors()) {
+    if (d.auto_command != "glints.reset_threshold" || d.eye < 0) continue;
+    Json one = {{"setting", d.path}, {"label", d.label}, {"eye", d.eye == 1 ? "right" : "left"}, {"view", d.view}};
+    if (auto err = settings_.set(d.path, d.default_value, ChangeOrigin::Code); !err.empty()) {
+      one["error"] = err;
+    } else if (const double* level = std::get_if<double>(&d.default_value)) {
+      one["value"] = *level;
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"settings", std::move(out)}};
+}
+
+Json Tracker::measure_pupil_thresholds() {
+  Json out = Json::array();
+  const auto shown = views();
+  for (const auto& d : settings_.descriptors()) {
+    if (d.auto_command != "pupil.measure_threshold" || d.eye < 0) continue;
+    const Eye eye = d.eye == 1 ? Eye::Right : Eye::Left;
+    Json one = {{"setting", d.path}, {"label", d.label}, {"eye", eye == Eye::Left ? "left" : "right"}, {"view", d.view}};
+    if (!nth_view_of(shown, eye, d.view)) {
+      one["skipped"] = "no camera shows it";
+    } else {
+      try {
+        one.update(measure_pupil_threshold(d.path));
+      } catch (const CommandError& e) {
+        one["error"] = e.what();  // the others are measured all the same
+      }
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"settings", std::move(out)}};
+}
+
+Json Tracker::measure_pupil_threshold(const std::string& setting) {
+  const int index = settings_.index_of(setting);
+  if (index < 0) throw CommandError("no setting " + setting);
+  const ParamDesc d = settings_.descriptors()[static_cast<std::size_t>(index)];
+  if (d.auto_command != "pupil.measure_threshold" || d.eye < 0) throw CommandError(setting + " is not a pupil threshold of one eye");
+  const Eye eye = d.eye == 1 ? Eye::Right : Eye::Left;
+  // The eye's view this setting is for, and the picture its camera gives now, as the pipeline sees it: the view's region is in that
+  // picture's axes.
+  const auto view = nth_view_of(views(), eye, d.view);
+  if (!view) throw CommandError("no camera shows the " + std::string(eye == Eye::Left ? "left" : "right") + " eye");
+  const EyeRegion& where = *view;
+  const auto streamed = latest_frames();
+  const auto c = static_cast<std::size_t>(where.camera);
+  if (c >= streamed.size() || !streamed[c]) throw CommandError("no picture from its camera yet: start tracking");
+  const Frame& frame = *streamed[c];
+  // The pupil step's own smoothing, this eye's view: the level is the one of the picture as that step reads it.
+  PupilParams pp;
+  {
+    const auto snap = settings_.snapshot();
+    const int blur = settings_.index_of("pipeline.pupil.blur" + d.path.substr(d.base.size()));
+    if (blur >= 0) {
+      const Value& v = snap->value(blur);
+      pp.blur = v.index() == 1 ? static_cast<int>(std::get<std::int64_t>(v)) : static_cast<int>(std::get<double>(v));
+    }
+  }
+  const PupilFound found = find_pupil(EyeImage{&frame, eye, where.region.empty() ? frame.info().roi : where.region, {}}, pp);
+  if (!found.measure.good()) throw CommandError("can't find the pupil (" + found.why + ")");
+  if (auto err = settings_.set(setting, found.level, ChangeOrigin::Code); !err.empty()) throw CommandError(err);
+  return Json{{"setting", setting}, {"value", found.level}, {"level_low", found.level_low}, {"level_high", found.level_high}, {"at_edge", found.at_edge}};
 }
 
 // The subject parameters (UI-SPEC 5.3, 8.2): the settings that declare a preview, something to
@@ -7175,6 +7490,7 @@ void Tracker::set_monitor_panels(std::vector<std::string> panels) {
   {
     std::lock_guard lock(profile_mutex_);
     monitor_panels_ = std::move(panels);
+    monitor_panels_chosen_ = true;
     // A panel removed takes its axis with it.
     for (auto it = monitor_axes_.begin(); it != monitor_axes_.end();) {
       if (std::find(monitor_panels_.begin(), monitor_panels_.end(), it.key()) == monitor_panels_.end()) {
@@ -7611,8 +7927,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"profile.list",
                  "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
-                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}. A "
-                 "built-in profile that needs one isn't listed.",
+                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.",
                  StateSet::all(), [this](const Json&) {
                    Json out = Json::array();
                    for (const auto& p : profiles()) {
@@ -7635,9 +7950,34 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) {
                    return Json{{"file", new_profile(p.at("name").get<std::string>(), p.at("type").get<std::string>())}};
                  }});
-  commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
+  commands_.add({"profile.describe",
+                 "Set the description of the profile in use: {\"description\": text, may be empty}. An unsaved change, like any other "
+                 "(profile.save keeps it); a built-in profile's description is kept by the copy that is saved.",
+                 StateSet::all(), [this](const Json& p) {
+                   describe_profile(p.at("description").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"profile.save",
+                 "Save the current setup as a user profile: {\"name\": ..., \"description\": optional, sets it; absent, the one in use "
+                 "is kept}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
+                 }});
+  commands_.add({"profile.export",
+                 "The setup in use as a profile file's content, unsaved changes included: {\"profile\": {...}}. Writes nothing; "
+                 "a client saves it to a file.",
+                 StateSet::all(), [this](const Json&) { return Json{{"profile", export_profile()}}; }});
+  commands_.add({"profile.read",
+                 "A profile's content as its file holds it, without loading it: {\"name\": ...} gives {\"profile\": {...}}. The one in "
+                 "use is as profile.export gives it; another is the built-in one's, the recording's own, or the user's file.",
+                 StateSet::all(), [this](const Json& p) { return Json{{"profile", read_profile(p.at("name").get<std::string>())}}; }});
+  commands_.add({"profile.import",
+                 "Add a profile read from a file to yours: {\"profile\": its content, \"name\": the name to keep it under (optional), "
+                 "\"replace\": true to overwrite one of yours of that name}. Refused when its version is not read, its name is a "
+                 "built-in one, or it exists and replace isn't set. Does not load it: profile.load does.",
+                 StateSet::all(), [this](const Json& p) {
+                   const std::string file = import_profile(p.at("profile"), p.value("name", std::string()), p.value("replace", false));
+                   return Json{{"file", file}, {"name", fs::path(file).stem().string()}};
                  }});
   commands_.add({"profile.delete", "Delete a user profile: {\"name\": ...}.", StateSet::all(), [this](const Json& p) {
                    delete_profile(p.at("name").get<std::string>());
@@ -7661,9 +8001,28 @@ void Tracker::register_commands() {
                    return Json::object();
                  }});
   commands_.add({"camera.center_roi",
-                 "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}. Uses a full-sensor "
-                 "frame if the source can take one, else the last tracked pupil.",
-                 StateSet::all(), [this](const Json& p) { return center_roi(p.value("camera", 0)); }});
+                 "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}; without \"camera\", every "
+                 "camera's, answering {\"cameras\": [...]} with what was done for each (a camera that shows no single eye or "
+                 "whose ROI can't move is \"skipped\", one that could not be centered has an \"error\"). Finds the pupil with "
+                 "find_pupil, which reads no setting and no size, in the frame the pipeline has, else in a full-sensor frame if the "
+                 "source can take one, else at the last tracked pupil; each answer says which (\"from\") and the level.",
+                 StateSet::all(), [this](const Json& p) { return p.contains("camera") ? center_roi(p.value("camera", 0)) : center_rois(); }});
+  commands_.add({"pupil.measure_threshold",
+                 "Write into a pupil threshold the gray level the pupil is found at in the picture the eye's camera gives now: "
+                 "{\"setting\": \"pipeline.pupil.threshold.left\"} (the eye's and view's own); without \"setting\", every eye's "
+                 "(and view's), answering {\"settings\": [...]} with what was done for each (an eye no camera shows is \"skipped\", "
+                 "one with no pupil in its picture has an \"error\" and keeps its value). The level is the middle, on a logarithmic "
+                 "scale, of the range of levels over which the same pupil is found (find_pupil: no size and no other setting is read). "
+                 "A setting answers {\"setting\", \"value\", \"level_low\", \"level_high\", \"at_edge\"}; with no pupil in the "
+                 "picture it refuses, with why, and writes nothing. Once, not dynamic: the value stays a setting.",
+                 StateSet::all(), [this](const Json& p) {
+                   return p.contains("setting") ? measure_pupil_threshold(p.value("setting", std::string())) : measure_pupil_thresholds();
+                 }});
+  commands_.add({"glints.reset_threshold",
+                 "Put every eye's glint threshold (in each of its views) back to its default, where a glint, which saturates, is taken "
+                 "and nothing else is: it reads no picture and searches for no glint. Answers "
+                 "{\"settings\": [{\"setting\", \"label\", \"eye\", \"view\", \"value\" | \"error\"}]}.",
+                 StateSet::all(), [this](const Json&) { return reset_glint_thresholds(); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
                  [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
   commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {
@@ -7882,7 +8241,7 @@ void Tracker::register_commands() {
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
                  "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
-                 "sets: what reset goes back to)}.",
+                 "sets: what reset goes back to), \"description\" (as written now)}.",
                  StateSet::all(), [this](const Json&) {
                    const std::string current = current_profile();
                    bool built_in = current == kAsRecordedProfile;  // read-only, like the built-in ones
@@ -7892,7 +8251,8 @@ void Tracker::register_commands() {
                                {"unsaved", unsaved_changes()},
                                {"adjust", adjust_parameters()},
                                {"monitor_panels", monitor_panels()},
-                               {"values", profile_values()}};
+                               {"values", profile_values()},
+                               {"description", current_description()}};
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile), "
@@ -7906,8 +8266,8 @@ void Tracker::register_commands() {
                      set_monitor_panels(p["panels"].get<std::vector<std::string>>());
                    }
                    if (p.contains("axes")) set_monitor_axes(p["axes"]);
-                   return Json{{"panels", monitor_panels()}, {"axes", monitor_axes()}, {"kinds", panel_kinds_json()},
-                               {"lines", panel_lines_json()}};
+                   return Json{{"panels", monitor_panels()}, {"axes", monitor_axes()}, {"offered", panel_offered_json()},
+                               {"info", panel_info_json_in_use()}, {"lines", panel_lines_json()}};
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});
@@ -7933,9 +8293,10 @@ void Tracker::register_commands() {
                  }});
   // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
   commands_.add({"traces.recent",
-                 "The traces kept (live, about 10 s; a file, 40 s of it either side of the frame shown), in the order "
+                 "The traces kept (live, 60 s; a file, 40 s of it either side of the frame shown), in the order "
                  "they arrived: {\"seconds\": the last seconds of the set time, from the newest row back (what a plot draws), "
-                 "or \"since\": a frame set's number, the rows of the sets after it (to ask for what is new; default: all; "
+                 "or \"from\" and \"until\": the rows whose set time is in between (a paused plot scrolled back or zoomed: a short "
+                 "span comes at full resolution), or \"since\": a frame set's number, the rows of the sets after it (to ask for what is new; default: all; "
                  "one beyond the newest is a run that started again: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
                  "{\"time\": [...], \"frame_number\": [...], \"file_t\": [...], \"position\": [...], \"columns\": {name: [...]}}, null "
@@ -7945,6 +8306,7 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) {
                    const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
                    const Traces tr = p.contains("seconds") ? trace_last(p.value("seconds", 0.0), max_points)
+                                     : p.contains("until") ? trace_between(p.value("from", -1e300), p["until"].get<double>(), max_points)
                                                            : trace_since(p.value("since", -1e300), max_points);
                    std::vector<std::string> wanted = p.value("columns", std::vector<std::string>{});
                    Json columns = Json::object();

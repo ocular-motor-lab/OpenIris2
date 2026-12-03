@@ -11,6 +11,7 @@
       "id": "ellipse",
       "name": "Iris ellipse",
       "type": "ellipse",
+      "monitor": false,
       "units": {
         "center": "px",
         "major": "px",

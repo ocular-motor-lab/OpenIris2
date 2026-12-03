@@ -1,8 +1,0 @@
-{
-  "openiris2_profile": 6,
-  "name": "Kit example",
-  "description": "Synthetic eyes and the plugin kit's example step (tests/kit, PLUGINS-SPEC 22.4).",
-  "source": {"type": "oi.cameras.synthetic"},
-  "pipeline": {"eye": ["oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "kit_example.value.constant"]},
-  "settings": {"source.cameras.synthetic.frame_rate": 250.0}
-}

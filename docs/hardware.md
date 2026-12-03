@@ -134,7 +134,7 @@ assumed: each frame carries them (`exposure_ms`, `gain_db` in `_frames.tsv`; the
 model sends it, else the values read back after they were set) and the Cameras tab shows them beside the
 request where they differ (the frame rate cuts an exposure, and a camera has a range and steps).
 What each camera sees is `rig.camera<N>.sees`: until it's set, camera 0 sees
-the left eye, camera 1 the right, and any others nothing. The profile "FLIR cameras, five on a bar"
+the left eye, camera 1 the right, and any others nothing. The profile "Blackfly cameras, five on a bar"
 sets up five cameras as the realistic synthetic eyes' five-camera rig.
 
 When tracking stops, the cameras are set back to running on their own, so SpinView finds them

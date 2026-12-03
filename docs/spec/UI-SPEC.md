@@ -69,6 +69,13 @@ A typical session has three moments, with different needs:
   ([6](#6-monitor)). You switch between them freely at any time, recording or not. Re-adjusting in
   the middle of a session (the subject moved, the lighting changed) is common enough that it must
   not mean going back through a guided flow. [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
+- **One layout for a tab.** A tab is three parts: its **actions**, buttons on the tabs' row to the right of the tabs, after a
+  divider, that change when the tab changes; its **main area**, the large displays; and an optional **Advanced** drawer on the right,
+  with every setting of the tab, scrolling by itself so the main area stays in view. One **Advanced** button (a panel icon) at the right
+  end of the tabs' row opens and closes the drawer, with a **?** (Help) button at its right that explains what the screen is for and what to do on it, and **each tab remembers its own state** in the app's preferences
+  (`advanced_open`, never in the profile), closed at first. A tab with no drawer shows no button. Explanations are hover hints
+  (half a second), not lines on the page. Eyes, Calibrate and Cameras (its *Center eyes* action and Help; no drawer yet) are on it; Monitor is not yet. Help sits at the right end, after Advanced. In the code a tab supplies
+  three draw functions (`ViewParts`: actions, main, advanced). [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
 - In **debug mode** (a system setting) a fifth tab, **Debug**, comes after Monitor
   ([14](#14-debug)).
 - Starting tracking opens **Eyes** (the cameras' view, the first tab, is rarely needed). Starting or stopping a recording **does not
@@ -76,6 +83,25 @@ A typical session has three moments, with different needs:
 - Tabs and views switch by clicking; there are no keyboard shortcuts for them.
 - The Setup screen and the tabs share the [always-visible](#7-always-visible) top bar and status
   bar.
+- **A window on another computer's engine** (`--connect`) must not pass for a local one. A band
+  across the very top, above the top bar, is **teal** and says *Remote: this window controls the
+  engine on host:port*, with **Disconnect** at its right end; the window's title ends *· remote:
+  host:port*. The band is the only thing added: the top bar is as busy as it was, and Disconnect
+  is not beside Stop, where a slip would let go of the engine instead of stopping it. A local
+  window has no band.
+- **Disconnect** closes the window. The window has no engine of its own, so there is nothing to go
+  back to; the engine, its tracking and its recording **go on running**, and its unsaved profile
+  changes are the engine's, not lost. Connect again with `--connect`. *Not built:* a start screen
+  to choose another engine without restarting the app.
+- **When the engine can't be reached** (it stopped, the network dropped) the band turns **red**
+  (*No connection to the engine on host:port: reconnecting…*), the state pill reads *Offline*, Rate
+  and Latency show –, the top bar's buttons and fields are disabled (hovering says why), the keys
+  do nothing, and the body is dimmed under a cover that names the engine and says it is the last
+  state received. Disconnect stays. The window looks for the engine every second and, when it
+  answers, fetches everything again and carries on with the engine's state, which may have changed
+  (a new engine is idle). An engine that comes back speaking another protocol is not connected to,
+  and the band and cover say so.
+  [D574](../decisions/574-a-remote-window-says-so-in-a-band-and-dims-itself-when-the-engine-is-lost.md)
 
 ## 4. Setup
 
@@ -108,8 +134,8 @@ list) and **Remove this step**, and that its settings are kept and saved with th
   eyes*, *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
   ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
   list is all of them at once. Typing in the search field shows every match, grouped. A profile of
-  yours the app can no longer read (a format that's gone) isn't listed. Settings · Profile in
-  Settings groups them the same way.
+  yours the app can no longer read (a format that's gone) isn't listed. Settings · Profiles
+  groups them the same way ([13.1](#131-the-tabs)).
 - **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type with the rig it gives when
   it is chosen ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)), no steps, every other setting
   its default, nothing of the profile in use; and Settings opens on its Data pipeline to add the steps. **Copy**: a name, then a copy of the
@@ -122,20 +148,18 @@ list) and **Remove this step**, and that its settings are kept and saved with th
   while tracking) stay unsaved changes, and quitting offers to save them as a new profile.
   [D391](../decisions/391-built-in-profiles-stay-read-only.md), [D421](../decisions/421-rig-and-eyes-details.md)
 
-**When profiles are saved:** only when asked. New writes the copy at once; Save and Save as in Settings · Profile; and three questions. **Quitting** with
+**When profiles are saved:** only when asked. New writes the copy at once; Save and Save as in Settings · Active profile; and three questions. **Quitting** with
 unsaved changes asks Save (Save as new profile for a built-in one), Quit without saving, or
 Cancel. **Closing Settings** with changes made while it was open asks the same: Save, **Keep
 unsaved** (Settings closes, the changes stay in use and quitting asks again) or Cancel (back to
 Settings); changes from before it opened (the subject parameters in Eyes) don't ask by themselves.
-**Done**, on the last page of the camera calibration with the printed dot grid, asks the question
-closing Settings asks when the profile has unsaved changes. A camera calibration is a change to the
-profile like any other: applying it puts the lens and pose in the rig, which is the profile's, so
-they are unsaved until the profile is saved. The dot grid's last page says how many changes the
-profile has not saved and offers *Open Settings, Profile*; the iris's *Apply* says in a toast that
-the profile has the change.
+A camera calibration is a change to the profile like any other: applying it puts the lens and pose in the
+rig, which is the profile's, so they are unsaved until the profile is saved. Closing the calibration's
+tool asks nothing: Settings · Active profile says how many changes are not saved, and closing Settings or quitting
+asks the question above; the iris's and the dot grid's *Apply* each say in a toast that the profile has the change.
 Saved on their own, outside profiles: the plugins that are on, this computer's folders, the last
 profile and the start counts.
-[D391](../decisions/391-built-in-profiles-stay-read-only.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md), [D251](../decisions/251-rig-kept-with-the-profile.md)
+[D391](../decisions/391-built-in-profiles-stay-read-only.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md), [D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D251](../decisions/251-rig-kept-with-the-profile.md)
 
 While a file plays
 in place of the cameras ([SPEC 16](SPEC.md#16-offline-processing)), the source line says what
@@ -159,8 +183,8 @@ Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a came
 notice says so and the default setup is used. [D318](../decisions/318-the-last-profile-loaded-is-remembered.md)
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
-tracking). (The tabs are Profile · Plugins · System, 13.1; it opens from the ☰ menu,
-at Profile's Data pipeline, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
+tracking). (The tabs are Profiles · Active profile · Plugins · System, 13.1; it opens from the ☰ menu,
+at the Active profile's Rig, and from the start screen's **Edit** (at the Rig) and **New** (at the Data pipeline); there's no Tools
 menu. The recording settings, in System and in the Recording box, end with **Open recordings
 folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
 component and its settings: its own, at the step's address, and its family's shared ones (the pupil threshold) in
@@ -168,23 +192,36 @@ the card of the last step that uses it. Steps change while idle or tracking (whi
 in use appear: a component that no step uses (another source, a pupil finder not chosen), or one of
 a plugin that's off, keeps its values but isn't shown; so do the *Eye regions* (each eye's region by
 hand) when a step finds the eyes every frame (a webcam's face step). The tabs
-([13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and three
-views of it: **Settings**, every setting of what's in use, for anyone, with a search
-([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**; Settings opens
-on it. Settings that are one thing (a rectangle, a range) are one row
+([13.1](#131-the-tabs)): **Profiles · Active profile · Plugins · System**. *Profiles* is the library to choose
+from; *Active profile* is the profile in use and four views of it: the graphical **Rig**, **Eye model**, **Data pipeline** and
+**Details**; Settings opens on it. Settings that are one thing (a rectangle, a range) are one row
 ([13.3](#133-setting-controls)).
 [D392](../decisions/392-settings-profile-plugins-system.md), [D317](../decisions/317-only-the-settings-of-what-is.md), [D323](../decisions/323-a-live-camera-never-ends-a.md)
 
-- **Profiles:** the built-in and user profiles, one line each: the name (*LOADED* by the one in
-  use) and its description cut to fit, all of it on hover and, for the one selected, under the
-  list; a **search** above (every word, in the name or the description) with how many match.
-  Double-click loads. **Load**, **Save** (into the
-  loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
-  `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
-  tabs, Save. Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
-  plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
-  off*, in amber), and loading it asks to turn that on first
-  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+- **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
+  ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each, by
+  who brings it (the start screen's list has the few used most; this one lists each once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
+  how many times it was started, what it needs that is off, **What it holds** (a few lines read from the profile's content with `profile.read`, whichever profile it is, without loading it: the cameras, with what each sees, the lights, and the display; the eye model with its globe radius; the camera type and the steps of the pipeline, calibration and analysis by title; no thumbnails), and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
+  Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
+  list does; a double click on the row is the same)
+  (commands `profile.load`, `profile.new`, `profile.save`, `profile.export`, `profile.import`, `profile.delete`; renaming is in Details).
+  **Copy** makes a new profile of yours from the one selected, whichever it is (`profile.read`, then `profile.import` under the new name; the one in use is copied with its unsaved changes), loads it and opens its Data pipeline; a name already used is refused. **Export…** writes only the profile in use, so for another one it asks to mark it in use first ([D587](../decisions/587-the-profiles-page-summarizes-the-rig-the-eye-model-and-the-pipeline.md)). While tracking, the list can be read
+  but nothing that changes the profile can be pressed: *Stop tracking to change the profile.* Editing a profile is: mark it in use, change things in
+  Active profile, Save. **Export…** writes the profile in use, unsaved changes (and the description as written now) included, to one JSON file chosen in
+  the system's dialog (a built-in one as a copy); **Load…** reads such a file (any version the app opens), puts a copy in
+  yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
+  *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
+  this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
+  Built-in profiles are read-only: Save as… a new name. A profile that uses a
+  plugin that's off, built-in or yours, is marked with what it needs (*(needs DPI)* after its name), and marking it in use asks to turn that on first; the profiles a plugin brings are not
+  listed while it is off
+  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md), [D586](../decisions/586-settings-has-profiles-the-library-and-active-profile-the-one-in-use.md)
+- **Details** (after Data pipeline, in Active profile; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
+  what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
+  profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
+  it is the start screen's hover help, an unsaved change like any other, and written by Save (a built-in profile's copy keeps
+  it). **About**, read only: who brings it (you, OpenIris 2, a plugin) and its camera type. Nothing else of a profile is typed
+  here: its steps, settings, rig, record list and Monitor panels have their own places.
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)), before Data pipeline:
   the hardware's geometry, drawn in 3D with its measurements, and edited there: the rig drawn in 3D
   on the left (the head and the eyes, dashed, where eyes
@@ -199,20 +236,24 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   world-fixed in amber), turned by dragging, zoomed with Ctrl (Cmd) and the wheel, moved by
   right-dragging, double-click to see it all, with buttons over its corner for the view to look
   from: **Reset** (all of it in sight), **Front**, **Side** and **Top**; as tall as the column
-  shows, the wheel alone scrolling the page. Under it, scrolled to, **what every camera would see**, all together: a typical subject's eyes looking at the screen's center,
+  shows, the wheel alone scrolling the page. Under it, scrolled to, a switch, **Renders** or **Cameras** ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)): **Renders** (the first) is **what every camera would see**, all together; **Cameras** shows each camera's own image as it is now (while tracking; else "No image") and asks for no render. The renders are: a typical subject's eyes looking at the screen's center,
   drawn with the rig as it is by a component that simulates eyes, each camera where its pose puts it and
   aimed where it points, the eye centered or not, again whenever the rig changes; as if
   facing the subject, the right eye's cameras on the left, each framed in its eye's color and
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
-  scrolls to its camera's card and marks it. On the right, first, a **Cameras** card ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
-  the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), how many
-  cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
-  their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
-  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
+  scrolls to its camera's card and marks it. On the right, first, a **Camera calibration** card: how the
   cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
-  the iris*, *With the printed dot grid*, [12](#12-calibrate)) and **Forget**; when tracking is
-  stopped, a way starts tracking itself and opens in Calibrate once a frame is in (the eye
-  calibration still needs tracking started first, to set the eyes up). Then a card per camera: the distance and the
+  the iris*, *With the printed dot grid*; off while an eye calibration runs, with **Stop calibrating** beside them) and **Forget** (below, *The camera calibration tool*); when
+  tracking is stopped, a way starts tracking itself (the cameras must be live) and opens its tool once a
+  frame is in. Then a **Cameras** card (what every camera shares; its caption says so) ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
+  the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), then how the cameras run,
+  the settings by their standards ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)): a **Mode** drop-down of the typical modes the
+  camera type declares (a frame size and a frame rate, *1280 × 720 at 30 Hz*, picked together; a type with none shows no drop-down) with **Custom** last, which shows the
+  **Frame rate** and one **Frame size** for all the cameras as numbers (a type with no modes shows them always; every camera runs the same mode, an edit sets all); a camera's frame size is the size asked of it or, for a camera
+  with a window, that window's width and height (0: the whole sensor); the mode in use is the one every camera's size and the rate match, else Custom; the rate is off while tracking.
+  **Camera sync** (*hardware synced* or *free running*; only with several cameras and a source that can say: Spinnaker) follows the mode. Each camera's own card has its **Exposure** and **Gain** (the exposure is only here; the gain is also in the Cameras tab, beside the image: one setting, two places). The exposure's automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras declare none and show a plain slider. The cards are told apart by a darker gray and a subdued bar down the left edge: green for the cameras (the drawing's color for them), amber for the lights. How many cameras there are is changed with **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
+  their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
+  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Add camera and Add light are buttons over the drawing's corner, beside the view buttons, since what they add is drawn there; each card has its own Remove. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a card per camera: the distance and the
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror (it flips the frames back) and its rotation (0, 90, 180 or 270°: it turns the
   frames before anything sees them, in the same pass, PLUGINS-SPEC 8.9), its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the
@@ -234,6 +275,37 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   that resets a whole camera's numbers, or the eyes' and lights', at once: a rig is started from a profile that has one (*Copy*), and
   `rig.reset` is a command that puts a camera's back as the profile has it.
   [D81](../decisions/081-settings-rig-draws-the-rig-in-3d.md), [D189](../decisions/189-settings-rig-does-not-draw-a-head.md), [D402](../decisions/402-rig-drawing-kept-large-wheel-zooms.md), [D371](../decisions/371-rig-every-cameras-view-together.md), [D264](../decisions/264-head-tolerances-in-the-rig-settings.md), [D421](../decisions/421-rig-and-eyes-details.md), [D251](../decisions/251-rig-kept-with-the-profile.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md)
+
+**The camera calibration tool** (the only place cameras are calibrated; [PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
+(d)): a way of the card opens in the place of the Rig's left column, the 3D view and the cameras' previews, which come
+back when the tool is closed; the right column's cards stay (what changes in them shows in the tool at once). Both ways
+look alike: the way's name as the title, what to put where the eyes go ("Put the subject, or fake eyes, at the
+expected position, 38 mm from each camera, looking into it" / "Put the printed page at the expected position, facing the cameras"),
+the steps, and **Close** (nothing is changed until *Apply*; a toast says the profile has the change and Close follows it).
+*By the iris* is one step: each camera's image held large, a circle about each pupil (the iris found proposes it; its edge
+dragged, its width typed, *Iris width in the image, px*), the rig's distance from the camera to the front of the eye
+(changed in the camera's card, not here), **Hold another frame** and **Apply**. *With the printed dot grid* (the old
+OpenIris's camera calibration, its page and manual unchanged) has its three steps
+(*1 What's needed › 2 Views of the page › 3 Results*, the one open in the accent color), each step's content scrolling above
+its buttons. *What's needed*: why the page isn't tilted; *1. The page*, how to print it, and **Open the printable page
+(PDF)** (the old OpenIris's website, in the browser); *2. The printer's scale*, *The horizontal ruler measures, mm* and *The
+vertical ruler measures, mm* (150 each to start), with what they say ("0.45 % larger across, as designed up and down"; amber past
+2 %: "was it printed at 100 % (Actual size)?"); *3. Where it goes*, *The eye's center of rotation behind the page, mm* (10);
+*4. The steps*, the stage or spacers, and *From the camera to the page, if one position only, mm* (the rig's to start); *Fit the
+lens's radial distortion (k1)*, on; **More in the user manual**; **Next: the views**, *Cancel*. *Views of the page*: each
+camera live, a few times a second, side by side, its dots circled (green when it can use them, amber when not) and the grid's
+center a red cross, a line under each ("The left eye's camera: grid A, the left eye's; 412 dots, 21.3 px apart: ready", or why
+not); *Page position, forward, mm*, *Frames to average* (20), **Capture** (the frames averaged, the view kept; greyed with why
+while no camera sees a grid it can use or tracking is off); a table of the views (position, each camera's dots or why it wasn't
+used, *Remove*); **Calculate**, *Back*, *Cancel*. *Results*: per camera its grid and views, then *Error of the fit* (px, µm at
+the page, each view's), *Pixels per mm at the page*, *Focal length*, *From the eye's center*, *Seen from the eye*, *Head's up in
+the image* and *Radial distortion k1*, each with ± its standard error ("assumed" when every view was at one position), a note on
+what ± is and what isn't measured; **Apply** (greyed while a camera can't be calibrated), *Back to the views*, *Cancel*. Applied,
+the tool closes and the 3D view is back, drawn with the new lens and pose. Tracking over closes the tool. While a tool is open
+a way can't start another, and the Rig's other tabs stay usable. When the tool was asked for from Calibrate (*Set up the
+cameras…*, [12](#12-calibrate)), closing it, by *Close*, *Cancel* or *Apply*, closes Settings and shows Calibrate again,
+with the eye calibration ready; closing Settings does the same.
+[D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md), [D249](../decisions/249-with-the-printed-dot-grid.md), [D254](../decisions/254-camera-calibration-is-for-the-whole-rig.md), [D413](../decisions/413-targets-counted-typed-in-opens-the.md), [D421](../decisions/421-rig-and-eyes-details.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md)
   - *Not built:* a scene camera's and a chin rest's outlines in the drawing; each number saying
     where it came from (typed in, the source, a headset that knows its cameras, or the camera
     calibration tool, with its date). [D81](../decisions/081-settings-rig-draws-the-rig-in-3d.md)
@@ -285,7 +357,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     [D322](../decisions/322-what-a-recording-keeps-is-chosen.md), [D357](../decisions/357-the-samples-files-dot-is-only.md)
   - **The source's card:** which source it is, read only, with its line; no dropdown and no *Source* in the Add row. The source is the
     profile's, chosen with the profile (the start screen's list has one for each kind of source), and its cameras and
-    lights are the Rig's (*Open the rig*). Then its device's settings (the webcam's camera, its size and frame rate), and
+    lights are the Rig's (*Open the rig*). Then how the cameras run, the same rows as in the Rig's Cameras card (the mode, or the frame rate and frame size, and for several cameras whether they are *hardware synced* or *free running*, where the source can say), with **Open the rig** for each camera's own settings; then its device's settings (the webcam's camera), and
     each camera's: what it sees, the eye regions and the camera controls (easiest in the Cameras tab); in a card of its
     own, so the rows line up with the text above. A source that lists its devices (the Teledyne
     cameras', through their SDK, [PLUGINS-SPEC 21.2](PLUGINS-SPEC.md#212-what-stays-in-the-core))
@@ -315,7 +387,7 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; then its
     settings. Per-eye subject parameters are only named there ("Per eye, in the Eyes tab"). A step
     whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
-    scrolls past a height, with the component's kind (and *What's this?*, its page in Plugins help),
+    scrolls past a height, with the component's kind (and *What's this?*, its page in Settings · Plugins),,
     what it reads and produces (an output opens its definition) and how it works. Last,
     under a rule, **Remove**, a small button at the card's top right (`pipeline.remove`: what it fed
     connects to another step that produces it, if any).
@@ -358,12 +430,42 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     replaces one: P1 can be added next to the blob finder. Another component in a step's place is
     chosen in its "Component". (*Sources* and *Sinks* list no components yet: a second source and other
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
-- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
-  *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
-  its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
-  opens to show what it gives, what of it the profile uses, whether it's loaded, its version and
-  where it came from. A change takes effect at once (`plugins.set`) and is kept for this computer.
-  The switches grey while tracking, and for a plugin the profile uses (hover names its steps).
+- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in three columns
+  ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
+  (240 px) a **search** and how many plugins are on, then
+  **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
+  and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
+  the line, or the reason, on hover); what is open is marked, a component's plugin too. **In the
+  middle**, once a plugin or one of its components is chosen, that plugin's **components** by kind in
+  the order frames go through them, each a line with a green dot when in use (its description on
+  hover). **On the right** the page of what is chosen, from the top when the choice changes. In a
+  window under 900 px wide there is no middle column: the left list is a third of the width and
+  the plugin's page carries the components, each with its line.
+  - **A plugin's page** (and the core's): its title, ID, on or off, shipped or added, version and
+    line; whether it loaded, why not, where it came from, and the steps of the profile that use it. An off plugin isn't loaded, so the components column says *Off on this computer* and names
+    what it gives by ID, with where to turn it on; what the catalog doesn't describe yet (sources,
+    file readers) is named by ID.
+  - **A component's page** (a click on a component, or the Help links of a step): its kind
+    (*What's this?* opens the kind's page), the plugin it's from (opens its page), what it does
+    (for users), what it **reads** (required or used when present) and **produces**, its settings
+    (default, units, per eye, in Eyes, idle only) and, collapsed, how it works (for developers), the
+    two levels of PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`,
+    compiled into the app; *as built,* the engine's, `outputs.describe`,
+    [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
+  - **A kind's page** (from the overview or *What's this?*): what it is, its components that are on
+    with their plugins, and for developers the interface. The descriptions are
+    `component_kinds()` (also in `components.describe`).
+  - **The overview** (first, and what opens): what a plugin and a component are, the order a frame
+    goes through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then
+    the recording, remote clients and the screen), and what each kind is.
+
+  A switch takes effect at once (`plugins.set`) and is kept for this computer. The switches grey
+  while tracking, and for a plugin the profile uses (hover names its steps). The data is
+  `describe_components()`, also the remote command `components.describe` (*as built,* the app reads
+  the command). The pages open from elsewhere through one call: the step's *About this step*
+  (*What's this?*, *Its page in Plugins*) and `--plugin-page P` (a component ID, `plugin:<name>`,
+  `plugin:core`, `kind:<kind>` or `about`) open Settings at this tab on that page.
+  [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface: each
   group always open, under a group header, not a section to open, with a
@@ -387,9 +489,8 @@ For checking the rig and fitting the subject: the first two tabs.
 │                              │                              │
 ├──────────────────────────────┼──────────────────────────────┤
 │  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
-│  Pupil smoothing   [|      ] │  Pupil smoothing   [|      ] │
-│  Smallest pupil    [=|     ] │  Smallest pupil    [=|     ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
+│  Glint search radius [==|   ]│  Glint search radius [==|   ]│
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
    (Settings: the ☰ menu opens a separate window)
@@ -399,7 +500,7 @@ For checking the rig and fitting the subject: the first two tabs.
   image the face stage resampled (it follows the head), with the iris and the eyelid outline its
   steps declare ([8.2](#82-subject-parameters)). The face stage's subject settings (blink ratio,
   minimum score, field of view) are not per eye: they're shown once, below both eyes. (None of
-  them declares a preview, so none is a subject parameter: they show with *Show all settings*, and
+  them declares a preview, so none is a subject parameter: they show in the Advanced drawer, and
   in Settings · Tracking.) In the
   Cameras view a face camera shows each eye's square (not the face step's marks: the Cameras view
   has none); its eyes are found on every frame, so it has no eye regions to drag.
@@ -421,47 +522,92 @@ For checking the rig and fitting the subject: the first two tabs.
   per image on each row ([8.1](#81-per-eye-settings)); a parameter's preview shows on the image
   whose slider is in use. **Same for all its cameras** gives the eye's other cameras the first
   one's; **Copy to the other eye** copies camera by camera. [D65](../decisions/065-subject-parameters-are-each-views-own.md)
-- **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)).
+- **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)). The tab's actions (*Auto threshold*) are on
+  the tabs' row; under the eyes, what the images draw (*Overlays*), copying one eye's parameters to the other and *Edit data
+  pipeline*. The rest is the Advanced drawer ([5.3](#53-subject-parameters), [3](#3-screens)).
 - Each eye keeps its color everywhere: **left eye blue, right eye orange** (labels, traces,
   controls).
 
 ### 5.2 Cameras view
 
-Every camera, whole sensor, up to three in a row (six cameras: two rows). The frame appears
+Every camera, whole sensor, up to three in a row (six cameras: two rows), each as large as the window leaves room for after the card under it (the card's height, as it was drawn, is what is kept free). The frame appears
 where the camera's region of interest (ROI) is on the sensor; the rest of the sensor is dark.
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
   eyes, face, scene, retina, nothing, or a view a component adds (setting `rig.camera<N>.sees`, the profile's: the left eye for camera 0, the right for camera 1, nothing for the others, until the
   profile says otherwise).
-  Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
-  camera that you drag and resize; with no region set it's what the source says, all the camera
-  sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
-  eye's first view's: an eye's other cameras are outlined in its color, the whole image they send.
-  [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
+  Which camera tracks which eye follows from it. An eye's region is optional: with none set it's
+  what the source says, all the camera sends when it sees one eye (whatever its ROI), or half of
+  what it sends when it sees both.
+  - **A camera that sees one eye** shows no box while the region is automatic: a chip (*Left eye ·
+    whole frame*) and **Set region**, which puts a rectangle on the frame to drag and resize. With a
+    region set, **Full frame** removes it. A click inside the frame sets nothing.
+  - **A camera that sees both eyes** shows each eye's half as a rectangle to drag and resize; the
+    first drag fixes both halves.
+  - **Dragging fixes only the eyes of the camera dragged.**
+  - A region the ROI cuts is said under the camera (*Left eye region is cut by the ROI*; wholly
+    outside it: *is outside the ROI: the whole frame is used*), with **Full frame** beside it.
+
+  The region setting is the eye's first view's: an eye's other cameras are outlined in its color,
+  the whole image they send.
+  [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md), [D344](../decisions/344-each-camera-says-what-it-sees.md), [D269](../decisions/269-the-rig-on-the-settings-snapshot.md)
 - **The hardware ROI and the eye regions are different things,** the same with one camera per eye
   or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
   and frame rate (or following the eye, [5.6](#56-the-roi-following-the-eye-draft)). An eye region is where the eye steps look within it: to separate the eyes in a
   shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
   stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
-  ignores one wholly outside it (the automatic region is used instead).
+  ignores one wholly outside it (the automatic region is used instead); the Cameras view says so when it does ([D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
   [D350](../decisions/350-the-hardware-roi-and-the-eye.md)
-- **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
-  and the rate the camera reaches. A Teledyne (FLIR) camera also shows its input line 0, high or
-  low at the end of the exposure, to check a sync signal
-  ([hardware.md](../hardware.md#synchronizing-with-other-hardware)). The rows are not a list typed by
-  hand: every setting the engine declares `with_image` shows under the camera's image (exposure and
-  gain from the source, the mirror and the rotation from the rig), as a setting with a `preview`
-  shows beside the eye in Eyes. The rotation (0, 90, 180 or 270°) turns the frames before anything
-  sees them (PLUGINS-SPEC 8.14). The ROI is **not dragged**: what lies outside it can't be seen,
-  so dragging it would be blind. Instead:
-  - **arrow buttons** move it by a chosen step (2, 8 or 32 px), watching the live image;
-  - **Center eye** moves it so the eye is in its middle (command `camera.center_roi`). How the eye
-    is found is up to the camera source: one that can takes a single full-sensor frame
-    (`FrameSource::grab_full_frame`) and the core finds the eye in it with the pupil's quick
-    first pass and that eye's subject parameters; otherwise the last tracked pupil is used;
-  - **width and height** sliders resize it around its center; **Full sensor** restores it.
-  A rotated camera has none of these controls: its ROI is in the sensor's own axes, so it can't be
+- **Camera settings:** under each camera's image, one card that reads top down:
+  1. The sentence **Camera N sees [left eye] [directly] with up pointing [↑ 0°]**: what it sees (above), how
+     (a drop-down of the words its mirror setting declares, `rig.camera<N>.mirror`: *directly* or *via mirror*,
+     PLUGINS-SPEC 8.14), and how it is mounted (a drop-down of the rotation's arrows, an up arrow turned by 0, 90, 180
+     or 270°, `rig.camera<N>.rotation`). A setting joins the sentence by declaring it: a Bool with `words`
+     (its false word, its true word) and a choice of turns, with `lead`, the words that lead into it
+     (*with up pointing*); each follows on the same line, or on the next when it does not fit. In a table a Bool with
+     `words` is the same drop-down, not a check box, and a choice of turns is buttons side by side.
+  2. The frame size and the rate the camera reaches (*320 × 240 of 640 × 480 · 30 Hz*), and a Teledyne (FLIR) camera's
+     input line 0, high or low at the end of the exposure, to check a sync signal
+     ([hardware.md](../hardware.md#synchronizing-with-other-hardware)).
+  3. One table with **one column of labels** (the same width for every row, so the controls line up): **Move ROI**,
+     then the **number** (the gain) with its units in it; the exposure is the Rig's only ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)). The rows are not a list typed
+     by hand: every setting the engine declares `with_image` shows here (the gain from the source, the
+     mounting from the rig), as a setting with a `preview` shows beside the eye in Eyes. The mounting turns and flips
+     the frames before anything sees them (PLUGINS-SPEC 8.14). 
+  4. Last, pinned to the bottom of the camera's row, **Eye region**, with one line saying what it is: where the eye is looked for; it does not change the
+     recorded video, only what is analyzed (*Set region* / *Full frame*, and what the ROI takes away of it,
+     [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).
+  The ROI is **not dragged** (what lies outside it can't be seen, so dragging it would be blind) and **its size is not
+  set here**: that is the Rig's (each camera's card there has the source's ROI row: its numbers, typed). The card has **arrow buttons** that move it by a chosen step (8, 32 or 128 px, the
+  sensor's pixels), watching the live image. The picture shows the sensor as the pipeline sees it, so for a camera
+  behind a mirror the sensor is flipped back, the arrows move the box as it is drawn, and the setting, which is the
+  camera's own, gets the rectangle turned back through the mounting.
+  **Center eyes** is one button for the whole tab, at its top: it moves every camera's ROI so its eye is in the middle
+  of it (command `camera.center_roi` without `camera`; with one it moves that camera's). It is shown only while some
+  camera's ROI is smaller than its sensor. The eye is found with `find_pupil` (pupil.hpp), which takes the pupil's level
+  from the picture: it never reads the pupil step's *Threshold*, so it does not depend on what the tracking was set to,
+  nor on the camera's gain, exposure or lights having changed since. It tries the pupil at about forty gray levels, from the
+  darkest in the picture to the one that makes 60 % of it dark, and the pupil is the biggest compact dark blob that holds
+  over a range of levels (its highest over its lowest at least 1.3): between a tenth and a half of the picture's width, round
+  (a lash, the lid's crease and a shadow are not), and not around another such
+  blob (a lid over half the iris leaves the iris's half and the pupil in it: the pupil is the inner one). Every number
+  in it is a ratio or a share of the picture, never a gray level and never a size in millimetres, so the same picture twice as bright gives the same
+  eye, and it needs neither the rig's scale nor the eye model's iris: the first time a system is used it has neither yet, and Center
+  eyes comes first (then the iris is estimated, then the eyes are calibrated). It looks in three places, in this order, and the first that shows the eye is used: **(1)** the frame the
+  pipeline has, if the eye is in it and not cut by its edge (no gap in the stream, the cheapest); **(2)** a frame of
+  the whole sensor, taken by the source (`FrameSource::grab_full_frame`; the Teledyne cameras take it in tiles by
+  moving their window while the stream goes on, [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md)); **(3)** where the last tracked
+  pupil was. The answer says which (`from`: *ROI frame*, *full-sensor frame*, *last sample*) and, when the picture
+  gave it, the gray level (`level`); the places it looked in before that one come with the reason each gave nothing (`missed`); the notice says
+  where it found the eye for every camera it centered, and for one it could not it gives the reason of each place it looked in (*the pupil reaches the edge of the ROI*, *a dark round shape appears but changes
+  with the level*, *the source can't take one*, the camera's own words when it failed). A camera that shows no single eye (a face, a scene,
+  both eyes at once) or whose ROI can't move is left out without a word; one it could not center (rotated, no eye
+  found) is named in the notice, and the others are centered all the same. Where it stops: a picture whose pupil is
+  no more than 1.3 times darker than its iris (a very dark iris; or a gain so high that the iris is clipped at the
+  sensor's top gray level while the pupil is far from it: about 18 dB over the rendered eyes' default exposure) has no range to hold, and nothing is centered: the reason says so, and the ROI is not moved. A pupil narrower than a tenth of the picture or wider than half of it is not found; and with sizes taken from the picture, an iris that has no darker pupil in it and fills less than half of the picture's width can be taken for the pupil (its center is the pupil's, but its level is not).
+  The same finder, with no setting, is what a one-time *measure from the picture* of the pupil's thresholds would use (issue #77).
+  A rotated camera has no arrows: its ROI is in the sensor's own axes, so it can't be
   moved here, and a note says so. Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names
@@ -481,7 +627,7 @@ Used for:
   hover over *Camera N*. The frames carry the same (`exposure_ms`, `gain_db` in the frames file,
   [file-formats.md](../file-formats.md#frame-timing-_framestsv)); an automatic exposure, which a
   camera that has one reports, is therefore recorded as it varied.
-  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md)
+  [D345](../decisions/345-the-hardware-roi-is-set-by.md), [D312](../decisions/312-the-cameras-view-shows-each-sensor.md), [D296](../decisions/296-step-0-of-8-15-built.md), [D349](../decisions/349-flir-cameras-spinnaker-are-a-source.md), [D424](../decisions/424-camera-mounting-rotation-and-what-shows.md), [D582](../decisions/582-the-camera-card-reads-as-a-sentence-and-one-table-center-eyes-is-one-button.md), [D583](../decisions/583-center-eyes-finds-the-pupil-without-the-tracking-threshold.md), [D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md), [D368](../decisions/368-no-search-for-a-lost-eye.md)
 - **What the steps found, on each camera:** the marks the steps declare
   ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
   it names), and each view's on its camera (the pupil, the glints, the iris), with the square a
@@ -504,8 +650,8 @@ something to draw on the eye while they change; nothing else. Profiles don't cho
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
-| Pupil smoothing | `pipeline.pupil.blur` | How grainy the eye's image is: the light on it, the camera's gain, how dark the pupil is against the iris [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md) |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
+| Glint search radius, P4 search radius | `pipeline.glints.blob.search_radius`, `pipeline.dpi.p4.blob.search_radius` | How far the eye model's prediction may be off: its ring, the crosses at the predicted places and their names (P1, P1.2, P4) are the preview |
 
 How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
 hand, not here; its typical width is a constant, not a setting ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
@@ -513,19 +659,32 @@ hand, not here; its typical width is a constant, not a setting ([12](#12-calibra
 Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
 paths.
 
-**Show all settings** (a small switch at the bottom of the tab): under the eyes,
+**Auto threshold** is one button at the top of the Eyes tab, in the format of the Cameras tab's Center eyes (a primary button with the eye, a tooltip),
+and it does both eyes at once. A setting can declare a command that Auto runs for it (`auto_command`, in the settings' declaration): the interface
+shows the button when a subject parameter in use declares one, and runs each command once, which does every eye's (and every view's) setting and
+says what it wrote. Two do today. The pupil threshold's, `pupil.measure_threshold`, runs `find_pupil` ([5.2](#52-cameras-view); no size and no
+setting but the smoothing is read) on the picture each eye's camera gives now, over the eye's region, and writes the middle (on a logarithmic scale) of
+the range of gray levels over which the same pupil is found; the notice gives that range ("Set Pupil threshold, left eye: 54 (the same pupil from 41
+to 71); Pupil threshold, right eye: 52 (…)"), and an eye with no pupil in its picture (a blink, a closed eye, a pupil no darker than its iris) is named
+with why and keeps its value, the other eye set all the same. The glint threshold's, `glints.reset_threshold`, puts it back to its **default** (the
+declared one, 230 today), where a glint, which saturates, is taken and nothing else is (the PI): it reads no picture and searches for no glint.
+Neither is followed while tracking: the values stay settings, shown, saved in the profile, the same in a recording and its reprocessing
+([#77](https://github.com/ocular-motor-lab/OpenIris2/issues/77), [D588](../decisions/588-an-auto-threshold-button-on-top-of-the-eyes-tab-sets-both-eyes-thresholds-once.md)).
+
+**The Advanced drawer** (the Advanced button at the right end of the tabs' row, closed at first): on the right of the eyes,
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
-the Settings view has them ([13.2](#132-the-settings-view)), in two columns when the window is wide enough.
+the Settings view has them ([13.2](#132-the-settings-view)), in one column.
 Which settings change from subject to subject isn't always known in advance: this way any of them
-can be tried while watching the eyes. Off when the app starts.
+can be tried while watching the eyes: the pupil's smoothing and edge tolerance and the glint size are only here, their effect showing in the threshold's tint and the contour. The eyes stay in view while the drawer scrolls by itself.
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md), [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
 radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
 registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
-- **Independent per eye, always.** Each eye has its own controls and values. A *Copy to the other
-  eye* button copies all of this eye's subject parameters when they should match.
+- **Independent per eye, always.** Each eye has its own controls and values. Two buttons beside the Overlays,
+  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match; *Edit data pipeline*
+  beside them opens Settings at the profile's Data pipeline.
   [D302](../decisions/302-subject-parameters-are-independent-per-eye.md)
 - **Each control shows its effect while you use it:**
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);
@@ -713,7 +872,7 @@ For running the experiment. The traces are large; the cameras are small.
   panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
   (left blue, right orange). [D307](../decisions/307-one-measure-per-trace-panel-panels.md)
 - **Each panel has its own key**, small, in its header: a stroke of each line's color and its name (*Left eye*, *Right
-  eye*, *Both eyes*; *Yaw*, *Pitch*, *Roll*; an output's numbers by their fields, *Horizontal
+  eye*, *Both eyes*; *Head yaw*, *Head pitch*, *Head roll*; an output's numbers by their fields, *Horizontal
   vergence*). Click one to hide or show it: on every panel with a line of that name, so hiding the
   left eye hides it everywhere. An eye's saccades and blinks stay shaded unless all its lines on
   that panel are hidden. The names and whose each line is come from the engine (`monitor.panels`),
@@ -725,45 +884,38 @@ For running the experiment. The traces are large; the cameras are small.
 - **You choose the panels:** add them (*+ Add panel*), and move or remove each from its header
   (up, down, remove). The layout is saved in the profile, so a torsion profile opens with a
   torsion panel.
-- **Default panels** for the current built-in profiles: **Horizontal** and **Vertical**.
-- **The panels available come from the measures being produced** ([SPEC 10](SPEC.md#10-measures)):
-  only what the current pipeline and source provide is offered. Over the versions:
-
-  | Panel | Measure | From |
-  |---|---|---|
-  | Horizontal position | pupil x, or gaze azimuth once calibrated | pupil stage |
-  | Vertical position | pupil y, or gaze elevation | pupil stage |
-  | Pupil size | pupil area | pupil stage |
-  | Velocity | eye speed, with the saccade threshold drawn | saccade component |
-  | Torsion | ocular torsion in the head; *Raw torsion*, as the iris turned in the camera's frame, with the same sign | the 3D eye model; the torsion stage |
-  | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
-  | Glints | number found, positions | glint stage |
-  | Vergence | difference between the eyes | calibration |
-  | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
-  | Any measure | any output being produced, by its ID: one line per number it has | any stage or component |
-
-  **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
-  calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Eye horizontal and Eye vertical (degrees, each eye in the head, `oi/eye/angles`, and *Both eyes*:
-  their half-way rotation when both are measured, a gap when one is lost, the eye's when only one is
-  calibrated, `oi/gaze/conjugate_angles`, PLUGINS-SPEC 20.3), Torsion (degrees, each eye: the third
-  Fick angle of the 3D eye model's orientation, `oi/eye/angles`' `t`, there when torsion is measured
-  (a gap without), as the subject sees it) and Head; there is no gaze in the world; the torsion measured, *Raw torsion* (`oi/torsion/angle`, the iris
-  turned against the reference, in the camera's frame and with the same sign), vergence and anything else are *Any measure*
-  (*Add panel*, *Other outputs*: `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
+- **A panel is one number of an output, named from its definition** ([D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)):
+  its title is the output's field's name (*Eye horizontal*, *Pupil center x*, *Raw torsion*), its units the field's, its tooltip the field's
+  help, with no name typed in the Monitor, in the app or the web client: the engine's `monitor.panels` gives them. An eye's numbers are a
+  panel each, never grouped: *Eye horizontal*, *Eye vertical*, *Eye false torsion* (the third Fick angle), *Eye torsion* (Listing's) and *Raw torsion* are five panels, the pupil's x and y two; a definition leaves a field out with `"monitor": false` (the face detector, the eyelid outline, the pupil's shape and ellipse, the torsion rings: drawings and details); what
+  one frame has once, the head's pose, is one panel (*Head angles*: *Head yaw*, *Head pitch*, *Head roll*). The eye panels add a *Both eyes*
+  line (the one place a panel plots a second output, `oi/gaze/conjugate_angles`).
+- **Default panels** of a profile with none of its own, chosen once when it is loaded from what its steps produce: *Eye horizontal* and *Eye
+  vertical*, in degrees, when eye angles are produced; else the pupil's x and y in image pixels, with a note that a one-point calibration
+  is enough to get a rough approximation in degrees. A panel never changes meaning (nothing switches when a calibration appears): an eye-angle panel with no data says
+  so in its plot (*A one-point calibration is enough to get a rough approximation in degrees*), and its lines appear in place.
+- **The panels offered come from the outputs being produced** ([SPEC 10](SPEC.md#10-measures)): *Add panel* lists them grouped by what is
+  measured (the output's family: Pupil, Eye, Head, Torsion…), by their titles. A drawing (a ring, an outline, a vector, a quaternion) has no
+  panel. Not built: Glints, Eye opening, saccade and blink shading with a legend.
   [D353](../decisions/353-trace-panels-plot-the-output-they.md), [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md),
-  [D143](../decisions/143-separate-torsion-and-raw-torsion-panels.md)
+  [D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
   plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
-- One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
+- One **time window** for all panels (2, 5, 10, 20 s), with all panels sharing the time axis,
   labeled once under the bottom panel; that panel is taller by it, so every plot is the same
   height.
+- **Pause** ([D592](../decisions/592-the-monitor-can-be-paused-to-scroll-back-and-zoom-in-time.md)): a button in the row of actions, left of
+  the window box, freezes every panel together (tracking and recording go on); it reads *Resume* while paused. Paused, dragging a plot
+  scrolls back in time, the wheel zooms the time span (the time under the pointer stays), a double click gives the window back; starting
+  to drag or scroll a live plot pauses it. 0 on the axis is the newest row when it was paused. The engine keeps 60 s of the live traces
+  (`kTraceHistorySeconds`), and the plot asks it for just the span in view, so a short span is at full resolution. *Resume* goes back to
+  live at the window set: the zoom and the scroll are not kept. Not for a file playing, which has its playback bar.
 - **The lines are drawn in the set's time, never by when rows arrived** (`time` of the traces,
   [ENGINE-SPEC 5.10](ENGINE-SPEC.md#510-history-and-the-rest)): the set time, the mean of the cameras' own times from the source's
   first set ([SPEC 9.5](SPEC.md#95-clocks)), is the real time of a measurement, the same for both eyes; frames arrive in bursts
   when the computer is busy, and a line drawn by arrival is a staircase for a smooth movement on a fast source. 0 is the newest row's
   and the window the seconds before it (a camera that stops freezes the plot, as a pause does a file's); a row with no time is not
-  drawn. Velocity is the speed between frames over the time between them. Saccades and blinks are drawn from their
+  drawn. Saccades and blinks are drawn from their
   events' `time` (start to end), and events from other programs at theirs (the newest sample's time when they came). The web
   client's Monitor draws the same way. [D544](../decisions/544-the-frame-sets-time-is-the-mean-of-its-cameras-times.md)
 - **Playing a file, the panels follow the file, not the clock:** 0 is the
@@ -775,9 +927,9 @@ For running the experiment. The traces are large; the cameras are small.
   engine keeps 40 s of the file either side of the frame shown, whenever processed (four times the
   longest window), so scrolling back over what was played
   shows it at once; ahead of what was played is empty until it plays. Live cameras go by the
-  clock, the last 10 s kept. [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
+  clock, the last 60 s kept. [D397](../decisions/397-the-monitor-follows-a-file-playing.md)
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
-  2, 5 or 10 s, the engine keeping about 10.)
+  2, 5, 10 or 20 s, the engine keeping 60.)
 - **Each panel's y axis:** two small toggles in its header, by its arrows, **Range** and **Zero**. Neither: it fits
   the data. **Range**: the span shown when it was turned on stays, its middle following the
   median of the data in view (a trace that drifts stays in the panel, at the same scale), with
@@ -820,7 +972,8 @@ For running the experiment. The traces are large; the cameras are small.
 
 ## 7. Always visible
 
-- **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Calibrate/Stop
+- **Top bar:** the state (Idle, Tracking, Recording, Error), as a pill that, while tracking, is also the **stop** control (a stop
+  square in place of its dot; starting is the start screen's **Start**, idle being the start screen); **Calibrate/Stop
   calibrating** (the first calibration's procedure that shows several targets, *Start
   calibration*, greyed with why when it can't run, also while recording); **Record/Stop recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
@@ -830,9 +983,9 @@ For running the experiment. The traces are large; the cameras are small.
   ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
   problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
   [D340](../decisions/340-the-top-bar-has-participant-and.md), [D411](../decisions/411-calibrate-in-the-toolbar.md)
-- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Data pipeline,
+- **☰ menu**, from every screen and tab: **Settings…** (opens at Active profile, on its Rig,
   [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
-  was recorded yet; on the engine's computer only), **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+  was recorded yet; on the engine's computer only), **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build with
   its commit, [SPEC 5.1](SPEC.md#51-version-numbers), and an amber warning for a build with
   uncommitted changes; the platform it runs on; the plugins loaded, and those that didn't load,
@@ -848,26 +1001,6 @@ For running the experiment. The traces are large; the cameras are small.
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
   [D335](../decisions/335-a-log-window-shows-this-runs.md)
-- **Plugins help** (in the ☰ menu): the core and every plugin found, on or off, each with its
-  components ([PLUGINS-SPEC 18.1](PLUGINS-SPEC.md#181-the-words)): the core first, then the
-  plugins by name; under each, its components by kind in the order frames go through them, the
-  kind faint at the right, the ones in use marked; an off plugin's aren't loaded, so it says
-  *Off on this computer*, and what the catalog doesn't describe yet (sources, file readers) is
-  named by ID. It opens at **About plugins and components**: what a plugin and a component are,
-  the order a frame goes through the kinds (source, whole-frame stages, eye stages, calibration,
-  analysis, then the recording, remote clients and the screen), and what each kind is. A
-  plugin's header opens its page: its title, ID, on or off, shipped or added, version and line,
-  and its components by kind (an off one's, by ID, with where to turn it on). A kind's page (from
-  the overview or *What's this?*): what it is, its components that are on with their plugins, and
-  for developers the interface. The descriptions are `component_kinds()` (also in `components.describe`).
-  For the selected component: its kind (*What's this?* opens the kind's page), the plugin it's
-  from (opens its page), what it does (for users), what it **reads** (required or used when
-  present) and **produces**, its settings (default, units, per
-  eye, in Eyes, idle only), and, collapsed, how it works (for developers), the two levels of
-  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
-  app; *as built,* the engine's, `outputs.describe`, [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
-  The data is `describe_components()`, also the remote command `components.describe` (*as built,* the
-  app reads the command). [D316](../decisions/316-a-plugins-help-window-lists-every.md), [D232](../decisions/232-plugins-and-their-components.md)
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics, **how long each step takes** (the *Timing* tab: the frame set's
   time and its share of the cameras' frame period; the live path's parts, which add up to it, with each eye step for each eye
@@ -877,9 +1010,8 @@ For running the experiment. The traces are large; the cameras are small.
   error on hover) opens it. The bars stay part of the main window (they never become windows of
   their own when several viewports are on). **As built,** it also shows the source, frames lost
   with their cause, *Live: skipping N %* and *Not recorded: N*; while recording the disk (*Disk: N
-  min left*, *Recording falling behind*, *Videos not saved*); connected to another engine, its
-  address, or in red *Connection lost: host, reconnecting*. Remote clients show only while
-  JSON-RPC is open. With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
+  min left*, *Recording falling behind*, *Videos not saved*). Remote clients show only while
+  JSON-RPC is open. A remote window's engine is in the band above the top bar ([3](#3-screens)). With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
   cameras fixed to the head): how far the eye that moved
   most has moved since calibration (`oi/head/slip`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head),
   parts 2b and 4), the move and the roll on hover; amber, *calibrate again*, beyond the slip step's
@@ -974,7 +1106,7 @@ without knowing the stage:
   image before the threshold: the interface smooths the image the same way first, so the tint
   shows what the step sees (the pupil's threshold and smoothing: `pipeline.pupil.blur`, per eye
   and read for the eye shown). [D406](../decisions/406-pupil-smoothing-is-a-subject-parameter.md)
-- **Circle:** the setting as a circle's radius, diameter or area.
+- **Circle:** the setting as a circle's radius, diameter or area. A glint search's radius (P1's, P4's) is the only place the glints' predicted places are drawn: a cross at each, the circle round it, and the glint's name beside it (*P4*; *P1*, or *P1.1*, *P1.2* … by light when the rig has several lights reaching the eye); the overlay of the glints carries only the glints found, and P4's mark has no text.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area. The end being changed is bold, the other faint.
 - **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
@@ -1009,15 +1141,15 @@ kind of drawing, and should share their primitives. (*Not yet:* the app draws th
 A profile lists its Monitor panels:
 
 ```json
-"monitor": { "panels": ["horizontal", "vertical", "oi/torsion/angle"] }
+"monitor": { "panels": ["oi/eye/angles:h", "oi/eye/angles:v", "oi/torsion/angle:angle"] }
 ```
 
-A panel is one of the kinds ([6.1](#61-trace-panels)) or any output's ID.
+A panel is one number of an output (`oi/eye/angles:h`) or an output's ID ([6.1](#61-trace-panels)). A profile with no list of its own starts with the default ([6.1](#61-trace-panels)).
 
 The Eyes tab's subject parameters are the steps': a profile doesn't add or hide any. A webcam's face
 score, blink ratio and field of view, and SAM's runtime, have nothing to show on the eye while they
-change, so they aren't subject parameters: they're in the Settings view, and under the eyes
-with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
+change, so they aren't subject parameters: they're in the Settings view, and in the
+Eyes tab's Advanced drawer. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
 (The refusal is the one place the core still knows the old key; with no backward compatibility,
 such a profile could just as well have the key ignored, as other unknown keys are.)
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)
@@ -1042,12 +1174,12 @@ What the current interface already does, kept as rules:
   everywhere: flush left (never indented like an item), small spaced capitals in full-strength
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
   (*As built,* the Settings view's groups are bars that open and close, 13.2.)
-- **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
+- **Keyboard:** Enter starts tracking (from the start screen; it never stops it: the top bar's pill does), R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
   there is no key for events. Space and the arrows do nothing to a file that is being reprocessed,
-  or that plays on another computer's engine. **As built:** when no file plays, Space starts and
-  stops tracking too, as Enter does; and the arrows move a slider that was just clicked (13.3).
-  **[open]** Should Space start and stop tracking? [D310](../decisions/310-no-keyboard-shortcuts-for-tabs-and.md)
+  or that plays on another computer's engine. **As built:** when no file plays, Space starts
+  tracking too, as Enter does; and the arrows move a slider that was just clicked (13.3).
+  **[open]** Should Space start tracking? [D310](../decisions/310-no-keyboard-shortcuts-for-tabs-and.md)
 - **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
   position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
@@ -1084,89 +1216,63 @@ such as `D12` after a rule links to the entry that explains it.
    whether a fit is accepted automatically (now) or after looking at it. As built: no validation
    procedure; a fit is in effect as soon as it's made, its quality the left-out error and the
    drift.
-3. **[open]** Three more: where the camera calibration tool
-   opens (4, the Rig tab); whether Space starts and stops tracking (9); and the one dialog while
+3. **[open]** Two more: whether Space starts and stops tracking (9); and the one dialog while
    tracking, *Record anyway?* (7). And 13.2's groups all open at first, "for now".
 
 ## 12. Calibrate
 
-A tab of the main window while tracking, between Eyes and Monitor. Calibrations
-([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Tracking like any
-other step; this tab runs them. (*As built,* they're added in Settings · Data pipeline, its
-*Calibration* button; their settings are in Tracking.)
+A tab of the main window while tracking, between Eyes and Monitor, on the shared layout ([3](#3-screens)). Calibrations
+([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration)) are chosen in Settings · Data pipeline like any
+other step; this tab runs them.
 
 ```
-┌────────────────────────────────┐ ┌─ Gaze  ● left ● right ● both ──────────────┐
-│ Cameras: calibration approxim… │ │    ○          ○          ◉      ┌──────┐   │
-│                  [Recalibrate] │ │                                 │  ◐   │   │
-├────────────────────────────────┤ │    ○          ○ ·~~●     ○      └──────┘   │
-│ [▶ Start calibration]          │ │                                 ┌──────┐   │
-│ Look at each target… 9 targets │ │    ○          ○          ○      │  ◐   │   │
-│ Done 10:42: error 0.2°         │ │                                 └──────┘   │
-│ ▸ Options (where targets show) │ │                                  (eyes)    │
-│ [▶ Drift correction]           │ │                                            │
-│ Look at the center target.     │ │                                            │
-│ ▸ Other ways                   │ │                                            │
-├─ Models in effect ─────────────┤ │                                            │
-│ ● Eye model              ↺     │ │                                            │
-│ [Save…] [Load…] [Clear the c…] │ │                                            │
-└────────────────────────────────┘ └────────────────────────────────────────────┘
+ Cameras Eyes [Calibrate] Monitor │ [▶ Start calibration] [▶ Drift correction] ▸ Other ways      [▣ Advanced]
+┌─────────────────────────────────┬──────────────────────────────────────────────────┬──────────────────────┐
+│ Done 10:42: estimated error 0.2°│ Gaze  ● left ● right ● both     left −9°, +1°    │ Start calibration    │
+│ On its own targets: …           │ Calibrated 10:42: 444 frames at 10 targets; …    │  Farthest target …   │
+├────────────┬────────────┬───────┤        ○ 0.22°*   ○ 0.14°   ○ 0.07°*            │  Targets, passes …   │
+│  (left eye)│ (right eye)│       │        ○ 0.19°    ○ 0.09°   ○ 0.12°              │ Drift correction     │
+├────────────┴────────────┘       │        ○ 0.09°*   ○ 0.21°   ○ 0.11°*             │  ☐ Also set torsion  │
+│ Left · pupil · x 288–369 · y …  │            ●~~~ gaze, with its trail             │ Gaze                 │
+│ (the pupil's range, the run)    │                                                  │ Models in effect     │
+│ Right · pupil · …               │                                                  │  …                   │
+└─────────────────────────────────┴──────────────────────────────────────────────────┴──────────────────────┘
 ```
 
-The eyes, small as Monitor's camera thumbnails with their marks, are part of the Gaze card, beside
-the field: what replaces the field (placing by hand, typing a file's fixations' targets) has no
-column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-eye.md)
-
+- **The actions** on the tabs' row: each procedure that shows targets is a button (*Start calibration*, the one target:
+  *Calibrate, 1 target* or *Drift correction*), the calibration it belongs to beside it when there are several, and an arrow, ***Other ways***,
+  that opens toward the right the procedures with no targets (*Calibrate by hand*, *From eye movements*, *Calibrate on the reference
+  tracker*) as more buttons, and closes again. While a procedure runs the row holds its progress and **Stop** alone ("Target 3 of 9 ·
+  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"). What a procedure does and makes is its button's hover hint,
+  not text on the page. [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
+- **The main area**, under the cameras' notice when there is one: **on
+  the left the eyes exactly as Monitor draws them** (the same function, the images small with their marks), and **under them, the per-eye
+  displays**: each eye's pupil, or what the calibration fits on, in its camera image: its range, the frames of the run (every frame
+  since it started, the last 0.3 s as a line, now as a dot; after it, each target's median numbered), with the choice of point when there are
+  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it and only the target screen, dashed, inside that, no position numbers. While a procedure places
+  the eye by hand, refines the model or has fixations to type targets for, its view takes the main area in place of the eyes and the gaze.
+  Above the display, in a caption row of its own (never drawn over what is beside it): **a verdict for each eye, good, fair or bad**, from
+  its largest error, **under 1° good, under 2° fair, more bad**, with *max* and whether it is the estimate's (on frames left out of the
+  fit, the larger of the eye's errors at the targets, extrapolated ones too) or the fit's own (each target's median distance), and
+  "Calibrated 10:42 · 444 frames at 10 targets". A procedure that did not fit says *Not fitted:* and why in the same row. Under the
+  actions there is no text: the notes and the last result are in the drawer, what a disabled button needs is its hover hint.
+- **The Advanced drawer** holds everything that is set or kept: each procedure's settings, what it needs that nothing tracks, its last result (the estimate, the fit's own error, a replaced one),  (the targets' options below, and its switch, *Also set the
+  torsion reference*), *Show the gaze on the calibration screen*, and **Models in effect** with the estimated-error tables, the head
+  model's lines, *Save the calibration…*, *Load a calibration…*, *Clear the calibration*. What a video does to the procedures
+  ([On a file](#on-a-file)) is a note at the top of the drawer. Closed at first, remembered by the tab.
 - **Cameras** ([PLUGINS-SPEC 8.14](PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
-  (d)): while a camera isn't calibrated, a card above everything, "The cameras aren't
-  calibrated", with three procedures laid out as the others are: **By the iris**, **Typed in** and
-  **With the printed dot grid**; *Typed in* opens Settings · Rig, where each camera's
-  numbers are typed (a measured number typed makes the camera typed in); every procedure that needs the cameras
-  says so and can't run. *By the iris* holds a frame: each camera's image with a circle about each
-  pupil (the iris found proposes it; its edge dragged, its width typed, *Iris width in the image,
-  px*), *Distance from the camera to the front of the eye, mm*, and *Apply*: the subject looks into
-  the camera. *With the printed dot grid* (the old OpenIris's camera calibration, its page and
-  manual unchanged) opens its view in the gaze field's place, the card's title, *Cameras, with the
-  printed dot grid*, over its three steps (*1 What's needed › 2 Views of the page › 3 Results*,
-  the one open in the accent color), each step's content scrolling above its buttons. *What's
-  needed*: why the page isn't tilted; *1. The page*, how to print it, and **Open the printable page
-  (PDF)** (the old OpenIris's website, in the browser); *2. The printer's scale*, *The horizontal
-  ruler measures, mm* and *The vertical ruler measures, mm* (150 each to start), with what they
-  say ("0.45 % larger across, as designed up and down"; amber past 2 %: "was it printed at 100 %
-  (Actual size)?"); *3. Where it goes*, *The eye's center of rotation behind the page, mm* (10);
-  *4. The steps*, the stage or spacers, and *From the camera to the page, if one position only,
-  mm* (the rig's to start); *Fit the lens's radial distortion (k1)*, on; **More in the user
-  manual**; **Next: the views**, *Cancel*. *Views of the page*: each camera live, a few times a
-  second, side by side, its dots circled (green when it can use them, amber when not) and the
-  grid's center a red cross, a line under each ("The left eye's camera: grid A, the left eye's;
-  412 dots, 21.3 px apart: ready", or why not); *Page position, forward, mm*, *Frames to average*
-  (20), **Capture** (the frames averaged, the view kept; greyed with why while no camera sees a
-  grid it can use or tracking is off); a table of the views (position, each camera's dots or why
-  it wasn't used, *Remove*); **Calculate**, *Back*, *Cancel*. *Results*: per camera its grid and
-  views, then *Error of the fit* (px, µm at the page, each view's), *Pixels per mm at the page*,
-  *Focal length*, *From the eye's center*, *Seen from the eye*, *Head's up in the image* and *Radial
-  distortion k1*, each with ± its standard error ("assumed" when every view was at one position),
-  a note on what ± is and what isn't measured; **Apply** (greyed while a camera can't be
-  calibrated), *Back to the views*, *Cancel*. Applied, it says so and says how many changes of the
-  profile aren't saved: a camera calibration is a change to the profile like any other (the lens
-  and pose go in the rig, the profile's; nothing is kept on this computer). The rig is drawn in 3D
-  as Settings · Rig draws it, with *Open Settings, Rig*, *Open Settings, Profile* and **Done**,
-  which asks what quitting and closing Settings ask when changes aren't saved (*Save*, or *Save as
-  new profile* for a built-in one; *Keep unsaved*; *Cancel*). The iris's *Apply* says in a toast
-  that the profile has the change. Once every camera is known, the card is one line, how they're
-  known ("Cameras: calibrated with the printed dot grid", "Cameras: calibration approximated by the
-  iris's size"; when they differ, each camera by its eye) and **Recalibrate**, which opens it
-  again. Settings · Rig has a *Camera calibration* card for the whole rig: how its cameras are known
-  in the same words, the two procedures (*By the iris*, *With the printed dot grid*) and
-  **Forget**, which makes every camera not calibrated again (their numbers stay). A procedure
-  started there while tracking is stopped starts tracking itself and opens here once a frame is in
-  (the eye calibration still needs tracking started, to set the eyes up first).
-  [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md), [D249](../decisions/249-with-the-printed-dot-grid.md),
-  [D413](../decisions/413-targets-counted-typed-in-opens-the.md), [D422](../decisions/422-a-camera-calibration-is-a-change.md),
-  [D249](../decisions/249-with-the-printed-dot-grid.md), [D254](../decisions/254-camera-calibration-is-for-the-whole-rig.md),
-  [D421](../decisions/421-rig-and-eyes-details.md)
-- **Procedures:** every procedure of the calibrations in use, each with what it makes and
-  what it needs; the ones few people need (Calibrate by hand) under **Other ways**, closed. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
+  (d)): Calibrate holds no camera calibration, only what the eye calibration needs said, above the main area. Every camera known by the
+  printed dot grid or typed in: nothing. A camera known only by the iris's size (none unknown): one muted line, "Cameras approximated
+  by the iris. Improve in Settings, Rig.", because that is less than the dot grid or typed numbers. While a camera isn't
+  calibrated: a notice at the top, "The cameras aren't calibrated: nothing that needs them can run.", with two choices.
+  **Quick, by the iris** opens a popup over Calibrate (not Settings): the same *By the iris* view as the Rig's tool, each
+  camera's image large with a circle about each pupil, *Iris width in the image, px*, and **Apply**, and *Cancel*; the subject
+  looks into the camera; Apply closes it and the notice goes. **Set up the cameras…** opens Settings · Rig, where the
+  tool is; closing the tool returns here ([4](#4-setup)). Both need tracking, and say so when it isn't started. Forget,
+  Recalibrate and the dot grid are the Rig's.
+  [D573](../decisions/573-camera-calibration-is-a-tool-of-the-rig-calibrate-keeps-a-notice-and-a-quick-popup.md), [D409](../decisions/409-the-cameras-card-calibrate-by-hand.md)
+- **Procedures:** every procedure of the calibrations in use, each a button in the actions with what it makes and
+  what it needs in its hover hint; the ones few people need (Calibrate by hand) under **Other ways**. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting) and, when one eye alone sees the target,
   that eye ("Target 3 of 9 · collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"), with **Stop**; the result stays
@@ -1211,11 +1317,11 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   moved since the calibration (left, up and roll, from the head the calibration found, never from the
   correction before).
   Each procedure is its button, named so (no header line, no *Procedures* heading; the calibration
-  it belongs to beside it when there are several), its description under it, *Start calibration*
+  it belongs to beside it when there are several), its description in its hover hint, *Start calibration*
   first; the ones with no targets shown (Calibrate by
-  hand, From eye movements, Calibrate on the reference tracker) under **Other ways**, closed. Where
-  the targets are shown (the screen, its distance and width) is under **Options**, closed, in the
-  procedure that shows several. *Options*: **Farthest target**
+  hand, From eye movements, Calibrate on the reference tracker) under **Other ways**. Where
+  the targets are shown (the screen, its distance and width) is in the Advanced drawer, under the
+  procedure that shows several. Its settings: **Farthest target**
   (the procedure's `amplitude_setting`, horizontally), **Aspect ratio** (its `aspect_setting`: the
   top and bottom targets at the farthest over it, 4:3 by default) and **Targets** (its `count_setting`, how many in all:
   3 in a row, 5 in a cross, 9 in a 3 × 3 grid, 13 with the quadrants' middles: the same layouts for
@@ -1225,7 +1331,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   targets** (`calibration.target_eyes`, the core's, for every procedure that shows targets: Binocular;
   Monocular, both eyes; Monocular, left or right eye only; [PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)), the off-the-screen
   warning and *Fit to the screen* beside them (the procedure's own line says only "Some targets are
-  off the screen: see Options"), and the screen as the rig has it, with *The screen, in Settings ·
+  off the screen: see Advanced"), and the screen as the rig has it, with *The screen, in Settings ·
   Rig*. The luminance behind the targets is set there too ([PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)):
   **Background luminance** (`calibration.background`, mid-gray by default), **Vary the background**
   (*off*, *sweep* or *steps*; off by default) and, for a varying one, **Background, darkest**,
@@ -1248,7 +1354,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   loaded, a clear, another run) it's dimmed and says so: "No longer in effect: replaced by
   JorgeOneTarget.json" (`calibration.status`'s `result.replaced`).
   [D248](../decisions/248-no-typical-iris-setting-the-screen.md)
-- **The gaze field shows the targets and where the eyes are, one view:** each eye's gaze now (a
+- <a id="gaze-display"></a>**The gaze field shows the targets and where the eyes are, one view:** each eye's gaze now (a
   dot with a short trail) and, after a calibration with targets, every frame it collected, at its
   target, where its fit puts each eye's gaze (small dots in the eye's color; none averaged), with
   each eye's median distance from their targets ("Calibrated 19:29:55, as its fit puts them: 412
@@ -1289,8 +1395,9 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   eye model in effect has them, else where the typical eye's are, and moving with the globe, typed in too;
   when they're beyond the image the view opens zoomed out to show them, the image dark around it,
   and the wheel zooms out to half the image's size. Under
-  them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model
-  on the frames coming in, turned by each frame's pupil), and *Apply*, *Another frame*, *Cancel*.
+  them: *The subject looks at the zero position on this frame* and *Follow the video* (the same model
+  on the frames coming in, turned by each frame's pupil). *Apply*, *Another frame* and *Cancel* are the tab's actions on the
+  tabs' row, in place of the buttons and the progress, beside "Placing by hand on frame N".
   Live and on a file alike; no target window opens. [D146](../decisions/146-calibrate-by-hand-as-third-procedure.md),
   [D407](../decisions/407-calibrate-by-hand-draws-the-eye.md), [D245](../decisions/245-the-iris-as-it-looks-in.md),
   [D239](../decisions/239-iris-circle-stays-on-the-pupil.md), [D408](../decisions/408-the-globes-size-typed-as-its.md),
@@ -1306,7 +1413,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   against what they need, how far the globes moved lately) and a bar. *Use it now* ends it with what it has, *Cancel* fits nothing. Its model's line in *Models in
   effect* says "placed by the iris", with how well each globe is known.
   [D242](../decisions/242-from-eye-movements-a-procedure.md)
-- **On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
+- <a id="on-a-file"></a>**On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
   says how each procedure runs: one target takes the next frame; more run on the subject's fixations
   (below), their **Run** reading *Run on fixations*. One target over a stretch of the file (SPEC
   16.9) runs through the commands; its row and the playback bar show how far, and a notice the
@@ -1349,7 +1456,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   that's still off the screen is never a silently empty screen: the target window says where it
   would be. While a procedure runs, keys other than Esc do nothing (Space doesn't stop
   tracking under the subject). [D334](../decisions/334-calibration-targets-must-fit-the-target.md)
-- **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which *Options* read and
+- **Targets are shown on** the screen of the rig (Settings · Rig, *Screen*, which the drawer's settings read and
   open), to place targets in degrees, in three cases. **A local display:** the display to choose (0:
   a second display if there is one), the viewing distance and the display's width (0: as the display
   reports it), and under them the display's resolution, its size and where the size comes from,
@@ -1366,7 +1473,7 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   an engine elsewhere draws the targets on its own screen.
   [D41](../decisions/041-calibration-targets-are-shown-in-one.md),
   [D421](../decisions/421-rig-and-eyes-details.md), [D563](../decisions/563-a-program-that-shows-the-targets-follows-the-run-openiris-leads.md)
-  **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
+  **Show the gaze on the calibration screen** (in the Advanced drawer, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
   transparent and letting clicks through. It uses the calibration's screen point, or each eye's
@@ -1378,9 +1485,9 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
   its line of sight meets the screen, seen from between the eyes as the targets are, so both sit on
   a target the eyes look at; the numbers beside the legend are each eye's own angles, about 3°
   inward at 60 cm (PLUGINS-SPEC 8.12).
-- **The eyes:** each camera's image, small, with what was found on it, as in Monitor: to see the
+- **The eyes:** each camera's image, small, with what was found on it, as Monitor draws them: to see the
   pupil is still found while the subject looks at the targets. In two or three columns when one
-  doesn't fit (three cameras per eye). Clicking one opens Eyes.
+  doesn't fit (three cameras per eye). Clicking one opens Eyes. They are on the left of the main area, the per-eye displays under them.
 - **The target window:** full screen, at the calibration's background luminance (mid-gray unless
   set otherwise), a white disk that shrinks while the eye gets there and holds while samples are
   collected, with a black center (on a bright background, a black disk with a white center); Esc
@@ -1393,17 +1500,17 @@ column of eyes beside it. [D407](../decisions/407-calibrate-by-hand-draws-the-ey
 
 ### 13.1 The tabs
 
-**Profile · Plugins · System.** What belongs to the profile in use is in one tab; what belongs to
-this computer, whatever the profile, in the other two. [D392](../decisions/392-settings-profile-plugins-system.md),
+**Profiles · Active profile · Plugins · System.** The profiles to choose from are one tab and the profile in use another; what belongs to
+this computer, whatever the profile, is in the last two. The second tab's label is always *Active profile*, never the profile's name (names are long). [D392](../decisions/392-settings-profile-plugins-system.md),
 [D386](../decisions/386-the-plugins-tab-goes-second.md), [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
 
-- **Profile:** on top, the same list as the start screen ([4](#4-setup)), to change the profile
-  (idle only), with **New**, **Save** (yours only: a built-in profile stays as it is), **Save
-  as…**, and for yours **Rename…** and **Delete…**; under it its description, and how many
-  changes aren't saved in it. Then three **views** of it, side by side in this order: **Rig** (the
+- **Profiles:** the library, as described in [4](#4-setup): a searchable list of every profile on the left and the selected one's page on the
+  right, with New, Copy, Export…, Load… and Delete…, and a radio button on each row for the profile in use.
+- **Active profile:** on its first line the profile's whole name (wrapping), how many changes aren't saved in it, and **Save** (yours only: a built-in profile stays as it is) and **Save as…**
+  beside it, which act on what is being edited. The start screen keeps its list; this tab has none. Then four **views** of it, side by side in this order: **Rig** (the
   cameras' places and lenses, the lights and the screen, drawn in 3D, [4](#4-setup)), **Eye model**
   (below) and **Data pipeline** (how things fit together: the steps are added, removed and set
-  there). There is
+  there), then **Details** (its name and description, [4](#4-setup)). There is
   no view of every setting at once: every setting is in a step of the Data pipeline, in the Rig, in
   the Eye model or in System. In the Data pipeline the add buttons are above the diagram, and with
   no box clicked the right panel shows every step's settings, in the order the steps run; a click
@@ -1446,14 +1553,14 @@ millimeters, degrees and the reach ratio, never as the fractions of the eye's si
   background when a number changes, as wide as the column lets it and no taller than a third of the
   tab. [D272](../decisions/272-the-portrait-the-eye-model-tab.md)
 
-**Settings opens at Profile, on its Data pipeline** from the ☰ menu, every time; it does not reopen
+**Settings opens at Active profile, on its Rig** from the ☰ menu, every time; it does not reopen
 at the tab last used ([7](#7-always-visible)). What opens Settings for a reason opens its view: the
 Rig box, the Recording box (System), Edit on the start screen (the Rig; a step whose component isn't
-here, that step's box in the Data pipeline), New (the Data pipeline). [D376](../decisions/376-settings-opens-at-profiles-every-time.md), [D421](../decisions/421-rig-and-eyes-details.md)
+here, that step's box in the Data pipeline), New and Copy (the Data pipeline), all in Active profile. [D376](../decisions/376-settings-opens-at-profiles-every-time.md), [D421](../decisions/421-rig-and-eyes-details.md)
 
 ### 13.2 The Settings view
 
-The Profile tab's **Settings** view: every setting of the profile in use.
+The Settings view: every setting of the profile in use.
 
 Every setting of what's in use (the rule of [4](#4-setup): the source in use, its cameras, the
 steps in use), one row each, organized by what a person wants to change rather than by how the
@@ -1464,7 +1571,6 @@ pipeline is built. Each setting appears in one place only.
 
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
-  Pupil smoothing             − ●━━━━━━━ +  0 px         − ●━━━━━━━ +  0 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 
@@ -1672,10 +1778,9 @@ Most groups have a path of their own, which `settings.reset` and
 `source.varjo.cameras.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
 
-**The pupil's size as two radii:** `pipeline.pupil.min_radius` (mm at the eye, as the globe in view scales it), default 0.1788 (4 px at 0.0447 mm a pixel). The pupil stages
-and Center eye (which finds the eye with them) read it, and the preview shorthands are one range,
-both ends radii. A profile that sets `min_area` reports it as unknown.
-[D382](../decisions/382-the-pupils-size-as-two-radii.md)
+**The pupil's size is no setting:** the smallest is the subject's kind of eye's (Settings, Eye model: its smallest pupil, as the cornea shows it, halved for a scale
+that is off; 1 px while the camera is not known), the largest the iris's ([D175](../decisions/175-the-largest-pupil-is-the-iris.md)), which the rays look twice as far as. `pipeline.pupil.min_radius` went; a file that names it loads as before, without it.
+[D382](../decisions/382-the-pupils-size-as-two-radii.md), [D595](../decisions/595-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)
 
 **The webcam's size** is what to *ask* the camera for, not a size it must have: the camera gives
 the size it has nearest, and the source uses what it got (`source.describe` says it, and the

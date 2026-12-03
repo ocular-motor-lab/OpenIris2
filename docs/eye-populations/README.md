@@ -8,7 +8,7 @@ these pages follow its conventions, so a species' entry is read exactly as the h
 
 **Reconciled with the human page (2026-11-24, later).** The core's session wrote the human reference,
 [docs/eye-population.md](../eye-population.md), and the program's `EyePopulation`
-(`src/core/include/openiris/eye_population.hpp`). Three things in it change these pages' conventions, and the
+(`src/core/include/interface/openiris/eye_population.hpp`). Three things in it change these pages' conventions, and the
 pages' older entries (first drafted from the spec's 8.5.4 as of that morning) are superseded by each page's last
 section, *Reconciliation*: (1) **the fractions are measured from `B`**, the center the vertical turns are about
 (`Eye3D::rest_center`), not from a single center of rotation: the human's `B` is **12.5 mm behind the apex**
@@ -148,8 +148,8 @@ Derived, **the same way for every species** (the arithmetic is shown on each pag
   magnified by `M = n e / a` (the lateral magnification of the same one-surface refraction as `e`: 1.13 for Le Grand's
   eye, the renderer's "13 % bigger"; 1.15 for the rhesus from its own `a` and `Rc`). A page gives the measured size, then
   `M`, then the real pupil `P_real = P_measured / M`, and the entry holds `P_real / R`: the conversion is shown, and it
-  is the species' own `M`, not a corrected number. They are used to bound the subject's drawn pupil and to set the pupil finder's smallest
-  radius in mm at the eye (`pipeline.pupil.min_radius`). The core's `EyePopulation` reads them (`pupil_min`, `pupil_max`).
+  is the species' own `M`, not a corrected number. They are used to bound the subject's drawn pupil, and the pupil steps take their smallest
+  pupil from `pupil_min` (as the cornea shows it, halved for a scale that is off, in mm at the eye; D595). The core's `EyePopulation` reads them (`pupil_min`, `pupil_max`).
 - Widths of fractions: from the paper's own per-animal ratios when it gives them; otherwise the relative
   SDs of the part and of the size added in quadrature (assuming they are independent, which overstates the
   width of a fraction whose part and size correlate: said where used). A fraction with one study of a few

@@ -60,8 +60,13 @@ With Visual Studio 2022 (Desktop development with C++), from a developer prompt:
 
 ```bat
 cmake -S . -B build -A x64
-cmake --build build --config Release
+cmake --build build --config Release --parallel
 ```
+
+A target's files compile in parallel (`/MP`, set in `CMakeLists.txt`), and `--parallel` builds
+several targets at once. Without `/MP`, Visual Studio compiles a target's files one at a time: on a
+16-thread Xeon the core took 487 s to rebuild, 125 s with it. Building only what you need is faster
+still: `--target openiris2` is the app with its plugins, without the tests.
 
 For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=...`.
 
@@ -95,21 +100,32 @@ left out, or one that left this repository), so it can't load in place of the on
 
 ### A plugin built outside OpenIris 2
 
-Every build writes a **plugin kit** in its folder (`build/OpenIris2Config.cmake`,
-[PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)): a project in
-another repository builds a plugin for that build with
+A build makes the **plugin SDK** ([PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)):
+the headers, the core to link against, ONNX Runtime, the output generator and the CMake package, in a
+tree that can be moved. It is the install component `OpenIris2_sdk`, and the target `sdk_package`
+zips it (`build/OpenIris2-sdk-<version>-<platform>.zip`, with its SHA-256, to attach to the release
+beside the app's package):
+
+```bash
+cmake --install build --component OpenIris2_sdk --prefix ~/openiris2-sdk
+cmake --build build --target sdk_package
+```
+
+A project in another repository builds a plugin for that OpenIris 2 with
 
 ```cmake
-find_package(OpenIris2 REQUIRED)    # -DOpenIris2_DIR=~/Developer/OpenIris2/build
+find_package(OpenIris2 REQUIRED)    # -DCMAKE_PREFIX_PATH=~/openiris2-sdk
 openiris2_add_plugin(myplugin ENTRY plugin.cpp SOURCES stages.cpp DESCRIPTION "One line")
 ```
 
 the same recipe as the plugins here ([cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)):
 its `outputs/` and `profiles/` folders, if it has them, go in its module. It must use the same
-compiler as the build (CMake stops otherwise). `cmake --install` puts the module in the user's
+compiler as the build (CMake stops otherwise; Apple's, any Xcode). `cmake --install` puts the module in the user's
 plugins folder, where the app finds it, under *Added on this computer* in Settings · Plugins.
 Rebuild it whenever OpenIris 2's headers change: until then it's refused, and the log says why.
-[tests/kit](../tests/kit/CMakeLists.txt) is a small example, built and loaded by a test.
+The example plugin, [tests/kit/example](../tests/kit/example/CMakeLists.txt), is also in the SDK
+(`share/openiris2/example`) and is built against an installed, moved SDK and loaded by a test. The
+author's guide is the [SDK manual](manual/sdk/README.md).
 
 ## Running
 
@@ -238,6 +254,11 @@ here, so the package leaves the DLL out: put the one from the SDK (its `bin` fol
 `openiris2.exe`. `-DOPENIRIS_BUNDLE_VARJO=ON` copies it in, only if Varjo's terms allow passing it
 on.
 
+**The SDK** (above) is made on Windows by the same rules, `cmake --build build --config Release --target
+sdk_package`: `OpenIris2-sdk-<version>-windows-x64.zip`, with the core's DLL in `bin` and its import library
+`openiris_core.lib` in `lib`, and a plugin is built against it in Release. Nothing of it has been run on
+Windows, and the workflow below does not build it.
+
 **Built on GitHub, by hand.** The workflow *Windows package* (`.github/workflows/windows-package.yml`)
 runs only when started (Actions → Windows package → Run workflow, or `gh workflow run
 windows-package.yml`), never on a push: it builds on Windows with Varjo's SDK, runs the tests, and
@@ -326,7 +347,7 @@ ctest --test-dir build -j8              # every test
 ```
 
 The quick set is every test that is none of: tagged `[rendered]`, tagged `[realtime]`, tagged
-`[slow]`, the manual's examples, the plugin kit. Those make the rest, labeled `full`:
+`[slow]`, the manual's examples, the plugin SDK's test. Those make the rest, labeled `full`:
 
 - `[rendered]` ray trace on every core, and `[realtime]` check something in real time (frames per
   second, a calibration's settling and collecting) and would otherwise measure how busy the machine

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <functional>
 
 #include <implot.h>
 
@@ -264,6 +265,57 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
   return changed;
 }
 
+/// An up arrow turned clockwise by `degrees`, centered on `c`: its tail, its tip and the two corners of its head.
+static void draw_turned_arrow(ImDrawList* dl, ImVec2 c, float arrow, int degrees, ImU32 ink) {
+  const float th = static_cast<float>(degrees) * 3.14159265f / 180.0f;
+  const ImVec2 d(std::sin(th), -std::cos(th)), n(std::cos(th), std::sin(th));
+  const float len = arrow * 0.36f, head = arrow * 0.26f;
+  const ImVec2 tail(c.x - d.x * len, c.y - d.y * len), tip(c.x + d.x * len, c.y + d.y * len);
+  const ImVec2 base(tip.x - d.x * head, tip.y - d.y * head);
+  dl->AddLine(tail, base, ink, 2.0f);
+  dl->AddTriangleFilled(tip, ImVec2(base.x + n.x * head * 0.75f, base.y + n.y * head * 0.75f),
+                        ImVec2(base.x - n.x * head * 0.75f, base.y - n.y * head * 0.75f), ink);
+}
+
+bool turns_combo(const char* id, const int* degrees, int count, int* current, float width) {
+  const float h = ImGui::GetFrameHeight();
+  const float arrow = h * 0.85f;
+  ImGui::PushID(id);
+  ImGui::SetNextItemWidth(width);
+  char preview[8];
+  std::snprintf(preview, sizeof preview, "%d°", degrees[*current]);
+  bool changed = false;
+  ImDrawList* parent = ImGui::GetWindowDrawList();  // before BeginCombo: once it is open, the window's list is the popup's
+  const bool open = ImGui::BeginCombo("##turns", "", ImGuiComboFlags_None);
+  // The closed box: the arrow and its degrees, drawn over the empty preview.
+  {
+    const ImVec2 a = ImGui::GetItemRectMin();
+    ImDrawList* dl = parent;
+    draw_turned_arrow(dl, ImVec2(a.x + 8 + arrow * 0.5f, a.y + h * 0.5f), arrow, degrees[*current], color::kText);
+    dl->AddText(ImVec2(a.x + 12 + arrow, a.y + (h - ImGui::GetTextLineHeight()) * 0.5f), color::kText, preview);
+  }
+  if (ImGui::IsItemHovered()) ui::tooltip("How the camera is mounted: the arrow is where the top of its sensor ends up (clockwise degrees).");
+  if (open) {
+    for (int i = 0; i < count; ++i) {
+      ImGui::PushID(i);
+      const ImVec2 a = ImGui::GetCursorScreenPos();
+      if (ImGui::Selectable("##t", i == *current, 0, ImVec2(0, h))) {
+        if (*current != i) changed = true;
+        *current = i;
+      }
+      char text[8];
+      std::snprintf(text, sizeof text, "%d°", degrees[i]);
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      draw_turned_arrow(dl, ImVec2(a.x + 4 + arrow * 0.5f, a.y + h * 0.5f), arrow, degrees[i], color::kText);
+      dl->AddText(ImVec2(a.x + 8 + arrow, a.y + (h - ImGui::GetTextLineHeight()) * 0.5f), color::kText, text);
+      ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 bool turns(const char* id, const int* degrees, int count, int* current, float height) {
   using namespace color;
   if (height <= 0) height = ImGui::GetFrameHeight();
@@ -435,6 +487,13 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
       dl->AddRectFilled(ImVec2(c.x - bw, top), ImVec2(c.x + bw, c.y + h * 0.85f), col, 1.5f);
       break;
     }
+    case Icon::Panel: {
+      // A window with a column on its right: the drawer.
+      const float w = h * 1.0f, hh = h * 0.8f;
+      dl->AddRect(ImVec2(c.x - w, c.y - hh), ImVec2(c.x + w, c.y + hh), col, 2.0f, 0, 1.6f);
+      dl->AddRectFilled(ImVec2(c.x + w * 0.25f, c.y - hh), ImVec2(c.x + w, c.y + hh), col, 2.0f, ImDrawFlags_RoundCornersRight);
+      break;
+    }
     case Icon::Menu:
       for (int i = -1; i <= 1; ++i) {
         const float y = c.y + static_cast<float>(i) * h * 0.6f;
@@ -542,6 +601,34 @@ void pill(const char* text, ImU32 dot, bool pulsing) {
   dl->AddText(ImVec2(dc.x + r + 8, a.y + (h - ts.y) * 0.5f), kText, text);
 }
 
+bool state_pill(const char* id, const char* text, ImU32 dot, bool stoppable, bool enabled) {
+  using namespace color;
+  const ImVec2 ts = ImGui::CalcTextSize(text);
+  const float h = ImGui::GetFrameHeight();
+  const float r = h * 0.16f;
+  const ImVec2 size(h * 0.45f + r * 2 + 8 + ts.x + h * 0.45f, h);
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::PushID(id);
+  ImGui::BeginDisabled(!enabled || !stoppable);
+  const bool clicked = ImGui::InvisibleButton("##state", size);
+  ImGui::EndDisabled();
+  const bool hot = stoppable && enabled && ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec4 d = vec(dot);
+  dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), ImGui::ColorConvertFloat4ToU32(ImVec4(d.x, d.y, d.z, hot ? 0.28f : 0.14f)), h * 0.5f);
+  const ImVec2 dc(a.x + h * 0.45f + r, a.y + h * 0.5f);
+  if (stoppable) {
+    // A stop square where the dot is: the pill stops what it names.
+    const float q = r * 1.25f;
+    dl->AddRectFilled(ImVec2(dc.x - q, dc.y - q), ImVec2(dc.x + q, dc.y + q), dot, 2.0f);
+  } else {
+    dl->AddCircleFilled(dc, r, dot);
+  }
+  dl->AddText(ImVec2(dc.x + r + 8, a.y + (h - ts.y) * 0.5f), kText, text);
+  ImGui::PopID();
+  return clicked;
+}
+
 void dot_text(ImU32 dot, const char* fmt, ...) {
   char buf[256];
   va_list args;
@@ -571,14 +658,26 @@ void caption(const char* fmt, ...) {
   ImGui::PopFont();
 }
 
-void begin_card(const char* id, float height) {
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, color::kCard);
+namespace {
+std::vector<ImU32> g_card_accents;  // the open cards' accents (cards nest)
+}
+
+void begin_card(const char* id, float height, ImU32 accent) {
+  g_card_accents.push_back(accent);
+  const ImU32 bg = accent ? color::kPanel : color::kCard;  // a darker gray: the accent is only the bar
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
   ImGui::BeginChild(id, ImVec2(0, height),
                     ImGuiChildFlags_AlwaysUseWindowPadding | (height <= 0 ? ImGuiChildFlags_AutoResizeY : 0));
 }
 
 void end_card() {
+  const ImU32 accent = g_card_accents.empty() ? 0 : g_card_accents.back();
+  if (!g_card_accents.empty()) g_card_accents.pop_back();
+  if (accent) {
+    const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + 3, p.y + s.y), (accent & ~IM_COL32_A_MASK) | (140u << IM_COL32_A_SHIFT));  // subdued
+  }
   ImGui::EndChild();
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
@@ -612,42 +711,31 @@ void group_header(const char* text, bool first) {
   ImGui::Dummy(ImVec2(0, 2));
 }
 
-bool group_header_button(const char* text, bool first, bool selected) {
-  if (!first) ImGui::Dummy(ImVec2(0, 8));
-  std::string upper = text;
-  for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-  ImGui::PushFont(fonts().small);
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  const float h = ImGui::GetTextLineHeight();
-  const float w = ImGui::GetContentRegionAvail().x;
-  ImGui::PushID(text);
-  const bool clicked = ImGui::InvisibleButton("##group", ImVec2(w, h + 4));
-  const bool hovered = ImGui::IsItemHovered();
-  ImGui::PopID();
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (selected || hovered) {
-    dl->AddRectFilled(ImVec2(p.x - 4, p.y - 2), ImVec2(p.x + w, p.y + h + 4), selected ? color::kFieldHover : color::kField, 4);
-  }
-  // Letter-spaced, as group_header.
-  float x = p.x;
-  for (const char& c : upper) {
-    const char ch[2] = {c, 0};
-    dl->AddText(ImVec2(x, p.y + 1), selected || hovered ? color::kAccent : color::kText, ch);
-    x += ImGui::CalcTextSize(ch).x + 1.2f;
-  }
-  const float right = p.x + w;
-  if (x + 10 < right) dl->AddLine(ImVec2(x + 8, p.y + h * 0.6f), ImVec2(right, p.y + h * 0.6f), color::kTextFaint);
-  ImGui::PopFont();
-  ImGui::Dummy(ImVec2(0, 2));
-  return clicked;
-}
-
 void tooltip(const char* fmt, ...) {
   char buf[1024];
   va_list args;
   va_start(args, fmt);
   std::vsnprintf(buf, sizeof buf, fmt, args);
   va_end(args);
+  // A hover hint waits a moment (kTooltipDelay) so it doesn't flash as the pointer passes over a control: the delay counts from the
+  // first frame this same hint was asked for without a break. Right after another hint (kTooltipWarm), the next shows at once, as in
+  // menus and toolbars. Whoever hovers decides when to ask; this only decides when it is shown.
+  {
+    constexpr double kTooltipDelay = 0.5, kTooltipWarm = 0.4;
+    static std::size_t last_hash = 0;
+    static int last_frame = -10;
+    static double started = 0, last_shown = -10;
+    const double now = ImGui::GetTime();
+    const std::size_t hash = std::hash<std::string>{}(buf);
+    if (hash != last_hash || ImGui::GetFrameCount() != last_frame + 1) {
+      started = now;  // a new hint, or the pointer left and came back
+      if (now - last_shown < kTooltipWarm) started = now - kTooltipDelay;
+    }
+    last_hash = hash;
+    last_frame = ImGui::GetFrameCount();
+    if (now - started < kTooltipDelay) return;
+    last_shown = now;
+  }
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
   if (ImGui::BeginTooltip()) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);

@@ -3,7 +3,7 @@
 **A proposal for the PI** ([#61](https://github.com/ocular-motor-lab/OpenIris2/issues/61), the public
 documentation; its first pages are [#63](https://github.com/ocular-motor-lab/OpenIris2/issues/63), the
 freeze; the SDK is [#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)). The pages marked
-*written* below exist and are tested; everything else is the plan for 0.6. Nothing here is decided until the PI says
+*written* below exist and are tested; everything else is the plan for 0.7. Nothing here is decided until the PI says
 so: the questions are at the end.
 
 **In one paragraph.** Two manuals, one for the researcher who uses the app and one for the plugin author, written as
@@ -21,38 +21,43 @@ from them.
 
 | Part | Pages | State |
 |---|---|---|
-| Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.6 |
-| Install | Packages, building from source (from [building.md](../building.md)) | 0.6 |
-| Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.6 |
+| Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.7 |
+| Install | Packages, building from source (from [building.md](../building.md)) | 0.7 |
+| Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.7 |
 | **Recording guide** (for the person who runs sessions) | [Record a session](user/record-a-session.md): the start screen to a saved recording, what to watch, the disk, marks. [Calibrate](user/calibrate.md). [When something goes wrong](user/when-something-is-wrong.md) | *written*, from the app's code of 2026-11-30; no pictures yet |
-| **Profile guide** (for the person who sets up a rig or an experiment) | [Set up a profile](user/profiles.md): what it holds, New, Save as, the profiles that come with the program. [The rig and the eye model](user/rig-and-eye-model.md), with the cameras' calibration. [The data pipeline](user/data-pipeline.md), plugins and system settings. One generated page for each step comes at 0.6 | *written*, same |
+| **Profile guide** (for the person who sets up a rig or an experiment) | [Set up a profile](user/profiles.md): what it holds, New, Save as, the profiles that come with the program. [The rig and the eye model](user/rig-and-eye-model.md), with the cameras' calibration. [The data pipeline](user/data-pipeline.md), plugins and system settings. One generated page for each step comes at 0.7 | *written*, same |
 | **Read the data** | [The recording folder](user/recording-folder.md): its files, the samples, the sidecar, events and marks, frames and videos, the calibration. Units, axes and clocks (after [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96) lands). Reprocessing | *written*, one section to complete |
-| **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.6 |
-| Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.6 | 2 *generated*; the rest 0.6 |
-| Troubleshooting, glossary | | 0.6 |
+| **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.7 |
+| Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.7 | 2 *generated*; the rest 0.7 |
+| Troubleshooting, glossary | | 0.7 |
 
 ### The SDK manual: for a plugin author
 
-The reader writes C++ against the plugin kit ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
+The reader writes C++ against the plugin SDK ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)), an
+archive that comes with each release.
 Plugins are C++ modules; a model trained in Python is exported to ONNX and run by a C++ step; there are no Python plugins
 ([#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)).
 
 | Part | Pages |
 |---|---|
-| What a plugin is | The architecture: the core, plugins, components, steps and outputs; what runs in what order; on and off. **The version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing` |
-| Get the kit | An installed OpenIris 2 that carries it, or a build folder; the compiler; `find_package(OpenIris2)`; building, installing and finding the plugin in the app |
-| The first plugin | The example plugin ([`tests/kit`](../../tests/kit/CMakeLists.txt)) read line by line |
-| Write a step | A frame-set or eye stage: what it reads and gives, settings, the per-frame function, the rules that keep it fast, a model through ONNX |
-| Write a source | Cameras, files, a headset: frames, the rig, the clock |
-| Write a calibration | Procedures, targets, models, the calibration record |
-| Write an analysis | Events, steps that read over time or ahead |
-| Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts |
-| Test, package, install | Testing against the rendered eyes' truth, Windows, the license |
-| Reference | The components' `developer` text, the definition format, the kit's CMake functions: *generated* |
+| Part | Page | State |
+|---|---|---|
+| What a plugin is | [The front page](sdk/README.md): the architecture in brief; **the version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing`; the license | *written* |
+| Get the SDK | [Get the SDK](sdk/get-the-sdk.md): which archive, what is in it, the compiler, `find_package(OpenIris2)` | *written* |
+| The first plugin | [The first plugin](sdk/first-plugin.md): the example plugin ([`tests/kit/example`](../../tests/kit/example/CMakeLists.txt)) file by file, built, installed, seen in the program | *written* |
+| Write a step | [Write a step](sdk/write-a-step.md): an eye step and a frame-set step, what a step declares and does, settings, the habits that keep it fast, a model through ONNX | *written* |
+| Test, package, install | [Test, package and install](sdk/test-package-install.md): loading a plugin into the program, a check program, the plugins folder, giving it to another lab, the license | *written* |
+| Write a source | Cameras, files, a headset: frames, the rig, the clock | next |
+| Write a calibration | Procedures, targets, models, the calibration record | next |
+| Write an analysis | Events, steps that read over time or ahead | next |
+| Outputs and profiles as data | Output definitions (fields, units, signs, status), profile files, settings with their marks and texts | next |
+| Reference | The components' `developer` text, the definition format, the SDK's CMake functions: *generated* | next |
 
-Every code block of an SDK page is a **verbatim excerpt of the example plugin**, which the kit's test builds and
-loads, so the guide cannot show code that no longer compiles. The check (an excerpt block says `from=FILE` and the
-tool verifies it is in the file) is built with the first SDK page; none exists yet.
+Every `cpp`, `cmake` and `json` block of an SDK page is a **verbatim excerpt of a file of the repository**, mostly the
+example plugin, which the SDK's test builds against an installed copy, loads and runs, so the guide cannot show code that no
+longer compiles. The block says `from=FILE` after its language (`cpp from=tests/kit/example/plugin.cpp`), a line `// …` stands for lines left out,
+and `manual.py check` verifies that the block's lines are in the file in order and unchanged, taking off the indent of a
+class if the block does. A block with no `from=` fails the check. Commands (`bash`) are written by hand.
 
 ## Where the facts come from
 
@@ -71,12 +76,12 @@ always current.
 
 **What the reference lists.** Only what is promised: today the 28 commands and 12 settings the ledger marks stable. A
 committed page changes when something is promoted, not each time anyone adds a setting, so the check does not make
-every other change wait on the docs. At 0.6 the website is built with a generate step that takes everything, `changing`
+every other change wait on the docs. At 0.7 the website is built with a generate step that takes everything, `changing`
 items marked as such.
 
 **A limit worth knowing.** The declarations' texts were written for us. Many command `help` strings cite spec
 sections (`PLUGINS-SPEC 20.4`) and the first-time reader cannot follow them. The generator shows them as they are, so
-the gap is visible; the cure is to rewrite the declarations' text for the reader before 0.6, once, in the code, where the
+the gap is visible; the cure is to rewrite the declarations' text for the reader before 0.7, once, in the code, where the
 app's help gets it too.
 
 ## Where the text lives, and the format
@@ -241,7 +246,8 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 | [interfaces.md](../interfaces.md): each surface's *User doc* column | points at these pages (and, for what they do not say, at [remote.md](../remote.md) and [file-formats.md](../file-formats.md)) |
 | The profile's user doc | [Set up a profile](user/profiles.md), written (the ledger points to it); the file's own keys are not written down yet |
 | Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
-| Everything marked 0.6 above, the SDK manual, the site | milestone 0.6 |
+| The SDK manual: the front page and four pages | written, their code checked against the example (`from=`); the other parts are next |
+| Everything else marked 0.7 above, the site's release | milestone 0.7 |
 
 ## Questions for the PI
 
@@ -251,7 +257,7 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 2. **The app's motion:** (b) is built (above), taken up for the home page's movie.
 3. **The old reference pages.** [remote.md](../remote.md), [file-formats.md](../file-formats.md),
    [plugins.md](../plugins.md) and [building.md](../building.md) are the lab's reference as it grew. I did not touch
-   them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.6 I would
+   them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.7 I would
    fold each into the manual (the command table becomes the generated reference; the file formats become the recording
    page's reference part; `plugins.md` becomes the generated steps), so that **each fact has one home**. Agreed?
 4. **The site generator:** MkDocs with the Material theme, like OpenIris's, decided

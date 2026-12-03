@@ -1324,7 +1324,7 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
 - **`rig.head_tolerance.{x, y, z, yaw, pitch, roll}`** are the rig's settings (mm and deg; defaults 0, 10, 10, 0, 0, 5), saved with the
   rig (`rigs.json`: `head_tolerance`); a run records them, so a fit again gives the same model.
   The Rig tab has a **Head** card for them: six rows, forward
-  (depth), left, up, yaw, pitch and roll, under *Screen*; they are in *Show all settings* too. Not looked at on screen yet.
+  (depth), left, up, yaw, pitch and roll, under *Screen*; they are in the Eyes tab's Advanced drawer too. Not looked at on screen yet.
   [D264](../decisions/264-head-tolerances-in-the-rig-settings.md)
 - **Outliers are left out, and said** (`fit_with_clipping`, `ResidualGroup`, `ClipOptions`). A grid's observation can be wrong where the
   model is not: the glint stage may pick a bright spot that is not the cornea's, and a sum of squares follows it. The joint fit's data are groups (an observation's pupil, x and
@@ -1405,7 +1405,7 @@ default eye's numbers (`EyeShape`: 10.4, 5.7, 7.8 mm), `kTypicalIrisMm`, `typica
 **A profile selects one by name:** `subject.population` (default `human`) **[open: name]**. Select
 only for now; editing one, or adding one, later **[open]**. The entries are a **database that ships with the
 program**, `populations/eye-models.json` (and any `*.json` there, in the installed copy and in each plugin's `populations/` folder, the first entry
-of a name winning: `population_folders()`, `EyePopulations`), the one owner of the numbers; Settings · Profile · **Eye model** chooses from it.
+of a name winning: `population_folders()`, `EyePopulations`), the one owner of the numbers; Settings · Active profile · **Eye model** chooses from it.
 **What a profile keeps:**
 the name (`subject.population`); and, when a person changed a number there, the whole edited copy (`subject.population_edited`, JSON, `based_on` naming its
 source; `subject.population` is then `edited`), so the profile opens the same wherever it goes and whatever the database says later. A run records both, so a
@@ -1445,7 +1445,7 @@ apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvat
 `D − (lens_depth + lens_thickness − lens_back_radius)`, the two P4 needs. The human and Le Grand entries carry Gullstrand's and Le Grand's lens
 (3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386); the `le-grand` entry's lens is 4.0 mm thick, as the renderer draws it (its back
 vertex 5.9 mm from B). **The DPI plugin reads it**, and the renderer reads `lens_depth` for its iris
-plane; the renderer's lens surfaces are Le Grand's, scaled with the eye (*not built:* its reading the radii, the thickness and the indices too). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
+plane; the renderer draws the entry's lens ([D496](../decisions/496-the-renderer-draws-the-populations-lens.md): its depth, thickness, radii and indices; not a decentered or tilted one). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
 **P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the two numbers DPI needs (P4 − P1 turns on a sphere as the eye turns, and moves
 *k* times P1's offset from the cornea's center, the other way, as the light moves) follow from the eye's optics. A distant light's P1 is a convex mirror's
@@ -1461,8 +1461,8 @@ ray tracer, and the camera's own direction and the images' different depths are 
 size (an eye model fitted larger or smaller than the population's typical, `Purkinje::turn_radius_for`), k not at all. For the other eyes of the database the lens
 numbers give a sphere that falls from 5.8 mm (rhesus) and 2.6 (marmoset) to 2.1 (cat), 1.0 (rat), 0.2 (mouse) and −0.9 (ferret): where it is near zero, P4 − P1
 hardly turns with the eye, and DPI cannot tell the eye's turn (nor the eye's center from P1 and P4); that is the lens's geometry, not a fault to correct,
-though it rests on those entries' lens numbers, which are stand-ins until they are measured, and the renderer does not draw those lenses yet to check it
-against a ray tracer. [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
+though it rests on those entries' lens numbers, which are stand-ins until they are measured; the renderer draws those lenses (D496), so a ray tracer checks the
+relation, on rendered eyes only (the same spheres the paraxial picture uses). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
 `pupil_min` and `pupil_max` are the real pupil's smallest and largest diameter over `R` (shown in mm): where the rendered pupil is bounded and the pupil step looks for it. Their
 use there is **not built**; the entry carries them. **The sizes an eye has are shares of its radius, not millimeters:** the pupil's
@@ -1782,12 +1782,15 @@ placement measured against the truth; the globe found from ellipses over many fr
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. A component can give it
 another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
-inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
-where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
-target, the grid, the globe, the head and the slip. The calibration is the component's, with its
-own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`).
-The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
-turn as the camera sees it) + w × P1, R from the subject's eye's cornea and lens (8.5.4: 6.4 mm in Le Grand's), w from 1.
+inputs (`read`), what it adds to the grid's joint fit (`parameters`, each with a prior, and `predict`: where its numbers show with the fit's eye
+when the pupil's axis is where the fit has it, with their spreads; a number the eye model has already, the glint, left NaN), its part of the model after the fit (`settle`: what it came to and what it leaves
+at the targets, kept under each eye's `signal`), its fit with one target and by hand (`fit`), gaze from it (`gaze`), and where it puts the eye's center (`center_seen_px`). So the signal is in the fit with
+the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
+target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. The calibration is the component's, with its
+own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`; each eye's `glint_offset_px` is kept whoever reads the glints).
+The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
+(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own); gaze is the line of sight whose P4 − P1 the fitted eye shows
+as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's).
 
 #### 8.8.3 N targets on a file's fixations
 
@@ -2131,7 +2134,7 @@ starting from where the rig says an eye usually is. The iris's true width is the
 (the typical width, [8.13](#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)). [D79](../decisions/079-the-rig-and-the-subject.md)
 
 **The settings** (`rig.hpp`), declared with the source's cameras: for each camera, `rig.camera<N>.*`,
-`fixed_to` (`head` or `world`), `mirror` (the frames arrive flipped left to right: the engine flips them back, in the pass that applies the rotation, before anything sees them; a recording plays back with it off: its frames are already flipped back), `rotation` (0, 90, 180 or 270°: how the camera is mounted. The engine turns its frames clockwise by it before anything sees them: the views, the steps, the recordings (a recording plays back with 0: its frames are already turned). Every other number of the camera, the pose, the roll, the lens and the sensor's size, describes the image as turned and flipped back; `roll` is the small turn a calibration finds and never turns the image. While tracking, a change of either changes the data the steps run on (SPEC 7.3) and forgets the models; not while recording. A rotated or flipped camera's hardware ROI stays in its sensor's axes, so it can't be moved from the Cameras view, and *Center eye* is off for a rotated one), its pose in the rig's frame (`x`, `y`, `z`: mm forward, to
+`fixed_to` (`head` or `world`), `mirror` (the frames arrive flipped left to right: the engine flips them back, in the pass that applies the rotation, before anything sees them; a recording plays back with it off: its frames are already flipped back), `rotation` (0, 90, 180 or 270°: how the camera is mounted. The engine turns its frames clockwise by it before anything sees them: the views, the steps, the recordings (a recording plays back with 0: its frames are already turned). Every other number of the camera, the pose, the roll, the lens and the sensor's size, describes the image as turned and flipped back; `roll` is the small turn a calibration finds and never turns the image. While tracking, a change of either changes the data the steps run on (SPEC 7.3) and forgets the models; not while recording. A rotated or flipped camera's hardware ROI stays in its sensor's axes, so it can't be moved from the Cameras view, and *Center eyes* names a rotated one as not centered), its pose in the rig's frame (`x`, `y`, `z`: mm forward, to
 the subject's left and up from the point between the eyes, the head at rest; `yaw`, `pitch`: where its axis points, Fick angles with the subject's signs,
 SPEC 9.3, yaw 180 facing the subject; `roll`, the image's turn,
 [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)), its lens (`focal_length`, `pixel_size`, `principal_x`,
@@ -2288,11 +2291,13 @@ points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm 
 `webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
-**DPI's calibration reads P1 and P4 as two points,** not P4 − P1: the fit finds P1's weight, near
-1, a little different where the system is slightly nonlinear, while P1 and P4 moving together
-isn't gaze. In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal (8.8.2, [DPI-SPEC 9](DPI-SPEC.md)):
-P4 = zero + R × u(gaze) + w × P1, w held at 1 within ±0.02 on a grid; one target sets the zero
-(before a grid, with the subject's eye's R from its cornea and lens, 8.5.4, and w = 1). [D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md)
+**DPI's calibration reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
+moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal
+(8.8.2, [DPI-SPEC 9](DPI-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
+R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
+fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
+sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4).
+[D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md)
 
 ### 8.11 Frames and references
 
@@ -2468,7 +2473,7 @@ the image (part 5).
   places the source gives: the rendered eyes from their subject's eyes, the synthetic eyes and the
   simulated Varjo headset from a typical head's. The reaction (`kSimulatedReactionS`, 0.15 s of the
   frames' clock), holding still on the target and its tiny tremor are the subject's, once; what the
-  eyes do while no target is held is the source's own. The subject knows nothing of cameras or
+  eyes do while no target is held is the source's own (the rendered eyes' free movement converges on the screen at the rig's distance, [D593](../decisions/593-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)). The subject knows nothing of cameras or
   images, and is where realistic eye movements (saccades and the rest: the PI's VisiomLab eye
   movement simulator) would come in, in place of the sources' own free movement. *Not built*, not
   now. The head's geometry it reads (`eye_target`, `usual_eye_places`, the screen's) is in
@@ -3090,12 +3095,21 @@ promised. The name, type, units, help and named values are the core's; the range
 
 | Standard | Setting | Type, units | Named value |
 |---|---|---|---|
-| `source.frame_rate` | `<address>frame_rate` (`source.cameras.webcam.frame_rate`) | double, Hz | 0: the source's own rate |
+| `source.frame_rate` | `<address>frame_rate` (`source.cameras.webcam.frame_rate`) | double, Hz | 0: the source's own rate; carries the source's typical modes (below) |
+| `source.trigger` | `<address>trigger` (`source.spinnaker.cameras.trigger`) | bool: *free running* / *hardware synced* | none; declared by a source that can trigger its cameras together (`FrameSource::trigger_default()`, the default), which does it its own way |
 | `camera.device` | `<address>camera<N>.device` (`source.spinnaker.cameras.camera0.device`) | int | none: the device's number in the system's list, from 0 (camera N starts at N) |
 | `camera.roi.x`, `.y`, `.width`, `.height` | `...camera<N>.roi.x` ... | int, px | x, y −1: centered; width, height 0: the whole sensor |
 | `camera.size.width`, `.height` | `...camera<N>.size.width` ... | int, px | none: what to ask for, the camera gives the nearest |
 | `camera.exposure` | `...camera<N>.exposure` | double, ms | 0: as long as the frame rate allows |
 | `camera.gain` | `...camera<N>.gain` | double, dB | none |
+
+**Typical modes** ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)): a source may declare a few
+(`FrameSource::frame_modes()`: width, height, frame rate), which travel in the `modes` of the `source.frame_rate` setting's description; the interface offers
+them in a drop-down with Custom, and a pick sets the rate and every camera's size (`camera.size.*`, else `camera.roi.width|height`) as one change. A mode is not a
+setting and not checked against the limits (a camera gives the nearest it has); the webcam declares 640 × 480, 1280 × 720 and 1920 × 1080 at 30 Hz, Spinnaker its default
+(720 × 450 at 500 Hz), the simulators none.
+
+The trigger (D585) was the Spinnaker plugin's own setting at the same path; it became a standard without changing its path or default, so it is now stable.
 
 A named value is offered where the source's range reaches it. A camera offers a window (Spinnaker, the simulators), a size (a webcam), both
 or neither. **A serial number is an extra** of a source whose devices have one (`source.spinnaker.cameras.camera<N>.serial`): when it is not empty
@@ -3423,7 +3437,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
     selects (below, above, or a band around it, optionally on the image smoothed as the step does),
     a **circle** (the setting as radius, diameter or area), or a **range**'s two circles. Values
     come from the setting or other settings by path; circles are centered on a point output
-    (`oi/pupil/center`) or the image's center. It's data the component catalog carries, so the Help and
+    (`oi/pupil/center`) or the image's center, optionally with a `label` written beside each (a glint search's: "P1", "P4"). It's data the component catalog carries, so the Help and
     remote clients see it, and a new stage brings its previews with no change to the interface
     ([D40](../decisions/040-a-settings-preview-is-declared-as.md));
   - a **typed** number (a port, a camera's index: a box, never a slider), **named values** shown
@@ -3464,11 +3478,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   out the rest where it draws, nothing of it in the sample (`EyeModelOnImage` for any interface in
   C++: the models in effect from `calibration.list` and the rig from the settings, the head and the slip
   read by name), and draws it in the kind's own look, fine lines with no shadow
-  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). **Lights** is the other
-  one worked out where it draws: a cross where the eye model puts the reflection of each of the rig's lights that reaches the eye (`model`: the eye
-  model), from the rough pupil's center, the models and the head and slip by name (`GlintPlacesOnImage`), whether or not a glint was
-  found; the glint stage's, as P4's predicted place is drawn from `dpi/p4/predicted`, in the stage's own color. The search round it is not part of the mark:
-  it is the search radius setting's own preview. Each has an output, a field by
+  ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)). Each has an output, a field by
   name and a color (`#RRGGBBAA`); optionally a **label** and a number field after it (`value`:
   "Face 0.93"), the words said when the output isn't measured (`missing`: "Pupil not found"),
   a **layer** (`layer`: "fitted shape", no comma or slash) that makes the step's marks sharing it a check of their own in the interface's
@@ -3560,7 +3570,7 @@ Everything shown is generated from the declarations and definition files, so it 
 the code. `openiris2 --describe [component]` prints `components.describe`'s JSON (with `kinds` and
 `modules`): descriptions, inputs, outputs, settings, procedures, overlay, as GStreamer's
 `gst-inspect` does ([12](#12-prior-art)); remotely, `components.describe` and `outputs.describe`; the
-app's Plugins help reads the same, and its Add card says what a step needs that nothing gives yet.
+app's Plugins tab reads the same, and its Add card says what a step needs that nothing gives yet.
 *Not built:* readable text from `--describe`, and reference pages generated per component and per
 output (`docs/outputs/README.md` is written by hand).
 
@@ -3816,12 +3826,14 @@ order, and refuses a module with the reason in the log and `plugins.list`:
 
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, 2, raised when the entry points or
    `OiPluginInfo` change).
-2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers and generated output
-   types, made at every build. Changes to `.cpp` files don't change it. In practice: **build
-   plugins with the same version of OpenIris 2 as the program that loads them**.
-3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime):
-   *"built with GCC 13, libstdc++; this core with AppleClang 17, libc++ ABI 1: build it with the
-   same compiler"*.
+2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's **interface headers**
+   (`src/core/include/interface`, 22.2) and generated output types, made at every build.
+   Changes to `.cpp` files and to the other headers of the core don't change it. In practice: **build
+   plugins with the same version of OpenIris 2 as the program that loads them**. [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md)
+3. **The compiler** (`OI_COMPILER_ID`: compiler and major version, standard library, runtime;
+   Apple's has no version, its major changing with each Xcode while its libc++ keeps its ABI, so any
+   Xcode's will do, not tried across versions): *"built with GCC 13, libstdc++; this core with
+   AppleClang, libc++ ABI 1: build it with the same compiler"*. [D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md)
 4. **The name:** a module whose plugin is already loaded from an earlier folder is skipped.
 
 A module the system can't load (a missing dependency such as the Spinnaker SDK, the wrong
@@ -3881,7 +3893,7 @@ indirection to calls from the programs into it, not inside it, where the live pa
 - **Windows:** built and run with Visual Studio; the modules load and the app tracks. The core
   exports every function (`WINDOWS_EXPORT_ALL_SYMBOLS`) and has no global variables, which would
   need `OI_CORE_API`; past 65,535 exported symbols it would need explicit exports. Not tested: the
-  plugin kit and the package ([building](../building.md)).
+  plugin SDK and the package ([building](../building.md)).
 - **Linux:** designed (`dlopen` with `RTLD_NOW | RTLD_LOCAL`, `$ORIGIN` search paths), not tested.
 - **Packages:** the macOS app carries its modules in `Contents/PlugIns`, with search paths that
   find the core and their dependencies there.
@@ -3904,7 +3916,7 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 | **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
 
 A plugin also brings the definitions of its own outputs ([18.10](#1810-output-definitions-load-with-their-module));
-they aren't components. Lists of components (the app's Plugins help, [docs/plugins.md](../plugins.md))
+they aren't components. Lists of components (the app's Plugins tab, [docs/plugins.md](../plugins.md))
 are grouped by plugin, the core first. There's no limit on the number of steps, nor on how many
 produce the same output (a model excepted: one step fits each, [3.3](#33-models)). **"Stage"** is
 the developer's word, and the code's (`Stage`, `FrameSetStage`, `StageRegistry`); people see
@@ -3986,7 +3998,7 @@ calibration or analysis component once in its list, and one step fits each model
   (`pipeline.glints.blob.max_area` for the step `oi.glints.blob`, `pipeline.glints.blob-2.max_area`
   for a second copy, `pipeline.dpi.p4.blob.threshold` for a plugin's), `calibration.` and
   `analysis.` for the others (`calibration.gaze.eye_model.targets`).
-- **A family's shared settings sit at the family:** `pipeline.pupil.threshold`, `min_radius` and
+- **A family's shared settings sit at the family:** `pipeline.pupil.threshold` and
   `blur`, and `pipeline.glints.threshold`: the subject's parameters, per eye, set once in the Eyes
   tab and kept when the pupil component changes. The family's record declares them, and a step
   reads the ones it needs through it (`shared_eye_setting`, `families.hpp`), whatever its own
@@ -4043,8 +4055,8 @@ needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-th
 - **A module carries the definitions it uses** that aren't the core's (a lab's plugin reading
   `dpi/p4/minus_p1` carries that one too, and declares its family, `p4`, as the same record
   ([25.1](#251-families)): an output registers only with its family declared, whichever of the two
-  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` in the
-  plugin kit) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
+  modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` with the
+  plugin SDK) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
   core's generator; the core keeps the `oi/` library ([`docs/outputs`](../outputs/README.md)).
 - **`OI_PLUGIN` registers them when the module loads,** all or none, complete
   (ID, name, fields with types and units, size and place of each field, the fields' hash,
@@ -4434,10 +4446,11 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 ### 21.4 Where an off plugin goes
 
 - **Lists:** none of its pieces is offered; it's in the Plugins tab only (*not built:* under *Off*
-  in Plugins help).
-- **Profiles:** a built-in one that needs it isn't listed (`events` off hides Webcam (SaccadeJS),
-  SAM's two and the Teledyne cameras' four); the user's own are listed, marked ("(needs DPI)"),
-  and choosing one offers to turn it on. [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+  in the Plugins tab's list).
+- **Profiles:** one that uses it is listed and marked ("(needs DPI)"), built-in or the user's (`events` off
+  marks SAM's two and the Teledyne cameras' four), and choosing it offers to turn the plugin on. The profiles a
+  plugin brings are not listed while that plugin is off: its module isn't loaded at the start, or they were taken
+  out with it (21.3). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md) (D98 hid the built-in ones.)
 - **A step whose plugin isn't here** (off, or not in this build): the profile loads, the step stays
   in its place with its settings and connections, saved unchanged, marked *Not available*, and
   isn't run. Tracking doesn't start (`plugin_problems`: "… isn't available (…): remove it, or
@@ -4452,12 +4465,13 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 ### 21.5 The Plugins tab
 
-Settings' *Plugins* tab, between *Profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)):
-the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a switch, its title
-and its line, or why it can't load ([17.4](#174-built-for-this-core-or-refused),
-[17.7](#177-when-a-plugin-is-missing)); a row opens to what it gives, the steps that use it, its
-version and where it came from. The switches grey while tracking and for a plugin the profile
-uses; one that can't load can be turned off, which stops its message.
+Settings' *Plugins* tab, between *Active profile* and *System* ([UI-SPEC 13.1](UI-SPEC.md#131-the-tabs)),
+in three columns ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): on
+the left the core and the plugins *Shipped with OpenIris 2* and *Added on this computer*, each with a
+switch and its title (amber when it can't load, [17.4](#174-built-for-this-core-or-refused),
+[17.7](#177-when-a-plugin-is-missing)); in the middle the chosen plugin's components by kind; on the right the page of what is chosen: a plugin's (whether it loaded and from where, the steps that use it, its version), a component's,
+a kind's, or the overview of what plugins and components are. The switches grey while tracking and
+for a plugin the profile uses; one that can't load can be turned off, which stops its message.
 
 ### 21.6 What it costs
 
@@ -4499,44 +4513,82 @@ The decisions of this section are in the log: [D96](../decisions/096-plugins-on-
 ## 22. Plugins built outside OpenIris 2
 
 A lab's own plugin, an *added* plugin in the user's plugins folder ([21.1](#211-what-a-plugin-is)), is
-built in its own repository against a build of OpenIris 2, with the **plugin kit** that build
-writes: a plugin compiles against the core's headers and links the core. The shipped plugins are
-built with the same recipe, and any plugin can bring its own profiles.
+built in its own repository against the **plugin SDK** that comes with each OpenIris 2: a plugin
+compiles against the core's headers and links the core. The shipped plugins are built with the same
+recipe, and any plugin can bring its own profiles. The author's guide is the SDK manual
+([docs/manual/sdk](../manual/sdk/README.md)).
+[D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md)
 
 The plugin interface favors performance (it is still being thought about): a plugin uses the core's
 C++ classes directly and is rebuilt for each version of OpenIris 2's headers
 ([17.4](#174-built-for-this-core-or-refused)), rather than going through a stable binary interface
-that would cost on every call. [D116](../decisions/116-plugin-interface-favors-performance.md)
+that would cost on every call. What a plugin *declares as data* (its outputs, settings, components
+and profiles) follows the marks of [what is promised](../interfaces.md) and starts as changing.
+[D116](../decisions/116-plugin-interface-favors-performance.md)
 
 ### 22.1 In short
 
-- **OpenIris 2's build makes a plugin kit** (22.2).
+- **OpenIris 2's build makes the plugin SDK** (22.2): an installed tree, and an archive of it for
+  each platform that goes with the release.
 - **A plugin can bring its own profiles,** as it brings its output definitions
   ([18.10](#1810-output-definitions-load-with-their-module)) (22.4).
 - **A profile's check names no source,** so a profile from any plugin loads (22.12).
 
-### 22.2 The plugin kit
+### 22.2 The plugin SDK
 
-- **Every build of OpenIris 2 writes `OpenIris2Config.cmake`** in its build folder. An outside
-  project finds it with `find_package(OpenIris2)` and `-DOpenIris2_DIR=~/Developer/OpenIris2/build`.
-  A build with the plugins compiled into the core (`OPENIRIS_BUILTIN_PLUGINS`) writes none: a
-  static core can't share itself with a module.
-- **It gives** `OpenIris2::core`, the core and its headers (the generated ones and the JSON
-  library's included; the rendered eyes, `openiris/rendered_eye.hpp`, so a plugin's tests read
-  their exact truth); `OpenIris2::outputs_gen`, for the plugin's `outputs/` folder;
-  `OpenIris2_PLUGINS_DIR` and `OpenIris2_BIN_DIR`, that build's modules and programs, for the
-  plugin's tests; and `openiris2_add_plugin(<name> ENTRY <file> SOURCES <files…> [DESCRIPTION …]
-  [VERSION …] [LIBRARIES …] [INCLUDE_DIRECTORIES …])`: the module `openiris-<name>` with its
-  `outputs/` and `profiles/` folders, and its code as a library of its own, `oi_plugin_<name>`, for
-  its tests.
-- **The core's compiler:** configuring with another (its name or major version) stops with a
-  message, rather than building a module [17.4](#174-built-for-this-core-or-refused) would refuse.
+- **What it is:** the install component `OpenIris2_sdk` (`cmake/Sdk.cmake`):
+  `cmake --install build --component OpenIris2_sdk --prefix DIR`, and `cmake --build build --target
+  sdk_package` for `OpenIris2-sdk-<version>-<platform>.zip` (`.tar.gz` on Linux) with its SHA-256, made
+  by the same build as the app's package and attached to the same release. None when the plugins are
+  built into the core (`OPENIRIS_BUILTIN_PLUGINS`): a static core can't share itself with a module.
+  It can be moved: no path of the computer, the build or the source is in it.
+- **The plugin interface is a folder of headers.** The core's headers are in three folders of
+  `src/core/include`, each with the `openiris/` prefix, so no `#include` names its folder: `interface`
+  (what a plugin may include: the SDK carries it and the fingerprint hashes it, 17.4), `engine` (what a
+  program that runs the engine, or a lab's check of its plugin, includes: `tracker.hpp` and what it pulls
+  in, and the rendered eyes: carried, not hashed) and `internal` (the core's own: not carried). A plugin's
+  module sees the interface alone, so it cannot include another header, and changing an engine or an
+  internal header does not make plugins be built again. An interface header includes only interface ones,
+  an engine header no internal one, and the plugins of this repository include only the interface's:
+  `scripts/check-public-headers.py`, a quick test, and the SDK's test compiles each layer with only what
+  it may see. At first the interface is what the shipped plugins' modules include, each header with what
+  it includes (46 of the 80 headers), the engine 15 and the core's own 19; it says nothing about what
+  stays unchanged between versions. [D575](../decisions/575-the-plugin-interface-is-a-list-of-headers-the-sdk-carries-and-the-fingerprint-hashes-only-those.md),
+  [D576](../decisions/576-the-plugin-interface-gets-header-folders-by-layer-in-one-library-not-separate-dlls.md)
+- **Its layout,** the same on every platform (Windows has the DLLs in `bin`): `include/openiris` (the
+  public headers and the three generated ones: `outputs.hpp`, `core_abi.h`, `build_id.h`),
+  `include/engine/openiris` (the engine's, for `OpenIris2::engine`), `include/nlohmann` (the JSON library) and `include/onnxruntime`; `lib` (the core, `libopeniris_core`
+  or `openiris_core.lib`, and ONNX Runtime); `bin/openiris_outputs_gen`; `lib/cmake/OpenIris2`
+  (`OpenIris2Config.cmake`, its version file, and the recipe `OpenIris2Plugin.cmake`);
+  `share/openiris2/example` (the example plugin, `tests/kit/example`) and `share/openiris2/licenses`
+  (OpenIris 2's and what the SDK carries).
+- **A project finds it** with `find_package(OpenIris2)` and `CMAKE_PREFIX_PATH` (or
+  `OpenIris2_DIR=<sdk>/lib/cmake/OpenIris2`). It gives `OpenIris2::core`, the core and its headers
+  (the generated ones and the JSON library's included; the rendered eyes,
+  `openiris/rendered_eye.hpp`, so a plugin's tests read their exact truth); `OpenIris2::onnxruntime`
+  when the build has ONNX Runtime, the copy the program runs models with, so the process has one
+  ([16.1](#161-running-networks)); `OpenIris2::outputs_gen`, for the plugin's `outputs/` folder;
+  `OpenIris2_VERSION` and `OpenIris2_BUILD` (`0.1.0+b427aaf`: the build of the headers); and
+  `openiris2_add_plugin(<name> ENTRY <file> SOURCES <files…> [DESCRIPTION …] [VERSION …]
+  [LIBRARIES …] [INCLUDE_DIRECTORIES …])`: the module `openiris-<name>` with its `outputs/` and
+  `profiles/` folders, and its code as a library of its own, `oi_plugin_<name>`, for its tests.
+- **The core and ONNX Runtime in it are for linking.** A module records them by their own names
+  (`@rpath/libopeniris_core.dylib`) and finds the program's, already loaded, so the SDK has to be of
+  the program's build (17.4). Their own libraries (OpenCV, which the core links privately) are not in
+  it: a program that links the SDK's core runs only where they are found, the computer that built
+  OpenIris 2 (22.8). The SDK carries no OpenCV, and a plugin that needs it brings its own.
+- **The core's compiler:** configuring with another (its name or major version; Apple's has no
+  version, 17.4) stops with a message naming the one the SDK was made with, rather than building a
+  module [17.4](#174-built-for-this-core-or-refused) would refuse.
 - **One recipe for every plugin:** `oi_add_plugin` is built on the same parts, plus what only a
   shipped plugin has: its TITLE, DESCRIPTION, GIVES and ON_AT_FIRST ([21.3](#213-on-and-off)), being
   built into the core, and its TESTS in `openiris_tests`.
-- **Against a build folder:** a module built with the kit loads into that build of OpenIris 2, or
-  any copy with the same fingerprint and compiler (17.4). A test builds an example plugin outside
-  the main build with the kit, loads it and tracks with it, so the kit can't break unnoticed.
+- **Tested:** the test "plugin kit: …" (`tests/kit`) installs the SDK of the build being tested,
+  moves it, builds the example plugin (`tests/kit/example`: a step with a setting, a step that
+  runs a network, outputs, a profile) outside the main build against the moved copy, loads it and
+  tracks with it, and checks that the package's files name no path of the source or the build and that
+  every header of the SDK compiles together. Not without ONNX Runtime (the example runs a network).
+  The installed app loads a plugin built so, with every other plugin off.
 
 ### 22.3 Where the module goes
 
@@ -4547,7 +4599,8 @@ that would cost on every call. [D116](../decisions/116-plugin-interface-favors-p
   (its search path, `@loader_path` or `$ORIGIN`, is set when it's built: rewriting it at install
   can break its signature on macOS). There it's an added plugin, on at first, under *Added on this
   computer* in the Plugins tab ([21.5](#215-the-plugins-tab)). While developing it,
-  `OPENIRIS_PLUGINS` points at its build folder.
+  `OPENIRIS_PLUGINS` points at its build folder, where the build puts the `models/` folder beside
+  the module, so the lookup finds it in each plugins folder.
 - **When OpenIris 2's headers change,** the module is refused with *"rebuild it"* (17.4), which the
   Plugins tab shows.
 - **OpenIris 2's own tests don't look in the user's plugins folder** (`OPENIRIS_NO_USER_PLUGINS`),
@@ -4586,46 +4639,61 @@ core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold
 
 ### 22.6 Building a plugin outside OpenIris 2
 
-With the compiler OpenIris 2 was built with: `cmake -S <plugin> -B <plugin>/build
--DOpenIris2_DIR=~/Developer/OpenIris2/build`, then `cmake --build`, `ctest` and `cmake --install`
-(into the user's plugins folder). On Windows the same with Visual Studio: not yet run (22.10).
+With the compiler the SDK was made with: `cmake -S <plugin> -B <plugin>/build
+-DCMAKE_PREFIX_PATH=<the SDK>`, then `cmake --build`, `ctest` and `cmake --install` (into the user's
+plugins folder). On Windows the same with Visual Studio, in Release: not yet run (22.10).
 
 ### 22.7 What it costs
 
 Nothing per frame: a module is a module. Building: an outside project builds only its own plugin
-and tests, in seconds.
+and tests, in seconds. The SDK is 52 MB unpacked and 16 MB zipped on macOS; ONNX Runtime is 44 MB of it.
 
 ### 22.8 Open questions
 
-2. **An installed OpenIris 2 carrying the kit,** so a lab can build a plugin without OpenIris 2's
-   source: with the packages, when OpenIris 2 is published.
-3. **Licence,** decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
+1. **License.** Decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
    OpenIris 2 is AGPL-3.0-or-later with no plugin exception, so a plugin that links the core is under
    the AGPL (or the GPL-3.0, which the AGPL's section 13 lets combine with it) too, and a closed
    plugin is not allowed. DPI's code is written from a reading of Ryan's GPL-3.0 plugin
-   ([SPEC 23.1](SPEC.md#231-in-this-specification) 3).
-4. **Who can build a plugin outside OpenIris 2:** the kit comes from a build, so while OpenIris 2's
-   repository is private only people who can get it can use the kit (question 2 would change that).
+   ([SPEC 23.1](SPEC.md#231-in-this-specification) 3). **[open]** four items, tracked in
+   [issue 139](https://github.com/ocular-motor-lab/OpenIris2/issues/139): an exception for linking
+   the vendor SDKs (Spinnaker, Varjo), who holds the rights under a CLA, the copyright line ("The
+   OpenIris 2 authors" is a placeholder; source files carry no header), and a source offer in the
+   packages, the SDK's included.
+2. **A runnable SDK [open].** A check program of a lab's own that links the core runs only where the
+   core's libraries are found (22.2). Making the SDK's core run by itself, with its libraries bundled
+   as the app's are, or a check that runs inside the program, is not decided; until then a plugin
+   from a package is tested by loading it into the program.
+3. **OpenCV for a plugin [open].** The SDK carries none; a plugin that needs it brings its own,
+   which makes two copies in the process unless they are the same file. Not tried.
 
 ### 22.9 Decisions
 
 The decisions of this section are in the log: [D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md),
-[D116](../decisions/116-plugin-interface-favors-performance.md).
+[D116](../decisions/116-plugin-interface-favors-performance.md), [D569](../decisions/569-the-plugin-sdk-is-an-installed-tree-and-an-archive-any-xcode-will-do.md).
 
 ### 22.10 What's left to build
 
-- **The kit on Windows:** the core's import library (`openiris_core.lib`) is in it, not yet run;
-  OpenIris 2 itself builds on Windows ([17.9](#179-untested)).
-- **An installed OpenIris 2 carrying the kit** (22.8, question 2).
+- **The SDK on Windows and Linux:** the import library (`openiris_core.lib`) and the DLLs in `bin`
+  are written, not run; OpenIris 2 itself builds on Windows ([17.9](#179-untested)). Linux: not
+  tried. The release's packages are made by hand on each platform
+  ([building](../building.md)).
+- **Apple's compilers across versions:** only one Xcode has been tried (17.4).
+- **The interface smaller:** `pipeline.hpp` and `settings.hpp` stop pulling in the eye model, the rig,
+  `geometry.hpp` and `frameset.hpp` (the 22 headers a plugin with no calibration needs, 46 for the shipped
+  plugins' modules); a rule that a patch release leaves the interface folder untouched, with a test against
+  the tagged release's fingerprint; the six headers that change most frozen first. No separate DLLs. Not built.
+  [D576](../decisions/576-the-plugin-interface-gets-header-folders-by-layer-in-one-library-not-separate-dlls.md)
 
 ### 22.11 Where it is in the code
 
 The recipe, `openiris2_add_plugin` and its parts (`openiris2_plugin_code`, `_outputs`, `_profiles`,
 which the tests' own modules use too), is `cmake/OpenIris2Plugin.cmake`; `oi_add_plugin` is in
-`plugins/CMakeLists.txt`. `cmake/PluginKit.cmake` writes the kit (`OpenIris2Config.cmake` from
-`cmake/OpenIris2Config.cmake.in`, `OpenIris2ConfigVersion.cmake`, `OpenIris2Targets*.cmake`).
-`ProfileRegistry` and `built_in_profiles()` (the core's, then the plugins') are in
-`openiris/profiles.hpp`. The kit's test is `tests/kit/` ("plugin kit: …", `run.cmake`).
+`plugins/CMakeLists.txt`. `cmake/Sdk.cmake` makes the SDK (the install rules, `OpenIris2Config.cmake`
+from `cmake/OpenIris2Config.cmake.in`, the version file, the target `sdk_package` with
+`cmake/SdkArchive.cmake`). `ProfileRegistry` and `built_in_profiles()` (the core's, then the
+plugins') are in `openiris/profiles.hpp`. The SDK's test is `tests/kit/` ("plugin kit: …",
+`run.cmake`, the example in `example/`, the check in `kit_check.cpp`); the manual's pages excerpt
+the example, and `scripts/manual.py check` says when an excerpt is no longer in its file.
 
 ### 22.12 A profile's check names no source
 
@@ -4640,8 +4708,8 @@ forbids.
 - **`source`** is an object with a `type` that is a non-empty string. The core's own sources'
   fields are checked (`video` needs `files`, `recording` needs `folder`); a plugin's source checks
   its own when it's made, failing the load with its message.
-- **Whether the source exists** is said where it is for steps: from a plugin that's off, the user's
-  profile is marked "Needs …", a built-in or a plugin's isn't listed (21.4); from no plugin here,
+- **Whether the source exists** is said where it is for steps: from a plugin that's off, a profile
+  that uses it is marked "Needs …" (21.4), and the profiles that plugin brings aren't listed; from no plugin here,
   choosing it fails naming the type and the plugins that didn't load (17.7), e.g. *unknown source
   type "lab_camera" (plugins that didn't load: …)*.
 

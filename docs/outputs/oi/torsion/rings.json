@@ -11,6 +11,7 @@
       "id": "inner",
       "name": "Iris ring, inner edge",
       "type": "polygon",
+      "monitor": false,
       "units": "px",
       "signs": {
         "points.x": "+ right",
@@ -23,6 +24,7 @@
       "id": "outer",
       "name": "Iris ring, outer edge",
       "type": "polygon",
+      "monitor": false,
       "units": "px",
       "signs": {
         "points.x": "+ right",
@@ -35,6 +37,7 @@
       "id": "wedges",
       "name": "Wedges",
       "type": "polygon",
+      "monitor": false,
       "units": "px",
       "signs": {
         "points.x": "+ right",
@@ -47,6 +50,7 @@
       "id": "wedge_size",
       "name": "Wedges' weight",
       "type": "vector",
+      "monitor": false,
       "units": "px",
       "signs": {
         "values": "none"

@@ -316,8 +316,9 @@ from the point between the eyes), lit as with the other rigs.
 Per eye, a function of time only (deterministic):
 
 - **Line of sight** (Fick h, v): smooth pursuit-like sines plus saccade-like steps every 0.6 s
-  (within ±12° horizontally, ±7° vertically at `motion` 1), the same for both eyes (targets at
-  infinity, no vergence).
+  (within ±12° horizontally, ±7° vertically at `motion` 1), toward a point on the screen at the rig's
+  screen distance (`rig.screen.distance`), seen from between the eyes: each eye turns to it from its own place, so the eyes converge as a
+  person's do (about 3° nasal for each eye at 600 mm), as they do to a calibration's targets. [D593](../decisions/593-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)
 - **Torsion:** Listing's law by default (`listing`): the orientation is the rotation from straight
   ahead about an axis in the frontal plane, which has Fick torsion at oblique positions. On top,
   torsion about the line of sight: a 2° sine at 0.23 Hz (`torsion`, the amplitude).
@@ -354,11 +355,26 @@ Then the optics' blur (a Gaussian, `optics_blur`, σ in px, on the light before 
 gain, sensor noise (gray levels, a fixed table read at a position set by the frame number and the
 pixel), and the 8-bit sensor's saturation.
 
+**The head is worked out once.** What a ray meets of the head (step 1: the face or the lids' sphere,
+where on the margins' parameter *s* and at what elevation, the skin's albedo with its texture, the light
+on it) is fixed to the head, the camera and the lights, so it is the same in every frame of a scene: only
+the lids' margins move. The renderer keeps it per pixel (a `HeadMap`, found by the scene's head part,
+`Head`: the camera, the lights, the orbit, the skin; the newest few maps within 256 MB), made the first
+time a camera draws a region and again when the head changes (a setting, a ROI). A frame asks it, for
+each pixel, only whether this frame's margins leave the pixel open (then the eye is traced) and how
+dark they make the skin near them (the margin's rounded edge within 2.5° of it, the crease about 10°
+above the upper margin; beyond them the factors are exactly 1). Nothing in the map depends on the eye
+or the lids, so a frame is the same byte for byte as one that works the head out for itself.
+
 **Edges:** one ray per pixel first, keeping what it hit (skin, sclera, limbus, iris, pupil, which
 LED reflection). Pixels whose neighbors hit something else (the pupil's edge, the lid margin, the
 limbus, a reflection's edge), and a small window around every predicted Purkinje image (so a P4
 smaller than a pixel isn't missed), are then rendered again with `samples` × `samples` rays
-(4 × 4 by default) and averaged.
+(4 × 4 by default) and averaged. The face's plane and the lids' sphere are one skin: where the plane
+cuts the sphere they join, and that is no edge (the head seen from the front has a seam there that
+the picture doesn't show); where the sphere is in front of the plane, the head seen from the
+side, the picture jumps and it is an edge. A pixel whose whole neighborhood is in the lids' opening
+traces its extra rays straight into the eye, without the lids: their margins can't pass between them.
 
 **Repeatable:** every pixel depends only on the scene, its position and the frame's noise seed;
 the result is the same byte for byte whatever the number of threads. **Multithreaded:** rows are
@@ -495,6 +511,9 @@ clock, not by frame time).
   one). A P3 behind the iris, at the pupil's edge, is found and hidden.
 - **Torsion:** the iris pattern's rotation between two frames (polar profile around the pupil,
   circular cross-correlation), against the truth.
+- **The head's map:** a region the map wasn't made for is the same part of the picture as a frame that used the kept
+  map (the lids moved a long way between them); a change of the head (a roll, the lights' power) makes another picture
+  of the skin, and the old head's comes back with it, byte for byte ([8](#8-rendering)).
 - **Presets:** every setup with every light preset renders a pupil and the P1 of every LED.
 - **The source** (frames, ROI, truth by frame number, a preset change) and **the tracker** with the
   built-in profile: the whole pipeline's pupil against the truth of the same frames.
@@ -518,13 +537,16 @@ On the development Mac (M2 Pro, 10 cores), while other heavy work shared it:
 | P2, P3, P4 against P1 | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |
 | P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
 | Torsion of 5° and −3° | measured 4.98° and −2.98° in the image as it is drawn (mirrored; after the tracker's flip, the other sign) |
-| 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
-| 640 × 480, one core | 56 ms per frame |
+| 640 × 480, all cores | 15 ms per frame on a busy Mac (load 25 to 60), where the renderer before the head was kept ([8](#8-rendering), D577) took 34 ms in the same runs (9 to 10 ms before it, on a quiet Mac) |
+| 640 × 480, one core, CPU per frame | 33 to 40 ms against 88 ms before D577, side by side on a busy Mac (2.2 to 2.7 times less; 56 ms before it, on a quiet Mac) |
+| 640 × 480, one core, `samples` 2 and 1 | 20 to 23 ms and 19 ms, against 69 and 66 ms before: the edge pass is about 45 % of a frame at `samples` 4, and the floor (the first pass, the lashes, the blur) about 19 ms |
+| Where one core's frame goes (`samples` 4) | the edge pass about 45 %, the first pass about 36 % (the eye: the iris about half of its rays' time, the pupil with its four reflections nearly a third, the sclera a sixth); the lashes, the edge test, the blur and the sensor together about 11 %; the head and the scene about 8 % |
+| The image against the renderer before D577 (110 frames, 24 scenarios) | 0.05 % of the pixels differ, all on the face's seam with the lids' sphere, no longer averaged over `samples` × `samples` rays: 1 gray level except 284 pixels of 2 to 4 (the fur look, and the five-camera rig's middle camera, whose pixels are wide); every other pixel is the same byte |
 | The first frame of an iris | about 50 ms more (the iris's table is made once per seed) |
 | The five cameras' profile, each of its six views against the truth (200 frame sets, the bar 15° below) | within 0.24 px, every view (0.045 mm in the middle camera, 0.004 mm in a close-up) |
 
-So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at about 50 Hz
-with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
+So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at 50 Hz
+with both full 640 × 480 sensors (measured before D577 at 9 to 10 ms a frame; now 2.2 to 2.7 times less). Faster rates are for offline processing (`as_fast_as_possible`),
 which gets every frame.
 
 On a busy computer (12 busy loops on the 10 cores, with other work), live, the rig's frames
@@ -614,5 +636,5 @@ drawing, is what holds 500 Hz back.
 - **Lashes** have no sheen and aren't lit from behind; they don't move with blinks other than with
   the margin.
 - **No tear meniscus** (the bright line along the lower lid), no caruncle detail, no blood vessels.
-- **Eyes at infinity:** no vergence; both eyes make the same movements.
+- **Vergence is the line of sight's, not the eyes':** the free movement converges on the screen at the rig's distance; the eyes' own movements are not modeled (no vergence movements, no fixation disparity).
 - **Gray levels**, not photons: the noise is Gaussian and doesn't depend on brightness.
