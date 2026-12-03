@@ -1742,6 +1742,42 @@ TEST_CASE("rendered eyes: pupil.measure_threshold writes a threshold the first p
   WARN(cases << " cases: the first pass at the measured threshold is on the pupil in " << found << ", at the one a person would set in " << by_hand);
 }
 
+TEST_CASE("rendered eyes: pupil.measure_threshold without a setting sets both eyes at once", "[rendered]") {
+  // One camera on each eye, both thresholds far too low: the one command, with no setting, measures them together; each written value is the
+  // answer's, inside the range its pupil holds over; the glint threshold, moved, goes back to its default by its own command, with no picture read.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  RenderedEyeParams where;
+  where.motion = 0;
+  test::use_rig_of(t, RenderedEyeSource(where));
+  auto& set = t.settings();
+  const auto value_of = [&](const std::string& path) { return std::get<double>(set.snapshot()->value(set.index_of(path))); };
+  set.set("source.cameras.rendered.motion", 0.0);
+  REQUIRE(set.set("pipeline.pupil.threshold.left", 5.0).empty());
+  REQUIRE(set.set("pipeline.pupil.threshold.right", 5.0).empty());
+  REQUIRE(set.set("pipeline.glints.threshold.left", 100.0).empty());
+  REQUIRE(set.set("pipeline.glints.threshold.right", 100.0).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 20.0));
+  const Json r = t.commands().invoke("pupil.measure_threshold");
+  const Json g = t.commands().invoke("glints.reset_threshold");
+  t.commands().invoke("tracking.stop");
+  INFO(r.dump() << g.dump());
+  REQUIRE(r["settings"].size() == 2);
+  for (const Json& one : r["settings"]) {
+    INFO(one.dump());
+    REQUIRE(one.contains("value"));
+    CHECK(value_of(one["setting"].get<std::string>()) == one["value"].get<double>());
+    CHECK(one["value"].get<double>() >= one["level_low"].get<double>());
+    CHECK(one["value"].get<double>() <= one["level_high"].get<double>());
+    CHECK(one["value"].get<double>() > 5.0);
+  }
+  CHECK(r["settings"][0]["eye"] != r["settings"][1]["eye"]);
+  const auto declared = [&](const std::string& path) { return std::get<double>(set.descriptors()[set.index_of(path)].default_value); };
+  CHECK(value_of("pipeline.glints.threshold.left") == declared("pipeline.glints.threshold.left"));
+  CHECK(value_of("pipeline.glints.threshold.right") == declared("pipeline.glints.threshold.right"));
+}
+
 TEST_CASE("rendered eyes: pupil.measure_threshold on a closed eye says why, and writes nothing", "[rendered]") {
   CenterCase c;
   c.measure = true;

@@ -7305,25 +7305,68 @@ Json Tracker::center_roi(int camera) {
   return out;
 }
 
+namespace {
+
+/// The eye's `n`th view that a camera shows (PLUGINS-SPEC 19.4: its first, or an other one's), or none.
+std::optional<EyeRegion> nth_view_of(const std::vector<EyeRegion>& views, Eye eye, int n) {
+  int seen = 0;
+  for (const auto& v : views) {
+    if (!v.both && v.eye == eye && v.tracked() && seen++ == n) return v;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+Json Tracker::reset_glint_thresholds() {
+  // A glint saturates the sensor, or nearly, so the threshold's declared default takes the glints and nothing else of the picture (the PI,
+  // 2026-12-02): no search and no number of its own here, nothing in the picture is read, a threshold someone moved goes back to its default.
+  Json out = Json::array();
+  for (const auto& d : settings_.descriptors()) {
+    if (d.auto_command != "glints.reset_threshold" || d.eye < 0) continue;
+    Json one = {{"setting", d.path}, {"label", d.label}, {"eye", d.eye == 1 ? "right" : "left"}, {"view", d.view}};
+    if (auto err = settings_.set(d.path, d.default_value, ChangeOrigin::Code); !err.empty()) {
+      one["error"] = err;
+    } else if (const double* level = std::get_if<double>(&d.default_value)) {
+      one["value"] = *level;
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"settings", std::move(out)}};
+}
+
+Json Tracker::measure_pupil_thresholds() {
+  Json out = Json::array();
+  const auto shown = views();
+  for (const auto& d : settings_.descriptors()) {
+    if (d.auto_command != "pupil.measure_threshold" || d.eye < 0) continue;
+    const Eye eye = d.eye == 1 ? Eye::Right : Eye::Left;
+    Json one = {{"setting", d.path}, {"label", d.label}, {"eye", eye == Eye::Left ? "left" : "right"}, {"view", d.view}};
+    if (!nth_view_of(shown, eye, d.view)) {
+      one["skipped"] = "no camera shows it";
+    } else {
+      try {
+        one.update(measure_pupil_threshold(d.path));
+      } catch (const CommandError& e) {
+        one["error"] = e.what();  // the others are measured all the same
+      }
+    }
+    out.push_back(std::move(one));
+  }
+  return Json{{"settings", std::move(out)}};
+}
+
 Json Tracker::measure_pupil_threshold(const std::string& setting) {
   const int index = settings_.index_of(setting);
   if (index < 0) throw CommandError("no setting " + setting);
   const ParamDesc d = settings_.descriptors()[static_cast<std::size_t>(index)];
-  if (d.measure != "pupil.measure_threshold" || d.eye < 0) throw CommandError(setting + " is not a pupil threshold of one eye");
+  if (d.auto_command != "pupil.measure_threshold" || d.eye < 0) throw CommandError(setting + " is not a pupil threshold of one eye");
   const Eye eye = d.eye == 1 ? Eye::Right : Eye::Left;
-  // The eye's view this setting is for (its first, or an other one's, PLUGINS-SPEC 19.4), and the picture its camera gives now, as the pipeline
-  // sees it: the view's region is in that picture's axes.
-  EyeRegion where;
-  int seen = 0;
-  bool found_view = false;
-  for (const auto& v : views()) {
-    if (!v.both && v.eye == eye && v.tracked() && seen++ == d.view) {
-      where = v;
-      found_view = true;
-      break;
-    }
-  }
-  if (!found_view) throw CommandError("no camera shows the " + std::string(eye == Eye::Left ? "left" : "right") + " eye");
+  // The eye's view this setting is for, and the picture its camera gives now, as the pipeline sees it: the view's region is in that
+  // picture's axes.
+  const auto view = nth_view_of(views(), eye, d.view);
+  if (!view) throw CommandError("no camera shows the " + std::string(eye == Eye::Left ? "left" : "right") + " eye");
+  const EyeRegion& where = *view;
   const auto streamed = latest_frames();
   const auto c = static_cast<std::size_t>(where.camera);
   if (c >= streamed.size() || !streamed[c]) throw CommandError("no picture from its camera yet: start tracking");
@@ -7897,11 +7940,20 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return p.contains("camera") ? center_roi(p.value("camera", 0)) : center_rois(); }});
   commands_.add({"pupil.measure_threshold",
                  "Write into a pupil threshold the gray level the pupil is found at in the picture the eye's camera gives now: "
-                 "{\"setting\": \"pipeline.pupil.threshold.left\"} (the eye's and view's own). The level is the middle, on a "
-                 "logarithmic scale, of the range of levels over which the same pupil is found (find_pupil: no size and no other setting "
-                 "is read). Answers {\"setting\", \"value\", \"level_low\", \"level_high\", \"at_edge\"}; with no pupil in the "
+                 "{\"setting\": \"pipeline.pupil.threshold.left\"} (the eye's and view's own); without \"setting\", every eye's "
+                 "(and view's), answering {\"settings\": [...]} with what was done for each (an eye no camera shows is \"skipped\", "
+                 "one with no pupil in its picture has an \"error\" and keeps its value). The level is the middle, on a logarithmic "
+                 "scale, of the range of levels over which the same pupil is found (find_pupil: no size and no other setting is read). "
+                 "A setting answers {\"setting\", \"value\", \"level_low\", \"level_high\", \"at_edge\"}; with no pupil in the "
                  "picture it refuses, with why, and writes nothing. Once, not dynamic: the value stays a setting.",
-                 StateSet::all(), [this](const Json& p) { return measure_pupil_threshold(p.value("setting", std::string())); }});
+                 StateSet::all(), [this](const Json& p) {
+                   return p.contains("setting") ? measure_pupil_threshold(p.value("setting", std::string())) : measure_pupil_thresholds();
+                 }});
+  commands_.add({"glints.reset_threshold",
+                 "Put every eye's glint threshold (in each of its views) back to its default, where a glint, which saturates, is taken "
+                 "and nothing else is: it reads no picture and searches for no glint. Answers "
+                 "{\"settings\": [{\"setting\", \"label\", \"eye\", \"view\", \"value\" | \"error\"}]}.",
+                 StateSet::all(), [this](const Json&) { return reset_glint_thresholds(); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
                  [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
   commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {

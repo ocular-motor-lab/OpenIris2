@@ -218,10 +218,11 @@ struct ParamDesc {
   /// of its shorthands ("threshold-below"…). A setting with one is a subject parameter: it's
   /// adjusted watching the eye, in the Eyes tab (UI-SPEC 5.3).
   Preview preview;
-  /// The command that measures this setting from the picture, once (issue #77): called with {"setting": path}, it writes the number
-  /// into the setting and answers what it found. The interface offers an *Auto* button beside the setting that calls it; the value
-  /// stays a setting, visible, saved in the profile, the same in a recording and its reprocessing. Empty: none.
-  std::string measure;
+  /// The command the interface's *Auto* button runs for this setting (issue #77): it measures the value from the picture, once, or sets
+  /// the value that is usually right, and writes it into the setting; called without arguments it does every eye's, with {"setting": path}
+  /// one. The value stays a setting, visible, saved in the profile, the same in a recording and its reprocessing. The interface offers
+  /// one Auto for the subject parameters that declare one, each command once. Empty: none.
+  std::string auto_command;
   /// A camera's setting that is adjusted watching its image, in the Cameras tab (as `preview` is for the eye's,
   /// in the Eyes tab): its exposure and gain, how it is mounted. The setting's path says which camera.
   bool with_image = false;

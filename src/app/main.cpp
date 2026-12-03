@@ -5872,37 +5872,6 @@ class App {
 
   [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
 
-  /// The width of the Auto button (ui::icon_button's: a padding of 0.4 of the height each side of the label).
-  static float measure_button_width() { return ImGui::CalcTextSize("Auto").x + 2.0f * std::round(ImGui::GetFrameHeight() * 0.4f); }
-
-  /// The Auto button beside a setting that declares a command to measure it from the picture (ParamDesc::measure, issue #77): once, the
-  /// value written into the setting, which stays one.
-  void draw_measure(const oi::ParamDesc& d, bool locked) {
-    ImGui::BeginDisabled(locked);
-    const bool pressed = ui::icon_button("measure", Icon::None, "Auto", Tone::Neutral);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
-      ui::tooltip("Set it once from the picture: the gray level the pupil is found at in this eye's image now. Not followed afterwards: it stays a "
-                  "setting, saved with the profile.");
-    }
-    if (pressed) measure_setting(d);
-  }
-
-  /// Runs a setting's measuring command and says what it wrote (or why it could not).
-  void measure_setting(const oi::ParamDesc& d) {
-    try {
-      const oi::Json r = client_->call(d.measure, oi::Json{{"setting", d.path}});
-      std::string said = d.label + ", " + std::string(eye_name(d.eye == 1 ? oi::Eye::Right : oi::Eye::Left)) + " eye: " +
-                         std::to_string(static_cast<int>(std::lround(r.at("value").get<double>()))) + " (the same pupil from " +
-                         std::to_string(static_cast<int>(std::lround(r.at("level_low").get<double>()))) + " to " +
-                         std::to_string(static_cast<int>(std::lround(r.at("level_high").get<double>()))) + ")";
-      if (r.value("at_edge", false)) said += "; the pupil reaches the edge of the eye's region";
-      notify(said, false);
-    } catch (const std::exception& e) {
-      notify(e.what(), true);
-    }
-  }
-
   // ---- Groups (UI-SPEC 13.3): settings that are one thing, one row ----
 
   /// The first time this frame, in this place, that a group is met: its other parts draw nothing.
@@ -6587,8 +6556,7 @@ class App {
     // Every control's reset sits at the row's right end, whatever the control (UI-SPEC 13.3).
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     const float pin_w = control_pin_ ? ImGui::GetFontSize() + 8.0f : 0.0f;  // the pin beside the +, if asked
-    const float auto_w = !d.measure.empty() && (slider || typed) ? measure_button_width() + 4.0f : 0.0f;  // the Auto after it, if declared
-    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f) - pin_w - auto_w;
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f) - pin_w;
     const float bw = ImGui::GetFrameHeight();
     const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
@@ -6745,11 +6713,6 @@ class App {
         control_pin_();
       }
       engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-      if (!d.measure.empty()) {
-        ImGui::SameLine(0, 4);
-        draw_measure(d, locked);
-        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
-      }
       if (steps != 0) {
         // One step is the last digit shown; within the range, if there is one.
         const bool ranged = d.min < d.max;
@@ -11141,7 +11104,60 @@ class App {
     }
   }
 
+  /// The top of the Eyes tab: one Auto threshold for both eyes, in the format of the Cameras tab's Center eyes (UI-SPEC 5.3). It is offered for
+  /// the subject parameters in use that declare a command for it (ParamDesc::auto_command: the pupil threshold measured from the picture, the glint
+  /// threshold put back to its usual level), whatever they are: each command once, with no setting named, which does every eye.
+  void draw_eyes_top() {
+    std::vector<std::string> commands;
+    for (const auto& path : adjust_parameters()) {
+      if (!in_use(path)) continue;
+      const auto view = client_->settings();
+      int i = view->index_of(path + eye_suffix(oi::Eye::Left));
+      if (i < 0) i = view->index_of(path);
+      if (i < 0) continue;
+      const std::string& command = view->descriptors()[static_cast<std::size_t>(i)].auto_command;
+      if (!command.empty() && std::find(commands.begin(), commands.end(), command) == commands.end()) commands.push_back(command);
+    }
+    if (commands.empty()) return;
+    bool available = true;
+    for (const auto& command : commands) available = available && can(command);
+    if (ui::icon_button("auto_threshold", Icon::Eye, "Auto threshold", Tone::Primary, available)) measure_thresholds(commands);
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Set both eyes' thresholds once. The pupil threshold is the gray level the pupil is found at in each eye's image now (an eye with no "
+                  "pupil in its picture, a blink, keeps its value); the glint threshold goes back to its default, where a saturated glint is taken. They are not "
+                  "followed afterwards: they stay settings, saved with the profile.");
+    }
+    ImGui::Spacing();
+  }
+
+  /// Auto threshold: every eye's setting measured, and where each was set (its value and the range of levels the pupil holds over); the eyes
+  /// that could not be measured named with why (the others are set all the same).
+  void measure_thresholds(const std::vector<std::string>& commands) {
+    std::string done, failed;
+    for (const auto& command : commands) {
+      try {
+        const oi::Json r = client_->call(command, oi::Json::object());
+        for (const auto& one : r.at("settings")) {
+          std::string who = one.value("eye", "") + " eye";
+          if (one.value("view", 0) > 0) who += ", view " + std::to_string(one.value("view", 0) + 1);
+          if (one.contains("error")) {
+            failed += (failed.empty() ? "" : "; ") + one.value("label", "") + ", " + who + ": " + one.value("error", "");
+          } else if (one.contains("value")) {
+            const auto level = [&](const char* key) { return std::to_string(static_cast<int>(std::lround(one.at(key).get<double>()))); };
+            done += (done.empty() ? "" : "; ") + one.value("label", "") + ", " + who + ": " + level("value");
+            if (one.contains("level_low")) done += " (the same pupil from " + level("level_low") + " to " + level("level_high") + ")";
+          }
+        }
+      } catch (const std::exception& e) {
+        failed += (failed.empty() ? "" : "; ") + std::string(e.what());
+      }
+    }
+    if (!done.empty()) notify("Set " + done, false);
+    if (!failed.empty()) notify("Not measured: " + failed, true);
+  }
+
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    draw_eyes_top();
     const auto views = views_list();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};

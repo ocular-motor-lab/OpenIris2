@@ -651,15 +651,17 @@ hand, not here; its typical width is a constant, not a setting ([12](#12-calibra
 Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
 paths.
 
-A setting can declare a command that **measures it from the picture** (`measure`, in the settings' declaration): the interface draws an
-**Auto** button beside it, and pressing it runs the command once, which writes the number into the setting and says what it found. The
-pupil threshold declares `pupil.measure_threshold`: `find_pupil` ([5.2](#52-cameras-view); no size and no setting but the smoothing is
-read) on the picture that eye's camera gives now, over the eye's region; the value written is the middle (on a logarithmic scale) of the
-range of gray levels over which the same pupil is found, and the notice gives that range ("Pupil threshold, left eye: 54 (the same pupil
-from 41 to 71)"). With no pupil in the picture (a blink, a closed eye, a pupil no darker than its iris) it says why and changes nothing.
-It is not followed while tracking: the value stays a setting, shown, saved in the profile, the same in a recording and its reprocessing
-([#77](https://github.com/ocular-motor-lab/OpenIris2/issues/77), [D588](../decisions/588-an-auto-button-beside-the-pupil-threshold-measures-it-once-from-the-picture.md)).
-The glint threshold has none yet.
+**Auto threshold** is one button at the top of the Eyes tab, in the format of the Cameras tab's Center eyes (a primary button with the eye, a tooltip),
+and it does both eyes at once. A setting can declare a command that Auto runs for it (`auto_command`, in the settings' declaration): the interface
+shows the button when a subject parameter in use declares one, and runs each command once, which does every eye's (and every view's) setting and
+says what it wrote. Two do today. The pupil threshold's, `pupil.measure_threshold`, runs `find_pupil` ([5.2](#52-cameras-view); no size and no
+setting but the smoothing is read) on the picture each eye's camera gives now, over the eye's region, and writes the middle (on a logarithmic scale) of
+the range of gray levels over which the same pupil is found; the notice gives that range ("Set Pupil threshold, left eye: 54 (the same pupil from 41
+to 71); Pupil threshold, right eye: 52 (…)"), and an eye with no pupil in its picture (a blink, a closed eye, a pupil no darker than its iris) is named
+with why and keeps its value, the other eye set all the same. The glint threshold's, `glints.reset_threshold`, puts it back to its **default** (the
+declared one, 230 today), where a glint, which saturates, is taken and nothing else is (the PI): it reads no picture and searches for no glint.
+Neither is followed while tracking: the values stay settings, shown, saved in the profile, the same in a recording and its reprocessing
+([#77](https://github.com/ocular-motor-lab/OpenIris2/issues/77), [D588](../decisions/588-an-auto-threshold-button-on-top-of-the-eyes-tab-sets-both-eyes-thresholds-once.md)).
 
 **Show all settings** (a small switch at the bottom of the tab): under the eyes,
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
