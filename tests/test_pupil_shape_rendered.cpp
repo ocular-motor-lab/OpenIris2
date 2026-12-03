@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <memory>
 #include <vector>
@@ -73,11 +75,33 @@ class TruthLids : public Stage {
 
 struct ViewScore {
   double visible;                 ///< The truth: the share of the pupil's edge the lids leave seen.
+  double size_seen;               ///< The size of the part of the pupil they leave seen (seen_size), over the whole pupil's.
   double center_area, center_fit; ///< Distance from the true center, px.
   double size_blob, size_fit;     ///< Area-equivalent radius over the true one.
   double quality, gap;            ///< What the fit says of itself.
   double lids_found = 0, lid_error = 0;  ///< The eyelids step: whether it gave an outline, and how far its upper margin is from the truth's, px.
 };
+
+/// The area-equivalent radius, over the disc's, of the part of a disc that a chord leaves when `edge` of its edge is on that part's side:
+/// a segment of central angle θ = 2π edge has the area r² (θ − sin θ) / 2.
+double seen_size(double edge) {
+  const double theta = kTwoPi * std::clamp(edge, 0.0, 1.0);
+  return std::sqrt((theta - std::sin(theta)) / kTwoPi);
+}
+
+/// Whether two states of the eye are the same: the gaze, the torsion, the pupil and the lids.
+bool same_state(const RenderedEyeState& a, const RenderedEyeState& b) {
+  auto near = [](double x, double y) { return std::abs(x - y) < 1e-9; };
+  return near(a.h, b.h) && near(a.v, b.v) && near(a.torsion, b.torsion) && near(a.pupil_diameter, b.pupil_diameter) &&
+         near(a.upper_lid, b.upper_lid) && near(a.lower_lid, b.lower_lid);
+}
+
+/// A number to `places` decimal places.
+std::string fixed(double x, int places) {
+  std::ostringstream o;
+  o << std::fixed << std::setprecision(places) << x;
+  return o.str();
+}
 
 }  // namespace
 
@@ -102,11 +126,8 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
     g_truth.torsion = 0.0;
     g_truth.upper_lid = lid;
     if (lids) {
-      // The profile has the eyelids step: it stays for the step's own, and is replaced by the truth's for the true ones.
-      if (mode == Lids::True) {
-        t.remove_step("oi.eyelids.edges");
-        REQUIRE_FALSE(t.add_step("oi.test.truth_lids").empty());
-      }
+      // The profile has no eyelids step (it is one to add): the eyelids step for its own lids, the truth's step for the true ones.
+      REQUIRE_FALSE(t.add_step(mode == Lids::True ? "oi.test.truth_lids" : "oi.eyelids.edges").empty());
       REQUIRE(t.settings().set("pipeline.pupil.centroid.use_lids", true).empty());
     }
     REQUIRE(t.plugin_problems().empty());
@@ -119,6 +140,10 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
     p.torsion = 0.0;
     p.upper_lid = lid;
     std::vector<ViewScore> frames;
+    const auto* source = dynamic_cast<const RenderedEyeSource*>(t.source());
+    REQUIRE(source);
+    int drawn_otherwise = 0;  // views whose frame the source drew in another state than the truth's
+    std::ostringstream first_otherwise;
     std::optional<std::uint64_t> last;
     grew = now();
     for (int k = 0; k < 12; ++k) {
@@ -136,7 +161,16 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
         const int view = s->layout().view_of(eye);
         REQUIRE(view >= 0);
         const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
-        const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
+        const RenderedEyeState state = rendered_eye_state(eye, vi.hw_timestamp, p);
+        // The frame read is the one the truth describes: the source drew it with the truth's lid, gaze and pupil (the lid's setting reached it
+        // before the first frame, the lid neither followed the eye nor blinked, the frame's time is the truth's).
+        if (const auto drawn = source->state(vi.camera, eye, vi.frame_number); !drawn || !same_state(*drawn, state)) {
+          if (++drawn_otherwise == 1) {
+            first_otherwise << to_string(eye) << " eye, frame " << vi.frame_number << ": "
+                            << (drawn ? "drawn with the upper lid at " + std::to_string(drawn->upper_lid) + " deg" : std::string("not kept by the source"));
+          }
+        }
+        const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, state);
         const auto c = s->read<out::PupilCenter>(eye);
         const auto z = s->read<out::PupilSize>(eye);
         const auto h = s->read<out::PupilShape>(eye);
@@ -154,7 +188,8 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
           lids_found = o.good() ? 1.0 : 0.0;
           if (o.good()) lid_error = std::abs(o->upper - truth.upper_lid_y);
         }
-        frames.push_back({truth.pupil_edge_visible, std::hypot(c->center.x - truth.pupil_x, c->center.y - truth.pupil_y),
+        frames.push_back({truth.pupil_edge_visible, seen_size(truth.pupil_edge_visible),
+                          std::hypot(c->center.x - truth.pupil_x, c->center.y - truth.pupil_y),
                           std::hypot(h->center.x - truth.pupil_x, h->center.y - truth.pupil_y), std::sqrt(z->area / kPi) / true_r,
                           std::sqrt(sq) / true_r, h.header->quality, h->gap, lids_found, lid_error});
       }
@@ -167,12 +202,25 @@ TEST_CASE("rendered eyes: the fitted pupil shape against the truth with the uppe
       for (const ViewScore& f : frames) v.push_back(f.*field);
       return median(v);
     };
-    WARN((mode == Lids::True ? "true lids read, " : lids ? "eyelids step read, " : "lids not read, ") << "upper lid " << lid << " deg: edge seen " << med(&ViewScore::visible) * 100 << " % (truth); center error, median: area centroid "
-                      << med(&ViewScore::center_area) << " px, fit " << med(&ViewScore::center_fit) << " px; size over the truth: blob "
-                      << med(&ViewScore::size_blob) << ", fit " << med(&ViewScore::size_fit) << "; the fit's quality " << med(&ViewScore::quality)
-                      << ", gap " << med(&ViewScore::gap) << " deg (" << frames.size() << " views); the eyelids step gave the lids in "
-                      << med(&ViewScore::lids_found) * 100 << " % of them, the upper margin " << med(&ViewScore::lid_error)
-                      << " px from the truth (median)");
+    // Every line of the report shorter than the console's 80 columns, its numbers to fixed places. Catch2 breaks a longer line after a '.'
+    // or a '-', inside a number, at a place that moves with the numbers before it; a reader that doesn't join them again goes on to the next
+    // case's numbers: the lids not read at -1° once read as a whole pupil, 0.05 px off, from the eyelids step's case at 18° below it.
+    WARN((mode == Lids::True ? "true lids read" : lids ? "eyelids step read" : "lids not read") << ", upper lid " << fixed(lid, 0) << " deg ("
+         << frames.size() << " views):\n  edge seen " << fixed(med(&ViewScore::visible) * 100, 1) << " % (truth)"
+         << "\n  center error, median: area centroid " << fixed(med(&ViewScore::center_area), 2) << " px, fit " << fixed(med(&ViewScore::center_fit), 2)
+         << " px\n  size over the truth: blob " << fixed(med(&ViewScore::size_blob), 3) << ", fit " << fixed(med(&ViewScore::size_fit), 3)
+         << "; seen part " << fixed(med(&ViewScore::size_seen), 3) << "\n  the fit's quality " << fixed(med(&ViewScore::quality), 2) << ", gap "
+         << fixed(med(&ViewScore::gap), 1) << " deg\n  the eyelids step: the lids in " << fixed(med(&ViewScore::lids_found) * 100, 0)
+         << " % of them, " << fixed(med(&ViewScore::lid_error), 1) << " px off the truth");
+    {
+      // Every frame read was drawn as the truth has it.
+      INFO(first_otherwise.str());
+      CHECK(drawn_otherwise == 0);
+    }
+    // The lids not read, the blob is the part of the pupil the lids leave: its size is the size of a disc's part cut off by a chord with the
+    // truth's share of the edge seen (within 8 %: the lid's margin is curved, and darker than the skin above it). A whole pupil under a lid
+    // at -1° (a frame drawn with the lid up) would be 27 % over.
+    if (mode == Lids::NotRead) CHECK(std::abs(med(&ViewScore::size_blob) - med(&ViewScore::size_seen)) < 0.08);
     // The eye open (the default lid): the area centroid and the fit are both on the truth, and the fit gives up nothing.
     if (lid == 18.0 && mode == Lids::NotRead) {
       CHECK(med(&ViewScore::center_area) < 0.5);
