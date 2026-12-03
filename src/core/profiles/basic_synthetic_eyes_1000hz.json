@@ -31,5 +31,11 @@
     "source.cameras.synthetic.frame_rate": 1000.0,
     "source.cameras.synthetic.noise": 2.0,
     "subject.population": "le-grand"
+  },
+  "monitor": {
+    "panels": [
+      "oi/pupil/center:center.x",
+      "oi/pupil/center:center.y"
+    ]
   }
 }

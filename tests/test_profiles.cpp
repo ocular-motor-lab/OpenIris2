@@ -200,8 +200,11 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.threshold") != adjust.end());
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.glints.threshold") != adjust.end());
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.centroid.angles") == adjust.end());
-  // A profile with no panel list of its own starts with the default, chosen when it is loaded (D589).
+  // A profile with no panel list of its own starts with the default, chosen when it is loaded from what its steps produce (D589); the
+  // 1000 Hz synthetic profile lists the pupil's position of its own (the PI, 2026-12-03: nothing to calibrate on a synthetic eye).
   REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());
+  REQUIRE(t.monitor_panels() == std::vector<std::string>{"oi/pupil/center:center.x", "oi/pupil/center:center.y"});
+  REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());
   REQUIRE(t.monitor_panels() == default_panels(t.produced_outputs()));
   REQUIRE_FALSE(t.monitor_panels().empty());
 
