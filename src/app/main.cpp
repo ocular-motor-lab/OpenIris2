@@ -3223,12 +3223,21 @@ class App {
       const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       std::string tip;
+      // An image is drawn at its own proportions, centered in the tile (a camera whose frames are turned a quarter, or of another size, is not
+      // the first one's shape).
+      auto draw_fitted = [&](ImTextureID texture, int w, int h) {
+        dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
+        const float scale = std::min(size.x / static_cast<float>(w), size.y / static_cast<float>(h));
+        const ImVec2 shown(static_cast<float>(w) * scale, static_cast<float>(h) * scale);
+        const ImVec2 a(p0.x + (size.x - shown.x) * 0.5f, p0.y + (size.y - shown.y) * 0.5f);
+        dl->AddImage(texture, a, ImVec2(a.x + shown.x, a.y + shown.y));
+      };
       if (rig_real_previews_) {
         const bool has = c.n < static_cast<int>(live.size()) && live[static_cast<std::size_t>(c.n)];
         if (has) {
           if (rig_camera_textures_.size() <= static_cast<std::size_t>(c.n)) rig_camera_textures_.resize(static_cast<std::size_t>(c.n) + 1);
           rig_camera_textures_[static_cast<std::size_t>(c.n)].update(*live[static_cast<std::size_t>(c.n)]);
-          dl->AddImage(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          draw_fitted(rig_camera_textures_[static_cast<std::size_t>(c.n)].im(), live[static_cast<std::size_t>(c.n)]->width(), live[static_cast<std::size_t>(c.n)]->height());
           tip = "The camera's image now. ";
         } else {
           dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), col::kField, 4.0f);
@@ -3240,7 +3249,7 @@ class App {
         std::lock_guard lock(rig_preview_mutex_);
         const RigPreview& pv = rig_previews_[c.n];
         if (pv.texture.id != 0 && pv.width > 0) {
-          dl->AddImage(pv.texture.im(), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+          draw_fitted(pv.texture.im(), pv.width, pv.height);
           tip = pv.by.empty() ? std::string() : "Drawn by " + pv.by + ". ";
           if (pv.wanted != pv.fetched) tip += "Drawing again\xE2\x80\xA6 ";
         } else {
