@@ -2468,7 +2468,7 @@ the image (part 5).
   places the source gives: the rendered eyes from their subject's eyes, the synthetic eyes and the
   simulated Varjo headset from a typical head's. The reaction (`kSimulatedReactionS`, 0.15 s of the
   frames' clock), holding still on the target and its tiny tremor are the subject's, once; what the
-  eyes do while no target is held is the source's own. The subject knows nothing of cameras or
+  eyes do while no target is held is the source's own (the rendered eyes' free movement converges on the screen at the rig's distance, [D593](../decisions/593-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)). The subject knows nothing of cameras or
   images, and is where realistic eye movements (saccades and the rest: the PI's VisiomLab eye
   movement simulator) would come in, in place of the sources' own free movement. *Not built*, not
   now. The head's geometry it reads (`eye_target`, `usual_eye_places`, the screen's) is in

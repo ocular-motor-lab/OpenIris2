@@ -55,7 +55,7 @@ Rect eye_region(const EyeImage& image);
 /// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
 /// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
 /// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark); when none is, the
-/// blob that holds the widest dark disc (D592).
+/// blob that holds the widest dark disc (D594).
 /// It reads the threshold, `min_radius`, `blur` and `coarse_step`; its other sizes are shares of the picture, none the rig's or the eye
 /// model's (its step gives `min_radius` from the subject's kind of eye, D590).
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
@@ -93,7 +93,7 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p);
 /// convex, so something over it stopped that ray); an unseen ray gets a second look near where its
 /// neighbors put the edge. Then the area inside that edge with each pixel of a thin band around it
 /// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray, once
-/// (D593). Its centroid, area, second moments, and the radial shape from where its rays start (ox,
+/// (D595). Its centroid, area, second moments, and the radial shape from where its rays start (ox,
 /// oy: the centroid of the pixels darker than the threshold near the first pass's center).
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
 

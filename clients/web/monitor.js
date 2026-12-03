@@ -8,21 +8,27 @@ import { h, fmt, css } from "./ui.js";
 import { setImages } from "./images.js";
 import { EyeImage } from "./eyeimage.js";
 
-const WINDOWS = [2, 5, 10];
+const WINDOWS = [2, 5, 10, 20], HISTORY = 60;   // the engine keeps 60 s of the live traces (kTraceHistorySeconds)
 const HIDDEN = "openiris2.monitor_hidden", WINDOW = "openiris2.monitor_window";
 let windowS = Number(localStorage.getItem(WINDOW)) || 10;
 const hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN) || "[]"));
 
 let thumbsHost, panelsHost, addHost; const thumbs = {};
 let offered = [], info = {}, panels = [], lines = {}, axes = {}, produced = [], profileLines = {};
+// Paused (UI-SPEC 6.1, D592): the window [viewEnd - viewSpan, viewEnd] of the set time, dragged back and zoomed by the wheel; `origin` (the newest row's time
+// when it was paused) is the axis's 0. Resume drops all of it.
+let paused = false, origin = 0, viewEnd = 0, viewSpan = 10, pauseBtn, hint, asked = "";
+const spanS = () => (paused ? viewSpan : windowS);
 let charts = [], traces = null; const lastView = {}, evs = [];
 
 export function initMonitor(el) {
   thumbsHost = h("div", { class: "thumbs" }); panelsHost = h("div"); addHost = h("div", { class: "addwrap" });
-  const win = h("select", { title: "How much time the panels show", onchange: (e) => { windowS = Number(e.target.value); localStorage.setItem(WINDOW, windowS); redraw(); } },
+  const win = h("select", { title: "How much time the panels show", onchange: (e) => { windowS = Number(e.target.value); localStorage.setItem(WINDOW, windowS); viewSpan = windowS; redraw(); poll1(); } },
     WINDOWS.map((w) => h("option", { value: w, textContent: `${w} s`, selected: w === windowS })));
+  pauseBtn = h("button", { title: "Freeze the panels; then drag to scroll back, the wheel zooms", onclick: () => setPaused(!paused) }, "Pause");
+  hint = h("div", { class: "units", hidden: true, textContent: "Paused: drag to scroll back, the wheel zooms, double click for the window again. 0 is when it was paused." });
   el.append(h("h2", {}, "Monitor"), h("div", { class: "cols" }, thumbsHost,
-    h("div", {}, h("div", { class: "toolbar" }, "Time window", win), panelsHost, addHost)));
+    h("div", {}, h("div", { class: "toolbar" }, pauseBtn, "Time window", win), hint, panelsHost, addHost)));
   bus.on("images", (m) => {
     if (S.tab !== "monitor") return;
     for (const e of m.eyes || []) {
@@ -36,6 +42,34 @@ export function initMonitor(el) {
   });
   bus.on("event", (e) => { evs.push(e); if (evs.length > 1500) evs.shift(); });
   poll();
+}
+
+function setPaused(on) {
+  paused = on; pauseBtn.textContent = on ? "Resume" : "Pause"; pauseBtn.classList.toggle("on", on); hint.hidden = !on; asked = "";
+  if (on) { origin = viewEnd = traces?.time?.length ? traces.time[traces.time.length - 1] : 0; viewSpan = windowS; }
+  poll1();
+}
+// Dragging scrolls back in time and the wheel zooms the span (pausing a live plot first); a double click gives the window back.
+function interact(c, cv) {
+  const L = 44, geo = (e) => { const r = cv.getBoundingClientRect(); return { w: r.width, frac: Math.min(1, Math.max(0, (e.clientX - r.left - L) / Math.max(1, r.width - L - 4))) }; };
+  const clamp = () => { viewEnd = Math.min(origin, Math.max(origin - HISTORY + viewSpan, viewEnd)); };
+  let last = null;
+  cv.addEventListener("pointerdown", (e) => { last = e.clientX; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", (e) => {
+    if (last == null) return;
+    const dx = e.clientX - last; if (Math.abs(dx) < 1) return; last = e.clientX;
+    if (!paused) { setPaused(true); return; }
+    viewEnd -= dx / Math.max(1, geo(e).w - L - 4) * viewSpan; clamp(); poll1();
+  });
+  cv.addEventListener("pointerup", () => { last = null; });
+  cv.addEventListener("dblclick", () => { if (paused) { viewSpan = windowS; clamp(); poll1(); } });
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (!paused) setPaused(true);
+    const { frac } = geo(e), at = viewEnd - viewSpan * (1 - frac);   // the time under the pointer stays put
+    viewSpan = Math.min(HISTORY, Math.max(0.05, viewSpan * Math.pow(1.25, e.deltaY > 0 ? 1 : -1)));
+    viewEnd = at + viewSpan * (1 - frac); clamp(); poll1();
+  }, { passive: false });
 }
 
 // ---- what the engine says of the panels ------------------------------------------------------
@@ -78,6 +112,7 @@ function build() {
   panels.forEach((id, i) => {
     const kind = infoOf(id), ls = colorLines(lines[id] || []);
     const c = { id, kind, lines: ls, canvas: h("canvas"), head: h("div", { class: "phead" }) };
+    interact(c, c.canvas);
     panelsHost.append(h("div", { class: "panel" }, c.head, c.canvas)); charts.push(c); head(c, i);
   });
   buildAdd();
@@ -123,12 +158,18 @@ function buildAdd() {   // what the outputs being produced offer, grouped by the
 document.addEventListener("click", () => { const m = document.querySelector(".addmenu"); if (m) m.hidden = true; });
 
 // ---- traces and events -----------------------------------------------------------------------------
+async function fetchTraces() {
+  const cols = [...new Set(charts.flatMap((c) => c.lines.map((l) => l.column)))];
+  const body = paused ? { from: viewEnd - viewSpan, until: viewEnd, max_points: 2000, columns: cols } : { seconds: windowS + 1, max_points: 2000, columns: cols };
+  const key = paused ? JSON.stringify(body) : "";
+  if (paused && key === asked) return;   // the same window as the last time: nothing new while paused
+  asked = key;
+  try { traces = await rpc.call("traces.recent", body); redraw(); }
+  catch { asked = ""; /* the next poll tries again */ }
+}
+const poll1 = () => { if (S.tab === "monitor" && charts.length && !isIdle()) fetchTraces(); };
 async function poll() {
-  if (S.tab === "monitor" && charts.length && !isIdle() && !document.hidden) {
-    const cols = [...new Set(charts.flatMap((c) => c.lines.map((l) => l.column)))];
-    try { traces = await rpc.call("traces.recent", { seconds: windowS + 1, max_points: 2000, columns: cols }); redraw(); }
-    catch { /* the next poll tries again */ }
-  }
+  if (S.tab === "monitor" && charts.length && !isIdle() && !document.hidden) await fetchTraces();
   setTimeout(poll, 250);
 }
 const redraw = () => charts.forEach((c, i) => drawChart(c, i === charts.length - 1));
@@ -139,7 +180,7 @@ const redraw = () => charts.forEach((c, i) => drawChart(c, i === charts.length -
 function collect(now) {
   const spans = [], ticks = [], open = [NaN, NaN, NaN, NaN];   // saccade L, R, blink L, R
   for (const ev of evs) {
-    if (!(ev.time >= now - windowS - 2)) continue;   // not recent, or no time: not placed
+    if (!(ev.time >= (paused ? viewEnd - viewSpan : now - windowS) - 2)) continue;   // not recent, or no time: not placed
     const saccade = ev.type?.startsWith("saccade_"), blink = ev.type?.startsWith("blink_");
     if (saccade || blink) {
       if (!ev.data || typeof ev.data !== "object") continue;
@@ -161,10 +202,10 @@ function drawChart(c, bottom) {
   if (cv.width !== Math.round(w * dpr) || cv.height !== hh * dpr) { cv.width = Math.round(w * dpr); cv.height = hh * dpr; cv.style.height = hh + "px"; cv.style.aspectRatio = "auto"; }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
   if (!traces?.time?.length) return;
-  const now = traces.time[traces.time.length - 1];   // the newest row's time: 0 on the axis
+  const now = paused ? origin : traces.time[traces.time.length - 1];   // the newest row's time (paused: when it was paused): 0 on the axis
   if (!Number.isFinite(now)) return;
-  const t0 = now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
-  const X = (t) => L + ((t - t0) / windowS) * (w - L - 4);
+  const span = spanS(), t0 = paused ? viewEnd - viewSpan : now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
+  const X = (t) => L + ((t - t0) / span) * (w - L - 4);
   const shown = [...new Map(c.lines.filter((l) => !hidden.has(l.label)).map((l) => [l.column, l])).values()];
   const ser = shown.map((l) => ({ l, y: values(c, l) }));
   const inView = (i) => traces.time[i] >= t0;
@@ -216,8 +257,8 @@ function drawChart(c, bottom) {
   }
   if (bottom) {   // the time axis, labeled once, under the last panel: 0 is now
     g.fillStyle = css("--mute"); g.textAlign = "center";
-    const step = windowS <= 2 ? 0.5 : windowS <= 5 ? 1 : 2;
-    for (let s = 0; s <= windowS + 1e-9; s += step) g.fillText(s === windowS ? "0 s" : `−${fmt(windowS - s, step < 1 ? 1 : 0)}`, X(t0 + s), hh - 6);
+    const step = span <= 2 ? 0.5 : span <= 5 ? 1 : span <= 10 ? 2 : span <= 20 ? 5 : span <= 40 ? 10 : 15, end = t0 + span - now;   // end: 0, or before it
+    for (let v = Math.ceil((end - span) / step) * step; v <= end + 1e-9; v += step) g.fillText(Math.abs(v) < 1e-9 ? "0 s" : `−${fmt(-v, step < 1 ? 1 : 0)}`, X(now + v), hh - 6);
     g.textAlign = "start";
   }
 }

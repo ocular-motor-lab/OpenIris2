@@ -112,7 +112,7 @@ bool logged_origin(ChangeOrigin origin) { return origin == ChangeOrigin::Ui || o
 /// Why a setting can't change in the state the engine is in (the gate), or empty when it can.
 std::string locked_now(const ParamDesc& d, const Settings::StateGate& gate) {
   if (!gate || gate() <= d.live) return {};
-  return d.live == Live::Idle ? "can only change while not tracking" : "can't change while recording";
+  return d.live == Live::Idle ? "can only change while not tracking" : "can't change while recording or calibrating";
 }
 
 nlohmann::json named_to_json(const std::vector<NamedValue>& named) {

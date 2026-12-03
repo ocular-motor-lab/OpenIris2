@@ -1403,7 +1403,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
   // From there, once: the rays to the edge (shape), and the area they enclose. The weighted area
   // (edge_weighted_centroid) removes the bias of a plain threshold, which erodes or dilates the edge;
   // where it can't be measured, the rays' polygon. The rays keep their origin (ox, oy): a second
-  // area from the first's centroid, or the rays cast again from it, changed nothing measurable (D593).
+  // area from the first's centroid, or the rays cast again from it, changed nothing measurable (D595).
   m.ox = m.cx;
   m.oy = m.cy;
   double pupil = kNaN;  // its level, found from the rays
@@ -1453,7 +1453,7 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
 namespace {
 
 /// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or the eye nearer
-/// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D592). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
+/// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D594). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
 /// rays look this many times as far as the iris (D590).
 constexpr double kScaleOff = 2.0;
 
@@ -1675,7 +1675,7 @@ class PupilCentroidStage : public Stage {
       }
     }
     auto& c = v.write(contour_, m.status, shape_quality);
-    c.contour.origin = {m.ox, m.oy};  // where the rays start (D593)
+    c.contour.origin = {m.ox, m.oy};  // where the rays start (D595)
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
     std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
     // The shape fitted to those radii (D534). Measured where the pupil was and enough of its edge was seen.

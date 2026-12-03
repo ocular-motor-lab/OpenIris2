@@ -705,7 +705,7 @@ distorts it, and in patients it can be irregular. So:
   `pipeline.pupil.centroid.angles`, 4 to 128), in px.
   - The origin is where the rays start, stored with the radii: the centroid of the pixels darker than
     the threshold, near the area centroid, which the rays then give
-    ([D593](../decisions/593-the-pupils-rays-are-cast-once-and-its-area-measured-once.md)). θ follows
+    ([D595](../decisions/595-the-pupils-rays-are-cast-once-and-its-area-measured-once.md)). θ follows
     the image convention (from +x toward +y).
   - **NaN where the edge wasn't seen** (hidden by an eyelid or a glint, or outside the image). The
     data says what was seen and what wasn't.

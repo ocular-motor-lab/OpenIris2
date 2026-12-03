@@ -287,6 +287,12 @@ TEST_CASE("remote client: frames with their sample, traces, events and the engin
   REQUIRE_FALSE(last.time.empty());
   CHECK(last.time.back() == placed.time.back());
   CHECK(last.time.back() - last.time.front() <= 0.1);
+  // A window between two times (a paused Monitor scrolled back), from the mirrored rows: the rows in it.
+  const double mid = placed.time[placed.time.size() / 2];
+  const Traces window = remote.trace_between(mid - 0.05, mid + 0.05, 4000);
+  REQUIRE_FALSE(window.time.empty());
+  CHECK(window.time.front() >= mid - 0.05);
+  CHECK(window.time.back() <= mid + 0.05);
 
   // Events, as they happen.
   remote.call("event.add", {{"message", "stimulus on"}});

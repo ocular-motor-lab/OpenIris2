@@ -133,6 +133,9 @@ class Client {
   /// The traces of the last `seconds` of the camera's time (from the newest row back), at most `max_points`: the columns the
   /// Monitor's panels plot, and the base ones (Tracker::trace_last).
   [[nodiscard]] virtual Traces trace_last(double seconds, std::size_t max_points) = 0;
+  /// The traces whose set time is from `from` to `until`, at most `max_points`, thinned evenly (Tracker::trace_between): a paused Monitor scrolled
+  /// back or zoomed in time.
+  [[nodiscard]] virtual Traces trace_between(double from, double until, std::size_t max_points) = 0;
   /// A file playing (SPEC 16): the traces within `before` and `after` seconds of the frame shown,
   /// by time in the file, the newest of each frame (Tracker::trace_of_file).
   [[nodiscard]] virtual Traces trace_of_file(double before, double after, std::size_t max_points) = 0;
