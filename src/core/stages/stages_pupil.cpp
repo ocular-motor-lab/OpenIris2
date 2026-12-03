@@ -1400,15 +1400,17 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
       dark = {sx / sw, sy / sw, sw};
     }
   }
-  // From there, then from the centroid that gives: the rays to the edge (shape), and the area they
-  // enclose. The weighted area (edge_weighted_centroid) removes the bias of a plain threshold, which
-  // erodes or dilates the edge; where it can't be measured, the rays' polygon.
-  bool found = false;
-  double pupil = kNaN;  // its level, once the first rays are out
-  for (int pass = 0; pass < 2; ++pass) {
-    shape(g, m, p, pupil);
-    PupilMeasure next = m;
-    if (!edge_weighted_centroid(g, m, p, next) && !shape_area(m, next)) break;
+  // From there, once: the rays to the edge (shape), and the area they enclose. The weighted area
+  // (edge_weighted_centroid) removes the bias of a plain threshold, which erodes or dilates the edge;
+  // where it can't be measured, the rays' polygon. The rays keep their origin (ox, oy): a second
+  // area from the first's centroid, or the rays cast again from it, changed nothing measurable (D591).
+  m.ox = m.cx;
+  m.oy = m.cy;
+  double pupil = kNaN;  // its level, found from the rays
+  shape(g, m, p, pupil);
+  PupilMeasure next = m;
+  const bool found = edge_weighted_centroid(g, m, p, next) || shape_area(m, next);
+  if (found) {
     m.cx = next.cx;
     m.cy = next.cy;
     m.area = next.area;
@@ -1416,7 +1418,6 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
     m.mu02 = next.mu02;
     m.mu11 = next.mu11;
     m.diameter = 2.0 * std::sqrt(m.area / kPi);
-    found = true;
   }
   if (!found || !(m.area >= p.min_area())) {
     if (!(dark.area >= p.min_area())) {
@@ -1431,8 +1432,6 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
     m.mu20 = m.mu02 = m.area / (4.0 * kPi);  // a disc as large
     m.mu11 = 0.0;
   }
-  // The radial shape's origin is the final centroid (spec 10.2).
-  shape(g, m, p, pupil);
   int valid = 0;
   for (int i = 0; i < m.angles; ++i) valid += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 0 : 1;
   m.quality = static_cast<double>(valid) / m.angles;
@@ -1610,8 +1609,8 @@ class PupilCentroidStage : public Stage {
                "on a dim spot inside the pupil, or into an iris darker than the threshold). Then the area inside "
                "that edge, the unseen rays across, every pixel a band's width inside it counted fully (under a "
                "glint too), and each pixel of the band weighted by its gray level between the pupil's and the "
-               "iris's on its ray: its centroid, area and second moments (the ellipse). Twice, the second time from "
-               "the first's centroid; the radial shape from the last. With too little of the edge seen, the dark "
+               "iris's on its ray: its centroid, area and second moments (the ellipse). Once: the radial shape keeps "
+               "its rays' origin, the dark pixels' centroid. With too little of the edge seen, the dark "
                "pixels' centroid. Smaller than the smallest pupil, none: the subject's kind of eye's (Settings, Eye "
                "model), as the cornea shows it, halved for a scale that is off; with the camera not known (typed in or "
                "measured), 1 px. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
@@ -1627,7 +1626,7 @@ class PupilCentroidStage : public Stage {
     center_ = d.provide<out::PupilCenter>("Area centroid.");
     size_ = d.provide<out::PupilSize>("Area.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the area's first and second moments.");
-    contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
+    contour_ = d.provide<out::PupilContour>("Radial shape from where its rays start (the dark pixels' centroid), NaN where unseen.");
     // The eyelids of the frame before (the eyelids step reads this frame's pupil, so this frame's are not there yet): the margin
     // moves slowly against a frame, a blink's closing in a few px.
     d.reads_past(kLidWindowMs, "The eyelids' outline of the frame before, to tell a ray that stopped on a lid from one on the pupil's edge.");
@@ -1667,7 +1666,7 @@ class PupilCentroidStage : public Stage {
       for (int k = 1; k <= v.past.count(); ++k) {
         const auto lids = v.past.at(k)->get(lids_, v.view);
         if (!lids.good()) continue;
-        if (hide_rays_at_lids(m.cx, m.cy, m.radii.data(), m.angles, lids->outline.points.data(), lids->outline.count, p.lid_margin) > 0) {
+        if (hide_rays_at_lids(m.ox, m.oy, m.radii.data(), m.angles, lids->outline.points.data(), lids->outline.count, p.lid_margin) > 0) {
           int seen = 0;
           for (int i = 0; i < m.angles; ++i) seen += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 0 : 1;
           shape_quality = static_cast<double>(seen) / m.angles;
@@ -1676,11 +1675,11 @@ class PupilCentroidStage : public Stage {
       }
     }
     auto& c = v.write(contour_, m.status, shape_quality);
-    c.contour.origin = {m.cx, m.cy};
+    c.contour.origin = {m.ox, m.oy};  // where the rays start (D591)
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
     std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
     // The shape fitted to those radii (D534). Measured where the pupil was and enough of its edge was seen.
-    const PupilShapeFit fit = m.good() ? fit_pupil_shape(m.cx, m.cy, m.radii.data(), m.angles, p.harmonics, p.shape_prior) : PupilShapeFit{};
+    const PupilShapeFit fit = m.good() ? fit_pupil_shape(m.ox, m.oy, m.radii.data(), m.angles, p.harmonics, p.shape_prior) : PupilShapeFit{};
     auto& s = v.write(shape_, m.good() && !fit.fitted ? Status::Failed : m.status, shape_quality);
     if (fit.fitted) {
       s.center = fit.center;

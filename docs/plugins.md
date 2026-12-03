@@ -280,8 +280,10 @@ spot inside the pupil too dim to be a glint, of one stopped by noise just short 
 one into an iris darker than the threshold. Then the area inside that edge, every pixel well inside
 counted fully (under a glint too), each pixel of a thin band at the edge weighted by its gray level
 between the pupil's and the iris's on its ray: its centroid, area and second moments, which give
-the ellipse. Twice, the second time from the first's centroid; the radial shape from the last. With
-too little of the edge seen, the dark pixels' centroid.
+the ellipse. Once: a second area from the first's centroid, and the rays cast again from it, changed
+nothing measurable, and took 55 % of the step's time (D591). The radial shape keeps its rays' origin,
+the dark pixels' centroid, which the contour stores with its radii. With too little of the edge seen,
+the dark pixels' centroid.
 
 Against the truth (the tests' rendered eyes, ray traced through the cornea), the worst pupil center
 went from 0.42 to 0.09 px off, and from 0.27 to 0.08 px through the cornea with P1 on the edge.

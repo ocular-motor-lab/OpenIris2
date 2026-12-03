@@ -88,7 +88,7 @@ TEST_CASE("the radial shape follows the true edge") {
   double max_err = 0;
   for (int i = 0; i < m.angles; ++i) {
     REQUIRE_FALSE(std::isnan(m.radii[static_cast<std::size_t>(i)]));
-    // The ray starts at the measured centroid, which equals the true center here.
+    // The ray starts at the dark pixels' centroid (D591), which equals the true center here (no noise, no glint).
     max_err = std::max(max_err, std::abs(m.radii[static_cast<std::size_t>(i)] - r.truth.radius_at(m.angle(i))));
   }
   INFO("max radius error " << max_err << " px");

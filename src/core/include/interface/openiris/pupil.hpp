@@ -92,9 +92,9 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p);
 /// far from the others, or where it stops inside the convex shape of the others (the pupil is
 /// convex, so something over it stopped that ray); an unseen ray gets a second look near where its
 /// neighbors put the edge. Then the area inside that edge with each pixel of a thin band around it
-/// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray; twice,
-/// the second time from the first's centroid. Its centroid, area, second moments and the radial
-/// shape.
+/// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray, once
+/// (D591). Its centroid, area, second moments, and the radial shape from where its rays start (ox,
+/// oy: the centroid of the pixels darker than the threshold near the first pass's center).
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
 
 /// The ellipse with central second moments mu20, mu02, mu11 (per unit area, px²): axes 4√λ of the
