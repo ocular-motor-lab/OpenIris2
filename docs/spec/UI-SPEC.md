@@ -233,20 +233,19 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   aimed where it points, the eye centered or not, again whenever the rig changes; as if
   facing the subject, the right eye's cameras on the left, each framed in its eye's color and
   labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
-  scrolls to its camera's card and marks it. On the right, first, a **Cameras** card ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
+  scrolls to its camera's card and marks it. On the right, first, a **Camera calibration** card: how the
+  cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
+  the iris*, *With the printed dot grid*; off while an eye calibration runs, with **Stop calibrating** beside them) and **Forget** (below, *The camera calibration tool*); when
+  tracking is stopped, a way starts tracking itself (the cameras must be live) and opens its tool once a
+  frame is in. Then a **Cameras** card (what every camera shares; its caption says so) ([PLUGINS-SPEC 8.15](PLUGINS-SPEC.md#815-the-rig-is-settings-sources-deliver-frames-draft)):
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), then how the cameras run,
   the settings by their standards ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)): a **Mode** drop-down of the typical modes the
   camera type declares (a frame size and a frame rate, *1280 × 720 at 30 Hz*, picked together; a type with none shows no drop-down) with **Custom** last, which shows the
   **Frame rate** and one **Frame size** for all the cameras as numbers (a type with no modes shows them always; every camera runs the same mode, an edit sets all); a camera's frame size is the size asked of it or, for a camera
   with a window, that window's width and height (0: the whole sensor); the mode in use is the one every camera's size and the rate match, else Custom; the rate is off while tracking.
-  Each camera's own card has its **Exposure** and **Gain** (the exposure is only here; the gain is also in the Cameras tab, beside the image: one setting, two places). The exposure's automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras declare none and show a plain slider. The cards are told apart by a darker gray and a subdued bar down the left edge: green for the cameras (the drawing's color for them), amber for the lights. Then how many
-  cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
+  Each camera's own card has its **Exposure** and **Gain** (the exposure is only here; the gain is also in the Cameras tab, beside the image: one setting, two places). The exposure's automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras declare none and show a plain slider. The cards are told apart by a darker gray and a subdued bar down the left edge: green for the cameras (the drawing's color for them), amber for the lights. How many cameras there are is changed with **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
-  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
-  cameras are known, said for the whole rig, the two ways to calibrate every camera at once (*By
-  the iris*, *With the printed dot grid*; off while an eye calibration runs, with **Stop calibrating** beside them) and **Forget** (below, *The camera calibration tool*); when
-  tracking is stopped, a way starts tracking itself (the cameras must be live) and opens its tool once a
-  frame is in. Then a card per camera: the distance and the
+  two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. Add camera and Add light are buttons over the drawing's corner, beside the view buttons, since what they add is drawn there; each card has its own Remove. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a card per camera: the distance and the
   size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror (it flips the frames back) and its rotation (0, 90, 180 or 270°: it turns the
   frames before anything sees them, in the same pass, PLUGINS-SPEC 8.9), its place,
   the lens; the lens's center and distortion folded); then the eyes and the lights (the

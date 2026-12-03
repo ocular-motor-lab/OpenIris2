@@ -3285,7 +3285,7 @@ class App {
     }
     const bool same = std::all_of(known.begin(), known.end(), [&](const std::string& k) { return k == known.front(); });
     const bool any = std::any_of(known.begin(), known.end(), [](const std::string& k) { return k != "none"; });
-    ui::begin_card("rigcalibration");
+    ui::begin_card("rigcalibration", 0, col::kGood);
     ui::card_title("Camera calibration");
     ImGui::PushTextWrapPos(0);
     std::string how;
@@ -3944,10 +3944,11 @@ class App {
     return c;
   }
   /// The row near the top of the Rig: *Add camera* and *Add light*, greyed at the limits and where the count can't change now, the tooltip saying why.
+  /// Add camera and Add light, in a line (over the drawing's corner: what they add is drawn there).
   void draw_rig_add_row() {
     bool first = true;
     for (const CountControl& c : {camera_count_control(), light_count_control()}) {
-      if (!first) ImGui::SameLine();
+      if (!first) ImGui::SameLine(0, 4);
       first = false;
       ImGui::PushID(c.noun.c_str());
       if (ui::icon_button("add", Icon::Plus, ("Add " + c.noun).c_str(), Tone::Neutral, c.can_edit && c.count < c.most)) c.add();
@@ -3956,7 +3957,6 @@ class App {
       }
       ImGui::PopID();
     }
-    ImGui::Spacing();
   }
   /// A Close icon at the top right of the card of camera or light `n` (of `c.count`), on the card's title line, which starts at `x0` and is `width` wide: it removes
   /// the card's, and is greyed where the last is not this one (the others keep their numbers) and as Add is.
@@ -3984,6 +3984,7 @@ class App {
     ImGui::TextUnformatted("Cameras");
     ImGui::PopFont();
     title_help("One type for all the cameras, chosen with the profile (the start screen's list has a profile for each type).");
+    ui::caption("%s", "What every camera shares; each one's own settings are in its card below.");
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Camera type");
     ImGui::SameLine(0, 10);
@@ -4190,6 +4191,8 @@ class App {
         ImGui::SameLine(0, 4);
         if (ui::icon_button("zoom_in", Icon::None, "+", Tone::Neutral)) rig_zoom_ = std::clamp(rig_zoom_ * 1.25f, 0.2f, 40.0f);
         if (ImGui::IsItemHovered()) ui::tooltip("Zoom in (Ctrl and the wheel zoom too).");
+        ImGui::SameLine(0, 16);
+        draw_rig_add_row();
       }
       ImGui::EndChild();
       draw_rig_views(cams, shared, left_w, live);
@@ -4208,10 +4211,9 @@ class App {
       }
       ImGui::EndTable();
     };
-    draw_rig_add_row();
     const CountControl cameras_count = camera_count_control();
+    draw_rig_calibration(cams);  // first: it is about all the cameras, as the card under it is
     draw_rig_cameras_card();
-    draw_rig_calibration(cams);
     for (const auto& c : cams) {
       ImGui::PushID(c.n);
       if (rig_scroll_to_ == c.n) {  // its view was clicked
