@@ -302,7 +302,7 @@ TEST_CASE("rig: the built-in profiles carry the geometry of their camera type") 
   CHECK(lights.lights_head_fixed);
   for (const auto& l : lights.lights) CHECK(l.x > 20);
   CHECK(lights.lights[0].y * lights.lights[1].y < 0);  // one by each eye
-  // The DPI camera's bench (the DPI plugin's rendered profile): facing the eye, on the world.
+  // The DPI camera's bench (the P4 rendered profile): facing the eye, on the world.
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);

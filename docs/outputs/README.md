@@ -44,6 +44,9 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil/shape`](oi/pupil/shape.json) | Pupil shape | center (point), radius, cosines and sines (vectors: harmonics of the radius, orders 2 up), gap (deg): the edge fitted as a closed curve, D534 |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
 | [`oi/glints`](oi/glints.json) | Glints | list of: position, size (area, px²); one for each light that reaches the eye, slot k is light k when the lights are known *(stable)* |
+| [`oi/p4`](oi/p4.json) | P4 (lens back reflection) | position (point), size (area, px²: a glint's format), level *(draft)* |
+| [`oi/p4/predicted`](oi/p4/predicted.json) | P4, predicted | position (point), search (px) *(draft)* |
+| [`oi/p4/minus_p1`](oi/p4/minus_p1.json) | P4 − P1 | minus_p1 (point) *(draft)* |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
@@ -85,18 +88,6 @@ Marked `draft`: they may change.
 |---|---|---|
 | [`mediapipe/face/detection`](mediapipe/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
 | [`mediapipe/face/landmarks`](mediapipe/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
-
-## Dual Purkinje imaging (`dpi/`)
-
-Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
-DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
-live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `oi::out::dpi`
-(`dpi/outputs.hpp`) and registered when its module loads.
-
-| ID | Name | Fields |
-|---|---|---|
-| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | position (point), size (area, px²: a glint's format), level *(draft)* |
-| [`dpi/p4/minus_p1`](../../plugins/dpi/outputs/dpi/p4/minus_p1.json) | P4 − P1 | minus_p1 (point): the DPI signal *(draft)* |
 
 ## Iris in videos (`sam/`)
 

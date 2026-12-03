@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** Claude, in the DPI work on the rendered goggles
-- **Spec:** [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin), [DPI-SPEC 5](../spec/DPI-SPEC.md#5-settings)
+- **Spec:** [P4-SPEC 7](../spec/P4-SPEC.md#7-differences-from-ryans-plugin), [P4-SPEC 5](../spec/P4-SPEC.md#5-settings)
 
 On a camera that sees the lids (the rendered goggles), `glints.p1` took the lit skin below the lower lid for P1, and `dpi.p4` then took the real P1, half on the pupil's edge, for P4 (commit 9d4f951, 2026-11-17). Four rules for P1 came with the fix:
 

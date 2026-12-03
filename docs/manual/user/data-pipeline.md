@@ -43,7 +43,7 @@ or calibrating. Settings that are read when tracking starts are grey while it ru
 the plugins that come with OpenIris 2 and the ones added on this computer. Each has a switch and unfolds into what
 it gives. Turning one on or off is kept **for this computer**; it applies at once, is grey while tracking
 (*Stop tracking to turn plugins on or off*) and while the profile uses the plugin (it names the steps). At first the
-lab's mobile-recordings plugin, the saccade and blink analysis, Teledyne cameras and webcams are on; DPI, the other species' eyes,
+lab's mobile-recordings plugin, the saccade and blink analysis, Teledyne cameras and webcams are on; the other species' eyes,
 SAM, smoothing and Varjo are off.
 
 ## System

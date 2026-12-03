@@ -177,7 +177,7 @@ TEST_CASE("models: a step fits a model as an output and reads one as an input, n
   CHECK(required("oi.head.slip", "oi/eye/model") == true);        // where each eye's center was then
   CHECK(required("oi.head.slip", "oi/pupil/center") == true);     // each eye's center from the pupil and the first glint
   CHECK(required("oi.head.slip", "oi/glints") == true);
-  CHECK(required("oi.head.slip", "oi/eye/center") == false);      // unless a step gives it (the DPI plugin's)
+  CHECK(required("oi.head.slip", "oi/eye/center") == false);      // unless a step gives it (oi.eye.center, P4's)
   CHECK(required("oi.gaze.regression", "oi/head/model") == false);     // else a typical head's places
   CHECK(required("oi.torsion.iris", "oi/torsion/reference") == false);  // else not measured
   // What a step fits is its output, not an input of its own.
@@ -293,9 +293,9 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
   CHECK(list != nullptr);
   CHECK(find_field(*glints, "glints.nothing") == nullptr);
   CHECK(find_field(*glints, "nothing") == nullptr);
-  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "position", .size = "size",
+  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Spot, .output = "oi/p4", .field = "position", .size = "size",
                             .color = 0xFF5FD7FFu, .label = "P4"}) ==
-        Json{{"mark", "spot"}, {"output", "dpi/p4"}, {"field", "position"}, {"size", "size"}, {"color", "#FF5FD7FF"}, {"label", "P4"}});
+        Json{{"mark", "spot"}, {"output", "oi/p4"}, {"field", "position"}, {"size", "size"}, {"color", "#FF5FD7FF"}, {"label", "P4"}});
   CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "mediapipe/face/detection", .field = "outline",
                             .color = 0x34D399DCu, .label = "Face", .value = "score", .camera = "camera",
                             .missing = "No face"}) == Json{{"mark", "outline"},

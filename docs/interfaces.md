@@ -116,7 +116,7 @@ reply's `version`, `schema` and `editing` are the interface's and may change.
 `deg`, `deg/s`, `s`, `ms`, `Hz`, `dB`, `MB`, `gray level`, `per minute`, `×`, or none (a count, a fraction, a choice), spelled so. Every duration and window is
 in `s`, except exposure and `live_spin`, which are in `ms`. A size that describes a thing at the eye is in `mm`, as the globe in view
 scales it (the head's pose, the calibration's, the slip's); an image filter's kernel (`pipeline.pupil.blur`, `pipeline.glints.blob.blur`,
-`pipeline.dpi.p4.blob.blur`, `source.cameras.rendered.optics_blur`) is in `px`, a pixel being what suppresses sensor noise. An angle is in `deg`. See
+`pipeline.p4.blob.blur`, `source.cameras.rendered.optics_blur`) is in `px`, a pixel being what suppresses sensor noise. An angle is in `deg`. See
 [SPEC 9](spec/SPEC.md#9-coordinate-conventions) and
 [D523](decisions/523-settings-units-seconds-mm-at-the-eye-px-for-filters.md); an output's units and signs are per column
 ([outputs README](outputs/README.md#units-and-signs)).

@@ -1,5 +1,5 @@
-// Where a glint is looked for (PLUGINS-SPEC 8.5.3; the PI, 2026-11-25): the same in every step that looks for one (the core's oi.glints.blob, which is P1 for DPI
-// too since 2026-11-26, and dpi.p4.blob), with the same options. The eye model predicts the glint of the rig's nearest light on the cornea (`eye_glint`, the cornea's cap deciding
+// Where a glint is looked for (PLUGINS-SPEC 8.5.3; the PI, 2026-11-25): the same in every step that looks for one (the core's oi.glints.blob, which is P1 for P4
+// too since 2026-11-26, and oi.p4.blob), with the same options. The eye model predicts the glint of the rig's nearest light on the cornea (`eye_glint`, the cornea's cap deciding
 // whether there is one: tracking only, a fit has none) and the step looks within a search size of it; with no prediction (beyond the cap, no light, no camera
 // pose) it looks around the pupil, within the same size. The size is in millimeters, as the eye is, turned into pixels by the scale the globe in view gives
 // (`GlobeInView::mm_per_px`: the head's pose, the calibration's, the slip's), so a profile's setting means the same on every camera.
@@ -17,15 +17,15 @@
 
 namespace oi {
 
-/// The two settings every step that looks for something near a place declares (`<prefix>search`, `<prefix>search_radius`): the core's oi.glints.blob and DPI's
-/// dpi.p4.blob (the PI, 2026-11-25: "the settings here are very inconsistent and unclear, window and search radius for P4 but not for P1").
+/// The two settings every step that looks for something near a place declares (`<prefix>search`, `<prefix>search_radius`): the core's oi.glints.blob and
+/// oi.p4.blob (the PI, 2026-11-25: "the settings here are very inconsistent and unclear, window and search radius for P4 but not for P1").
 struct GlintSearchParams {
   Param<std::string> mode;  ///< "model": around where the eye model predicts it, else (or if nothing is found there) around the pupil; "pupil": around the pupil; "anywhere": the eye's whole region (P4: the whole pupil).
   EyeParam<double> radius;  ///< mm, per eye: how far from the prediction (or the pupil) it is looked for. The Eyes tab draws it on the image (a circle round the prediction), as the other radii.
 };
 /// Declares them under `prefix` ("pipeline.glints.blob."), the same for every step; `default_mode` is the step's own for now: the core's oi.glints.blob looks around
-/// the pupil (DPI's profiles say `model`), dpi.p4.blob around the prediction. `what` names what is looked for ("Glint", "P4"): the settings are labeled "<what> search"
-/// and "<what> search radius"; `center` is what the circle's preview is drawn round: a point output ("dpi/p4/predicted") or kGlintSearchCenter (round each light's place, which the interface works out); `default_radius_mm` the radius to start from. The
+/// the pupil (the P4 profiles say `model`), oi.p4.blob around the prediction. `what` names what is looked for ("Glint", "P4"): the settings are labeled "<what> search"
+/// and "<what> search radius"; `center` is what the circle's preview is drawn round: a point output ("oi/p4/predicted") or kGlintSearchCenter (round each light's place, which the interface works out); `default_radius_mm` the radius to start from. The
 /// prediction is a first try: a step that finds nothing there looks around the pupil too, within the same size. Not enough where the prediction is off by more than
 /// the search is wide (a head that moved since, an eye far off the cameras' axis) and another bright blob is in the window: the core's stage, which the slip and the
 /// eye's center are found from, keeps `pupil` until the lights' glints are found together, the arrangement matched to the blobs (PLUGINS-SPEC 8.5.3), which does not

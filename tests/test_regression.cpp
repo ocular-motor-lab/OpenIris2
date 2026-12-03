@@ -1,4 +1,4 @@
-// The regression behind oi.gaze.regression, dpi.gaze.eye_model and webcam.gaze.embedding (PLUGINS-SPEC 8.6, 8.10), on its own:
+// The regression behind oi.gaze.regression, the eye model's second stage and webcam.gaze.embedding (PLUGINS-SPEC 8.6, 8.10), on its own:
 // it recovers known maps (linear by default, more terms when asked), reproduces SaccadeJS's published
 // fit, and learns that a common shift of the eye image isn't a change of gaze from a rule in the fit.
 #include <catch2/catch_approx.hpp>

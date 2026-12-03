@@ -44,7 +44,7 @@ Not in it: the center of rotation, the lens, kappa, the eyes' distance. Its bibl
 What it is: six experiments with an EyeLink 1000 (Plus), a Tobii Pro Spectrum and a self-built tracker on the **pupil-size artefact** (PSA), the gaze deviation a pupil-minus-CR tracker reports when
 the pupil changes size and the eye does not turn, with the background going slowly black → white → black (0.125 Hz). **What it settles for us:**
 
-- **It is a pupil-signal problem, not a glint one.** The CR is a reflection from the cornea's front and is not moved by refraction through it, so P1 (and P4) gaze, DPI's, does not have it; pupil-based gaze does.
+- **It is a pupil-signal problem, not a glint one.** The CR is a reflection from the cornea's front and is not moved by refraction through it, so P1 (and P4) gaze does not have it; pupil-based gaze does.
 - **Size.** The horizontal PSA slope at viewing direction 0° is **from −0.055 °/mm (one participant) to −0.674 °/mm (another)**, four participants, left eye, self-built tracker; −0.567 °/mm is another's
   (Fig. 12 caption), each mm of pupil diameter. Earlier reports: Wyatt 2010 mean 0.81°, largest 1.22° (7 participants); Drewes et al. 2014 up to 5° (39 participants), the two eyes of one person differing by 0.1° to 3.0°.
   Over a 2 to 6 mm pupil that is roughly 0.1° to 2.7°, against a tracker's 0.2° to 0.5°.

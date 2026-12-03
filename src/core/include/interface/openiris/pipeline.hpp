@@ -145,6 +145,8 @@ class StageRegistry : public ComponentRegistry<StageInfo> {
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
 void register_glint_stages();
+/// P4 and the eye's center from it and P1: "oi.p4.blob", "oi.eye.center" (docs/spec/P4-SPEC.md).
+void register_p4_stages();
 /// Torsion: the stage "oi.torsion.iris", from the iris pattern, against the torsion reference the 3D
 /// eye model's procedures set (PLUGINS-SPEC 8.5, 8.5.1).
 void register_torsion_stages();

@@ -102,6 +102,7 @@ std::vector<Family> core_families() {
       {"pupil_approx", "find where the pupil is", {}},
       {"pupil", "measure the pupil", std::move(pupil)},
       {"glints", "find the lights' reflections on the cornea", std::move(glints)},
+      {"p4", "find the reflection from the back of the lens", {}},
       {"iris", "find the iris", {}},
       {"eyelids", "find the eyelids", {}},
       {"torsion", "measure the eye's turn about the line of sight", {}},

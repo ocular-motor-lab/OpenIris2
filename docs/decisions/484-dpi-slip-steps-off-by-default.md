@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** the PI
-- **Spec:** [DPI-SPEC 9](../spec/DPI-SPEC.md#9-gaze-from-the-eye-model), [DPI-SPEC 6](../spec/DPI-SPEC.md#6-its-profiles), [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)
+- **Spec:** [P4-SPEC 9](../spec/P4-SPEC.md#9-gaze-from-the-eye-model), [P4-SPEC 6](../spec/P4-SPEC.md#6-profiles-that-use-it), [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)
 
 When `gaze.dpi` became the eye model with a signal ([D483](483-dpi-gaze-from-the-eye-model.md)) the draft gave the DPI profiles `head.fixed` (the DPI camera is on the world), the dpi eye-center step (`dpi.center`) and `head.slip`. The PI: *"keep slip disabled by default. I want to add the machinery for it … Most tests should go without it"*. So the profiles have `head.fixed` before the eyes, and the slip's steps (`dpi.center`, `head.slip` and the slip estimator) are there to add, off by default.
 

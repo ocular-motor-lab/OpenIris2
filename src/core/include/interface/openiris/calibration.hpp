@@ -395,7 +395,7 @@ class Calibration : public Component {
   /// What it fits on, as points in each eye's image (px), for people to watch while it calibrates
   /// and after (UI-SPEC 12: beside the targets, calibration.signal and calibration.points): their
   /// names, the first the one it fits on (the eye model with glints: "pupil − glint", then "pupil"
-  /// and "glint"; DPI: "P4 − P1", then "P1" and "P4"). The default: the pupil's center.
+  /// and "glint"; with P4: "P4 − P1", then "P1" and "P4"). The default: the pupil's center.
   [[nodiscard]] virtual std::vector<std::string> signal_points(const SettingsSnapshot& settings) const {
     (void)settings;
     return {"pupil"};

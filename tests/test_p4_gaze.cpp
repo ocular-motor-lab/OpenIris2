@@ -1,5 +1,5 @@
-// dpi.gaze.eye_model, the 3D eye model with P1 and P4, on the synthetic eyes that show P4 (DPI-SPEC 9,
-// PLUGINS-SPEC 8.8.2): calibrated in the tracker with the plugin's profile "Synthetic DPI rig
+// oi.gaze.eye_model, the 3D eye model with P1 and P4, on the synthetic eyes that show P4 (P4-SPEC 9,
+// PLUGINS-SPEC 8.8.2): calibrated in the tracker with the profile "Synthetic DPI rig
 // (basic)". The eye model's own tests are in tests/test_eye_model.cpp.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -43,33 +43,33 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 }  // namespace
 
-TEST_CASE("dpi.gaze.eye_model: P1 and P4 on the DPI synthetic eyes", "[slow]") {
+TEST_CASE("oi.gaze.eye_model: P1 and P4 on the synthetic eyes with P4", "[slow]") {
   Tracker t;
-  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by dpi.gaze.eye_model
+  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by oi.gaze.eye_model
   REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
-  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  const Json result = run_procedure(t, "dpi.gaze.eye_model", "grid");
+  const Json result = run_procedure(t, "oi.gaze.eye_model", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  WARN("dpi.gaze.eye_model: " << result["message"].get<std::string>());
+  WARN("oi.gaze.eye_model: " << result["message"].get<std::string>());
   const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
-  // The eye model with the DPI signal (DPI-SPEC 9): P4 in the model's one fit, its gain A4 (what the fitted cornea and lens make of the turn) and
+  // The eye model with P4 (P4-SPEC 9): P4 in the model's one fit, its gain A4 (what the fitted cornea and lens make of the turn) and
   // its zero in the record, next to the population's.
   for (const char* eye : {"left", "right"}) {
     INFO(eye << ": " << model->values.dump());
-    REQUIRE(model->values[eye].contains("signal"));
-    const Json& signal = model->values[eye]["signal"];
-    CHECK(signal["a4_mm"].get<double>() > 0);
-    CHECK(signal["turn_mm"]["p4"].get<double>() == signal["a4_mm"].get<double>());
-    CHECK(signal["turn_mm"]["p1"].get<double>() > 0);  // the eye model's own cornea center
-    CHECK(signal.contains("p4_zero_px"));
-    CHECK(signal.contains("lens_mm"));
-    CHECK(signal.contains("population_turn_mm"));  // the population's, next to the eye's
-    CHECK(signal.contains("residual_px"));         // what P1 and P4 leave at the targets, visible
+    REQUIRE(model->values[eye].contains("p4"));
+    const Json& p4 = model->values[eye]["p4"];
+    CHECK(p4["a4_mm"].get<double>() > 0);
+    CHECK(p4["turn_mm"]["p4"].get<double>() == p4["a4_mm"].get<double>());
+    CHECK(p4["turn_mm"]["p1"].get<double>() > 0);  // the eye model's own cornea center
+    CHECK(p4.contains("p4_zero_px"));
+    CHECK(p4.contains("lens_mm"));
+    CHECK(p4.contains("population_turn_mm"));  // the population's, next to the eye's
+    CHECK(p4.contains("residual_px"));         // what P1 and P4 leave at the targets, visible
   }
   {
     // What it fits on, for people to watch (Calibration::signal_points): P4 − P1 first, then P1, P4
@@ -127,22 +127,22 @@ TEST_CASE("dpi.gaze.eye_model: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   REQUIRE(both.good());
   const double both_off = std::hypot(both->point.x - tx, both->point.y - ty);
   CHECK(both_off < limit);
-  WARN("dpi.gaze.eye_model on the DPI synthetic eyes, looking at (" << at.h << "°, " << at.v << "°) on the screen at " << distance
+  WARN("oi.gaze.eye_model on the synthetic eyes with P4, looking at (" << at.h << "°, " << at.v << "°) on the screen at " << distance
        << " mm: the point on the screen is " << off[0] << " mm (left eye), " << off[1] << " mm (right eye) and " << both_off
        << " mm (both eyes) from the place looked at");
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("dpi.gaze.eye_model: the eye model's second stage is there too, with P4 as the signal (PLUGINS-SPEC 8.5.3, D547)", "[slow]") {
+TEST_CASE("oi.gaze.eye_model: the eye model's second stage is there too, with P4 as the signal (PLUGINS-SPEC 8.5.3, D547)", "[slow]") {
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());
   REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.dpi.gaze.eye_model.settle", 0.3);
-  set(t, "calibration.dpi.gaze.eye_model.collect", 0.3);
-  set(t, "calibration.dpi.gaze.eye_model.second_stage", "linear");
+  set(t, "calibration.gaze.eye_model.settle", 0.3);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.gaze.eye_model.second_stage", "linear");
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  const Json result = run_procedure(t, "dpi.gaze.eye_model", "grid");
+  const Json result = run_procedure(t, "oi.gaze.eye_model", "grid");
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   const auto model = t.models().get("oi/eye/model");

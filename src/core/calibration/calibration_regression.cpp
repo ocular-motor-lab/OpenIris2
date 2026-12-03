@@ -1,7 +1,7 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
 // and the core's thin component oi.gaze.regression (the pupil center; a glint when there is one). The others
-// are their plugins': dpi.gaze.eye_model in plugins/dpi, webcam.gaze.embedding (a webcam network's numbers) in
-// plugins/webcam.
+// are their plugins': webcam.gaze.embedding (a webcam network's numbers) in plugins/webcam; the eye model's second stage
+// (oi.gaze.eye_model, with P4 or without) uses this base too.
 #include "openiris/calibration_grid.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/gaze_regression.hpp"
@@ -709,7 +709,7 @@ namespace {
 
 /// Before a grid: an average eye's linear map (degrees per pixel at the view's pixel size, from its
 /// camera's place), centered on the inputs at the target, of the point the setup's weights make from
-/// them (input 0 alone; DPI's P4 − P1). It's an ordinary linear fit in the model, so apply() and one
+/// them (input 0 alone; P4 − P1 with P4). It's an ordinary linear fit in the model, so apply() and one
 /// target after it need nothing else; `default` marks it.
 FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const Models& models,
                                       const SettingsSnapshot& s) {

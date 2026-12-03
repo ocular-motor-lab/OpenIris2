@@ -28,7 +28,7 @@ namespace oi {
 
 /// `openiris2_profile` of a profile file: the version of its format (docs/interfaces.md). A profile
 /// of another version is refused (validate_profile). 6: a gaze calibration is named by its method
-/// (`oi.gaze.eye_model`, `oi.gaze.regression`, a plugin's `dpi.gaze.eye_model`; D553, PLUGINS-SPEC 25.5) and its
+/// (`oi.gaze.eye_model`, `oi.gaze.regression`; D553, PLUGINS-SPEC 25.5) and its
 /// settings follow its ID; 5: a source is a component, its type its ID
 /// (`oi.cameras.webcam`) and its settings under `source.<its ID without oi>.` (PLUGINS-SPEC 25.6);
 /// 4: an output's ID is `<library>/<family>/<what>`

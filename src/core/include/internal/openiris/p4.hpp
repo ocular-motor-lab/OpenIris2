@@ -1,11 +1,10 @@
-// The dpi plugin (docs/spec/DPI-SPEC.md): dual Purkinje imaging. The algorithms of its stages
-// ("dpi.p4.blob", "dpi.eye.center"), exposed for its tests, and its registration. The pupil is the core's
-// (oi.pupil.centroid).
+// P4, the fourth Purkinje image (docs/spec/P4-SPEC.md): the algorithms of the stages that find it (oi.p4.blob) and the eye's center
+// from it and P1 (oi.eye.center), exposed for the tests. The pupil is oi.pupil.centroid's, P1 oi.glints.blob's.
 //
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693).
 // This is a new implementation written from a reading of that plugin and its wiki; no code was
-// copied. DPI-SPEC 7 lists what differs.
+// copied. P4-SPEC 7 lists what differs.
 #pragma once
 
 #include <cstdint>
@@ -20,17 +19,10 @@
 #include "openiris/smoothing.hpp"
 
 namespace oi {
-/// Registers the DPI stages (plugin.cpp, once, when the plugin loads).
-void register_dpi_stages();
-/// Registers dpi.gaze.eye_model, gaze from P4 − P1 (calibration_dpi.cpp).
-void register_dpi_calibration();
-}  // namespace oi
 
-namespace oi::dpi {
-
-/// What the subject's eye makes of P1 and P4 (DPI-SPEC 9, PLUGINS-SPEC 8.5.4): the sphere P4 − P1 turns on as the eye turns (about 6.4 mm in Le Grand's
+/// What the subject's eye makes of P1 and P4 (P4-SPEC 9, PLUGINS-SPEC 8.5.4): the sphere P4 − P1 turns on as the eye turns (about 6.4 mm in Le Grand's
 /// eye, as the rendered eyes trace it), and how many times P1's offset P4 moves with the light, the other way (about 1.76), both from the subject's population's
-/// cornea and lens (`EyePopulation::purkinje`): dpi.gaze.eye_model's map before a grid and where P4 is looked for (p4_predicted). Worked out again only when the
+/// cornea and lens (`EyePopulation::purkinje`): the eye model's map of P4 before a grid and where P4 is looked for (p4_predicted). Worked out again only when the
 /// population changes.
 class PurkinjeOf {
  public:
@@ -51,7 +43,7 @@ class PurkinjeOf {
 };
 /// P4 − P1's sphere in an eye of shape `shape`: the population's lens at the eye's size.
 [[nodiscard]] inline double p4_p1_radius_mm(const Purkinje& purkinje, const EyeShape& shape) { return purkinje.turn_radius_for(shape); }
-/// The eye's center from P1 and P4 (DPI-SPEC 9, the slip), in an eye of shape `shape` (the eye
+/// The eye's center from P1 and P4 (P4-SPEC 9, the slip), in an eye of shape `shape` (the eye
 /// model's, or the default's): P1 − k (P4 − P1) doesn't move when the eye turns, k the cornea's
 /// center's distance from the center of rotation against P4 − P1's sphere (5.7 / 6.4 in Le Grand's:
 /// P1 turns with the cornea's center, P4 − P1 on its sphere). NaN when the lens gives no P4 or P4 − P1 doesn't turn with the eye.
@@ -61,9 +53,6 @@ class PurkinjeOf {
   const double k = shape.cornea_offset_mm / radius;
   return {p1.x - k * (p4.x - p1.x), p1.y - k * (p4.y - p1.y)};
 }
-
-/// A reflection measured by its brightness above a level (DPI-SPEC 4).
-using Spot = GlintSpot;  // P4 is measured as a glint is (glint_find.hpp)
 
 struct P4Params {
   /// P4's level, in gray levels above the average of the smoothed pupil pixels it is searched in (find_p4 works the average out every frame): relative, so it
@@ -81,8 +70,8 @@ struct P4Params {
   int blur = 2;
 };
 
-/// Working memory of one stage instance: nothing is allocated per frame once warmed up.
-struct Workspace {
+/// Working memory of one P4 stage instance: nothing is allocated per frame once warmed up.
+struct P4Workspace {
   Smoothed smoothed;
   std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
@@ -90,14 +79,14 @@ struct Workspace {
 };
 
 
-/// Where P4 shows (DPI-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
+/// Where P4 shows (P4-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
 /// shows (each px), in an eye of shape `shape` with the lens `purkinje` gives: P4 − P1 turns on its sphere
 /// (p4_p1_radius_mm) as the pupil turns on its own, and moves `against_p1` times P1's offset from where the
 /// cornea's center shows, the other way. P1 says where the light is: no rig needed but the center,
 /// and an error there moves P4 only about 0.16 times as much. NaN when the lens gives no P4.
 [[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center, const EyeShape& shape, const Purkinje& purkinje);
 
-/// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
+/// P4 (P4-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
 /// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or
 /// the radius is 0). P4's level is the mean of the smoothed image over the pixels searched
 /// (the pupil shrunk by the edge margin, P1's disk left out) plus `threshold`. Its spot, the
@@ -107,7 +96,7 @@ struct Workspace {
 /// (P3). The spot's position is the centroid of its brightness above the level on the image
 /// resampled finer than its pixels. Failed when nothing searched is brighter than the level, or its
 /// narrowest width is below min_diameter.
-Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w,
-             Point predicted = {});
+GlintSpot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, P4Workspace& w,
+                  Point predicted = {});
 
-}  // namespace oi::dpi
+}  // namespace oi

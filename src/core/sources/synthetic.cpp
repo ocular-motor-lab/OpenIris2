@@ -169,7 +169,7 @@ void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, s
     }
   }
 
-  // P4: a dim Gaussian spot inside the pupil, added to it (DPI).
+  // P4: a dim Gaussian spot inside the pupil, added to it (P4).
   if (s.p4) {
     constexpr double sigma = 1.4;
     const double px = s.p4_x - ox;

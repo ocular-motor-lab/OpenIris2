@@ -14,6 +14,13 @@ are:
   tagged `[.sample-eye-models]`), then 1 target over the steadiest look, which sets gaze's zero and
   the torsion reference read through them (`[.demo-calibration]`).
 
+## Synthetic DPI rigs (`synthetic_dpi_rig_*`)
+
+The basic synthetic eyes with P4 (`source.cameras.synthetic.p4`) and the rendered eyes' `dpi` bench (a camera
+straight ahead at about 39 px/mm, one LED), each with the P4 pipeline (`oi.p4.blob`) and the eye model with `use_p4`
+([P4-SPEC 6](../../../docs/spec/P4-SPEC.md#6-profiles-that-use-it)). "DPI" is the kind of rig: they need no camera, and the
+real one is the Spinnaker plugin's. The settings are the small eyes' (basic) or Ryan's with the exposure halved (realistic).
+
 ## Camera videos: AVI by default, `.oivid` where the disk can't keep up
 
 The camera videos are an uncompressed `.avi` unless a profile says otherwise (`recording.video_format`,

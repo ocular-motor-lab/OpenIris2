@@ -1,14 +1,14 @@
 // What P1 and P4 can tell about an eye's optics (an experiment, 2026-12-02; no decision yet): the Jacobian of the images' places, as the renderer's ray
 // tracer gives them, with respect to the cornea's and the lens's numbers, and how far the data narrows each against the population's width.
 //
-//   openiris2-dpi-optics [--noise PX]     the identifiability tables (below)
-//   openiris2-dpi-optics fit [--noise PX]  the grid's fit on the ray tracer's truth: w free, w ~ 1, w = 1, P1 and P4 apart, and noisy grids
-//   openiris2-dpi-optics paraxial          the four paraxial numbers' Jacobian, and the size of a decentered or tilted lens
+//   openiris2-p4-optics [--noise PX]     the identifiability tables (below)
+//   openiris2-p4-optics fit [--noise PX]  the grid's fit on the ray tracer's truth: w free, w ~ 1, w = 1, P1 and P4 apart, and noisy grids
+//   openiris2-p4-optics paraxial          the four paraxial numbers' Jacobian, and the size of a decentered or tilted lens
 //
 // The parameters (EyeSurfaces' own): the anterior cornea's radius and its center's distance from the rest center B, the lens's depth behind the apex, its
 // thickness, its two radii. Observables per condition: P1 and P4 of each light, px. Conditions: a grid of gaze targets (the head and the lights still), the
 // head moved (the lights and the camera in the world), more lights. Free: P1's and P4's zero (a constant, x and y), and in a head-shift scenario a common
-// translation of both per head place. Rows are in px over `--noise` (0.1 px: DPI's kTargetPx), columns in prior widths: what comes out is, per direction in
+// translation of both per head place. Rows are in px over `--noise` (0.1 px: eye_p4::kNoisePx), columns in prior widths: what comes out is, per direction in
 // the parameters, how many prior widths of information the data give (above 1: the data narrow it below the prior).
 #include <algorithm>
 #include <array>
@@ -667,7 +667,7 @@ int main(int argc, char** argv) {
 
   {
     Scenario s;
-    s.name = "grid alone, one light (the DPI profile's rig), P1 and P4";
+    s.name = "grid alone, one light (the P4 profile's rig), P1 and P4";
     s.setup = {RenderedLights::One, 0, Eye::Left};
     s.conds = grid;
     s.head_places = 1;

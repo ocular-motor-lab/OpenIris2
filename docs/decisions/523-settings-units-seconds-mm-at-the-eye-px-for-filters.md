@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 - **Who:** the PI
-- **Spec:** [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), [DPI-SPEC 8](../spec/DPI-SPEC.md), [plugins.md](../plugins.md), [interfaces.md](../interfaces.md)
+- **Spec:** [PLUGINS-SPEC 8.12](../spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), [P4-SPEC 8](../spec/P4-SPEC.md), [plugins.md](../plugins.md), [interfaces.md](../interfaces.md)
 - **Related:** [D175](175-the-largest-pupil-is-the-iris.md), [D382](382-the-pupils-size-as-two-radii.md)
 
 **The decision** (the PI, 2026-11-27, issue #85, built in #96): a setting's unit cannot change once it is stable (#80), so it is decided before the marks.

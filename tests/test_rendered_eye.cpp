@@ -154,7 +154,7 @@ bool glint_on_edge(const RenderedEyeTruth& t) {
   return false;
 }
 
-/// The centroid of brightness above `level` in a square around (x, y): how the DPI stages measure
+/// The centroid of brightness above `level` in a square around (x, y): how the P4 stages measure
 /// P1 (above the glint threshold) and P4 (above the pupil's level).
 bool spot_centroid(const Frame& f, double x, double y, int half, double level, double& cx, double& cy) {
   const Rect roi = f.info().roi;
@@ -368,7 +368,7 @@ TEST_CASE("rendered eyes: the pupil's first pass finds the pupil on the whole se
        << worst_refined << " px (a plain dark-pixel centroid: " << nearest_plain << " px or more)");
 }
 
-TEST_CASE("rendered eyes: P1 and P4 measured as the DPI stages do match the truth", "[rendered]") {
+TEST_CASE("rendered eyes: P1 and P4 measured as the P4 stages do match the truth", "[rendered]") {
   RenderedEyeParams p;
   Image img;
   for (const double noise : {0.0, 2.0}) {

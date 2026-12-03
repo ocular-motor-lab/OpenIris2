@@ -24,7 +24,7 @@ struct PopulationValue {
 };
 
 /// P1 and P4 of a light far away as the eye's optics make them (paraxially; PLUGINS-SPEC 8.5.4): the images' places along the pupil's axis and how each
-/// moves across it as the light's direction turns from the axis, and from them the two numbers DPI needs: how P4 − P1 follows the eye's turn and
+/// moves across it as the light's direction turns from the axis, and from them the two numbers P4 needs: how P4 − P1 follows the eye's turn and
 /// how it follows the light. P1 is the cornea's front surface as a convex mirror, its image half the cornea's radius behind the apex; P4 is the lens's back
 /// surface as a concave mirror, its image seen back out through the lens and the cornea. `EyePopulation::purkinje()` works them out from the
 /// population's cornea and lens.
@@ -88,7 +88,7 @@ struct EyePopulation {
   /// parameter that varies by species; no width.
   double orbit_h_deg = 0.0, orbit_v_deg = 0.0;
   PopulationValue eye_distance;     ///< Between the eyeballs' centers, over R.
-  /// The lens, for the fourth Purkinje image (P4: the lens's posterior surface is its mirror; DPI-SPEC 9): lengths over R along the axis,
+  /// The lens, for the fourth Purkinje image (P4: the lens's posterior surface is its mirror; P4-SPEC 9): lengths over R along the axis,
   /// the front surface `lens_depth` behind the cornea's apex, the surfaces' radii positive, the two refractive indices (no unit; no
   /// width where none is known). The surfaces need not close into a lens: rays through the pupil only need both radii above the largest
   /// pupil's. The cornea's center is `D - cornea_radius` and the posterior surface's `D - (lens_depth + lens_thickness - lens_back_radius)`

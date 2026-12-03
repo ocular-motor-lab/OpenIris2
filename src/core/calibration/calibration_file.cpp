@@ -36,7 +36,7 @@ constexpr const char* kFormat = "openiris2-calibration";
 // the steps and the settings' paths.
 // 8: an output's ID is <library>/<family>/<what> (D545): the models' `id` (oi/eye/model, a model in its family), the
 // steps' inputs (oi/image/eye) and the runs' inputs.
-// 9: a gaze calibration is named by its method (D553): oi.gaze.eye_model, oi.gaze.regression, dpi.gaze.eye_model,
+// 9: a gaze calibration is named by its method (D553): oi.gaze.eye_model, oi.gaze.regression,
 // sam.gaze.iris, webcam.gaze.embedding, in the runs' `component`, the models' `by`, the steps and the settings' paths; the
 // regression's model is oi/gaze/regression_model. Nothing earlier is read or converted.
 constexpr int kVersion = 9;

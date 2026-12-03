@@ -75,7 +75,7 @@ struct Preview {
   /// Zoom: a window onto the image, magnified in the corner of it farthest from the window, around the place `center` names (else `fallback`'s: where a spot should be
   /// on a frame that has none), `window_mm` the half of its side at the eye. The pixels above a level are tinted: the number a step gives (field `level_field` of the
   /// output `level_output`, as the step worked it out for the frame, so a level that follows the frame's brightness is drawn as it is used), on the image
-  /// smoothed by `blur` as the step does. P4's threshold is one (DPI-SPEC 7).
+  /// smoothed by `blur` as the step does. P4's threshold is one (P4-SPEC 7).
   std::string fallback;
   std::string level_output, level_field;
   /// Zoom: the pixels the step leaves out of its search are shaded: those outside the ellipse the output `keep_output` gives (its ellipse field: the pupil's), shrunk
@@ -128,9 +128,9 @@ const char* to_string(Preview::Test test);
 const char* to_string(Preview::Size size);
 /// As JSON for the component catalog, settings named by path, this setting's omitted: {"tint":
 /// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
-/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "dpi/p4/predicted",
-/// "level": {"output": "dpi/p4", "field": "level"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.dpi.p4.blob.edge_margin"}, "drop": {"center":
-/// "oi/glints", "radius": "pipeline.dpi.p4.blob.p1_exclusion"}}, "center": "dpi/p4", "blur": "pipeline.dpi.p4.blob.blur"}; "color" as "#RRGGBBAA". Null when empty.
+/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}, {"zoom": {"window_mm": 0.75, "fallback": "oi/p4/predicted",
+/// "level": {"output": "oi/p4", "field": "level"}, "keep": {"output": "oi/pupil/ellipse", "shrink": "pipeline.p4.blob.edge_margin"}, "drop": {"center":
+/// "oi/glints", "radius": "pipeline.p4.blob.p1_exclusion"}}, "center": "oi/p4", "blur": "pipeline.p4.blob.blur"}; "color" as "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);

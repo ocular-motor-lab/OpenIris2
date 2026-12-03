@@ -18,7 +18,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 | [PLUGINS-SPEC](PLUGINS-SPEC.md) | What a component declares and can count on: outputs, steps and their connections, sources, calibration, learned models, loading plugins and turning them on and off. Replaces sections 10 to 12 where they differ |
 | [UI-SPEC](UI-SPEC.md) | The app: Setup, Cameras, Eyes, Calibrate, Monitor and Settings |
 | [ENGINE-SPEC](ENGINE-SPEC.md) | The engine without an interface, and the app as its client, in the same program or on another computer |
-| [DPI-SPEC](DPI-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
+| [P4-SPEC](P4-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
 
 What's built is summed up in the [README](../../README.md#status); what's next is in the
 [roadmap](../roadmap.md).
@@ -196,7 +196,7 @@ everything except camera drivers.
 |---|---|---|
 | **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. | Built on macOS; Windows builds and runs; Linux isn't built yet |
 | **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
-| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis components. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
+| **Milestone 3** | Calibration (3D eye model), glints, torsion, P4, analysis components. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
 
 Much came on top: webcams with face tracking and gaze from learned models, the rig, ray-traced
 eyes, Varjo headsets, OMLab Mobile's recordings, plugins as modules turned on and off for each
@@ -685,8 +685,8 @@ What an output is is its definition's kind, never its ID
 Each output also has a **status**, and a **quality** when its definition says what that means
 ([10.7](#107-status-and-quality)).
 
-**Any component can publish outputs, and any step can read them by ID:** the DPI plugin defines
-`dpi/p4`, and its calibration reads it. Core outputs promise more: standard columns in every
+**Any component can publish outputs, and any step can read them by ID:** a plugin defines
+`smoothing/gaze`, and a step reads it. Core outputs promise more: standard columns in every
 recording, built-in support in the interface, and changes only with a new version
 ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)). **[open]** The review of the proposed core
 facets. The face's outputs (`mediapipe/face/detection`, `mediapipe/face/landmarks`) are not core: they are MediaPipe's,
@@ -733,7 +733,7 @@ cornea's front surface (P4 doesn't).
 
 - A glint has a **position** (x, y) and a **size**: the **area** of the reflection in px² of the sensor's frame (after the camera's rotation and
   flip), the same unit and meaning as the pupil's area; measured in a resampled image, the number is multiplied by the square of the resampling factor.
-- It has **no labels**: they are all the cornea's reflections of the lights (P1; P4 is `dpi/p4`'s own
+- It has **no labels**: they are all the cornea's reflections of the lights (P1; P4 is `oi/p4`'s own
   output). **Slot k is light k** when the stage knows the lights (the eye model's arrangement laid on the
   spots); a light whose glint isn't found leaves its slot NaN, and the slots are not packed. A stage that
   doesn't know which spot is which (`oi.glints.blob` around the pupil) gives the spots nearest the pupil first,
@@ -841,7 +841,7 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
   from a pupil center), saved in the profile; by default the first step that produces it, in the
   same list or an earlier one.
 - **Several steps may produce the same output** (the blob finder's glints for the eye model, P1
-  for DPI), and a frame-set or eye stage can be used twice (`oi.glints.blob-2`); a calibration or an
+  for P4), and a frame-set or eye stage can be used twice (`oi.glints.blob-2`); a calibration or an
   analysis only once.
 - **The order follows from the connections:** in each list a step runs after the steps it reads,
   otherwise in the profile's order. Loops are refused.
@@ -920,7 +920,7 @@ A short, fixed list:
 - **movable ROI**
 - **exposure control**
 - **hardware timestamps**
-- **illuminator geometry** known (needed by DPI or a 3D eye model)
+- **illuminator geometry** known (needed by P4 or a 3D eye model)
 
 A source that measures something itself says so by declaring those outputs, not by a capability
 ([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
@@ -945,8 +945,8 @@ Calibration targets a program shows follow the run's events
   sets torsion's reference, `oi.gaze.regression`, `oi.head.reference_fit`), and the head's steps (`oi.head.fixed`, `oi.head.sensor`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
-  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
-  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo`
+  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2:
+  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
   (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze).
   [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
@@ -1010,7 +1010,7 @@ analysis components and all their settings.
 - **Built-in profiles** ship with OpenIris 2, are read-only, and are tested (every one loads, in
   the tests). The core's own use the core alone: the basic synthetic eyes, the demo video, the
   latency test. The others come with the plugin they're for, in its `profiles/` folder, and are
-  listed only when it's on: the realistic synthetic eyes' rigs, DPI's rigs, Teledyne (FLIR)
+  listed only when it's on: the realistic synthetic eyes' rigs, Teledyne (FLIR)
   cameras, Varjo headsets, webcams (MediaPipe, SaccadeJS), videos with SAM
   ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). The start screen groups them
   by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
@@ -1191,7 +1191,7 @@ and `frames_again` when it's back; the status bar says it after 1 s (`no_frames_
   `head_angles_h`), and for each output a `…_status` column, and a `…_quality` column
   when its definition says what quality means
   ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)). Outputs
-  defined by a plugin (`dpi/p4`) are recorded the same way. The sidecar gives each column's units,
+  defined by a plugin (`smoothing/gaze`) are recorded the same way. The sidecar gives each column's units,
   description, output, field and the step that made it. They replace OpenIris's general `Int0–7`
   and `Double0–7` columns.
 - **Which outputs are recorded:** the profile's record list (`record.outputs`, IDs with
@@ -1749,8 +1749,8 @@ use ([2](#2-principles), principle 12).
 - **Code is written fresh from this specification.** Specific proven algorithms (for example the
   pupil, glint and torsion tracking of OpenIris) may be ported later, case by case, with the
   agreement of their copyright holders where needed. Plugins that redo another lab's or program's
-  method (DPI after Ryan Ressmeyer's OpenIrisDPI, the Varjo headsets after the lab's VarjoOpenIris)
-  are new implementations from a reading of it, and say so ([DPI-SPEC](DPI-SPEC.md),
+  method (P4 after Ryan Ressmeyer's OpenIrisDPI, the Varjo headsets after the lab's VarjoOpenIris)
+  are new implementations from a reading of it, and say so ([P4-SPEC](P4-SPEC.md),
   [VARJO-SPEC](VARJO-SPEC.md)).
 - The project keeps the name **OpenIris 2**.
 
@@ -1770,7 +1770,7 @@ OpenIris 2 won't target FPGA development, but it can host such devices:
   example `pupil` and `glints`), as a step does, and is the step `source` that other steps' inputs
   connect to ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs); a Varjo headset's
   source gives its head pose and gaze this way). Nothing computes them again unless a profile has a
-  step that does; steps that read them (torsion, DPI) can still run, if the source also sends
+  step that does; steps that read them (torsion, P4) can still run, if the source also sends
   images.
 - **Images are optional.** A source may send measures only, measures with images at a lower rate,
   or full images. Recording saves whatever arrives.
@@ -1911,7 +1911,7 @@ Each list is the source; this is an index, as of 2026-11-15.
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
   computer rather than in profiles.
-- **DPI** ([DPI-SPEC 10](DPI-SPEC.md#10-open-questions)): a monocular DPI profile; drawing P4's
+- **P4** ([P4-SPEC 10](P4-SPEC.md#10-open-questions)): a monocular profile with P4; drawing P4's
   search regions.
 - **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,
   which of its data with each frame, rows whose picture the phone dropped, targets from a

@@ -25,7 +25,7 @@ A module the program loads when it starts. It gives *components*: **sources** (c
 **steps** that track the eyes, **calibrations** and **analyses**. It also gives what those need to be used: the
 outputs a step produces, the settings it has, and ready-made profiles. Each computer turns plugins on and off
 ([the data pipeline](../user/data-pipeline.md#plugins)), and a lab's own plugin, built with the SDK, is added the same
-way as the ones that come with the program (Teledyne cameras, webcams, the saccade and blink analysis, DPI, Varjo
+way as the ones that come with the program (Teledyne cameras, webcams, the saccade and blink analysis, Varjo
 headsets, and others).
 
 A plugin is C++. A model trained in Python, or anything else, is exported to ONNX and run by a C++ step: there

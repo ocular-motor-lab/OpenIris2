@@ -1,5 +1,5 @@
-// How the glints are found in an eye's image (DPI-SPEC 2 and 7; the PI, 2026-11-25: "I want DPI to just use the same glint detector. There is no reason for them to be
-// different", "we do want to keep all the features in the merged one"): one detector for the core's oi.glints.blob and DPI. The method is Ryan Ressmeyer's P1, from
+// How the glints are found in an eye's image (P4-SPEC 2 and 7; the PI, 2026-11-25: "I want DPI to just use the same glint detector. There is no reason for them to be
+// different", "we do want to keep all the features in the merged one"): one detector for the core's oi.glints.blob and P4's P1. The method is Ryan Ressmeyer's P1, from
 // his OpenIrisDPI plugin (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693), re-implemented, not copied, and kept whole: the
 // image smoothed first, bright blocks of it grouped into regions (blocks touching or a gap apart, so a lash across lit skin does not cut it into pieces), a region
 // wider than the widest glint set aside (the lid's skin, the sclera), and each glint then measured on its own region's pixels by centroid and second moments, whatever

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_p4.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/eye_surfaces.hpp"
 #include "openiris/geometry.hpp"
@@ -595,5 +596,57 @@ TEST_CASE("an eye population's lens (optics) is required and has to let the rays
   for (const char* name : {"rhesus-macaque", "common-marmoset", "domestic-cat", "mouse"}) {
     const EyePopulation* species = EyePopulations::instance().find(name);
     if (species) CHECK(species->optics.lens_thickness.mean > 0);
+  }
+}
+
+TEST_CASE("P1 and P4 on a frame: the line of sight and the eye's shift, from two measurements with the lights not collimated (D597)") {
+  // The model shows P1 (the cornea's reflection of a light 25 mm from the camera) and P4 (the cornea's and the lens's) for an eye turned (h, v) and moved (a, b) mm
+  // across its camera's view; run backwards on those four numbers, it gives all four back, the eye as placed (no shift) being where it starts. P4 − P1 with a weight of
+  // 1, which holds for a light at infinity, would give the shift as gaze here.
+  const EyePopulation* human = EyePopulations::instance().find("human");
+  REQUIRE(human != nullptr);
+  Eye3D eye;
+  eye.rest_center = {.x = 2, .y = 31, .z = -1};
+  eye.shape = human->shape();
+  eye.reach_ratio = human->reach_ratio.mean;
+  CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
+  rig.focal_px = 12 / 4.8e-3;
+  rig.sensor_width = 800;
+  rig.sensor_height = 600;
+  eye.camera = rig_camera(rig);
+  REQUIRE(eye.camera.lens.known);
+  const std::vector<Vec3> lights = {eye.camera.position() + 25.0 * eye.camera.right()};
+  const std::vector<PriorParameter> lens = eye_p4::parameters(*human);
+  std::vector<double> values;
+  for (const PriorParameter& q : lens) values.push_back(q.value);
+  const auto seen_for = [&](double h, double v, double a, double b, eye_p4::Seen& out) {
+    Eye3D moved = eye;
+    moved.rest_center = eye.rest_center + a * eye.camera.right() + b * eye.camera.down();
+    const Vec3 axis = pupil_axis_of(moved, fick_direction(h, v), 0.0);
+    double x = 0, y = 0;
+    if (!eye_glint(moved, axis, lights[0], x, y, false)) return false;
+    out.p1 = {x, y};
+    return eye_p4::shown(*human, moved, axis, values, out.p4);
+  };
+  // The model's values as one target at the center sets them: the zero from what P1 and P4 show there.
+  eye_p4::Seen center;
+  REQUIRE(seen_for(0.0, 0.0, 0.0, 0.0, center));
+  eye_p4::Json model;
+  std::string message;
+  const eye_p4::Placed placed{eye, lights, {0.0, 0.0}};
+  REQUIRE(eye_p4::place({eye_p4::Target{0.0, 0.0, center}}, placed, *human, eye_p4::Json(nullptr), model, message));
+  struct Case {
+    double h, v, a, b;
+  };
+  for (const Case c : {Case{0, 0, 0, 0}, Case{8, -5, 0, 0}, Case{-10, 6, 1.5, -1.0}, Case{4, 3, -2.0, 2.5}}) {
+    INFO("turned (" << c.h << ", " << c.v << ") deg, moved (" << c.a << ", " << c.b << ") mm");
+    eye_p4::Seen seen;
+    REQUIRE(seen_for(c.h, c.v, c.a, c.b, seen));
+    eye_p4::Solved solved;
+    REQUIRE(eye_p4::gaze(seen, placed, model, solved));
+    CHECK_THAT(solved.h, WithinAbs(c.h, 0.02));
+    CHECK_THAT(solved.v, WithinAbs(c.v, 0.02));
+    CHECK_THAT(solved.shift_mm.x, WithinAbs(c.a, 0.02));
+    CHECK_THAT(solved.shift_mm.y, WithinAbs(c.b, 0.02));
   }
 }

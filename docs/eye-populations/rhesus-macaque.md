@@ -513,7 +513,7 @@ How read: full text, abstract only, dataset (the authors' own files, read as dat
 
 ## The lens and the posterior surface (for P4)
 
-*Added 2026-11-24, from the lens-optics brief (the DPI plugin's P4: [DPI-SPEC](../spec/DPI-SPEC.md) sections 1 and 9). Nothing else on this page was edited. This section
+*Added 2026-11-24, from the lens-optics brief (the DPI plugin's P4: [P4-SPEC](../spec/P4-SPEC.md) sections 1 and 9). Nothing else on this page was edited. This section
 **supersedes** the item "Lens thickness: 3.3 mm against 4.2 mm, not resolved" in section 6 and note 2 of section 3 (both left as written), and gives the `optics`
 block in the schema the core session sent the same day. Millimetres first, then fractions of `R` = 9.85 mm; `D` = 10.44 mm (1.06 `R`) is still **[assumed]**.*
 
@@ -632,7 +632,7 @@ correlate, as the README says.
 - **`c4 - c1` = 5.81 mm**, and it does not depend on `D`: `c4 - c1 = Rc + R4 - lens_depth - t` = 6.44 + 6.13 - 3.45 - 3.31. Its width, with the four terms independent (which overstates it if the depth and the thickness of the A-scan are
   anticorrelated): `sqrt(0.34² + 0.72² + 0.24² + 0.25²)` = **0.87 mm** (15 %). Over `R`: 0.590. The P4 - P1 signal grows by 5.81 x pi / 180 = **0.101 mm per degree** of eye rotation (Le Grand 0.108, scaled to this eye 0.089).
 - **This is the geometric, uncorrected value**: it treats P4's mirror as if seen directly. The refraction through the anterior lens, the aqueous and the cornea shifts where P4's image appears and so the observed gain differs; for Le Grand's eye the geometric 6.2, the
-  6.5 mm used and the 6.1 mm fitted on the rendered eyes (DPI-SPEC 9) are within 5 %, and none was worked out for the rhesus. `c1` and `c4` each carry the assumed `D` (10.44 mm); their difference does not.
+  6.5 mm used and the 6.1 mm fitted on the rendered eyes (P4-SPEC 9) are within 5 %, and none was worked out for the rhesus. `c1` and `c4` each carry the assumed `D` (10.44 mm); their difference does not.
 
 **Sensitivity** (`c4 - c1`, mm; the other terms as in the entry):
 
@@ -696,10 +696,10 @@ The human original (Cornsweet and Crane 1973) is **citation only** (named in a s
 **the rhesus cortex index, unmeasured, is a factor of 3 in P4's brightness.** Old animals' lenses may cloud (cataract is more frequent in the old monkeys of Fernandes 2003, abstract), which would scatter P4.
 
 **Is the pupil wide enough?** The page's pupil (the Pupil size section, as the camera sees it): minimum 2.48 mm, the dark anaesthetised 4.57 to 4.67 mm, the pharmacological maximum 8.39 mm; the real pupil is that over `M` = 1.156: **2.14, about 4.0 and 7.26 mm**. The only datum for P4 against the iris is the 10° of OpenIrisDPI, in a dark room with the pupil size unstated:
-**the paraxial model above fixes where the P4 mirror is, not when the iris hides its image**, and I did not model that. The plugin's calibration grid is ±8° (DPI-SPEC 9), so the margin to 10° is 2°, and a bright room (pupil toward 2 mm real) would shrink it: not measured.
+**the paraxial model above fixes where the P4 mirror is, not when the iris hides its image**, and I did not model that. The plugin's calibration grid is ±8° (P4-SPEC 9), so the margin to 10° is 2°, and a bright room (pupil toward 2 mm real) would shrink it: not measured.
 
 **What a DPI tracker needs for the rhesus.**
-(1) **A per-animal calibration of the gain**: the prior `c4 - c1` is 5.81 ± 0.87 mm (15 %); Le Grand's 6.5 mm start would be 12 % high, and the lens-index and thickness conflict alone moves it 0.93 mm. The gain per degree is 0.101 mm (Le Grand's 0.108), so the plugin's fit (DPI-SPEC 9: its `R` starts at 6.5 mm, its `w` at 1) needs only a different start for this species.
+(1) **A per-animal calibration of the gain**: the prior `c4 - c1` is 5.81 ± 0.87 mm (15 %); Le Grand's 6.5 mm start would be 12 % high, and the lens-index and thickness conflict alone moves it 0.93 mm. The gain per degree is 0.101 mm (Le Grand's 0.108), so the plugin's fit (P4-SPEC 9: its `R` starts at 6.5 mm, its `w` at 1) needs only a different start for this species.
 (2) **A geometry that centres P4 at neutral gaze**, as OpenIrisDPI does (the illuminator at a shallower angle, 25°, than the cameras, 35° below the line of sight), and, for a range of ±10°, a pupil that is not small: the anaesthetised dark pupil is about 4 mm real (the awake pupil of OpenIrisDPI's sessions is not reported).
 (3) **Accommodation**: Koretz 1987b finds the back surface's vertex fixed relative to the cornea, so with accommodation only `R4` moves, 0.17 mm per diopter (Rosales), and `c4 - c1` falls about **3 % per diopter** (0.17 / 5.81); an animal looking at 57 cm (1.75 D) is 0.3 mm (5 %) from its far value. The lens also oscillates at the ends of saccades (OpenIrisDPI Sec. 4.1), which moves P4 and not P1.
 (4) **Per-eye offsets**: the lens's tilt (5.7 ± 3.3°) and decentration (0.1 and 0.8 mm), O20, shift P4 by an amount the calibration's zero absorbs (two animals, iridectomized).

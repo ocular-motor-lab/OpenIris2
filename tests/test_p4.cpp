@@ -1,5 +1,5 @@
-// The dpi plugin (docs/spec/DPI-SPEC.md): the DPI stages on synthetic eye images with known
-// pupil, P1 and P4 positions. No real DPI images are available yet (DPI-SPEC 8).
+// P4 (docs/spec/P4-SPEC.md): the P4 stages on synthetic eye images with known
+// pupil, P1 and P4 positions. No real images of P4 are available yet (P4-SPEC 8).
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,13 +11,12 @@
 #include <random>
 #include <set>
 
-#include "dpi.hpp"
+#include "openiris/p4.hpp"
 #include "glint_as_p1.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/outputs.hpp"
-#include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
@@ -32,7 +31,7 @@ using Catch::Approx;
 
 namespace {
 
-/// A DPI-like eye image: a dark elliptical pupil on a uniform iris, a saturated P1 and a dim
+/// An eye image with P4: a dark elliptical pupil on a uniform iris, a saturated P1 and a dim
 /// Gaussian P4, all at known sub-pixel positions. Pixel centers are at integers (SPEC 9.1); each
 /// pixel is the mean of 4 × 4 samples over its area, so edges are anti-aliased.
 struct Scene {
@@ -128,7 +127,7 @@ struct Rendered {
 
 // Thresholds for the scenes: the pupil threshold halfway between pupil and iris (so the edge
 // found is the true edge), the P1 threshold as Ryan's default.
-// The pupil as DPI reads it, the core's pupil step's (oi.pupil.centroid), from a rough center as the
+// The pupil as the P4 stages read it, the core's pupil step's (oi.pupil.centroid), from a rough center as the
 // first pass gives it, the rays out to well past the scene's pupil.
 PupilMeasure scene_pupil(const EyeImage& image, Point rough) {
   PupilParams p;
@@ -140,16 +139,16 @@ PupilMeasure scene_pupil(const EyeImage& image, Point rough) {
   return refine_pupil(image, approx, p);
 }
 Ellipse ellipse_of(const PupilMeasure& m) { return moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11); }
-dpi::P1Params p1_params() { return {}; }
-dpi::P4Params p4_params() {
-  dpi::P4Params p;
+p4_test::P1Params p1_params() { return {}; }
+P4Params p4_params() {
+  P4Params p;
   p.threshold = 50;  // the scenes' pupil is 20 gray: P4's level is 70, halfway to the iris
   return p;
 }
 
 double distance(double x0, double y0, double x1, double y1) { return std::hypot(x1 - x0, y1 - y0); }
 
-/// The DPI stages for one view, declared as the tracker does (in the order they run), with a
+/// The P4 stages for one view, declared as the tracker does (in the order they run), with a
 /// sample laid out from their declarations.
 struct Pipeline1 {
   Settings settings;
@@ -157,7 +156,7 @@ struct Pipeline1 {
   SampleLayoutPtr layout;
 
   explicit Pipeline1(const std::vector<std::string>& names) {
-    load_plugins();  // the DPI stages come from the dpi plugin's module
+    load_plugins();  // the core's stages register when the plugins load
     std::vector<ComponentDeclaration> declared;
     int k = 0;
     {
@@ -182,9 +181,9 @@ struct Pipeline1 {
     for (const auto& [path, px] : {std::pair<const char*, double>{"pipeline.glints.blob.min_diameter", 1.5},
                                    {"pipeline.glints.blob.max_diameter", 40.0},
                                    {"pipeline.pupil.min_radius", 4.0},
-                                   {"pipeline.dpi.p4.blob.min_diameter", 0.5},
-                                   {"pipeline.dpi.p4.blob.edge_margin", 3.0},
-                                   {"pipeline.dpi.p4.blob.p1_exclusion", 40.0}}) {
+                                   {"pipeline.p4.blob.min_diameter", 0.5},
+                                   {"pipeline.p4.blob.edge_margin", 3.0},
+                                   {"pipeline.p4.blob.p1_exclusion", 40.0}}) {
       (void)settings.set(path, px * mm_per_px);  // a stage the list doesn't have has no such setting
     }
   }
@@ -199,11 +198,11 @@ struct Pipeline1 {
   }
 };
 
-const std::vector<std::string> kDpiStages = {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "dpi.p4.blob"};
+const std::vector<std::string> kP4Stages = {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.p4.blob"};
 
 }  // namespace
 
-TEST_CASE("DPI smoothing keeps flat areas flat and spots where they are") {
+TEST_CASE("P4 smoothing keeps flat areas flat and spots where they are") {
   Scene s;
   s.p4 = false;
   Rendered r;
@@ -300,7 +299,7 @@ TEST_CASE("no dark region: no pupil") {
 
 TEST_CASE("P1 and P4 are found at their true positions") {
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   double max_p1 = 0, max_p4 = 0;
   for (double dx : {0.0, 0.23, 0.5, 0.81}) {
     for (double dy : {0.0, 0.37, 0.66}) {
@@ -310,7 +309,7 @@ TEST_CASE("P1 and P4 are found at their true positions") {
       s.p4_x -= dy;
       s.p4_y += dx;
       r.render(s);
-      const auto p1 = dpi::find_p1(r.image(), {s.pupil_x + 2, s.pupil_y - 3}, p1_params(), w);
+      const auto p1 = p4_test::find_p1(r.image(), {s.pupil_x + 2, s.pupil_y - 3}, p1_params(), w);
       REQUIRE(p1.good());
       max_p1 = std::max(max_p1, distance(p1.x, p1.y, s.p1_x, s.p1_y));
       // The saturated core is about 8.4 px across; the size, from the brightness above the
@@ -322,7 +321,7 @@ TEST_CASE("P1 and P4 are found at their true positions") {
       pupil.major = 2 * s.pupil_a;
       pupil.minor = 2 * s.pupil_b;
       pupil.angle = s.pupil_angle;
-      const auto p4 = dpi::find_p4(r.image(), pupil, {p1.x, p1.y}, p4_params(), w);
+      const auto p4 = find_p4(r.image(), pupil, {p1.x, p1.y}, p4_params(), w);
       REQUIRE(p4.good());
       max_p4 = std::max(max_p4, distance(p4.x, p4.y, s.p4_x, s.p4_y));
       REQUIRE(p4.size > 1);
@@ -338,7 +337,7 @@ TEST_CASE("P4's centroid isn't pulled toward the pixel centers: noise-free, with
   // Measured on the pixel grid, a spot a few pixels across is off by up to 0.06 px (0.026 mean) depending on where it falls in a pixel; resampled four times finer
   // (kP4Resample), by 0.006 (0.003 mean). The scene's P4 is a Gaussian (σ 1.5 px) seen through the same smoothing, at 64 phases of the pixel.
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   double worst = 0, sum = 0;
   int n = 0;
   for (int a = 0; a < 8; ++a) {
@@ -352,7 +351,7 @@ TEST_CASE("P4's centroid isn't pulled toward the pixel centers: noise-free, with
       pupil.major = 2 * s.pupil_a;
       pupil.minor = 2 * s.pupil_b;
       pupil.angle = s.pupil_angle;
-      const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
+      const auto p4 = find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
       REQUIRE(p4.good());
       const double e = distance(p4.x, p4.y, s.p4_x, s.p4_y);
       worst = std::max(worst, e);
@@ -367,7 +366,7 @@ TEST_CASE("P4's centroid isn't pulled toward the pixel centers: noise-free, with
 
 TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   double sum_pupil = 0, sum_p1 = 0, sum_p4 = 0;
   constexpr int kN = 12;
   for (int i = 0; i < kN; ++i) {
@@ -380,10 +379,10 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
     const PupilMeasure pupil = scene_pupil(r.image(), {s.pupil_x - 2, s.pupil_y + 1});
     REQUIRE(pupil.good());
     sum_pupil += distance(pupil.cx, pupil.cy, s.pupil_x, s.pupil_y);
-    const auto p1 = dpi::find_p1(r.image(), {pupil.cx, pupil.cy}, p1_params(), w);
+    const auto p1 = p4_test::find_p1(r.image(), {pupil.cx, pupil.cy}, p1_params(), w);
     REQUIRE(p1.good());
     sum_p1 += distance(p1.x, p1.y, s.p1_x, s.p1_y);
-    const auto p4 = dpi::find_p4(r.image(), ellipse_of(pupil), {p1.x, p1.y}, p4_params(), w);
+    const auto p4 = find_p4(r.image(), ellipse_of(pupil), {p1.x, p1.y}, p4_params(), w);
     REQUIRE(p4.good());
     sum_p4 += distance(p4.x, p4.y, s.p4_x, s.p4_y);
   }
@@ -394,24 +393,24 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
 }
 
 TEST_CASE("P1's rough position is the largest bright region: a saturated P4 doesn't pull it away") {
-  // A P4 that saturates too, over a smaller area than P1 (an image too bright for DPI, or a small,
+  // A P4 that saturates too, over a smaller area than P1 (an image too bright for P4, or a small,
   // bright LED): the centroid of every bright pixel (Ryan's rule) lands between them, off P1. The
   // largest bright region is P1. (The rendered eyes' P4
   // saturates only in its center at their default exposure, too little to show this.)
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene s;
   s.p4_amplitude = 600;
   s.p4_sigma = 2.5;  // a saturated core about 6.5 px across, against P1's 8.4
   r.render(s);
-  dpi::P1Params p = p1_params();
+  p4_test::P1Params p = p1_params();
   const Point around{s.pupil_x + 2, s.pupil_y - 3};
-  p.rough = dpi::P1Params::Rough::All;
-  const auto all = dpi::find_p1(r.image(), around, p, w);
+  p.rough = p4_test::P1Params::Rough::All;
+  const auto all = p4_test::find_p1(r.image(), around, p, w);
   INFO("all bright pixels: " << (all.good() ? distance(all.x, all.y, s.p1_x, s.p1_y) : -1.0) << " px from P1");
   CHECK((!all.good() || distance(all.x, all.y, s.p1_x, s.p1_y) > 1));
-  p.rough = dpi::P1Params::Rough::Largest;
-  const auto largest = dpi::find_p1(r.image(), around, p, w);
+  p.rough = p4_test::P1Params::Rough::Largest;
+  const auto largest = p4_test::find_p1(r.image(), around, p, w);
   REQUIRE(largest.good());
   CHECK(distance(largest.x, largest.y, s.p1_x, s.p1_y) < 0.05);
 }
@@ -420,17 +419,17 @@ TEST_CASE("P1 has a size range: the lit skin below the lid isn't P1, nor is a sp
   // The largest bright region near the pupil is the skin, lit by the light (an ordinary tracker's
   // camera, which sees the lids): wider than the widest P1, it's set aside.
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene s;
   s.skin_y = 330;
   r.render(s);
   const Point around{s.pupil_x + 2, s.pupil_y - 3};
-  dpi::P1Params p = p1_params();
+  p4_test::P1Params p = p1_params();
   p.max_diameter = 1000;  // no limit: the skin is the largest region
-  const auto skin = dpi::find_p1(r.image(), around, p, w);
+  const auto skin = p4_test::find_p1(r.image(), around, p, w);
   CHECK((!skin.good() || distance(skin.x, skin.y, s.p1_x, s.p1_y) > 10));
   p = p1_params();
-  const auto p1 = dpi::find_p1(r.image(), around, p, w);
+  const auto p1 = p4_test::find_p1(r.image(), around, p, w);
   REQUIRE(p1.good());
   CHECK(distance(p1.x, p1.y, s.p1_x, s.p1_y) < 0.05);
 
@@ -438,17 +437,17 @@ TEST_CASE("P1 has a size range: the lit skin below the lid isn't P1, nor is a sp
     Scene near = s;
     near.p1_y = s.skin_y - 22;  // the square (40 px) reaches well into the skin
     r.render(near);
-    const auto q = dpi::find_p1(r.image(), around, p, w);
+    const auto q = p4_test::find_p1(r.image(), around, p, w);
     REQUIRE(q.good());
     CHECK(distance(q.x, q.y, near.p1_x, near.p1_y) < 0.05);
   }
   SECTION("wider than the widest") {
     p.max_diameter = 5;  // P1's saturated core is about 8 px across
-    CHECK(dpi::find_p1(r.image(), around, p, w).status == Status::Failed);
+    CHECK(p4_test::find_p1(r.image(), around, p, w).status == Status::Failed);
   }
   SECTION("narrower than the narrowest") {
     p.min_diameter = 12;
-    CHECK(dpi::find_p1(r.image(), around, p, w).status == Status::Failed);
+    CHECK(p4_test::find_p1(r.image(), around, p, w).status == Status::Failed);
   }
 }
 
@@ -456,7 +455,7 @@ TEST_CASE("with rough = lights, P1 is searched around where the light puts it, n
   // P1 37 px from the pupil's center, beyond a pupil search circle of 20 px; a brighter, larger
   // spot (a second light, a lit fleck) by the pupil's center, far from where the light puts P1.
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene s;
   s.fleck_x = s.pupil_x + 3;
   s.fleck_y = s.pupil_y + 4;
@@ -464,24 +463,24 @@ TEST_CASE("with rough = lights, P1 is searched around where the light puts it, n
   s.fleck_sigma = 4;
   r.render(s);
   const Point around{s.pupil_x, s.pupil_y};
-  dpi::P1Params p = p1_params();
+  p4_test::P1Params p = p1_params();
   p.search_radius = 20;
   p.predicted_radius = 15;
-  REQUIRE(p.rough == dpi::P1Params::Rough::Lights);
-  const auto p1 = dpi::find_p1(r.image(), around, p, w, {s.p1_x + 4, s.p1_y - 3});
+  REQUIRE(p.rough == p4_test::P1Params::Rough::Lights);
+  const auto p1 = p4_test::find_p1(r.image(), around, p, w, {s.p1_x + 4, s.p1_y - 3});
   REQUIRE(p1.good());
   CHECK(distance(p1.x, p1.y, s.p1_x, s.p1_y) < 0.05);
   // Without a prediction, as largest: around the pupil, the fleck.
-  const auto largest = dpi::find_p1(r.image(), around, p, w);
+  const auto largest = p4_test::find_p1(r.image(), around, p, w);
   REQUIRE(largest.good());
   CHECK(distance(largest.x, largest.y, s.fleck_x, s.fleck_y) < 0.5);
   // Nothing bright near where the light puts it: not found, the fleck not taken instead.
-  CHECK(dpi::find_p1(r.image(), around, p, w, {s.p1_x + 60, s.p1_y + 60}).status == Status::Failed);
+  CHECK(p4_test::find_p1(r.image(), around, p, w, {s.p1_x + 60, s.p1_y + 60}).status == Status::Failed);
 }
 
 TEST_CASE("P4 is searched around where it should be: a dim P4 is found by a brighter fleck in the pupil") {
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene s;
   s.p4_amplitude = 90;  // dim: about 12 above P4's level once smoothed, the fleck 50
   s.fleck_amplitude = 150;
@@ -491,16 +490,16 @@ TEST_CASE("P4 is searched around where it should be: a dim P4 is found by a brig
   pupil.major = 2 * s.pupil_a;
   pupil.minor = 2 * s.pupil_b;
   pupil.angle = s.pupil_angle;
-  dpi::P4Params p = p4_params();
+  P4Params p = p4_params();
   p.search_radius = 20;
   const Point predicted{s.p4_x + 3, s.p4_y - 2};  // a little off, as a prediction is
-  const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, predicted);
+  const auto p4 = find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, predicted);
   REQUIRE(p4.good());
   CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.1);
   // Anywhere in the pupil (no prediction, or a search radius of 0): the brightest, the fleck.
   for (const auto& [where, radius] : std::vector<std::pair<Point, double>>{{{}, 20.0}, {predicted, 0.0}}) {
     p.search_radius = radius;
-    const auto any = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, where);
+    const auto any = find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, where);
     REQUIRE(any.good());
     CHECK(distance(any.x, any.y, s.fleck_x, s.fleck_y) < 0.1);
   }
@@ -510,8 +509,8 @@ TEST_CASE("P4's level follows the pupil's brightness: the same P4 is found over 
   // The level is the pupil's average plus the setting (20 gray levels by default), worked out every frame: a pupil that brightens (the room's light, the exposure,
   // the gain) takes it along. A level fixed at 70 would have all of a pupil of 80 or 100 above it.
   Rendered r;
-  dpi::Workspace w;
-  const dpi::P4Params p;  // the defaults
+  P4Workspace w;
+  const P4Params p;  // the defaults
   for (const double pupil_level : {5.0, 20.0, 50.0, 80.0, 100.0}) {
     Scene s;
     s.pupil_level = pupil_level;
@@ -522,7 +521,7 @@ TEST_CASE("P4's level follows the pupil's brightness: the same P4 is found over 
     pupil.major = 2 * s.pupil_a;
     pupil.minor = 2 * s.pupil_b;
     pupil.angle = s.pupil_angle;
-    const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w);
+    const auto p4 = find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w);
     INFO("pupil at " << pupil_level << " gray levels");
     REQUIRE(p4.good());
     CHECK(w.level == Approx(pupil_level + p.threshold).margin(0.5));  // the level it gives: the pupil's average plus the setting
@@ -531,15 +530,15 @@ TEST_CASE("P4's level follows the pupil's brightness: the same P4 is found over 
     CHECK(p4.size < 6);
     // The setting is the offset above the average: P4 is about 76 gray levels over the pupil once smoothed (110 × 1.5² / (1.5² + 1)), so a threshold above that
     // leaves nothing above the level, over a dark pupil as over a bright one.
-    dpi::P4Params high = p;
+    P4Params high = p;
     high.threshold = 90;
-    CHECK(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, high, w).status == Status::Failed);
+    CHECK(find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, high, w).status == Status::Failed);
   }
 }
 
 TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at all is set aside") {
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene base;
   Ellipse pupil;
   pupil.center = {base.pupil_x, base.pupil_y};
@@ -554,7 +553,7 @@ TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at a
     s.p1_x = at.x;
     s.p1_y = at.y;
     r.render(s);
-    const auto p4 = dpi::find_p4(r.image(), pupil, {s.pupil_x, s.pupil_y + 180}, p4_params(), w);
+    const auto p4 = find_p4(r.image(), pupil, {s.pupil_x, s.pupil_y + 180}, p4_params(), w);
     REQUIRE(p4.good());
     CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.08);
   }
@@ -566,7 +565,7 @@ TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at a
     s.p4_sigma = 3;
     s.p4_amplitude = 200;  // 3 px inside the edge, still well above P4's level
     r.render(s);
-    CHECK(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
+    CHECK(find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
   }
   SECTION("a P4 close to the edge, its spot all inside, is found") {
     Scene s;
@@ -574,7 +573,7 @@ TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at a
     s.p4_x = at.x + 8 * (s.pupil_x - at.x) / distance(at.x, at.y, s.pupil_x, s.pupil_y);
     s.p4_y = at.y + 8 * (s.pupil_y - at.y) / distance(at.x, at.y, s.pupil_x, s.pupil_y);
     r.render(s);
-    const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
+    const auto p4 = find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
     REQUIRE(p4.good());
     CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.08);
   }
@@ -582,7 +581,7 @@ TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at a
 
 TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there") {
   Rendered r;
-  dpi::Workspace w;
+  P4Workspace w;
   Scene base;
   Ellipse pupil;
   pupil.center = {base.pupil_x, base.pupil_y};
@@ -594,9 +593,9 @@ TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there
     s.p4_x = s.p1_x + 20;
     s.p4_y = s.p1_y + 15;
     r.render(s);
-    const auto p1 = dpi::find_p1(r.image(), pupil.center, p1_params(), w);
+    const auto p1 = p4_test::find_p1(r.image(), pupil.center, p1_params(), w);
     REQUIRE(p1.good());
-    REQUIRE(dpi::find_p4(r.image(), pupil, {p1.x, p1.y}, p4_params(), w).status == Status::Failed);
+    REQUIRE(find_p4(r.image(), pupil, {p1.x, p1.y}, p4_params(), w).status == Status::Failed);
   }
   SECTION("within the edge margin") {
     Scene s;
@@ -605,15 +604,15 @@ TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there
     s.p4_y = at.y;
     r.render(s);
     // With no margin, iris pixels at the edge count: the brightest is the bright side of the edge.
-    dpi::P4Params p = p4_params();
+    P4Params p = p4_params();
     p.edge_margin = 8;
-    REQUIRE(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w).status == Status::Failed);
+    REQUIRE(find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w).status == Status::Failed);
   }
   SECTION("no P4 in the image") {
     Scene s;
     s.p4 = false;
     r.render(s);
-    REQUIRE(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
+    REQUIRE(find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
   }
   SECTION("a single bright pixel is too narrow") {
     Scene s;
@@ -622,20 +621,20 @@ TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there
     const int x = static_cast<int>(std::lround(s.p4_x));
     const int y = static_cast<int>(std::lround(s.p4_y));
     r.frame.writable()->mutable_row(y)[x] = 250;
-    dpi::P4Params p = p4_params();
+    P4Params p = p4_params();
     p.blur = 0;
-    REQUIRE(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w).status == Status::Failed);
+    REQUIRE(find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w).status == Status::Failed);
   }
   SECTION("an empty mask") {
     Ellipse tiny = pupil;
     tiny.major = tiny.minor = 4;
     r.render(base);
-    REQUIRE(dpi::find_p4(r.image(), tiny, {base.p1_x, base.p1_y}, p4_params(), w).status == Status::Failed);
+    REQUIRE(find_p4(r.image(), tiny, {base.p1_x, base.p1_y}, p4_params(), w).status == Status::Failed);
   }
 }
 
-TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
-  Pipeline1 pl(kDpiStages);
+TEST_CASE("the P4 stages run as a pipeline and write their outputs") {
+  Pipeline1 pl(kP4Stages);
   Rendered r;
   Scene s;
   r.render(s);
@@ -657,21 +656,21 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(distance(p1_at.x, p1_at.y, s.p1_x, s.p1_y) < 0.05);
   REQUIRE(glints->glints.items[0].position.x == p1_at.x);
 
-  const auto p4 = sample->read<out::dpi::P4>(view);
+  const auto p4 = sample->read<out::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
   CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
   // Its size is an area, px² of the frame, as a glint's: a spot 1 to 6 px across (the diameters the stage's own spot is checked to above) is π/4 of that squared.
   CHECK(p4->size > std::numbers::pi / 4 * 1.0);
   CHECK(p4->size < std::numbers::pi / 4 * 36.0);
-  const auto signal = sample->read<out::dpi::P4MinusP1>(view);
+  const auto signal = sample->read<out::P4MinusP1>(view);
   REQUIRE(signal.good());
   REQUIRE(signal->minus_p1.x == p4->position.x - p1_at.x);
   REQUIRE(signal->minus_p1.y == p4->position.y - p1_at.y);
 }
 
 TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is most wanted; not without a pupil or P1") {
-  Pipeline1 pl(kDpiStages);
+  Pipeline1 pl(kP4Stages);
   Rendered r;
   const int view = pl.layout->view_of(Eye::Left);
   {
@@ -679,7 +678,7 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     s.p4 = false;
     r.render(s);
     const auto sample = pl.run(r.image());
-    const auto p4 = sample->read<out::dpi::P4>(view);
+    const auto p4 = sample->read<out::P4>(view);
     CHECK(p4.status() == Status::Failed);
     CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
     CHECK(std::isnan(p4->position.x));
@@ -689,14 +688,14 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     s.p1 = false;  // Ryan's rule: no P1, no P4, and no level worked out
     r.render(s);
     const auto sample = pl.run(r.image());
-    const auto p4 = sample->read<out::dpi::P4>(view);
+    const auto p4 = sample->read<out::P4>(view);
     CHECK(p4.status() == Status::Failed);
     CHECK(std::isnan(p4->level));
   }
 }
 
 TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither") {
-  Pipeline1 pl(kDpiStages);
+  Pipeline1 pl(kP4Stages);
   Rendered r;
   const int view = pl.layout->view_of(Eye::Left);
   {
@@ -706,9 +705,9 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     const auto sample = pl.run(r.image());
     REQUIRE(sample->read<out::PupilCenter>(view).good());
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 0);
-    REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::Failed);
-    REQUIRE(sample->read<out::dpi::P4MinusP1>(view).status() == Status::Failed);
-    REQUIRE(std::isnan(sample->read<out::dpi::P4MinusP1>(view)->minus_p1.x));
+    REQUIRE(sample->read<out::P4>(view).status() == Status::Failed);
+    REQUIRE(sample->read<out::P4MinusP1>(view).status() == Status::Failed);
+    REQUIRE(std::isnan(sample->read<out::P4MinusP1>(view)->minus_p1.x));
   }
   {
     Scene s;
@@ -717,14 +716,14 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     const auto sample = pl.run(r.image());
     REQUIRE(sample->read<out::PupilCenter>(view).status() == Status::NoPupil);
     REQUIRE(sample->read<out::Glints>(view)->glints.count == 1);  // P1 is searched anywhere without a pupil
-    REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::NoPupil);
-    REQUIRE(sample->read<out::dpi::P4MinusP1>(view).status() == Status::NoPupil);
+    REQUIRE(sample->read<out::P4>(view).status() == Status::NoPupil);
+    REQUIRE(sample->read<out::P4MinusP1>(view).status() == Status::NoPupil);
   }
 }
 
 TEST_CASE("P4 is searched in the pupil step's ellipse") {
   // The core's pupil step gives the pupil's ellipse, from its area's moments: P4 searches inside it.
-  Pipeline1 pl(kDpiStages);
+  Pipeline1 pl(kP4Stages);
   Rendered r;
   Scene s;  // an elliptical pupil, 210 by 190 px, turned 25°
   r.render(s);
@@ -734,7 +733,7 @@ TEST_CASE("P4 is searched in the pupil step's ellipse") {
   REQUIRE(ellipse.good());
   CHECK(ellipse->ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
   CHECK(ellipse->ellipse.minor == Approx(2 * s.pupil_b).margin(1.0));
-  const auto p4 = sample->read<out::dpi::P4>(view);
+  const auto p4 = sample->read<out::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
 }
@@ -742,13 +741,13 @@ TEST_CASE("P4 is searched in the pupil step's ellipse") {
 TEST_CASE("P4 needs the glints (P1 is the center of their pattern) and a pupil before it: the layout check says so") {
   load_plugins();
   Settings settings;
-  auto p4 = StageRegistry::instance().create("dpi.p4.blob");
+  auto p4 = StageRegistry::instance().create("oi.p4.blob");
   REQUIRE(p4);
-  Declarations d(settings, "pipeline.dpi.p4.blob.", "dpi.p4.blob", 0);
+  Declarations d(settings, "pipeline.p4.blob.", "oi.p4.blob", 0);
   p4->declare(d);
   try {
     (void)SampleLayout::build({d.take()}, {Eye::Left, Eye::Right});
-    FAIL("dpi.p4.blob alone should not fit");
+    FAIL("oi.p4.blob alone should not fit");
   } catch (const LayoutError& e) {
     const auto& problems = e.problems();
     auto mentions = [&](const std::string& id) {
@@ -759,7 +758,7 @@ TEST_CASE("P4 needs the glints (P1 is the center of their pattern) and a pupil b
   }
 }
 
-TEST_CASE("the DPI stages are in components.describe, with their outputs and settings") {
+TEST_CASE("the P4 stages are in components.describe, with their outputs and settings") {
   Tracker t;
   const Json all = t.commands().invoke("components.describe")["components"];
   auto find = [&](const std::string& id) {
@@ -781,7 +780,7 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   };
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
 
-  // P1 is the core's glint detector: one stage for the core and DPI, with all of P1's options.
+  // P1 is the core's glint detector: one stage for the core and P4, with all of P1's options.
   const Json glint = find("oi.glints.blob");
   CHECK(ids(glint["outputs"]) == std::vector<std::string>{"oi/glints"});
   CHECK(has(settings(glint), "pipeline.glints.threshold"));
@@ -796,88 +795,75 @@ TEST_CASE("the DPI stages are in components.describe, with their outputs and set
   CHECK(glint["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
   CHECK_FALSE(std::any_of(all.begin(), all.end(), [](const Json& c) { return c["id"] == "glints.p1"; }));  // gone: there is one glint detector
 
-  const Json p4 = find("dpi.p4.blob");
-  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4/predicted", "dpi/p4/minus_p1"});
+  const Json p4 = find("oi.p4.blob");
+  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"oi/p4", "oi/p4/predicted", "oi/p4/minus_p1"});
   const auto in = ids(p4["inputs"]);
   CHECK(has(in, "oi/glints"));
   CHECK(has(in, "oi/pupil/center"));
-  CHECK_FALSE(has(settings(p4), "pipeline.dpi.p4.blob.roi_radius"));  // nor is P4
-  CHECK(has(settings(p4), "pipeline.dpi.p4.blob.edge_margin"));
-  CHECK(has(settings(p4), "pipeline.dpi.p4.blob.search_radius"));
-  CHECK(has(settings(p4), "pipeline.dpi.p4.blob.threshold"));  // P4's own: gray levels above the pupil's average
+  CHECK_FALSE(has(settings(p4), "pipeline.p4.blob.roi_radius"));  // nor is P4
+  CHECK(has(settings(p4), "pipeline.p4.blob.edge_margin"));
+  CHECK(has(settings(p4), "pipeline.p4.blob.search_radius"));
+  CHECK(has(settings(p4), "pipeline.p4.blob.threshold"));  // P4's own: gray levels above the pupil's average
   CHECK_FALSE(has(settings(p4), "pipeline.pupil.threshold"));  // not the pupil's
 }
 
-TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
-  load_plugins();  // the profiles come with the dpi plugin's module
+TEST_CASE("the DPI binocular rig's stages fit together, with Ryan's settings") {
+  load_plugins();  // the profile comes with the spinnaker plugin's module, built where the SDK is
   const auto& profiles = built_in_profiles();
   const auto it = std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "DPI binocular rig"; });
-  REQUIRE(it != profiles.end());
+  if (it == profiles.end()) SKIP("no spinnaker plugin here, so no Teledyne profiles");
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
-  if (SourceRegistry::instance().find("spinnaker.cameras").has_value()) {
-    REQUIRE(t.load_profile("DPI binocular rig").empty());
-    CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
-    CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
-  } else {
-    // Without the Spinnaker SDK, the same pipeline on synthetic eyes.
-    t.set_pipeline((*it)["pipeline"]);
-    t.set_calibration((*it)["calibration"]);
-  }
-  // Calibrated by dpi.gaze.eye_model, which reads P1 and P4.
-  CHECK((*it)["calibration"] == Json::array({"dpi.gaze.eye_model"}));
+  REQUIRE(t.load_profile("DPI binocular rig").empty());
+  CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
+  CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
+  // Calibrated by the eye model with P1 and P4.
+  CHECK((*it)["calibration"] == Json::array({"oi.gaze.eye_model"}));
+  CHECK((*it)["settings"]["calibration.gaze.eye_model.use_p4"] == true);
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.
-  REQUIRE((*it)["monitor"]["panels"][0] == "dpi/p4/minus_p1");
-  const Pipeline1 pl(kDpiStages);
-  const auto columns = panel_columns("dpi/p4/minus_p1", pl.layout.get(), pl.settings.to_json());
+  REQUIRE((*it)["monitor"]["panels"][0] == "oi/p4/minus_p1");
+  const Pipeline1 pl(kP4Stages);
+  const auto columns = panel_columns("oi/p4/minus_p1", pl.layout.get(), pl.settings.to_json());
   CHECK(columns.size() == 4);
-  CHECK(std::find(columns.begin(), columns.end(), "left_dpi_p4_minus_p1_x") != columns.end());
-  CHECK(std::find(columns.begin(), columns.end(), "right_dpi_p4_minus_p1_y") != columns.end());
+  CHECK(std::find(columns.begin(), columns.end(), "left_p4_minus_p1_x") != columns.end());
+  CHECK(std::find(columns.begin(), columns.end(), "right_p4_minus_p1_y") != columns.end());
 }
 
-TEST_CASE("the DPI profiles record P4 and its signal, not where P4 was expected: that one is the Recording's to tick") {
-  // dpi/p4/predicted is worked out from P1, the pupil and the eye model, all of which a recording has, and it is there to be drawn: so the profiles' record list leaves it out,
-  // and the Recording's list of outputs shows it unchecked. A list that takes everything has it too.
-  load_plugins();
-  const Pipeline1 pl(kDpiStages);
+TEST_CASE("P4, its signal and where it was expected are among the columns a recording takes: they are the core's outputs") {
+  // oi/p4, oi/p4/minus_p1 and oi/p4/predicted are core outputs, so the profiles that use them say nothing of what to record: the default list, and "oi/*", take them.
+  const Pipeline1 pl(kP4Stages);
   const auto names_of = [&](const std::vector<std::string>& list) {
     const SampleTable table(*pl.layout, list, pl.settings.to_json());  // named: its columns are read from it
     std::set<std::string> names;
     for (const Column& c : table.columns()) names.insert(c.name);
     return names;
   };
-  for (const char* name : {"Synthetic DPI rig (basic)", "Synthetic DPI rig (realistic)", "DPI binocular rig"}) {
+  for (const char* name : {"Synthetic DPI rig (basic)", "Synthetic DPI rig (realistic)"}) {
     INFO(name);
     const auto& profiles = built_in_profiles();
     const auto it = std::find_if(profiles.begin(), profiles.end(), [&](const Json& p) { return p["name"] == name; });
     REQUIRE(it != profiles.end());
     REQUIRE(validate_profile(*it).empty());
-    const std::vector<std::string> list = (*it)["record"]["outputs"].get<std::vector<std::string>>();
-    CHECK_FALSE(record_list_has(list, "dpi/p4/predicted"));
-    CHECK(record_list_names(list, "dpi/p4"));
-    CHECK(record_list_names(list, "dpi/p4/minus_p1"));
-    CHECK(record_list_has(list, "oi/glints"));  // the core's, by its prefix
+    CHECK_FALSE(it->contains("record"));
+  }
+  for (const std::vector<std::string>& list : {std::vector<std::string>{"*"}, std::vector<std::string>{"oi/*"}}) {
     const auto recorded = names_of(list);
-    for (const char* column : {"left_dpi_p4_position_x", "left_dpi_p4_size", "left_dpi_p4_level", "left_dpi_p4_minus_p1_x", "left_glints_1_position_x", "right_pupil_center_x"}) {
+    for (const char* column : {"left_p4_position_x", "left_p4_size", "left_p4_level", "left_p4_minus_p1_x", "left_p4_predicted_position_x", "left_p4_predicted_search",
+                               "left_glints_1_position_x", "right_pupil_center_x"}) {
       CHECK(recorded.count(column) == 1);
     }
-    CHECK(recorded.count("left_dpi_p4_predicted_position_x") == 0);
-    CHECK(recorded.count("left_dpi_p4_predicted_search") == 0);
   }
-  // Ticked in (or a list that takes everything), it is there: nothing about the output stops it.
-  CHECK(names_of({"*"}).count("left_dpi_p4_predicted_position_x") == 1);
-  CHECK(names_of({"oi/*", "dpi/p4", "dpi/p4/predicted"}).count("left_dpi_p4_predicted_position_x") == 1);
 }
 
 TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as the eyes move") {
-  // The settings of the plugin's profile, so this checks them too.
-  load_plugins();  // the profiles come with the dpi plugin's module
+  // The settings of the profile, so this checks them too.
+  load_plugins();
   const auto& profiles = built_in_profiles();
   const auto it =
       std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "Synthetic DPI rig (basic)"; });
   REQUIRE(it != profiles.end());
-  Pipeline1 pl(kDpiStages);
+  Pipeline1 pl(kP4Stages);
   SyntheticParams sp;
   for (const auto& [path, value] : (*it)["settings"].items()) {
     if (path.rfind("pipeline.", 0) == 0) REQUIRE(pl.settings.set_json(path, value, ChangeOrigin::Profile).empty());
@@ -892,7 +878,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     REQUIRE(mm_per_px > 0);
     REQUIRE(pl.settings.set("pipeline.glints.blob.search_radius", 80.0 * mm_per_px).empty());
     // The sizes the profile sets are in mm too, at its source's 0.0693 mm a pixel: the same pixels here.
-    for (const char* path : {"pipeline.glints.blob.min_diameter", "pipeline.glints.blob.max_diameter", "pipeline.dpi.p4.blob.p1_exclusion"}) {
+    for (const char* path : {"pipeline.glints.blob.min_diameter", "pipeline.glints.blob.max_diameter", "pipeline.p4.blob.p1_exclusion"}) {
       if (!(*it)["settings"].contains(path)) continue;
       REQUIRE(pl.settings.set(path, (*it)["settings"][path].get<double>() / (10.4 / 150.0) * mm_per_px).empty());
     }
@@ -914,8 +900,8 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
     INFO("t = " << t << ", pupil " << truth.cx << "," << truth.cy << " r " << truth.radius << ", glint " << truth.glint_x << "," << truth.glint_y << ", p4 " << truth.p4_x << "," << truth.p4_y);
     const auto pupil = sample->read<out::PupilCenter>(view);
     const auto glints = sample->read<out::Glints>(view);
-    const auto p4 = sample->read<out::dpi::P4>(view);
-    const auto signal = sample->read<out::dpi::P4MinusP1>(view);
+    const auto p4 = sample->read<out::P4>(view);
+    const auto signal = sample->read<out::P4MinusP1>(view);
     REQUIRE(pupil.good());
     REQUIRE(glints.good());
     REQUIRE(glints->glints.count >= 1);
@@ -948,8 +934,8 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
 }
 
 // Not run by ctest (hidden): `openiris_tests "[.timing]"` prints the time per eye image.
-TEST_CASE("DPI stages: time per eye image", "[.timing]") {
-  Pipeline1 pl(kDpiStages);
+TEST_CASE("P4 stages: time per eye image", "[.timing]") {
+  Pipeline1 pl(kP4Stages);
   REQUIRE(pl.settings.set("pipeline.pupil_approx.blob.step", 8).empty());
   Rendered r;
   Scene s;
@@ -961,13 +947,13 @@ TEST_CASE("DPI stages: time per eye image", "[.timing]") {
   const auto t0 = std::chrono::steady_clock::now();
   for (int i = 0; i < kN; ++i) (void)pl.run(image);
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kN;
-  WARN("DPI pipeline on " << s.width << " x " << s.height << ", search radius 200 px: " << ms << " ms per eye image");
+  WARN("P4 pipeline on " << s.width << " x " << s.height << ", search radius 200 px: " << ms << " ms per eye image");
 }
 
 TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one search, the same options (the PI, 2026-11-25)") {
-  // The glint stage and dpi.p4.blob declare `search` (model, pupil or anywhere) and `search_radius` (mm at the eye) through glint_search.hpp: the same type, choices, range and units.
+  // The glint stage and oi.p4.blob declare `search` (model, pupil or anywhere) and `search_radius` (mm at the eye) through glint_search.hpp: the same type, choices, range and units.
   Pipeline1 blob({"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"});
-  Pipeline1 four({"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "dpi.p4.blob"});
+  Pipeline1 four({"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.p4.blob"});
   auto find = [](const Pipeline1& pl, const std::string& path) {
     for (const auto& d : pl.settings.descriptors()) {
       if (d.path == path) return d;
@@ -981,7 +967,7 @@ TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one sear
     INFO(name);
     const std::string eye = std::string(name) == "search_radius" ? ".left" : "";  // the radius is per eye, as every radius is
     const ParamDesc a = find(blob, std::string("pipeline.glints.blob.") + name + eye);
-    const ParamDesc c = find(four, std::string("pipeline.dpi.p4.blob.") + name + eye);
+    const ParamDesc c = find(four, std::string("pipeline.p4.blob.") + name + eye);
     CHECK(a.type == c.type);
     CHECK(a.min == c.min);
     CHECK(a.max == c.max);
@@ -989,7 +975,7 @@ TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one sear
     CHECK(a.choices == c.choices);
     CHECK(a.preview.kind == c.preview.kind);  // both draw a circle round where they look (the Eyes tab lists them)
   }
-  CHECK(find(four, "pipeline.dpi.p4.blob.search_radius.left").label == "P4 search radius");
+  CHECK(find(four, "pipeline.p4.blob.search_radius.left").label == "P4 search radius");
   CHECK(find(blob, "pipeline.glints.blob.search_radius.left").label == "Glint search radius");
   CHECK(find(blob, "pipeline.glints.blob.min_diameter.left").label == "Smallest glint");
   CHECK(find(blob, "pipeline.glints.blob.max_diameter.left").label == "Largest glint");
@@ -997,7 +983,7 @@ TEST_CASE("P1 is the glint stage, and P4 looks for itself the same way: one sear
   CHECK(radius.units == "mm");
   const ParamDesc mode = find(blob, "pipeline.glints.blob.search");
   CHECK(mode.choices == std::vector<std::string>{"model", "pupil", "anywhere"});
-  // The glint stage looks around the pupil by default (the lights' glints are found together by the model's arrangement with `model`, PLUGINS-SPEC 8.5.3); DPI's profiles say `model`.
+  // The glint stage looks around the pupil by default (the lights' glints are found together by the model's arrangement with `model`, PLUGINS-SPEC 8.5.3); the DPI profiles say `model`.
   CHECK(std::get<std::string>(mode.default_value) == "pupil");
   // No setting is in pixels or pupil radii where it is a distance at the eye.
   for (const auto& d : blob.settings.descriptors()) CHECK(d.units != "pupil radii");

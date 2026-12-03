@@ -129,9 +129,9 @@ list) and **Remove this step**, and that its settings are kept and saved with th
   The counts are in the app's preferences (`profile_starts`), beside the last profile. Then, in
   bold so it's seen that it opens, **All
   profiles (N)**, which opens in place, the list staying open: every profile, grouped by who brings
-  them: *This recording*, *Yours*, *OpenIris 2* (the core's: the basic synthetic eyes, the demo
-  video, the latency test), then each plugin's under its title (*DPI*, *Realistic synthetic
-  eyes*, *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
+  them: *This recording*, *Yours*, *OpenIris 2* (the core's: the synthetic eyes, the synthetic DPI rigs, the demo
+  video, the latency test), then each plugin's under its title (*Varjo headsets*,
+  *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
   ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
   list is all of them at once. Typing in the search field shows every match, grouped. A profile of
   yours the app can no longer read (a format that's gone) isn't listed. Settings · Profiles
@@ -213,7 +213,7 @@ from; *Active profile* is the profile in use and four views of it: the graphical
   *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
   this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
   Built-in profiles are read-only: Save as… a new name. A profile that uses a
-  plugin that's off, built-in or yours, is marked with what it needs (*(needs DPI)* after its name), and marking it in use asks to turn that on first; the profiles a plugin brings are not
+  plugin that's off, built-in or yours, is marked with what it needs (*(needs Varjo headsets)* after its name), and marking it in use asks to turn that on first; the profiles a plugin brings are not
   listed while it is off
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md), [D586](../decisions/586-settings-has-profiles-the-library-and-active-profile-the-one-in-use.md)
 - **Details** (after Data pipeline, in Active profile; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
@@ -651,7 +651,7 @@ something to draw on the eye while they change; nothing else. Profiles don't cho
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
-| Glint search radius, P4 search radius | `pipeline.glints.blob.search_radius`, `pipeline.dpi.p4.blob.search_radius` | How far the eye model's prediction may be off: its ring, the crosses at the predicted places and their names (P1, P1.2, P4) are the preview |
+| Glint search radius, P4 search radius | `pipeline.glints.blob.search_radius`, `pipeline.p4.blob.search_radius` | How far the eye model's prediction may be off: its ring, the crosses at the predicted places and their names (P1, P1.2, P4) are the preview |
 
 How wide the iris looks is the subject's too, but it's found at calibration or set in Calibrate by
 hand, not here; its typical width is a constant, not a setting ([12](#12-calibrate); [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
@@ -679,7 +679,7 @@ can be tried while watching the eyes: the pupil's smoothing and edge tolerance a
 [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md), [D387](../decisions/387-four-tabs-while-tracking-in-the.md)
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
-radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
+radius and torsion reference for torsion, Purkinje image thresholds for P4, reference frame and
 registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
 - **Independent per eye, always.** Each eye has its own controls and values. Two buttons beside the Overlays,
@@ -759,8 +759,8 @@ like any measure, whether following is on or not.
   1.2 ([D370](../decisions/370-k-fitted-by-eye-model-calibrations.md)). The glints are their mean, when all the eye's usual glints are found (as many as
   its lights); a sample with one missing has no center, since the mean would jump. A small step
   after the pupil and glint steps, nearly free.
-- **From DPI's Purkinje images:** the same idea with P1 and P4, which move together with the head
-  and apart when the eye turns. The DPI plugin writes `oi/eye/center` itself, since it knows its P4.
+- **From the Purkinje images:** the same idea with P1 and P4, which move together with the head
+  and apart when the eye turns. `oi.eye.center` writes `oi/eye/center` itself, since it knows P4.
 - **From the pupil alone:** no center. Sample by sample, the pupil alone can't tell the head moving
   from the eye turning; following then uses a slow average of the pupil instead (below). Later, the
   eye model could refit the center slowly from the pupil's shape over the last seconds
@@ -779,7 +779,7 @@ like any measure, whether following is on or not.
 - **It keeps the eye where it was framed.** When following starts (switched on, or after Center eye
   or the arrows move the ROI), it notes, over its averaging time, where its estimate is in the ROI
   (its home) and the room left on each side between what matters in the image and the ROI's edges.
-  What matters is the pupil's outline and its glints (for DPI, P1 and P4). The main case is a camera
+  What matters is the pupil's outline and its glints (with P4, P1 and P4). The main case is a camera
   zoomed in so far that the pupil barely fits, so the dead zone comes from that room, not
   from a number: the ROI moves once the estimate has drifted from home by half the room on that
   side ([D364](../decisions/364-following-dead-zone-from-the-framing.md)). A tight framing moves after a few pixels, a loose one rarely. With no room
@@ -1059,7 +1059,7 @@ What's drawn all the time is the tracking itself, not a setting: what the steps 
 declares its own **overlay**, marks made from its outputs (a spot, a cross, a contour, an ellipse,
 an outline, a square, the 3D eye model), drawn in the order the steps run, one over the other; a step may have none
 ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-component-can-declare)): the pupil's
-outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
+outline and center, the glints, P1 and P4, labelled; a webcam's iris and eyelids, and its
 face; the 3D eye model where it has the eye on each frame, as its parts in 3D, a mark of its own,
 the model with its pose, worked out where it's drawn and never data,
 in fine lines with no shadow: the globe's outline and a grid fixed in the eye on the white of the
@@ -1111,7 +1111,7 @@ without knowing the stage:
   diameter or area. The end being changed is bold, the other faint.
 - **Zoom:** a window of the image around a place, magnified in the image's bottom right corner (always, so it does not jump about), one pixel a square (nearest, not smoothed), with its place
   boxed on the image. The place is a point output the preview names (P4), else a second one (where P4 should be, on a frame that has none: when the level is
-  most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`dpi/p4`'s `level`), read from
+  most wanted); no place, nothing is drawn. The pixels above a level are tinted, the level a number a step gives for the frame (`oi/p4`'s `level`), read from
   the sample, not worked out in the interface, so a level that follows the frame's brightness is drawn as the step used it; the pixels the step leaves out of
   its search are veiled blue, from what the preview names: beyond an
   ellipse an output gives (the pupil's) shrunk by a setting, and within a setting's radius of a point output's first point (P1's), the two settings the step

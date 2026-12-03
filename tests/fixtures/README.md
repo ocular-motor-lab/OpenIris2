@@ -33,7 +33,7 @@ on purpose. A fixture is never rewritten.
 | `profiles/*.json` | a profile (`openiris2_profile`), as `profile.save` writes it | `profile.list`, `profile.load` |
 | `settings.json` | the settings file (`openiris2_settings`), as `settings.save` writes it | `settings.load` |
 | `populations/eye-models.json` | an eye model database (`openiris2_eye_models`): the repository's file, as it was | `read_eye_model_database` |
-| `outputs/core/`, `outputs/plugin/` | output definition files: `oi/pupil/center`, `oi/glints`, `oi/eye/angles` (stable, in the core) and `dpi/p4` (a plugin's own, in its `outputs/` folder), as the repository's files were | `openiris_outputs_gen`, the build's reader of definition files (with and without `--plugin`) |
+| `outputs/core/`, `outputs/plugin/` | output definition files: `oi/pupil/center`, `oi/glints`, `oi/eye/angles` (stable, in the core) and a plugin's own in its `outputs/` folder (0.2: the DPI plugin's `dpi/p4`, since moved into the core as `oi/p4`; later releases: the smoothing plugin's `smoothing/gaze`), as the repository's files were | `openiris_outputs_gen`, the build's reader of definition files (with and without `--plugin`) |
 | `manifest.json` | the tag, the commit and engine that made them, the command, the hash of each file, what each must still say | `tests/test_fixtures.cpp` |
 
 Not here, on purpose: `.oivid` (marked changing, and `*.oivid` is not in git), `.mkv` and `.mp4` (made and read by ffmpeg, not by the

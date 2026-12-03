@@ -7,9 +7,9 @@
 
 #include "openiris/glint_find.hpp"
 #include "openiris/glint_pattern.hpp"
-#include "dpi.hpp"
+#include "openiris/p4.hpp"
 
-namespace oi::dpi {
+namespace oi::p4_test {
 
 struct P1Params {
   double threshold = 245;      ///< Gray level; brighter can be P1.
@@ -25,7 +25,7 @@ struct P1Params {
 };
 
 /// The first glint, as the glint stage finds it with one light: `around` the rough pupil (NaN: the eye's whole region), or round `predicted`.
-inline GlintSpot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace&, Point predicted = {}) {
+inline GlintSpot find_p1(const EyeImage& image, Point around, const P1Params& p, P4Workspace&, Point predicted = {}) {
   static GlintFinder finder;  // the tests are one thread
   using Rough = P1Params::Rough;
   GlintFindParams f;
@@ -52,4 +52,4 @@ inline GlintSpot find_p1(const EyeImage& image, Point around, const P1Params& p,
   return finder.measure(label, f);
 }
 
-}  // namespace oi::dpi
+}  // namespace oi::p4_test
