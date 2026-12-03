@@ -10,8 +10,7 @@
       "oi.pupil_approx.blob",
       "oi.glints.blob",
       "oi.pupil.centroid",
-      "oi.torsion.iris",
-      "oi.eyelids.edges"
+      "oi.torsion.iris"
     ]
   },
   "calibration": [
