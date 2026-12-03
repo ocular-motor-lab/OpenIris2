@@ -13,12 +13,12 @@ namespace oi {
 /// Most harmonics after the center's: orders 2 to 8.
 inline constexpr int kMaxShapeTerms = 7;
 
-/// The fit. Order 1 is the center (a shifted circle), so it is not stored: the center is where order 1
-/// vanishes. Order 2 is the ellipse (amplitude ≈ (a−b)/2, long axis at atan2(b, a)/2), 3 the egg, and
-/// so on. Angles go from +x toward +y, as the radial shape's do.
+/// The fit. The center is fitted with the shape, so there is no order 1 (it would be a shifted circle). Order 2 is
+/// the ellipse (amplitude ≈ (a−b)/2, long axis at atan2(b, a)/2), 3 the egg, and so on. Angles go from +x toward +y,
+/// as the radial shape's do.
 struct PupilShapeFit {
   bool fitted = false;           ///< False when too little of the edge was seen: nothing else is set.
-  Point center{kNaN, kNaN};      ///< px: where order 1 vanishes.
+  Point center{kNaN, kNaN};      ///< px: the curve's center, fitted with its shape.
   double radius = kNaN;          ///< r0, px.
   int terms = 0;                 ///< Harmonics stored: orders 2 to terms + 1.
   std::array<double, kMaxShapeTerms> a{};  ///< Cosine coefficients, px: order k + 2 at index k.
@@ -46,12 +46,12 @@ struct PupilShapePrior {
 [[nodiscard]] PupilShapePrior pupil_shape_prior(double spread_mm, double exponent, double mm_per_px);
 
 /// Fits the shape to the radii of a radial shape around (cx, cy): `n` angles at 2π i / n, NaN where
-/// the edge wasn't seen. Least squares with the center free and a penalty on orders 2 and up that
-/// grows with k⁴ (a round pupil where the data say nothing, never a shape they don't ask for; the
-/// amplitudes a convex curve allows fall as 1 / k²),
-/// reweighted so a few rays far from the rest (a glint's halo, a lash) don't pull it (Huber), the
-/// center moved to where order 1 vanishes and refitted about it. `terms` is clamped to
-/// 1 … kMaxShapeTerms.
+/// the edge wasn't seen. One loss, minimized over the center, the size and the harmonics together: Huber's on
+/// each seen edge point's radial residual (|p − c| − R(φ), so a few rays far from the rest, a glint's halo or a
+/// lash, don't pull it), plus a penalty on orders 2 and up that grows with k⁴ (a round pupil where the data say
+/// nothing, never a shape they don't ask for; the amplitudes a convex curve allows fall as 1 / k²). Gauss-Newton
+/// with the weights of each step's residuals, until the parameters stop moving (a thousandth of a pixel) or 8
+/// steps. `terms` is clamped to 1 … kMaxShapeTerms.
 [[nodiscard]] PupilShapeFit fit_pupil_shape(double cx, double cy, const float* radii, int n, int terms, const PupilShapePrior& prior = {});
 
 /// The rays whose edge point is on a lid, not on the pupil: those whose end (cx + r cos θ, cy + r sin θ) lies outside
