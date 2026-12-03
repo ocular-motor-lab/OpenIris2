@@ -210,3 +210,12 @@ endif()
 if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
 endif()
+
+if(APPLE AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
+  # The camera permission dialog (sources/camera_permission_mac.mm), the one Objective-C++ file. No project language is
+  # added (enabling OBJCXX makes GLFW's .m files build as C++): the file is a C++ one compiled as Objective-C++, only here;
+  # the other platforms and the plugin SDK are untouched.
+  target_sources(openiris_core PRIVATE sources/camera_permission_mac.mm)
+  set_source_files_properties(sources/camera_permission_mac.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+  target_link_libraries(openiris_core PRIVATE "-framework AVFoundation" "-framework Foundation")
+endif()
