@@ -110,8 +110,9 @@ one image of both eyes. Needs a build with OpenCV's DNN and calib3d modules (the
 
 **For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
 The detector runs only when the face is lost; otherwise the mesh looks where the face was in the
-previous frame. Head pose from six landmarks and the camera's field of view. Runs on the first
-camera that sees the face.
+previous frame. Head pose from six landmarks of a generic face and an assumed field of view of the
+camera (a webcam doesn't report its own), so its distance is approximate. Runs on the first camera
+that sees the face.
 
 | | |
 |---|---|
@@ -123,7 +124,7 @@ camera that sees the face.
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.webcam.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
-| `pipeline.webcam.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
+| `pipeline.webcam.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, assumed: a webcam doesn't report its own, so the default is a typical one. A wrong value scales the head's distance and position, not its angles: with 65, a camera of 60 reads about 10 % too far and one of 70 about 9 % too near. |
 
 ### webcam.eyes.mediapipe
 

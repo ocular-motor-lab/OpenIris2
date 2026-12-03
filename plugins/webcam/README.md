@@ -7,6 +7,11 @@ webcam plugin"), on at first.
 module ([models/mediapipe](../../models/mediapipe/README.md)).
 
 - **`webcam.face.mediapipe`** (frame-set stage): finds the face, its 468-point mesh and the head's pose.
+  The head's distance and position are approximate, as in MediaPipe's own face geometry: they come from
+  a generic face and an assumed field of view (`field_of_view`, 65° by default), because a webcam
+  doesn't report its lens (#146, the PI, 2026-12-02: "at worst we'll misestimate distance"). A wrong
+  field of view scales the distance and the position by the same share (a camera of 60° reads about
+  10 % too far, one of 70° about 9 % too near); the angles hardly change.
 - **`webcam.eyes.mediapipe`** (frame-set stage, *Eye regions*): gives each eye its image from the mesh,
   its region as four corners ([PLUGINS-SPEC 4.1](../../docs/spec/PLUGINS-SPEC.md#41-views), 19.4).
 - **`webcam.iris.mediapipe`** (eye stage): the iris and the eyelids in each eye's region; the

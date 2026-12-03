@@ -539,7 +539,8 @@ class FaceMediaPipeStage : public FrameSetStage {
                "image; Eye embedding (SaccadeJS) cuts one image of both eyes.",
                "MediaPipe's face detection and face landmark networks, run with OpenCV DNN. The detector runs only when "
                "the face is lost; otherwise the mesh looks where the face was in the previous frame. Head pose from six "
-               "landmarks and the camera's field of view. Runs on the first camera that sees the face.");
+               "landmarks of a generic face and an assumed field of view of the camera (a webcam doesn't report its "
+               "own), so its distance is approximate. Runs on the first camera that sees the face.");
     Settings& s = d.settings();
     const std::string& prefix = d.prefix();
     {
@@ -554,13 +555,16 @@ class FaceMediaPipeStage : public FrameSetStage {
       min_score_ = Param<double>{s.declare(std::move(score))};
     }
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
-                                          "The camera's horizontal field of view, for the head position. From the "
-                                          "camera's specifications; it changes the distances, little else.")};
+                                          "The camera's horizontal field of view, assumed: a webcam doesn't report its "
+                                          "own, so the default is a typical one (as MediaPipe's face geometry does). "
+                                          "A wrong value scales the head's distance and position, not its angles: with "
+                                          "65, a camera of 60 reads about 10 % too far and one of 70 about 9 % too "
+                                          "near. Set it from the camera's specifications if you have them.")};
     (void)d.require<out::ImageFace>("The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
         "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position of the point "
-        "between the eyes from the face's size and the field of view. The head step (oi.head.sensor) gives the head in "
-        "the world from it.");
+        "between the eyes from the face's size and the field of view (approximate: a generic face, an assumed field "
+        "of view). The head step (oi.head.sensor) gives the head in the world from it.");
     face_ = d.provide<out::mediapipe::FaceDetection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
     // the mesh searched in.
