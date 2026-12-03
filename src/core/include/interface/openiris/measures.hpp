@@ -33,8 +33,8 @@ const char* to_string(Status status);
 inline constexpr int kMaxRadialAngles = 128;
 
 /// Pupil (spec 10.2): area centroid, area, equivalent diameter, and the radial shape r(θ) at N
-/// equally spaced angles from the centroid. θ goes from +x toward +y. NaN where the edge wasn't
-/// seen (hidden by a glint, or outside the image).
+/// equally spaced angles from where its rays start (ox, oy), near the centroid. θ goes from +x toward
+/// +y. NaN where the edge wasn't seen (hidden by a glint, or outside the image).
 struct PupilMeasure {
   Status status = Status::NotMeasured;
   double quality = kNaN;  ///< 0 to 1.
@@ -46,6 +46,9 @@ struct PupilMeasure {
   double mu20 = kNaN, mu02 = kNaN, mu11 = kNaN;
   int angles = 0;          ///< N; 0 if no shape was measured.
   std::array<float, kMaxRadialAngles> radii{};
+  /// Where the rays start, the radial shape's origin (refine_pupil, D596): the centroid of the pixels
+  /// darker than the threshold near the first pass's center, not the area centroid the rays then give.
+  double ox = kNaN, oy = kNaN;
 
   [[nodiscard]] bool good() const { return status == Status::Good; }
   /// θ of radius i.

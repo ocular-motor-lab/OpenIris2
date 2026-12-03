@@ -212,15 +212,15 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
     std::ofstream out(folder / "Bigger.json");
     out << R"({"openiris2_profile": 6, "name": "Bigger",
       "monitor": {"panels": ["oi/pupil/center:center.x", "oi/pupil/center:center.y", "oi/pupil/size:area"]},
-      "settings": {"pipeline.pupil.threshold": 50, "pipeline.pupil.min_radius.right": 12}})";
+      "settings": {"pipeline.pupil.threshold": 50, "pipeline.pupil.blur.right": 2}})";
   }
   REQUIRE(t.load_profile("Bigger").empty());
   REQUIRE(t.adjust_parameters() == adjust);
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"oi/pupil/center:center.x", "oi/pupil/center:center.y", "oi/pupil/size:area"});
   // The profile's value for a per-eye setting, set through its base path or per eye.
   REQUIRE(t.profile_value("pipeline.pupil.threshold.left") == 50);
-  REQUIRE(t.profile_value("pipeline.pupil.min_radius.right") == 12);
-  REQUIRE(t.profile_value("pipeline.pupil.min_radius.left").is_null());
+  REQUIRE(t.profile_value("pipeline.pupil.blur.right") == 2);
+  REQUIRE(t.profile_value("pipeline.pupil.blur.left").is_null());
   REQUIRE(setting(t, "pipeline.pupil.threshold.right") == 50.0);
 
   // Panels changed in the session are saved with the profile; a saved profile has no "adjust".

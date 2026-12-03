@@ -11,7 +11,7 @@ namespace oi {
 
 struct PupilParams {
   double threshold = 60;  ///< Gray level; darker is pupil.
-  double min_radius = 4;  ///< px: the smallest pupil accepted
+  double min_radius = 4;  ///< px: the smallest pupil accepted (the pupil steps: the subject's kind of eye's smallest, halved, D595)
   double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
   int harmonics = 3;      ///< Harmonics of the fitted shape after the center's: orders 2 to harmonics + 1 (pupil_shape.hpp).
@@ -34,7 +34,6 @@ struct PupilParams {
 struct PupilHandles {
   // Subject parameters, one value per eye (UI-SPEC 5.3).
   EyeParam<double> threshold;
-  EyeParam<double> min_radius;  ///< mm at the eye
   EyeParam<int> blur;
   EyeParam<double> edge_tolerance;
   Param<int> angles;
@@ -44,17 +43,21 @@ struct PupilHandles {
   Param<double> harmonics_spread;  ///< mm at the eye
   Param<double> harmonics_decay;
   Param<double> glint_level;
-  /// The settings as the algorithms take them: `min_radius`, `lid_margin` and `harmonics_spread` are in mm at the eye, in pixels by `mm_per_px`
-  /// (eye_scale: NaN, no scale: 1 px, the least it ever was; 2 px; the spread's 1.1 px).
+  /// The settings as the algorithms take them: `lid_margin` and `harmonics_spread` are in mm at the eye, in pixels by `mm_per_px`
+  /// (eye_scale: NaN, no scale: 2 px; the spread's 1.1 px). Not the smallest pupil, which is the subject's kind of eye's (D595).
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye, double mm_per_px) const;
 };
 
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);
 
-/// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one
-/// erosion (which cuts off eyelashes and the lid's crease), the centroid and area of the blob that
-/// holds the widest dark disc.
+/// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one erosion (which cuts off eyelashes
+/// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
+/// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
+/// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark); when none is, the
+/// blob that holds the widest dark disc (D594).
+/// It reads the threshold, `min_radius`, `blur` and `coarse_step`; its other sizes are shares of the picture, none the rig's or the eye
+/// model's (its step gives `min_radius` from the subject's kind of eye, D595).
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
 /// What find_pupil found, or why not.
@@ -89,9 +92,9 @@ PupilFound find_pupil(const EyeImage& image, const PupilParams& p);
 /// far from the others, or where it stops inside the convex shape of the others (the pupil is
 /// convex, so something over it stopped that ray); an unseen ray gets a second look near where its
 /// neighbors put the edge. Then the area inside that edge with each pixel of a thin band around it
-/// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray; twice,
-/// the second time from the first's centroid. Its centroid, area, second moments and the radial
-/// shape.
+/// weighted by how much of it is pupil, between the pupil's level and the iris's on its ray, once
+/// (D596). Its centroid, area, second moments, and the radial shape from where its rays start (ox,
+/// oy: the centroid of the pixels darker than the threshold near the first pass's center).
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
 
 /// The ellipse with central second moments mu20, mu02, mu11 (per unit area, px²): axes 4√λ of the

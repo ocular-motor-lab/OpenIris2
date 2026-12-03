@@ -703,20 +703,24 @@ distorts it, and in patients it can be irregular. So:
   arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
   `pipeline.pupil.centroid.angles`, 4 to 128), in px.
-  - The origin is the area centroid. θ follows the image convention (from +x toward +y).
+  - The origin is where the rays start, stored with the radii: the centroid of the pixels darker than
+    the threshold, near the area centroid, which the rays then give
+    ([D596](../decisions/596-the-pupils-rays-are-cast-once-and-its-area-measured-once.md)). θ follows
+    the image convention (from +x toward +y).
   - **NaN where the edge wasn't seen** (hidden by an eyelid or a glint, or outside the image). The
     data says what was seen and what wasn't.
   - The radii themselves are stored, not a fitted model. Reader libraries compute Fourier
-    harmonics on demand: harmonic 0 is the mean radius, harmonic 1 is about 0 when the origin is
-    the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
+    harmonics on demand: harmonic 0 is the mean radius, harmonic 1 is the origin's offset from the
+    shape's center, and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
     the pupil step (`oi.pupil.centroid`) gives one too: the ellipse with its area's first
     and second moments (`oi/pupil/ellipse`).
 - **Shape: a fit, a few harmonics of the radius** (`oi/pupil/shape`, [D534](../decisions/534-the-pupil-shape-is-fitted-harmonics-of-the-radius-in-a-new-output.md)).
   The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.centroid.harmonics` + 1 (3 by default),
-  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.centroid.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is where
-  order 1 (a shifted circle) vanishes, so order 1 is not stored. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
+  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.centroid.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is fitted
+  with the shape, one loss for all of them (Huber's on each edge point's radial residual, and the prior), so there is no order 1 (a shifted
+  circle) to store. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
   its axes, long axis at atan2(b, a) / 2), 3 an egg shape, and so on. It fills where the edge was not seen: that part is the fit's, not a
   measurement, so the output says the longest gap (deg) and its quality is the share of the edge seen. Not measured when fewer than 6 rays saw
   the edge. The ellipse a reader needs is arithmetic on it. `oi/pupil/center` and `oi/pupil/size` stay the area's, as measured.

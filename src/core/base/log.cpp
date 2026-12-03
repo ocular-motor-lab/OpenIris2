@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <csignal>
 #include <cstdio>
 #include <cmath>
@@ -114,13 +115,36 @@ std::string plain(std::string text) {
 
 constexpr const char* kIssuesUrl = "https://github.com/ocular-motor-lab/OpenIris2/issues";
 
-/// The text with the home folder written ~: a report may be posted, and a path says who ran it.
+/// The text with the home folder written ~: a report may be posted, and a path says who ran it. On
+/// Windows the home folder is also %USERPROFILE% (HOME is seldom set there), and a path in it may be
+/// written with either slash and in any case, as Windows reads it.
 std::string redact_home(std::string text) {
-  const char* home = std::getenv("HOME");
-  if (home == nullptr || home[0] == '\0' || std::strlen(home) < 2) return text;
-  const std::string h = home;
-  for (std::size_t at = text.find(h); at != std::string::npos; at = text.find(h, at)) {
-    text.replace(at, h.size(), "~");
+  std::vector<std::string> homes;
+  auto add = [&homes](const char* home) {
+    if (home == nullptr) return;
+    std::string h = home;
+    while (!h.empty() && (h.back() == '/' || h.back() == '\\')) h.pop_back();
+    if (h.size() >= 2) homes.push_back(h);
+  };
+  add(std::getenv("HOME"));
+#if defined(_WIN32)
+  add(std::getenv("USERPROFILE"));
+#endif
+  auto same = [](char a, char b) {
+#if defined(_WIN32)
+    if ((a == '/' || a == '\\') && (b == '/' || b == '\\')) return true;
+    return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+#else
+    return a == b;
+#endif
+  };
+  for (const std::string& h : homes) {
+    for (std::size_t at = 0; at + h.size() <= text.size();) {
+      if (std::equal(h.begin(), h.end(), text.begin() + static_cast<std::ptrdiff_t>(at), same)) {
+        text.replace(at, h.size(), "~");
+      }
+      ++at;
+    }
   }
   return text;
 }

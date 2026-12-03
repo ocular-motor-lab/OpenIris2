@@ -3998,7 +3998,7 @@ calibration or analysis component once in its list, and one step fits each model
   (`pipeline.glints.blob.max_area` for the step `oi.glints.blob`, `pipeline.glints.blob-2.max_area`
   for a second copy, `pipeline.dpi.p4.blob.threshold` for a plugin's), `calibration.` and
   `analysis.` for the others (`calibration.gaze.eye_model.targets`).
-- **A family's shared settings sit at the family:** `pipeline.pupil.threshold`, `min_radius` and
+- **A family's shared settings sit at the family:** `pipeline.pupil.threshold` and
   `blur`, and `pipeline.glints.threshold`: the subject's parameters, per eye, set once in the Eyes
   tab and kept when the pupil component changes. The family's record declares them, and a step
   reads the ones it needs through it (`shared_eye_setting`, `families.hpp`), whatever its own
