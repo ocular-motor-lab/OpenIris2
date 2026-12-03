@@ -46,9 +46,9 @@
   },
   "monitor": {
     "panels": [
-      "horizontal",
-      "vertical",
-      "oi/torsion/angle"
+      "oi/pupil/center:center.x",
+      "oi/pupil/center:center.y",
+      "oi/torsion/angle:angle"
     ]
   }
 }

@@ -14,7 +14,7 @@ let windowS = Number(localStorage.getItem(WINDOW)) || 10;
 const hidden = new Set(JSON.parse(localStorage.getItem(HIDDEN) || "[]"));
 
 let thumbsHost, panelsHost, addHost; const thumbs = {};
-let kinds = [], panels = [], lines = {}, axes = {}, produced = [], profileLines = {};
+let offered = [], info = {}, panels = [], lines = {}, axes = {}, produced = [], profileLines = {};
 let charts = [], traces = null; const lastView = {}, evs = [];
 
 export function initMonitor(el) {
@@ -41,19 +41,14 @@ export function initMonitor(el) {
 // ---- what the engine says of the panels ------------------------------------------------------
 const layoutKey = () => "openiris2.monitor_layout." + (S.profile.current || "");
 const saveLayout = () => { localStorage.setItem(layoutKey(), JSON.stringify({ panels, axes })); build(); };
-// The lines a panel plots: a kind's, from its declaration (`{eye}` is each eye), else the engine's for a
-// panel the profile itself has (an output by its ID).
-function linesOf(id) {
-  const k = kinds.find((x) => x.id === id);
-  if (!k) return profileLines[id] || [];
-  return k.lines.flatMap((l) => (l.eye === "" ? ["left", "right"] : [l.eye]).map((eye) => ({
-    column: l.column.replace("{eye}", eye), eye, label: l.label || (eye === "left" ? "Left eye" : "Right eye") })));
-}
+// The lines a panel plots, from the engine: its own for a panel in the profile, else the offered panel's. Titles, units and lines all come
+// from the output definitions (D589), the same as the app's.
+const linesOf = (id) => profileLines[id] || offered.find((o) => o.id === id)?.lines || [];
 export async function loadPanels() {
   const [m, o] = await Promise.all([rpc.call("monitor.panels"), rpc.call("outputs.produced").catch(() => ({ outputs: [] }))]);
-  produced = o.outputs || []; kinds = m.kinds || []; profileLines = m.lines || {};
+  produced = o.outputs || []; offered = m.offered || []; info = m.info || {}; profileLines = m.lines || {};
   let mine = null; try { mine = JSON.parse(localStorage.getItem(layoutKey())); } catch { /* none kept */ }
-  panels = mine?.panels || m.panels || []; axes = mine?.axes || (mine ? {} : m.axes || {});
+  panels = (mine?.panels || m.panels || []).filter((id) => infoOf(id)); axes = mine?.axes || (mine ? {} : m.axes || {});
   lines = Object.fromEntries(panels.map((id) => [id, linesOf(id)]));
   build();
 }
@@ -66,7 +61,7 @@ const setPanels = (list) => { panels = list; lines = Object.fromEntries(panels.m
 const setAxes = (all) => { axes = all; saveLayout(); };
 
 // ---- the panels --------------------------------------------------------------------------------
-const kindOf = (id) => kinds.find((k) => k.id === id) || { id, title: id, units: "", help: "" };
+const infoOf = (id) => info[id] || offered.find((o) => o.id === id);
 
 // Colors say whose a line is: an eye's own (its second number lighter), both eyes white, every
 // other line teal, pink and violet in turn.
@@ -77,8 +72,11 @@ function colorLines(list) {
 }
 function build() {
   panelsHost.replaceChildren(); charts = [];
+  // Positions in the image's pixels: degrees need a calibration (a one-point one is enough).
+  if (!produced.includes("oi/eye/angles") && panels.some((id) => infoOf(id)?.units === "px"))
+    panelsHost.append(h("div", { class: "units", textContent: "In image pixels. A one-point calibration is enough to get a rough approximation in degrees." }));
   panels.forEach((id, i) => {
-    const kind = kindOf(id), ls = colorLines(lines[id] || []);
+    const kind = infoOf(id), ls = colorLines(lines[id] || []);
     const c = { id, kind, lines: ls, canvas: h("canvas"), head: h("div", { class: "phead" }) };
     panelsHost.append(h("div", { class: "panel" }, c.head, c.canvas)); charts.push(c); head(c, i);
   });
@@ -86,7 +84,7 @@ function build() {
 }
 function head(c, i) {
   const ax = axes[c.id] || {}, key = [];
-  for (const l of c.lines) if (!key.some((k) => k.label === l.label)) key.push(l);   // a name once, e.g. two lines of Velocity
+  for (const l of c.lines) if (!key.some((k) => k.label === l.label)) key.push(l);   // a name once
   const toggle = (label, text, on, fn, tip) => h("button", { class: "mini" + (on ? " on" : ""), textContent: text, title: tip, onclick: fn });
   c.head.replaceChildren(
     h("span", { class: "title", textContent: c.kind.title, title: c.kind.help || "" }), h("span", { class: "units", textContent: c.kind.units || "" }),
@@ -113,14 +111,13 @@ function axis(c, part) {   // on: keep what is shown now; off: back to fitting t
 }
 function zoom(c, f) { const all = { ...axes }; all[c.id] = { ...all[c.id], span: all[c.id].span * f }; setAxes(all); }
 
-function buildAdd() {   // the kinds whose measure is being produced (an output by its ID needs the engine to name its lines: not yet)
-  const kindItems = kinds.filter((k) => produced.includes(k.output) && !panels.includes(k.id)), others = [];
-  const menu = h("div", { class: "addmenu", hidden: true },
-    kindItems.map((k) => h("div", { class: "item", title: k.help, onclick: () => add(k.id) }, h("span", { textContent: k.title }), h("small", { textContent: k.units }))),
-    others.length ? h("div", { class: "groupname", textContent: "Other outputs" }) : "",
-    others.map((o) => h("div", { class: "item", onclick: () => add(o) }, h("span", { class: "mono", textContent: o }))));
+function buildAdd() {   // what the outputs being produced offer, grouped by the family they are measured in
+  const items = offered.filter((o) => !panels.includes(o.id)), groups = [...new Set(items.map((o) => o.group))];
+  const menu = h("div", { class: "addmenu", hidden: true }, groups.flatMap((g) => [
+    h("div", { class: "groupname", textContent: g }),
+    ...items.filter((o) => o.group === g).map((o) => h("div", { class: "item", title: o.help, onclick: () => add(o.id) }, h("span", { textContent: o.title }), h("small", { textContent: o.units })))]));
   const add = (id) => { menu.hidden = true; setPanels([...panels, id]); };
-  addHost.replaceChildren(menu, h("button", { textContent: "+ Add panel", disabled: !kindItems.length && !others.length,
+  addHost.replaceChildren(menu, h("button", { textContent: "+ Add panel", disabled: !items.length,
     onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }));
 }
 document.addEventListener("click", () => { const m = document.querySelector(".addmenu"); if (m) m.hidden = true; });
@@ -158,15 +155,7 @@ function collect(now) {
   return { spans, ticks };
 }
 
-// Velocity is each eye's speed, from its position lines (the app does the same, by the panel's id).
-function values(c, line) {
-  const T = traces.time, col = (n) => traces.columns[n];
-  if (c.id !== "velocity") return col(line.column) || [];
-  const xy = c.lines.filter((l) => l.eye === line.eye).map((l) => col(l.column));
-  if (xy.length < 2 || !xy[0] || !xy[1]) return [];
-  return T.map((t, i) => (i && xy[0][i] != null && xy[0][i - 1] != null && xy[1][i] != null && xy[1][i - 1] != null && t > T[i - 1])
-    ? Math.hypot(xy[0][i] - xy[0][i - 1], xy[1][i] - xy[1][i - 1]) / (t - T[i - 1]) : null);
-}
+const values = (c, line) => traces.columns[line.column] || [];
 function drawChart(c, bottom) {
   const cv = c.canvas, dpr = devicePixelRatio || 1, w = cv.clientWidth, hh = bottom ? 132 : 110;   // the bottom one is taller by the time axis
   if (cv.width !== Math.round(w * dpr) || cv.height !== hh * dpr) { cv.width = Math.round(w * dpr); cv.height = hh * dpr; cv.style.height = hh + "px"; cv.style.aspectRatio = "auto"; }
@@ -176,7 +165,7 @@ function drawChart(c, bottom) {
   if (!Number.isFinite(now)) return;
   const t0 = now - windowS, L = 44, plotH = bottom ? hh - 22 : hh;
   const X = (t) => L + ((t - t0) / windowS) * (w - L - 4);
-  const shown = [...new Map(c.lines.filter((l) => !hidden.has(l.label)).map((l) => [`${c.id === "velocity" ? l.label : l.column}`, l])).values()];
+  const shown = [...new Map(c.lines.filter((l) => !hidden.has(l.label)).map((l) => [l.column, l])).values()];
   const ser = shown.map((l) => ({ l, y: values(c, l) }));
   const inView = (i) => traces.time[i] >= t0;
   const data = ser.flatMap(({ y }) => y.filter((v, i) => v != null && inView(i)));
@@ -192,7 +181,14 @@ function drawChart(c, bottom) {
     if (mid == null) mid = ax.span != null ? median : (sorted[0] + sorted[sorted.length - 1]) / 2;
     if (!(span > 1e-9)) span = 2;
     lo = mid - span / 2; hi = mid + span / 2; lastView[c.id] = { lo, hi };
-  } else if (lastView[c.id]) ({ lo, hi } = lastView[c.id]); else return;
+  } else if (lastView[c.id]) ({ lo, hi } = lastView[c.id]);
+  else {   // nothing to draw: say why (not when every line is hidden, but has data)
+    if (c.lines.some((l) => values(c, l).some((v) => v != null))) return;
+    g.fillStyle = css("--mute"); g.font = "11px system-ui";
+    const why = !c.lines.length ? `No step produces ${c.kind.title}.` : "No data yet.";
+    g.fillText(c.id.startsWith("oi/eye/angles") && c.lines.length ? why + " A one-point calibration is enough to get a rough approximation in degrees." : why, 12, 18);
+    return;
+  }
   const Y = (v) => plotH - 4 - ((v - lo) / (hi - lo)) * (plotH - 10);
   g.font = "10px system-ui"; g.fillStyle = css("--mute"); g.strokeStyle = css("--line"); g.lineWidth = 1;
   const dec = Math.abs(hi - lo) < 10 ? 1 : 0;
