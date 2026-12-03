@@ -359,7 +359,7 @@ class Settings {
   /// Declares a setting and returns its index. Declaring the same path again returns the
   /// existing index (the type must match).
   int declare(ParamDesc desc);
-  /// What a camera's settings are declared under that are ParamDesc::with_image (its exposure and gain, how it is
+  /// What a camera's settings are declared under that are ParamDesc::with_image (its gain, how it is
   /// mounted): everything declared while one exists on this thread has the flag.
   class WithImage {
    public:

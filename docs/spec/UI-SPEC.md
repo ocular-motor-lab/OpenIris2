@@ -237,9 +237,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   the **Camera type** (the profile's type's title, read only: one type for all the cameras, chosen with the profile), then how the cameras run,
   the settings by their standards ([D538](../decisions/538-standard-settings-the-core-declares-what-components-share.md)): a **Mode** drop-down of the typical modes the
   camera type declares (a frame size and a frame rate, *1280 × 720 at 30 Hz*, picked together; a type with none shows no drop-down) with **Custom** last, which shows the
-  **Frame rate** and each camera's **Frame size** as numbers (a type with no modes shows them always); a camera's frame size is the size asked of it or, for a camera
+  **Frame rate** and one **Frame size** for all the cameras as numbers (a type with no modes shows them always; every camera runs the same mode, an edit sets all); a camera's frame size is the size asked of it or, for a camera
   with a window, that window's width and height (0: the whole sensor); the mode in use is the one every camera's size and the rate match, else Custom; the rate is off while tracking.
-  Each camera's **Exposure** and **Gain** follow (the same settings as in the Cameras tab, where they are beside the image: one setting, two places). Then how many
+  Each camera's own card has its **Exposure** and **Gain** (the exposure is only here; the gain is also in the Cameras tab, beside the image: one setting, two places). The exposure's automatic value, where the source declares one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras declare none and show a plain slider. The cards are told apart by a tint and a bar down the left edge: green for the cameras (the drawing's color for them), amber for the lights. Then how many
   cameras there are, **Add camera** (one more, the last, as the declared default camera: 50 mm in front of its eye, through a mirror) and **Remove camera** (the last; the others keep
   their numbers), both off while tracking and while a file plays (its cameras are the file's) and at the type's limits (the synthetic eyes
   two, a headset two, a webcam one), with the reason on hover. To start from another rig, copy its profile. The Rig tab's text says that a camera or a light that sees the eye through a mirror is placed at its virtual position (the mirror's image of it). Then a **Camera calibration** card: how the
@@ -562,12 +562,10 @@ Used for:
      input line 0, high or low at the end of the exposure, to check a sync signal
      ([hardware.md](../hardware.md#synchronizing-with-other-hardware)).
   3. One table with **one column of labels** (the same width for every row, so the controls line up): **Move ROI**,
-     then the **numbers** (exposure and gain) two to a row, each with its units in it. The rows are not a list typed
-     by hand: every setting the engine declares `with_image` shows here (exposure and gain from the source, the
+     then the **number** (the gain) with its units in it; the exposure is the Rig's only ([D585](../decisions/585-the-rig-sets-how-the-cameras-run-modes-frame-size-rate-exposure-gain-and-which-previews.md)). The rows are not a list typed
+     by hand: every setting the engine declares `with_image` shows here (the gain from the source, the
      mounting from the rig), as a setting with a `preview` shows beside the eye in Eyes. The mounting turns and flips
-     the frames before anything sees them (PLUGINS-SPEC 8.14). The exposure's automatic value, where the source declares
-     one (Spinnaker: 0, *as long as the frame rate allows*), reads in words in its slider; the synthetic cameras
-     declare none and show a plain slider.
+     the frames before anything sees them (PLUGINS-SPEC 8.14). 
   4. Last, pinned to the bottom of the camera's row, **Eye region**, with one line saying what it is: where the eye is looked for; it does not change the
      recorded video, only what is analyzed (*Set region* / *Full frame*, and what the ROI takes away of it,
      [D579](../decisions/579-a-camera-that-sees-one-eye-has-the-whole-frame-until-a-region-is-set-and-a-region-the-roi-cuts-says-so.md)).

@@ -59,7 +59,7 @@ TEST_CASE("a source declares the standards it offers, under the same names, and 
       CHECK(find(s, p + "roi.width").standard == "camera.roi.width");
       CHECK(find(s, p + "exposure").standard == "camera.exposure");
       CHECK(find(s, p + "exposure").units == "ms");
-      CHECK(find(s, p + "exposure").with_image);
+      CHECK_FALSE(find(s, p + "exposure").with_image);  // the Rig's (D585); the gain is shown with the image
       CHECK(find(s, p + "gain").units == "dB");
       CHECK_FALSE(find(s, p + "gain").simulation);  // the device's, not the simulated world's
       CHECK(s.mark_of(p + "exposure") == Mark::Stable);

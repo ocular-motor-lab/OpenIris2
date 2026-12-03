@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 6,
-  "name": "FLIR cameras, one per eye",
-  "description": "Two Teledyne (FLIR) cameras at 500 Hz, one per eye, wired so camera 0 triggers camera 1: infrared pupil and glints, gaze from the eye model, saccades and blinks. Set each camera's serial (Settings, Rig) so its rig follows it, and its ROI in the Cameras tab.",
+  "name": "Blackfly cameras, one per eye",
+  "description": "Two Teledyne Blackfly cameras at 500 Hz, one per eye, wired so camera 0 triggers camera 1: infrared pupil and glints, gaze from the eye model, saccades and blinks. Set each camera's serial (Settings, Rig) so its rig follows it, and its ROI in the Cameras tab.",
   "source": {
     "type": "spinnaker.cameras"
   },

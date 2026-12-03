@@ -118,7 +118,7 @@ void declare_camera(Settings& s, const std::string& type, int camera, const Came
   if (c.exposure_ms) {
     ParamDesc d = number_desc(camera_setting_path(type, camera, "exposure"), "camera.exposure", *c.exposure_ms, "ms",
                               "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
-    d.with_image = true;  // shown with the camera's image (the Cameras tab)
+    // Not with_image: the exposure is the Rig's (D585); the gain is adjusted watching the image, in the Cameras tab.
     if (c.exposure_ms->min <= 0) d.named = {{0.0, "as long as the frame rate allows"}};
     declare_stable(s, std::move(d));
   }
