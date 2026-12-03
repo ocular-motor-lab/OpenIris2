@@ -3914,9 +3914,9 @@ class App {
     c.count = static_cast<int>(as_number(snap->value(ci)));
     c.fewest = 0;
     c.most = oi::kMaxLights;
-    const bool playing = !stats_.playback.empty();
-    c.can_edit = !setting_locked(d) && !busy_ && !playing;
-    c.why_not = playing ? "A file is playing: its lights are the file's." : lock_note(d);
+    // A file that plays can have its lights changed: the way to adjust the rig before reprocessing (a reprocess or a recording running locks them).
+    c.can_edit = !setting_locked(d) && !busy_;
+    c.why_not = lock_note(d);
     c.at_most_tip = "A rig has at most " + std::to_string(oi::kMaxLights) + " lights (the glints have room for an item per light).";
     c.at_least_tip = "There is no light to remove.";
     c.add_tip = "Adds light " + std::to_string(c.count + 1) + ", the last, where the last one is, pointing at the nearer eye, with the last one's beam.";
