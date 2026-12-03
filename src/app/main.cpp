@@ -14901,7 +14901,20 @@ class App {
     const float cell_h = std::max(120.0f, avail.y / static_cast<float>(std::max<std::size_t>(rows, 1)) - controls_h);
     if (textures_.size() < n) textures_.resize(n);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    for (std::size_t c = 0; c < n; ++c) {
+    // In the order the Eyes tab shows the eyes (the left eye's camera first, the right eye's next, the others after, each by its number),
+    // so a view never swaps where an eye is when a camera is set to see the other one.
+    std::vector<std::size_t> order(n);
+    for (std::size_t c = 0; c < n; ++c) order[c] = c;
+    {
+      auto rank = [&](std::size_t c) {
+        const oi::Value v = value_of(oi::camera_sees_path(static_cast<int>(c)));
+        const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
+        return sees == "left eye" ? 0 : sees == "right eye" ? 1 : 2;
+      };
+      std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank(a) < rank(b); });
+    }
+    for (std::size_t pos = 0; pos < n; ++pos) {
+      const std::size_t c = order[pos];
       if (!frames[c]) continue;
       const oi::Frame& f = *frames[c];
       textures_[c].update(f);
@@ -14911,8 +14924,8 @@ class App {
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const auto roi_g = roi_group(static_cast<int>(c));  // the source's rectangle on this camera
       const bool has_roi = roi_g != nullptr;
-      if (c % per_row != 0) ImGui::SameLine(0, gap);
-      else if (c > 0) ImGui::Dummy(ImVec2(0, 8));
+      if (pos % per_row != 0) ImGui::SameLine(0, gap);
+      else if (pos > 0) ImGui::Dummy(ImVec2(0, 8));
       ImGui::BeginGroup();
       ImGui::PushID(static_cast<int>(c));
       const float scale = std::min(cell_w / static_cast<float>(sensor_w), cell_h / static_cast<float>(sensor_h));
