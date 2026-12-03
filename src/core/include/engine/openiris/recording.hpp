@@ -166,7 +166,7 @@ struct Column {
 /// left_glints_2_position_x, head_orientation_euler_z.
 std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank = 0);
 /// A step's ID as part of a column name, without the core's `oi` as every name made from an ID
-/// (PLUGINS-SPEC 25.3: "oi.glints.blob-2" → "glints_blob_2", "dpi.p4.blob" → "dpi_p4_blob"): when several steps
+/// (PLUGINS-SPEC 25.3: "oi.glints.blob-2" → "glints_blob_2", "oi.p4.blob" → "p4_blob"): when several steps
 /// produce an output, the first in the order they run keeps the plain names (what traces, streams
 /// and scripts look for) and the others' columns end in "__<step>" (PLUGINS-SPEC 18.8).
 std::string column_safe(const std::string& step);

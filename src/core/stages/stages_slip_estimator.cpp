@@ -37,7 +37,7 @@ class SlipEstimatorStage : public FrameSetStage {
                "calibration collected. It is slow by design: the median over the last couple of seconds, worked out "
                "from the frames before and given for this one, so the eye model's gaze follows a drift or a slip, "
                "not a fast head movement (a head sensor gives that). Needs the glints (or a step that gives each eye's "
-               "center, as the DPI plugin's does), and an eye model calibrated with the rig's camera poses.",
+               "center, as oi.eye.center does, from P1 and P4), and an eye model calibrated with the rig's camera poses.",
                "PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. Before the eyes, from the frames before. Each "
                "eye's center in its image: q = (1 + k) glint - k pupil with the first glint (the one the 3D eye "
                "model's pupil-to-glint vector uses), mapped about the lens's center so it moves as the center's image "
@@ -47,7 +47,7 @@ class SlipEstimatorStage : public FrameSetStage {
                "head's distance (eye_center_from_image), against where the model's center_seen_px puts it; the two "
                "eyes' moves as one (head_move_from_eyes: left, up, roll), one eye's alone with the roll held; none in "
                "the window: the last slip, held. When a step of the profile gives each eye's center (oi/eye/center: "
-               "the DPI plugin's, from P1 and P4, as its calibration kept where it saw it), those are used in place "
+               "oi.eye.center's, from P1 and P4, as the eye model with P4 kept where it saw it), those are used in place "
                "of q. What moved is the rig's to say (cameras on the world: the head; on the head: the cameras), and "
                "beyond `range` is `moved` against it: the output carries neither.");
     (void)d.settings().declare_double(
@@ -63,7 +63,7 @@ class SlipEstimatorStage : public FrameSetStage {
     pupil_ = d.reads_from_past<out::PupilCenter>("Each eye's pupil center in the frames before.", true);
     glints_ = d.reads_from_past<out::Glints>("Each eye's first glint in the frames before.", true);
     center_ = d.reads_from_past<out::EyeCenter>(
-        "Each eye's center in its image, when a step of the profile gives it (the DPI plugin's, from P1 and P4): the "
+        "Each eye's center in its image, when a step of the profile gives it (oi.eye.center, from P1 and P4): the "
         "slip is then worked out from these, and the pupil and the glint are left alone.");
     eye_model_ = d.require<out::EyeModel>("Where each eye's center was while the calibration collected (center_seen_px).");
     head_model_ = d.require<out::HeadModel>("Where the calibration found each eye (place_mm).");
@@ -103,7 +103,7 @@ class SlipEstimatorStage : public FrameSetStage {
         for (int k = 1; k <= count; k += stride) {
           const SampleBlock& before = *c.past.at(k);
           Point center;
-          if (given_) {  // a step gives it (the DPI plugin's): the same one the calibration kept as where it saw it
+          if (given_) {  // a step gives it (oi.eye.center): the same one the calibration kept as where it saw it
             const auto given = before.get(center_, view);
             if (!given.good()) continue;
             center = given->center;

@@ -1,37 +1,10 @@
-# dpi: dual Purkinje imaging
+# The dpi plugin (`dpi`)
 
-Two eye stages for a dual Purkinje (DPI) tracker, after **Ryan Ressmeyer's** OpenIrisDPI plugin
-for OpenIris ([github.com/ryan-ressmeyer/OpenIrisDPI](https://github.com/ryan-ressmeyer/OpenIrisDPI);
-Ressmeyer et al., *J. Neurosci. Methods* 2026, 110693), re-implemented from a reading of it with no
-code copied:
+Profiles of dual Purkinje imaging, after Ryan Ressmeyer's OpenIrisDPI ([docs/spec/P4-SPEC.md](../../docs/spec/P4-SPEC.md)). **Off until someone turns it on** in Settings, Plugins.
 
-| Stage | Gives |
-|---|---|
-| `dpi.p4.blob` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4/predicted`), and the DPI signal P4 − P1 (`dpi/p4/minus_p1`); P1 is the core's `oi.glints.blob` (Ryan's P1 method, kept whole: the plugin reads the center of the glints' pattern, `glints_center`) |
-| `dpi.eye.center` | the eye's center from P1 and P4 (`oi/eye/center`), which the core's slip estimator (`oi.head.slip`) reads when it is there |
+It has **no code**: P4 (`oi.p4.blob`, `oi.eye.center`, `oi/p4`...) and the eye model's `use_p4` are the core's ([D597](../../docs/decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)),
+and "DPI" is only the kind of rig. The plugin registers nothing; it brings the three profiles in `profiles/` (PLUGINS-SPEC 22.4), and the tests that run them.
 
-The pupil comes from the core's `oi.pupil.centroid`, which took the idea of Ryan's pupil step: the
-pupil is convex, so a reflection over its edge doesn't dent it.
-
-And the calibration **`dpi.gaze.eye_model`**: P1 and P4 to gaze angles with the core's 3D eye model (its
-signal, [DPI-SPEC 9](../../docs/spec/DPI-SPEC.md)), so it has placing by hand, one target, the grid,
-the globe, the head and the slip.
-
-It needs nothing beyond the core. It brings three profiles of its own (`profiles/`, listed with the
-built-in ones while it's on, PLUGINS-SPEC 22.4): "DPI binocular rig" (Teledyne cameras, through
-the [spinnaker](../spinnaker/README.md) plugin), "Synthetic DPI rig (basic)" and "Synthetic DPI rig
-(realistic)" (no camera needed; the last with the core's ray-traced eyes, the `rendered`
-source).
-The method, its settings and what differs from Ryan's plugin are in
-[DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.
-
-| File | |
-|---|---|
-| `plugin.cpp` | the registration |
-| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the stages |
-| `calibration_dpi.cpp` | `dpi.gaze.eye_model` |
-| `outputs/dpi/` | the definitions of `dpi/p4`, `dpi/p4/predicted`, `dpi/p4/minus_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
-| `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
-| `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
-| `tests/test_dpi_gaze.cpp` | `dpi.gaze.eye_model` calibrated in the tracker on the synthetic eyes with P4 |
-| `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, and on their goggles (the lids in view, the skin lit), against their exact truth (the core's rendered eyes) |
+- **Synthetic DPI rig (basic)** and **(realistic):** the basic synthetic eyes with P4 (`source.cameras.synthetic.p4`) and the rendered eyes' `dpi` bench (a camera straight ahead at about
+  39 px/mm, one LED), each with the P4 pipeline and the eye model with `use_p4`. They need no camera. The settings are the small eyes' (basic) or Ryan's with the exposure halved (realistic).
+- **DPI binocular rig:** one Teledyne camera per eye at 500 Hz with P4; it needs the Spinnaker plugin for the cameras, and the serials are each lab's. Not yet checked on real images with P4.

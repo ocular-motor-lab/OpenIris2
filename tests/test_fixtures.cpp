@@ -407,8 +407,12 @@ TEST_CASE("fixtures: output definition files from each release still make their 
       std::string folder, flags;
       std::vector<std::string> expected;
     };
+    // The plugin's: 0.2 holds the DPI plugin's P4 (since moved into the core); a later release, the smoothing plugin's gaze (make-fixtures.py).
+    const bool dpi = fs::exists(f.folder / "outputs" / "plugin" / "dpi");
     const std::vector<Case> cases = {{"core", "", {"struct PupilCenter", "struct Glints", "struct EyeAngles", "Point center;"}},
-                                     {"plugin", " --plugin", {"namespace oi::out::dpi", "struct P4", "Point position;", "double level"}}};
+                                     {"plugin", " --plugin",
+                                      dpi ? std::vector<std::string>{"namespace oi::out::dpi", "struct P4", "Point position;", "double level"}
+                                          : std::vector<std::string>{"namespace oi::out::smoothing", "struct Gaze", "double window"}}};
     for (const auto& c : cases) {
       const fs::path header = out / (f.tag + "_" + c.folder + ".hpp"), source = out / (f.tag + "_" + c.folder + ".cpp");
       const std::string cmd = std::string("\"") + OPENIRIS_OUTPUTS_GEN + "\" \"" + header.string() + "\" \"" + source.string() + "\" \"fixture.hpp\" fixture_list" +

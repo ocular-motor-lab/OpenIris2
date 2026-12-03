@@ -6,9 +6,9 @@
 // (declare_family, plugin.hpp). A family is data, never a class.
 //
 // A component registers with its family and its method, and the engine composes its ID, `<who>.<family>.<method>`, putting first
-// the name of what registers it (`oi` for the core, else the plugin): `oi.pupil.centroid`, `dpi.p4.blob`. A plugin's only
+// the name of what registers it (`oi` for the core, else the plugin): `oi.pupil.centroid`, `smoothing.gaze.smooth`. A plugin's only
 // component of a family may have no method: `spinnaker.cameras`. A setting's address follows the ID and leaves the core's `oi`
-// out: `pipeline.pupil.centroid.angles`, `pipeline.dpi.p4.blob.edge_margin`; a family's shared setting sits at the family,
+// out: `pipeline.pupil.centroid.angles`, `pipeline.p4.blob.edge_margin`; a family's shared setting sits at the family,
 // `pipeline.pupil.threshold`.
 #pragma once
 
@@ -119,7 +119,7 @@ template <class T>
 [[nodiscard]] std::string_view without_oi(std::string_view id);
 
 /// Where a step's own settings are (PLUGINS-SPEC 25.4): "<area>.<its ID without the core's oi>.", so "pipeline.pupil.centroid."
-/// for the step "oi.pupil.centroid", "pipeline.dpi.p4.blob." for "dpi.p4.blob", "pipeline.glints.blob-2." for a second copy.
+/// for the step "oi.pupil.centroid", "pipeline.smoothing.gaze.smooth." for "smoothing.gaze.smooth", "pipeline.glints.blob-2." for a second copy.
 [[nodiscard]] std::string settings_address(std::string_view area, std::string_view step);
 
 /// True if `output_id` has an output ID's form (PLUGINS-SPEC 25.2): `<library>/<family>` or `<library>/<family>/<what>`, each

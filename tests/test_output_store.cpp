@@ -326,9 +326,9 @@ TEST_CASE("the load check names every problem in the profile") {
     // Not in the sample: no slot, no column.
     const auto layout = SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
     for (const auto& e : layout->entries()) CHECK(e.def->in_sample());
-    p.add("dpi.gaze.eye_model", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
+    p.add("other.gaze.eye_model", [](Declarations& d) { (void)d.provide<out::EyeModel>(); });
     REQUIRE(problems_of(p) ==
-            std::vector<std::string>{"oi.gaze.eye_model and dpi.gaze.eye_model both fit Eye model (oi/eye/model): one step in a profile fits a model"});
+            std::vector<std::string>{"oi.gaze.eye_model and other.gaze.eye_model both fit Eye model (oi/eye/model): one step in a profile fits a model"});
   }
   SECTION("a model a step needs that nothing fits") {
     TestProfile p;

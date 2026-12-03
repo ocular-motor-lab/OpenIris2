@@ -62,7 +62,7 @@ struct PatternMatch {
 
 /// The center of an eye's glints' pattern, for a step that wants one point: the mean of the positions of the glints found. With the lights known (the model's
 /// arrangement laid on the spots) they are the lights' own; with one light, the center of its one reflection (the PI, 2026-11-25: "if there is only one light, that
-/// is the center of the one reflection"); with no light known and one glint (`max_count` 1, as DPI's profiles set it) that glint. NaN without a glint. The mean of the
+/// is the center of the one reflection"); with no light known and one glint (`max_count` 1, as the P4 profiles set it) that glint. NaN without a glint. The mean of the
 /// glints' image positions is not the reflection of a light at the lights' mean position: the glint is a nonlinear function of the light's place, and the two differ
 /// by a fraction of a pixel to a few as the lights spread and the eye turns, so what predicts it (the eye model) must average the same lights' glints: the slots'
 /// numbers say which.

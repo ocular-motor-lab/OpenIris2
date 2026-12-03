@@ -384,9 +384,8 @@ TEST_CASE("interfaces: a stable component requires only stable outputs, and thos
     if (c->value("plugin", "") == "core") core.insert(id);
   }
   CHECK(core == std::set<std::string>{"oi.gaze.eye_model", "oi.gaze.regression", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"});
-  // No plugin's is: a plugin's own promise is its own. The eye model's calibration with a plugin's signal (dpi.gaze.eye_model)
-  // is the core's class, and the regression's base class is SaccadeJS's too (webcam.gaze.embedding): the marks do not reach
-  // them.
+  // No plugin's is: a plugin's own promise is its own. The regression's base class is SaccadeJS's too
+  // (webcam.gaze.embedding): the marks do not reach it.
   for (const auto& c : components) {
     INFO(c.at("id").get<std::string>());
     if (c.value("plugin", "") != "core") CHECK(c.value("mark", "") == "changing");
@@ -466,7 +465,7 @@ TEST_CASE("interfaces: an output's mark is its status, its facts are its fields 
        {{"id", "oi/pupil/ellipse"}, {"kind", "measure"}, {"scope", "view"}, {"status", "proposed"},  // units by part
         {"fields", {{{"id", "ellipse"}, {"type", "ellipse"}, {"units", {{"center", "px"}, {"angle", "deg"}}},
                      {"signs", {{"center.x", "+ right"}, {"center.y", "+ down"}, {"major", "none"}, {"minor", "none"}, {"angle", "+ clockwise"}}}}}}},
-       {{"id", "dpi/p4"}, {"kind", "measure"}, {"status", "stable"}, {"source", "dpi"}, {"fields", Json::array()}}});
+       {{"id", "sam/head/skin"}, {"kind", "measure"}, {"status", "stable"}, {"source", "sam"}, {"fields", Json::array()}}});
   const auto items = output_items(definitions);
   REQUIRE(items.size() == 5);
   const auto& center = item_named(items, "output", "oi/pupil/center");

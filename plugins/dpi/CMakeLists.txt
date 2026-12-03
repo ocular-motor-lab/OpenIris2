@@ -1,14 +1,10 @@
-# The dpi plugin: dual Purkinje imaging (docs/spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI.
-# Its outputs (outputs/dpi: dpi/p4, dpi/p4/predicted, dpi/p4/minus_p1) and
-# its profiles (profiles/: "DPI binocular rig", "Synthetic DPI rig (basic)",
-# "Synthetic DPI rig (realistic)") go in its
-# module (PLUGINS-SPEC 18.10, 22.4). Needs nothing beyond the core.
+# The dpi plugin: the profiles of dual Purkinje imaging (docs/spec/P4-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI: the synthetic DPI rigs (the basic synthetic
+# eyes and the rendered eyes' dpi bench, with P4) and the DPI binocular rig (two Teledyne cameras). It has no code of its own: P4 (oi.p4.blob, oi.eye.center,
+# oi/p4...) and the eye model's use_p4 are the core's (D597), and the plugin gives no components, so it only brings its profiles (PLUGINS-SPEC 22.4), as other_eyes
+# does. Off until someone turns it on in Settings, Plugins. The tests that run those profiles are its own.
 oi_add_plugin(dpi
   TITLE "DPI"
-  DESCRIPTION "Dual Purkinje imaging: P1, the pupil, P4 and P4 − P1 (Ryan Ressmeyer's method)"
-  GIVES dpi.p4.blob dpi.eye.center dpi.gaze.eye_model
+  DESCRIPTION "Dual Purkinje imaging: profiles that track P1 and P4 (Ryan Ressmeyer's method), on synthetic eyes and on two Teledyne cameras"
   ENTRY plugin.cpp
-  SOURCES stages_dpi.cpp calibration_dpi.cpp
-  INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
+  SOURCES
   TESTS tests/test_dpi.cpp tests/test_dpi_gaze.cpp tests/test_dpi_rendered.cpp)
-

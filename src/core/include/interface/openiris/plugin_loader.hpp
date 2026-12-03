@@ -53,7 +53,7 @@ PluginModule load_plugin_module(const std::filesystem::path& file);
 [[nodiscard]] nlohmann::json plugin_modules_json();
 
 /// Where the choices of which plugins are on are kept: plugins.json in preferences_folder(), holding
-/// only what someone chose ({"dpi": true, "varjo": false}); a plugin not in it is as it is at
+/// only what someone chose ({"sam": true, "varjo": false}); a plugin not in it is as it is at
 /// first: a shipped one as it says (ShippedPlugin::on_at_first), an added one on. Empty if the
 /// system gives no home folder.
 [[nodiscard]] std::filesystem::path plugins_file();
@@ -81,10 +81,10 @@ PluginModule set_plugin_on(const std::string& name, bool on);
 /// off: from the registries' stamps, else from what the shipped plugins say they give. Empty if none does.
 [[nodiscard]] std::string plugin_giving(const std::string& id);
 
-/// A plugin's title, for messages ("DPI"); the name if it gives none.
+/// A plugin's title, for messages ("Varjo headsets"); the name if it gives none.
 [[nodiscard]] std::string plugin_title(const std::string& name);
 
-/// For an error about `id`, which no plugin on provides: " (it comes from DPI, which is off: turn
+/// For an error about `id`, which no plugin on provides: " (it comes from Varjo headsets, which is off: turn
 /// it on in Settings, Plugins)", or " (plugins that didn't load: saccadejs, built for another
 /// version of the core)", or " (no plugins found in …)", or empty if every plugin on loaded.
 [[nodiscard]] std::string plugins_not_loaded_note(const std::string& id = {});

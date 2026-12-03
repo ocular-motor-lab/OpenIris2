@@ -13,30 +13,24 @@
       "oi.pupil_approx.blob",
       "oi.glints.blob",
       "oi.pupil.centroid",
-      "dpi.p4.blob"
+      "oi.p4.blob"
     ]
   },
   "calibration": [
-    "dpi.gaze.eye_model"
+    "oi.gaze.eye_model"
   ],
-  "record": {
-    "outputs": [
-      "oi/*",
-      "dpi/p4",
-      "dpi/p4/minus_p1"
-    ]
-  },
   "settings": {
-    "calibration.dpi.gaze.eye_model.amplitude": 8.0,
-    "pipeline.dpi.p4.blob.blur": 1,
-    "pipeline.dpi.p4.blob.max_diameter": 0.18,
-    "pipeline.dpi.p4.blob.p1_exclusion": 0.51,
+    "calibration.gaze.eye_model.amplitude": 8.0,
+    "calibration.gaze.eye_model.use_p4": true,
     "pipeline.glints.blob.blur": 1,
     "pipeline.glints.blob.max_count": 1,
     "pipeline.glints.blob.min_diameter": 0.051,
     "pipeline.glints.blob.search": "model",
     "pipeline.glints.blob.search_radius": 3.0,
     "pipeline.glints.threshold": 240.0,
+    "pipeline.p4.blob.blur": 1,
+    "pipeline.p4.blob.max_diameter": 0.18,
+    "pipeline.p4.blob.p1_exclusion": 0.51,
     "pipeline.pupil.threshold": 30.0,
     "rig.camera0.calibration": "typed",
     "rig.camera0.fixed_to": "world",
@@ -77,7 +71,7 @@
   },
   "monitor": {
     "panels": [
-      "dpi/p4/minus_p1",
+      "oi/p4/minus_p1",
       "size"
     ]
   }

@@ -46,7 +46,7 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 - **Simple cases stay simple.** One camera per eye and a pupil tracker must look and feel like
   that, to users and to plugin authors. Complex setups (a webcam that finds the face first,
   several cameras per eye) add pieces; they don't make the simple pieces harder.
-- **Extending OpenIris 2 shouldn't mean editing the core.** A new stage (iris, torsion, DPI, an ML
+- **Extending OpenIris 2 shouldn't mean editing the core.** A new stage (iris, torsion, an ML
   pupil detector, face detection) brings its own outputs, settings and overlay.
 - **Components depend on what, not on who.** Torsion needs the pupil's center, from whichever step
   provides it.
@@ -93,7 +93,7 @@ measures, images and models, which other components can read, and events, which 
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, read by other components. A
   measure is a **named list of fields**, each with a name, a type, units and a sign for each column
-  (`dpi/p4`: `position`, a point in px, + right and + down, and its `size`, in px², no sign: a size has no direction; a glint's format);
+  (`oi/p4`: `position`, a point in px, + right and + down, and its `size`, in px², no sign: a size has no direction; a glint's format);
   each becomes columns of the recording
   ([SPEC 15.3](SPEC.md#153-data-files)). Each has a **status** (`good`, `no_pupil`, `blink`…
   [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the component can tell, a
@@ -191,7 +191,7 @@ measures, images and models, which other components can read, and events, which 
   recordings and the remote API use; it never changes. The **display name** is what people see; it
   can be reworded freely. The same holds for fields, settings and components.
 - **IDs are namespaced by library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil/center` ships
-  with OpenIris 2, `dpi/p4` with the DPI plugin. The prefix names **where the definition lives, not
+  with OpenIris 2, `smoothing/gaze` with the smoothing plugin. The prefix names **where the definition lives, not
   who produces it**; only the core defines `oi/` outputs. **IDs describe the output, not the
   component:** two stages that provide `oi/pupil/center` are interchangeable, and each input is
   connected to one of them ([18](#18-steps-and-connections)).
@@ -223,7 +223,7 @@ measures, images and models, which other components can read, and events, which 
 
 Some outputs are **core**: defined by OpenIris 2 in the `oi/` library, one file per facet in
 [docs/outputs/oi/](../outputs/README.md). Calibration and analysis can rely on them; other outputs
-(`dpi/p4`…, and the face's `mediapipe/face/detection` and `mediapipe/face/landmarks`, MediaPipe's:
+(the face's `mediapipe/face/detection` and `mediapipe/face/landmarks`, MediaPipe's:
 [D508](../decisions/508-face-outputs-are-not-core.md)) are read only by components that require them. Otherwise they're like any output: recorded
 when a step makes them and the record list names them
 ([3.8](#38-consumers-recording-streams-remote-clients)), drawn through the marks steps declare.
@@ -347,7 +347,7 @@ it. Sources, stages, calibration and analysis declare the same way.
 
 **Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
 C++ struct in `oi::out` (`src/core/gen/outputs_gen.cpp`), as ROS does with its message files; a
-plugin's own library (`dpi/…`) is its `outputs/` folder; a library that several plugins read
+plugin's own library (`smoothing/…`) is its `outputs/` folder; a library that several plugins read
 (`mediapipe/…`: the face's) is in `docs/outputs`, compiled into the core, in `oi::out::mediapipe`. A type is named
 from its ID after the library (`oi/eye/model`: `out::EyeModel`; `mediapipe/face/detection`:
 `out::mediapipe::FaceDetection`). A model's type has no members: the core
@@ -549,7 +549,7 @@ program can follow. Calibrated gaze goes to `oi/eye/angles` and both eyes' outpu
 `models.list/reset`.
 
 The calibrations: in the core `oi.gaze.eye_model` (the 3D eye model, which also sets torsion's
-reference), `oi.gaze.regression` and `oi.head.reference_fit`; `dpi.gaze.eye_model` (the `dpi` plugin), `webcam.gaze.embedding` (`webcam`) and `sam.gaze.iris`
+reference), `oi.gaze.regression` and `oi.head.reference_fit`; `webcam.gaze.embedding` (`webcam`) and `sam.gaze.iris`
 (`sam`, [16.6](#166-a-segmentation-network-for-videos)). *Not built:* validation ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), fit steps shared
 between components (8.1), the viewing model (8.5). Details are still open
 ([15](#15-open-questions)).
@@ -620,8 +620,8 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.eye_model`, `dpi.gaze.eye_model` |
-| `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.eye_model`, `dpi.gaze.eye_model` |
+| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.eye_model` |
+| `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.eye_model` |
 | `oi/head/reference` | a head tracker's heading and position at rest | `oi.head.reference_fit` |
 | `oi/torsion/reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.eye_model`, with the eye model (8.5.1) |
 | `oi/gaze/regression_model`, `oi/gaze/embedding_model` | a regression's maps (8.6) | `oi.gaze.regression`, `webcam.gaze.embedding` |
@@ -1001,7 +1001,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   size (the paper fits lines, over about 3 to 4.5 mm in its figures), zero at `reference_mm`, the median size of the calibration, so the eye's
   offsets are where they were at that size. Through the camera `eye_project(…, diameter_mm, …)` adds the shift to the pupil's point; back, `eye_pupil_axis(…, diameter_mm, …)` and
   `eye_pupil_without_size_term` take it off the pupil seen (a few rounds: it depends on the gaze). Gaze from the pupil, and the pupil of the pupil-to-glint vector, take it;
-  P1 and P4 (DPI's signal) do not have it, nor does anything that reads the pupil only to look somewhere (the glint search, the eyelids, the overlay). **Fitted only when the run
+  P1 and P4 do not have it, nor does anything that reads the pupil only to look somewhere (the glint search, the eyelids, the overlay). **Fitted only when the run
   moved the pupil's size**: a calibration whose pupil's 5th to 95th percentile covered at least `kMinPupilRangeMm` (1 mm: the background varying, 8.4) gives each target as three
   observations, the medians of its frames with the smaller, middle and larger pupils (each a third of the target's weight, so a target counts once), and the six
   parameters join the joint fit with a ridge toward none (widths 0.1 mm per mm for the shift, the paper's biggest slope at the camera's axis of 0.67°/mm over about 10 mm of the
@@ -1009,7 +1009,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   data gave more than half of the shift. A run at one size leaves the term out of the model, and the pupil's size is not used. A drift correction keeps it. The model's error at
   the targets is the targets' (each counts once). **Not yet:** the rendered eyes do not decenter the pupil, so only the model's own forward test and a grid on its synthetic
   eyes check it; real recordings with a varying background have not been fitted. [D284](../decisions/284-the-pupils-size-is-a-term.md)
-- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, and through the same code `dpi.gaze.eye_model`'s): after a grid has
+- **The second stage** (`second_stage`: `off` by default, `linear` or `quadratic`; the eye model's, with P4 or without): after a grid has
   fitted the model, an optional ridge regression, per eye, on what the model leaves at the targets. The model stays what it is, fixed physics fitted as well as it
   can be, and its own gaze is given; this is a separate, labelled step, never a correction nobody sees. [D547](../decisions/547-the-eye-models-gaze-may-have-a-visible-ridge-second-stage.md)
   - **What is regressed.** The residual, the eye's own direction to each target (Fick angles in the head's axes) less the model's own h and v there, on **the model's own h
@@ -1174,7 +1174,7 @@ eye looks, here sideways for a turn aside and not at all for a turn up or down. 
   `ρ` < 1 is the test of the fit's `ρ`, and the glints it renders are the test of the cornea's move.
   Against the rendered eye the eye model with the same ratio puts the pupil within 3 px and its axis
   back within 0.9°.
-- **The slip.** The eye's center seen in the image (inside `oi.head.slip`; `dpi.eye.center`) is the rest center plus
+- **The slip.** The eye's center seen in the image (inside `oi.head.slip`; `oi.eye.center`) is the rest center plus
   what the gaze moves it: a turn aside reads as slip, up to `d · sin ψ` (0.34 mm at 20°, about
   15 px at the default camera); with the law in the model, the slip step takes it out.
 
@@ -1356,7 +1356,7 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   effect's. The Settings tab that selects and edits the eye model (below) is not.
 
 **Readers** take the eye through the camera: torsion samples the iris on its plane, the eyelids
-place the lids on their sphere, DPI predicts P1, the slip's geometry. Each takes the eye from
+place the lids on their sphere, the glint search predicts P1, the slip's geometry. Each takes the eye from
 `GlobeOf::eye_now` (8.12 part 4), the eye in 3D in the view's camera this frame: the eye model's,
 kept with the globe's setup, its camera moved as the head and the slip have moved it (in another
 camera of the same eye, that camera where it is now); before a calibration the default eye's, for
@@ -1365,15 +1365,15 @@ samples the iris through the lens, in the camera's frame (the camera put back wh
 calibration, the eye moved the other way); the eyelids place the lids on their sphere through the
 lens (`eye_sphere_point`: where the camera's ray meets a sphere about the eye's center), and corners
 placed by hand are turned into directions the same way, so they're drawn back exactly where placed
-(1e-11 px); DPI's predicted P1 is the nearest light's reflection on the cornea (`eye_glint`) of the
+(1e-11 px); the predicted P1 is the nearest light's reflection on the cornea (`eye_glint`) of the
 eye whose pupil shows at the rough center, within 0.3 mm of the rendered truth on the true eye and
 half the misplacement on the rig's. [D206](../decisions/206-the-readers-through-the-eye-in.md)
 
 **What stays in the image:** placing by hand is a drawing on the image (the
 globe's center and size, the corners) and its start from the first glint; the eye in 3D is put on
 the camera's ray through the center placed, at the depth the typed or default distance gives,
-moved only when the drawn size clearly disagrees (8.8.1). A component's own signal (8.8.2) gets the eye
-seen orthographically about where it is, which is what its signal's model needs, and DPI's P4 rule
+moved only when the drawn size clearly disagrees (8.8.1). P4 in the eye model (8.8.2) gets the eye
+seen orthographically about where it is, which is what its model needs, and P4's search rule
 works in the image (P1, the pupil and the globe's center). With one camera the eye's depth and size
 trade off; more cameras of one eye could tell them apart, later. [D210](../decisions/210-placing-by-hand-stays-in-2d.md)
 
@@ -1436,7 +1436,7 @@ is not known: [docs/eye-population.md](../eye-population.md)):
 }
 ```
 
-**`optics`** (`EyePopulation::Optics`, for the P4 image of DPI, [SPECIES-SPEC](SPECIES-SPEC.md) 5): the lens, as
+**`optics`** (`EyePopulation::Optics`, for the P4 image, [SPECIES-SPEC](SPECIES-SPEC.md) 5): the lens, as
 fractions of `R` like every part: how far its front is behind the apex (`lens_depth`), its `lens_thickness`, the radii of its
 two surfaces, and the indices of the lens (`lens_index`) and its cortex (`cortex_index`, P4's brightness). It is **required**: an entry
 without it is refused, and so is one whose radii don't clear half the largest pupil's diameter (the rays through the pupil must meet both
@@ -1444,10 +1444,10 @@ surfaces); one whose surfaces don't close into a lens is not (a stand-in of a sp
 apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvature is at `D − cornea_radius` and the posterior surface's at
 `D − (lens_depth + lens_thickness − lens_back_radius)`, the two P4 needs. The human and Le Grand entries carry Gullstrand's and Le Grand's lens
 (3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386); the `le-grand` entry's lens is 4.0 mm thick, as the renderer draws it (its back
-vertex 5.9 mm from B). **The DPI plugin reads it**, and the renderer reads `lens_depth` for its iris
+vertex 5.9 mm from B). **The eye model with P4 reads it**, and the renderer reads `lens_depth` for its iris
 plane; the renderer draws the entry's lens ([D496](../decisions/496-the-renderer-draws-the-populations-lens.md): its depth, thickness, radii and indices; not a decentered or tilted one). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
-**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the two numbers DPI needs (P4 − P1 turns on a sphere as the eye turns, and moves
+**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the two numbers P4 needs (P4 − P1 turns on a sphere as the eye turns, and moves
 *k* times P1's offset from the cornea's center, the other way, as the light moves) follow from the eye's optics. A distant light's P1 is a convex mirror's
 image, the anterior cornea's: half its radius behind the apex, and as the light's direction turns from the pupil's axis by α it moves across the axis by
 (r₁/2) α. Its P4 is the lens's posterior surface as a concave mirror, seen back out through the lens and the cornea (a paraxial trace, 2 × 2 matrices through
@@ -1460,7 +1460,7 @@ of the cornea and the lens, and a different lens gives different numbers. They a
 ray tracer, and the camera's own direction and the images' different depths are not in the paraxial picture). Scaled with the eye: the sphere with its
 size (an eye model fitted larger or smaller than the population's typical, `Purkinje::turn_radius_for`), k not at all. For the other eyes of the database the lens
 numbers give a sphere that falls from 5.8 mm (rhesus) and 2.6 (marmoset) to 2.1 (cat), 1.0 (rat), 0.2 (mouse) and −0.9 (ferret): where it is near zero, P4 − P1
-hardly turns with the eye, and DPI cannot tell the eye's turn (nor the eye's center from P1 and P4); that is the lens's geometry, not a fault to correct,
+hardly turns with the eye, and P4 cannot tell the eye's turn (nor the eye's center from P1 and P4); that is the lens's geometry, not a fault to correct,
 though it rests on those entries' lens numbers, which are stand-ins until they are measured; the renderer draws those lenses (D496), so a ray tracer checks the
 relation, on rendered eyes only (the same spheres the paraxial picture uses). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
@@ -1522,8 +1522,7 @@ record ([8.7](#87-the-calibration-record)) and the point on the screen
 | `webcam.gaze.embedding` (`webcam`) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
 | pupil and glints, free head (*not built*) | pupil, P1 (and more glints); can use: head pose | with the fixate-and-move block | |
 
-`dpi.gaze.eye_model` is the 3D eye model with a signal of its own
-([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)).
+`oi.gaze.eye_model` reads P4 too when `use_p4` is on ([8.8.2](#882-p4-in-the-eye-model)).
 
 **The fit:** ridge regression, one per output coordinate, on standardized inputs (so λ means the
 same whatever their units), with an unpenalized intercept. Linear by default; `quadratic`, `cubic`
@@ -1633,7 +1632,7 @@ target and the drift check are the same thing. [D73](../decisions/073-every-cali
 
 - **Gaze from one target,** before any grid, from a default model the target places: the 3D eye
   model's typical values (8.5); for `oi.gaze.regression` an average eye's linear map; for
-  `dpi.gaze.eye_model` Le Grand's eye (8.8.2); for the webcam network none (SaccadeJS ships its network, not a
+  the eye model with P4 Le Grand's eye (8.8.2); for the webcam network none (SaccadeJS ships its network, not a
   population map from its numbers to gaze; a population default is research for later).
   `sam.gaze.iris` ([16.6](#166-a-segmentation-network-for-videos)) has no grid (*Straight ahead,
   now*, *Straight ahead, the middle of the file*): its gaze is always an average eye's. [D74](../decisions/074-pupil-regression-average-eye-gain.md), [D75](../decisions/075-dpi-default-an-average-eyes-gain.md), [D76](../decisions/076-webcam-network-has-no-default-map.md)
@@ -1663,12 +1662,12 @@ target and the drift check are the same thing. [D73](../decisions/073-every-cali
 - **An average eye's map** (`average_eye_map()`, `eye_model.hpp`): the slope at straight ahead of
   the eye model's projection of a point on a sphere (the pupil's 10.4 mm), at the pixel size at the
   eye, from the rig's camera ([8.9](#89-the-camera-calibration); its direction gives the signs), inverted to degrees per pixel; in the model, an ordinary linear fit
-  centered on the input at the target, with `default: true`. DPI's sphere is the subject's
+  centered on the input at the target, with `default: true`. P4's sphere is the subject's
   eye's P4 − P1 sphere from its cornea and lens (`EyePopulation::purkinje()`, 8.5.4; 6.43 mm in
   Le Grand's eye): on the rendered eyes P4 − P1 moves 0.114 mm per degree, linear within 1 %
   over ±6°.
 - **Against the truth,** one target and no grid: the pupil regression within 0.3° on synthetic
-  eyes, DPI within 0.5° on rendered eyes; after a grid, the 3D eye model's one target finds under
+  eyes, the eye model with P4 within 0.5° on rendered eyes; after a grid, the 3D eye model's one target finds under
   0.3° of drift when nothing moved.
 
 **How a gaze was made: once, with its model.** Not a column of the samples (a recording says it where it is fixed,
@@ -1704,7 +1703,7 @@ velocities and torsion; where the eye points needs a zero: a reference frame, or
 [D117](../decisions/117-by-hand-places-globe-cornea-and-kappa.md)
 
 **The 3D eye model's third procedure:** *Calibrate by hand* (`by_hand`, marked
-`"by_hand": true` in `calibration.list`, no targets), in `oi.gaze.eye_model` and `dpi.gaze.eye_model` alike, an
+`"by_hand": true` in `calibration.list`, no targets), in `oi.gaze.eye_model` with P4 or without, an
 alternative to the grid. It holds one frame (live, the one at *Run*; on a
 file, the frame shown, [UI-SPEC 12](UI-SPEC.md#12-calibrate)), and the eye model is drawn on each
 eye's image as the live overlay draws it
@@ -1778,19 +1777,17 @@ placement measured against the truth; the globe found from ellipses over many fr
 [D84](../decisions/084-eye-model-roles-are-the-plan.md)); several frames placed together; kappa from a look into the camera; `sam.gaze.iris`
 ([16.6](#166-a-segmentation-network-for-videos)) reading a placement.
 
-#### 8.8.2 A signal the eye model computes gaze from
+#### 8.8.2 P4 in the eye model
 
-The eye model computes gaze from the pupil, or the pupil-to-glint vector. A component can give it
-another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
-inputs (`read`), what it adds to the grid's joint fit (`parameters`, each with a prior, and `predict`: where its numbers show with the fit's eye
-when the pupil's axis is where the fit has it, with their spreads; a number the eye model has already, the glint, left NaN), its part of the model after the fit (`settle`: what it came to and what it leaves
-at the targets, kept under each eye's `signal`), its fit with one target and by hand (`fit`), gaze from it (`gaze`), and where it puts the eye's center (`center_seen_px`). So the signal is in the fit with
+The eye model computes gaze from the pupil, or the pupil-to-glint vector. With its `use_p4` setting on it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
+P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
+(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own). P4's part of the model
+is `oi::eye_p4` (`eye_p4.cpp`): the parameters it adds to the grid's joint fit (each with a prior), where P4 shows with the fit's eye when the pupil's axis is where the fit has it, with its spread, its part of the model after the fit
+(`settle`: what it came to and what it leaves at the targets, kept under each eye's `p4`), its fit with one target and by hand, gaze from it, and where it puts the eye's center (`center_seen_px`). So P4 is in the fit with
 the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
-target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. The calibration is the component's, with its
-own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`; each eye's `glint_offset_px` is kept whoever reads the glints).
-The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
-(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own); gaze is the line of sight whose P4 − P1 the fitted eye shows
-as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's).
+target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. It is the same component, `oi.gaze.eye_model`, with its settings and one more, and gives
+`oi/eye/model` (P4's values under each eye's `p4`; each eye's `glint_offset_px` is kept whoever reads the glints). Gaze is the model run backwards on P1 and P4 as two measurements, weighted as the fit weights them, solved with the eye's shift across its camera's view (the lights
+are not collimated, so a shift moves them by different amounts), as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's). P4 is the only such signal: there is no hook for others (one implementation, [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)).
 
 #### 8.8.3 N targets on a file's fixations
 
@@ -2222,12 +2219,12 @@ from the thing's place at the typical head's eye or the rig's origin, never the 
 stored angles match (within a quarter of a degree), else custom; a light that points at an eye keeps pointing at it when it is moved there. A light added by hand
 starts pointing at the nearer eye. [D511](../decisions/511-a-light-has-a-direction-and-a-beam.md), [D539](../decisions/539-cameras-and-lights-are-declared-and-drawn-alike.md) The 3D eye model reads the lights' places: to place the globe by hand from the
 glints ([8.8.1](#881-the-eye-model-placed-by-hand)), for the cornea's center the slip
-follows (8.12), and for where DPI looks for P1 (`eye_glint`, [DPI-SPEC 7](DPI-SPEC.md)).
+follows (8.12), and for where the glint search looks for P1 (`eye_glint`, [P4-SPEC 7](P4-SPEC.md)).
 [D78](../decisions/078-lights-are-the-rigs-not-cameras.md), [D201](../decisions/201-the-lights-stay-the-rigs.md)
 
 **The lights change while tracking:** `rig.lights`, `rig.light<N>.*` and `rig.lights_fixed_to` are live like the rest of the rig (not while recording or calibrating).
 The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
-next frame. A fit on the glints (the eye model with `use_glints`, DPI's) was made with the other lights: it is forgotten when a
+next frame. A fit on the glints (the eye model with `use_glints`, or `use_p4`) was made with the other lights: it is forgotten when a
 *person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
 not. The glint step's number of glints follows the lights: an eye has one for each light that reaches it (`lights_reaching`: the eye, where the rig
 expects it, is within the light's beam, the angle about its axis where its intensity is half), however many lights the rig has (at most 32), and a light
@@ -2259,8 +2256,7 @@ there; nothing to configure. The roles are the plan [D84](../decisions/084-eye-m
 | Eye corners (webcam) | where the eye is in the head | no |
 | Torsion | the third angle of the eye's orientation | yes |
 
-A component can give the eye model a signal of its own
-([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)): `dpi.gaze.eye_model`'s P1 and P4.
+The eye model can read P4 too ([8.8.2](#882-p4-in-the-eye-model)): `use_p4`, the P1 and P4 pair.
 
 **A regression stacks all its inputs** in one vector (each point's x and y, a vector's numbers) and
 regresses gaze on it. It learns their combination itself: given the pupil and a glint it finds
@@ -2275,7 +2271,7 @@ left-out targets. Cubic terms need more than 9 targets. [D86](../decisions/086-r
 
 **The eye image's points moving together** are mostly the head moving against the camera. No
 calibration takes that out itself: the slip estimator (`oi.head.slip`) finds the eye's center in the
-image (from the pupil and a glint, or from `dpi.eye.center`'s P1 and P4) and how far the head moved
+image (from the pupil and a glint, or from `oi.eye.center`'s P1 and P4) and how far the head moved
 against its cameras, which the eye model follows (8.12).
 
 **A common shift of an eye image's points isn't gaze: a rule in the fit.** With the head still
@@ -2291,9 +2287,9 @@ points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm 
 `webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
-**DPI's calibration reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
-moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal
-(8.8.2, [DPI-SPEC 9](DPI-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
+**With `use_p4` the eye model reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
+moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `oi.gaze.eye_model` with `use_p4`, the 3D eye model with P4
+(8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
 R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
 fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
 sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4).
@@ -2352,7 +2348,7 @@ point meets a line of sight in the world with the screen, and is the output. Eve
 
 | Reference (zero) | What it zeroes | Set by | A correction (one target with a model in effect) |
 |---|---|---|---|
-| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset, DPI's zero | re-takes it |
+| The eye's straight ahead | each eye's angles | one target (8.8): the eye model's place, a regression's offset, P4's zero | re-takes it |
 | The head, fixed (8.12 part 4) | the head's place in the rig: left, up, roll | every fit that places the eyes: the head model's `head` | re-takes it; keeps `at_calibration` |
 | The slip's reference | the slip: where each eye's center was seen | the eye model's `center_seen_px`, with every fit that places the eyes | re-takes it |
 | A head tracker's rest | the head's heading and position in the world | `oi.head.reference_fit`, with the one target (below) | re-takes it |
@@ -2541,8 +2537,7 @@ the image (part 5).
   when the rig doesn't give its sensor's size), for each of the frames before. The steady center is
   the median over `pipeline.head.slip.window` (2 s, slow by design: a head sensor, not the slip
   box, measures fast head movements) of at most 200 of them, evenly spread: one frame's center
-  wobbles a little as the eye turns. A step that gives `oi/eye/center` itself (the DPI plugin's
-  `dpi.eye.center`, from P1 and P4, which its calibration keeps as `center_seen_px`) is read in place of
+  wobbles a little as the eye turns. A step that gives `oi/eye/center` itself (`oi.eye.center`, from P1 and P4, which the eye model with `use_p4` keeps as `center_seen_px`) is read in place of
   q when the profile has one. [D293](../decisions/293-one-box-for-the-slip-the.md)
 - **k and the map from the rig** (`slip_geometry`, `slip.hpp`): the eye's shape (the eye
   model's, else the default's) where the head model has this eye (else a typical head's), moved
@@ -2582,9 +2577,9 @@ the image (part 5).
   [D172](../decisions/172-track-slip-first-then-follow-head.md)
 - **The app's status bar** says *Head moved N mm* (*Cameras slipped N mm* with the cameras on the
   head), amber beyond the range.
-- DPI's center from P1 and P4 is `dpi.eye.center` (DPI-SPEC), kept as `center_seen_px` by `dpi.gaze.eye_model`; the
-  slip estimator reads it when the profile has that step. A DPI variant of the estimator, so a DPI
-  rig has one box too, waits for the DPI plugin's glint work to land.
+- The center from P1 and P4 is `oi.eye.center` (P4-SPEC), kept as `center_seen_px` by the eye model with `use_p4`; the
+  slip estimator reads it when the profile has that step. A variant of the estimator, so a rig with P4
+  has one box too, waits for the glint work to land.
 - *Not built:* a center seen for a model placed by hand, so the slip follows a placement by hand;
   a regression's angles following the slip (its screen points do, part 4e); the ROI following
   (UI-SPEC 5.6); `oi.head.slip` in the built-in profiles.
@@ -2612,7 +2607,7 @@ the image (part 5).
   `position_mm`; the heading's spread as its quality), said in the run's message. No tracker:
   nothing set. [D179](../decisions/179-the-head-is-fixed-or-measured.md)
 - **Profiles:** both Varjo profiles have `oi.head.sensor` and `oi.head.reference_fit`; the webcam's (MediaPipe)
-  and the face video's (SAM) `oi.head.sensor` after the face step; the DPI rigs' `oi.head.fixed`. The
+  and the face video's (SAM) `oi.head.sensor` after the face step; the DPI rigs' (the profiles with P4) `oi.head.fixed`. The
   Monitor's head panel shows the head in the world (UI-SPEC 6.2).
 - *Not built:* an IMU (sensors as
   sources, 9.2); a tracker's reference without a gaze calibration; fitting a calibration run again
@@ -2623,7 +2618,7 @@ the image (part 5).
 - **Two eye centers, never mixed.** A typical head's eye (`usual_eye_places()`), an average
   person's, places the cameras and lights and draws the rig; in the pipeline it is only the
   **default eye model**, in effect until a calibration finds the eye and marked so (`calibrated`
-  false): a starting point (where DPI looks for P1 and P4, the slip estimator's geometry), never a
+  false): a starting point (where the glint and P4 searches look, the slip estimator's geometry), never a
   measure; torsion and the eyelids don't use it. The **globe** is this subject's eye, as a
   calibration found it. [D178](../decisions/178-the-globes-in-3d-rigid-with.md)
 - **The globes, set in the image and lifted to 3D** by every procedure (by hand, one target, a
@@ -2670,11 +2665,11 @@ in its own camera only.
 frame, the slip and the eye model, each a can-use input) and `GlobeOf` (the view's globe, set up
 again when the settings, the eye model or the camera change, placed every frame). The readers:
 
-- DPI's prediction of P1 (DPI-SPEC 7) takes the eye in 3D (`GlobeOf::eye_now`, 8.5.3), the
-  default eye's before a calibration; its P4 rule takes the globe's center in the image;
+- The prediction of P1 (P4-SPEC 7) takes the eye in 3D (`GlobeOf::eye_now`, 8.5.3), the
+  default eye's before a calibration; P4's rule takes the globe's center in the image;
 - torsion and the eyelids take the eye in 3D (`GlobeOf::eye_now`), only when it's the calibration's
   in that camera (otherwise torsion samples the image and the eyelids work without the model);
-  `oi.gaze.eye_model` moves its own eye's camera the same way, and gives a component's signal the eye
+  `oi.gaze.eye_model` moves its own eye's camera the same way, and gives P4's model the eye
   seen orthographically where the globe is (`GlobeOf::geometry`, part 5);
 - `oi.head.slip` builds each eye's geometry about the eye where the calibration found it;
 - the eyes against the screen (the eye model's and the regressions' screen points, `GazeOnScreen`; the Rig tab's solid eyes,
@@ -2729,7 +2724,7 @@ A camera, the head and an eye are each a pose and position, all related by matri
   through the camera's lens is built, 8.5.3.)
 
 **Tested against the truth** (`test_parallax.cpp`, `test_slip.cpp`, `test_calibration.cpp`,
-`test_rendered_eye.cpp`, `test_dpi_rendered.cpp`) on rendered and synthetic eyes and the simulated
+`test_rendered_eye.cpp`, `plugins/dpi/tests/test_dpi_rendered.cpp`) on rendered and synthetic eyes and the simulated
 headset: each eye within 0.27° at 600 and 400 mm, the vergence within 0.02°; a subject off where
 the rig expects (2 mm, 1.5 mm, 3° of roll, eyes 3 mm closer) placed within 0.15 mm, gaze within
 0.3°; the head moved after a grid, the slip within 0.02 mm and 0.06°, gaze still within 0.3° (3° to
@@ -2932,7 +2927,7 @@ measured in its image, with the iris's width as the ruler (8.13). [D271](../deci
 
 **The head model.** `oi/head/model` is the head model, a model of its own: per eye its `place_mm`
 and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`). `oi.gaze.eye_model`
-(and `dpi.gaze.eye_model`) fits it beside the eye model (one step fits both, [3.3](#33-models)): each
+fits it beside the eye model (one step fits both, [3.3](#33-models)): each
 procedure's fit gives the eye model, then the head model from where it found each eye; a fit that
 places no eye takes the head model in effect out. A typical head (`kTypicalEyeDistanceMm`, 63 mm)
 stands in until then: `usual_eye_places()`, `eye_view()`. Readers: `oi.head.fixed` (the head found),
@@ -2975,7 +2970,7 @@ then (a step compares the pointer); `make_rig()`, `Rig::known(n)`. A step reads 
 model, and says what it reads it for with `d.reads_rig(note, needs_known)`; the helpers take the
 rig (`eye_view_of()`, `eye_view_in()`, `globe_setup()`, `globe_in_view()`, `iris_radius_px()`), and
 `GlobeInputs` declares it, so every step that places the globe reads it (`oi.torsion.iris`,
-`oi.eyelids.edges`, DPI's P1 and P4). Its readers: `oi.gaze.eye_model`, the regressions, `sam.gaze.iris`,
+`oi.eyelids.edges`, the glint and P4 searches). Its readers: `oi.gaze.eye_model`, the regressions, `sam.gaze.iris`,
 `oi.pupil.centroid` (the largest pupil before a calibration), `oi.head.sensor`, `oi.head.slip`. The screen
 stays in `rig.screen.*` (the target display's, later). In the Data pipeline the source's card opens
 Settings · Rig. Where the rig came from and whether the cameras are known are listed under `rig`.
@@ -3489,7 +3484,7 @@ the same `declare()` ([3.10](#310-at-run-time-the-sample)):
   nothing of its own about what was found. The pupil, glint, P1 and P4, eye-center, eyelid, face
   and iris steps declare theirs; `oi.torsion.iris` none, the ring and wedges it fits kept in an
   output of their own (`oi/torsion/rings`) for debug images. A calibration's every-frame step declares one the same way: the
-  3D eye model (`oi.gaze.eye_model`, `dpi.gaze.eye_model`) its eye mark. A setting's **preview** is the other drawing: from settings,
+  3D eye model (`oi.gaze.eye_model`) its eye mark. A setting's **preview** is the other drawing: from settings,
   while they change. [D11](../decisions/011-each-plugin-provides-an-overlay-as.md), [D235](../decisions/235-the-eye-models-overlay-is-the.md),
   [D230](../decisions/230-the-eye-model-on-the-image.md), [D291](../decisions/291-the-glint-stage-draws-where-the.md), [D177](../decisions/177-torsion-draws-only-its-spoke.md)
 - **Debug images:** pictures a step makes of its own workings, for people
@@ -3778,7 +3773,6 @@ plugins, each in its folder of `plugins/` with a README:
 |---|---|---|
 | `webcam` | `webcam.face.mediapipe`, `webcam.eyes.mediapipe`, `webcam.iris.mediapipe`; `webcam.eyes.saccadejs`, `webcam.gaze.embedding` | OpenCV's dnn and calib3d; ONNX Runtime for SaccadeJS |
 | `events` | `events.saccades.velocity`, `events.blinks.status` | |
-| `dpi` | `dpi.p4.blob`, `dpi.eye.center`, `dpi.gaze.eye_model` | |
 | `sam` | `sam.iris.segment`, `sam.head.skin`, `sam.gaze.iris` | ONNX Runtime |
 | `smoothing` | `smoothing.gaze.smooth` | |
 | `spinnaker` | the source `spinnaker.cameras` (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
@@ -3907,13 +3901,13 @@ is **connected** to one step that produces it (`openiris/steps.hpp`).
 
 | Word | Means | Example |
 |---|---|---|
-| **Plugin** | What's turned on or off on a computer, as a whole ([21](#21-turning-plugins-on-and-off)): a set of components, shipped with OpenIris 2 or added by a lab | `dpi`, `webcam`, `sam` |
+| **Plugin** | What's turned on or off on a computer, as a whole ([21](#21-turning-plugins-on-and-off)): a set of components, shipped with OpenIris 2 or added by a lab | `events`, `webcam`, `sam` |
 | **The core** | What's always there: the engine and the components every build has ([21.2](#212-what-stays-in-the-core)). Not a plugin, but listed first beside them | `oi.pupil.centroid`, `oi.gaze.eye_model` |
-| **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `oi.glints.blob`, `dpi.gaze.eye_model`, the profile *DPI binocular rig* |
+| **Component** | One thing a plugin or the core gives, with an ID and a kind: what it reads, what it produces, its settings | `oi.glints.blob`, `oi.p4.blob`, the profile *DPI binocular rig* |
 | **Kind** | What sort of component: a **source** (makes frames), a **file reader** (plays a recording made elsewhere; in `components.describe` it is of the kind `source`, as the source it opens, [25.6](#256-sources)), a **stage** (every frame: one view, an eye, or the frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **profile** (steps, their connections and settings); a **consumer** (records or sends data) *isn't a kind yet* | `glints.p1` is a stage |
 | **Step** | A component in use in a profile (its source, stages, calibrations, analysis): one block in the Data pipeline, with its own ID | `oi.glints.blob`; a second copy is `oi.glints.blob-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `oi.glints.blob` |
-| **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-dpi.dylib` |
+| **Module** | The file a plugin is built as ([17](#17-loading-plugins)), unless it's built in | `openiris-events.dylib` |
 
 A plugin also brings the definitions of its own outputs ([18.10](#1810-output-definitions-load-with-their-module));
 they aren't components. Lists of components (the app's Plugins tab, [docs/plugins.md](../plugins.md))
@@ -3938,7 +3932,7 @@ runs follows from what it reads, and nothing else places it. So a component is p
 produces (P1 and the blob finder both give glints), any number of measures can be added, a component
 that does several things is one step (the webcam iris stage: the iris, the pupil, the eyelids), and
 a new kind of image needs no list of its own ([SPEC 22.4](SPEC.md#224-retinal-images)). Several
-producers of one output allow the blob finder's glints for the eye model next to P1 for DPI, or two
+producers of one output allow the blob finder's glints for the eye model next to P1 for P4, or two
 pupil finders compared. [SPEC 2](SPEC.md#2-principles) principle 7 ("simple over general") holds
 at run time: the live path runs a fixed list, worked out when the pipeline changes.
 [D61](../decisions/061-steps-and-connections-no-slots.md)
@@ -3996,7 +3990,7 @@ calibration or analysis component once in its list, and one step fits each model
 - **A step's own settings are at its address:** its list's area, then its ID without the core's
   `oi` ([25.4](#254-settings-addresses)): `pipeline.` for frame-set and eye steps
   (`pipeline.glints.blob.max_area` for the step `oi.glints.blob`, `pipeline.glints.blob-2.max_area`
-  for a second copy, `pipeline.dpi.p4.blob.threshold` for a plugin's), `calibration.` and
+  for a second copy, `pipeline.smoothing.gaze.smooth.window` for a plugin's), `calibration.` and
   `analysis.` for the others (`calibration.gaze.eye_model.targets`).
 - **A family's shared settings sit at the family:** `pipeline.pupil.threshold` and
   `blur`, and `pipeline.glints.threshold`: the subject's parameters, per eye, set once in the Eyes
@@ -4016,10 +4010,10 @@ calibration or analysis component once in its list, and one step fits each model
       {"step": "oi.pupil_approx.blob"},
       {"step": "oi.glints.blob"},
       {"step": "oi.pupil.centroid"},
-      {"step": "dpi.p4.blob", "inputs": {"oi/glints": "oi.glints.blob", "oi/pupil/center": "oi.pupil.centroid"}}
+      {"step": "oi.p4.blob", "inputs": {"oi/glints": "oi.glints.blob", "oi/pupil/center": "oi.pupil.centroid"}}
     ]
   },
-  "calibration": [{"step": "dpi.gaze.eye_model", "inputs": {"oi/glints": "oi.glints.blob", "dpi/p4": "dpi.p4.blob"}}]
+  "calibration": [{"step": "oi.gaze.eye_model", "inputs": {"oi/glints": "oi.glints.blob", "oi/p4": "oi.p4.blob"}}]
   ```
 
   `component` is added when it differs from `step` (`{"step": "oi.glints.blob-2", "component":
@@ -4042,8 +4036,8 @@ calibration or analysis component once in its list, and one step fits each model
 When the pipeline changes and when a profile loads, the core checks that every required input is
 connected to a step that produces its ID and runs before it (unless made before this frame), that
 there's no loop, that one step fits each model, and that no step of the live path reads one that
-reads ahead ([23.4](#234-what-follows)): *"dpi.p4.blob needs oi/glints: no component in the profile provides
-it"*, *"dpi.p4.blob reads oi/glints from oi.pupil.centroid, which doesn't produce it"*, *"these steps read each
+reads ahead ([23.4](#234-what-follows)): *"oi.p4.blob needs oi/glints: no component in the profile provides
+it"*, *"oi.p4.blob reads oi/glints from oi.pupil.centroid, which doesn't produce it"*, *"these steps read each
 other's outputs in a loop: …"*. Problems are listed ([3.10](#310-at-run-time-the-sample)) and
 tracking doesn't start until they're fixed; `pipeline.connect` refuses a connection that makes one.
 
@@ -4053,7 +4047,7 @@ A module can produce IDs the core wasn't built with: a lab adding a plugin with 
 needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-their-module.md)
 
 - **A module carries the definitions it uses** that aren't the core's (a lab's plugin reading
-  `dpi/p4/minus_p1` carries that one too, and declares its family, `p4`, as the same record
+  another plugin's output carries that one too, and declares that plugin's family as the same record
   ([25.1](#251-families)): an output registers only with its family declared, whichever of the two
   modules loads first). Its build (`oi_add_plugin`, or `openiris2_add_plugin` with the
   plugin SDK) makes their C++ types (`<plugin>/outputs.hpp`) from its `outputs/` folder, with the
@@ -4065,8 +4059,8 @@ needn't rebuild the core. [D62](../decisions/062-output-definitions-load-with-th
   families they are in ([25.1](#251-families)). One that a component of the body gives or reads is
   registered when that component is.
 - **Clashes are caught before the body.** The same ID with the same hash is one output (two labs' plugins can
-  both produce `dpi/p4`); with another, the module is refused, naming both: *"dpi/p4 is defined
-  differently by dpi (fields x, y, diameter) and dpi_lab (fields x, y)"*. The core's come first,
+  both produce `lab/spots/blob`); with another, the module is refused, naming both: *"lab/spots/blob is defined
+  differently by lab_a (fields x, y, diameter) and lab_b (fields x, y)"*. The core's come first,
   then the modules in the order found; the first stays. A module can't define an ID in `oi/`, and
   an ID that has not an output's form is refused then too
   ([25.7](#257-the-check), point 2; the build refuses the form earlier still, when it generates the
@@ -4231,10 +4225,10 @@ What a calibration gives for each eye, for both eyes together, and how far apart
 
 ### 20.1 What's there and what's missing
 
-Every calibration that gives each eye's angles (`oi.gaze.eye_model`, `oi.gaze.regression`, `dpi.gaze.eye_model`,
+Every calibration that gives each eye's angles (`oi.gaze.eye_model`, `oi.gaze.regression`,
 `sam.gaze.iris`) gives both together and the vergence too (20.3); `webcam.gaze.embedding`, on a joint input,
 both together only. The point on the screen, each eye's and both eyes', comes from the 3D eye model
-(`oi.gaze.eye_model`, `dpi.gaze.eye_model`: [8.5](#85-the-basic-sets)) and from the regression (`oi.gaze.regression`);
+(`oi.gaze.eye_model`: [8.5](#85-the-basic-sets)) and from the regression (`oi.gaze.regression`);
 `webcam.gaze.embedding` gives both eyes' alone, and `sam.gaze.iris` none. Which eye saw each target is in 20.4. Missing: both together from where the
 lines of sight cross, a profile's choice of angles. [D68](../decisions/068-both-together-mean-of-the-eyes.md), [D69](../decisions/069-torsional-vergence-inside-the-vergence-output.md)
 
@@ -4395,7 +4389,7 @@ and blinks, where it may want its own) doesn't belong in the core, where it can'
 | One infrared path: `oi.pupil_approx.blob` (the first pass), `oi.pupil.centroid`, `oi.glints.blob`, `oi.eyelids.edges`, `oi.torsion.iris`; the calibration `oi.gaze.eye_model` (with torsion's reference) | A plain build tracks, calibrates and measures torsion; the live path's reference speed ([D100](../decisions/100-the-core-keeps-one-infrared-path.md), [D103](../decisions/103-torsion-stays-in-the-core.md)) |
 | `oi.gaze.regression` (the regression on the pupil, and a glint) | The usual method, and the webcam path's ([D106](../decisions/106-the-default-calibration-is-per-path.md)) |
 | The head: `oi.head.fixed`, `oi.head.sensor`, `oi.head.slip`, `oi.head.reference_fit` | One head step per setup ([8.12](#812-the-eyes-places-parallax-and-the-head), [D179](../decisions/179-the-head-is-fixed-or-measured.md)) |
-| The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`dpi.gaze.eye_model` and `webcam.gaze.embedding` the regression) |
+| The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence)) | Plugins use it (`webcam.gaze.embedding` the regression; the eye model's second stage too) |
 
 The rendered eyes are in the core beside the basic ones, so the two can become one source with a
 model to choose (`source.cameras.rendered.model`: `ray traced` or `simple`). *Not built:* the basic eyes'
@@ -4405,9 +4399,8 @@ advanced. [D154](../decisions/154-rendered-eyes-in-the-core.md)
 Everything else is a shipped plugin: on at first, `events` (saccades and blinks), `webcam`
 (MediaPipe's face, eye regions and iris; with ONNX Runtime, SaccadeJS and `webcam.gaze.embedding`),
 `spinnaker` (Teledyne cameras, built only with the SDK) and `omlab` (OMLab Mobile's recordings);
-off, `dpi`, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.iris`) and `smoothing`. The Profiles list starts
-with 16 of the 23 built-in profiles (the core's ten, the webcam plugin's two, the Teledyne cameras'
-four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
+off, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.iris`) and `smoothing`. The Profiles list starts
+with the core's twelve built-in profiles, the webcam plugin's two and the Teledyne cameras' five. [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 
 - **The default analysis** is every analysis that says it runs by default
   (`AnalysisInfo::by_default`, `default_analysis()`): `events`' two, none when it's off. A profile
@@ -4422,11 +4415,11 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 - **Per computer,** the one the engine runs on: `plugins.json` in the preferences folder
   (`preferences_folder()`), read by the loader so the app and `openiris2-serve` agree. It holds
-  only what someone chose (`{"dpi": true, "varjo": false}`); any other plugin is as it is at first.
+  only what someone chose (`{"sam": true, "varjo": false}`); any other plugin is as it is at first.
   [D96](../decisions/096-plugins-on-and-off-per-computer.md)
 - **At first,** a shipped plugin is on or off as its build says (21.2): its title, line, what it
   gives and `ON_AT_FIRST` are in its `oi_add_plugin(…)`, written into the core
-  (`shipped_plugins()`), and its module is named after it (`openiris-dpi.dylib`), so an off one is
+  (`shipped_plugins()`), and its module is named after it (`openiris-sam.dylib`), so an off one is
   listed without opening it (and loading its SDK). An added plugin is on: someone put it there to
   use it. *Not designed:* installing asking what the computer is for. [D99](../decisions/099-few-plugins-on-at-first.md)
 - **Off means not loaded at start:** no SDK, nothing registered, no settings, nothing in any list.
@@ -4435,7 +4428,7 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
   calibrations, analysis, file readers, profiles), and it isn't loaded at the next start; a module
   can't be unloaded ([17.3](#173-the-entry-points)). Only while not tracking, and never the core
   or a plugin the profile uses (the switch names its steps). Who gave a piece stays known, for
-  messages: *"dpi.p4.blob (it comes from DPI, which is off: turn it on in Settings, Plugins)"*.
+  messages: *"varjo.cameras (it comes from Varjo headsets, which is off: turn it on in Settings, Plugins)"*.
   Built in (`OPENIRIS_BUILTIN_PLUGINS`), off only takes a plugin's pieces out. [D102](../decisions/102-a-change-takes-effect-at-once.md)
 - **Commands:** `plugins.set {"name", "on"}`; `plugins.list` (`on`, `shipped`, `title`,
   `provides`, `in_use`); the notice `plugins.on` ([ENGINE-SPEC 5.2](ENGINE-SPEC.md#52-change-notices));
@@ -4447,7 +4440,7 @@ four). [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](..
 
 - **Lists:** none of its pieces is offered; it's in the Plugins tab only (*not built:* under *Off*
   in the Plugins tab's list).
-- **Profiles:** one that uses it is listed and marked ("(needs DPI)"), built-in or the user's (`events` off
+- **Profiles:** one that uses it is listed and marked ("(needs Varjo headsets)"), built-in or the user's (`events` off
   marks SAM's two and the Teledyne cameras' four), and choosing it offers to turn the plugin on. The profiles a
   plugin brings are not listed while that plugin is off: its module isn't loaded at the start, or they were taken
   out with it (21.3). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md) (D98 hid the built-in ones.)
@@ -4618,24 +4611,24 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   the order they load; a later one is left out, with a warning naming both.
 - **The core keeps only the profiles that use only the core** (`src/core/profiles/`): the basic,
   realistic and simple synthetic eyes and the *Demo video* (torsion on). A
-  profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two, `dpi`'s
-  three, `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
-  it. Each folder's README says why their settings are what they are (`plugins/dpi/profiles` has
-  none yet). [D132](../decisions/132-profiles-live-in-their-plugins.md)
+  profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
+  `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
+  it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's `use_p4` are the core's:
+  DPI is the kind of rig, not the core's ([D599](../decisions/599-the-dpi-profiles-are-the-dpi-plugins.md)). Each folder's README says why their settings are what they are. [D132](../decisions/132-profiles-live-in-their-plugins.md)
 - **`profile.list` names the plugin that brings each** (`plugin`), and the start screen groups them
   by it, under the plugin's title ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 
-### 22.5 DPI, a shipped plugin
+### 22.5 P4, in the core
 
-`plugins/dpi` ships with OpenIris 2, off at first: Ryan Ressmeyer's dual Purkinje method,
+P4, the fourth Purkinje image, is the core's, not a plugin's: Ryan Ressmeyer's dual Purkinje method,
 re-implemented from a reading of his GPL-3.0 plugin for OpenIris, credited (him, his paper and his
-repository) in its README and [DPI-SPEC](DPI-SPEC.md), with its profiles in its own `profiles/`
-folder and its tests in its folder. What it builds on is the
-core's, for any plugin: the pupil and glint thresholds (`declare_pupil_threshold()`,
-`declare_glint_threshold()`), the 3D eye model `dpi.gaze.eye_model` computes gaze with
-([8.8.2](#882-a-signal-the-eye-model-computes-gaze-from)), the synthetic eyes' P4
-(`source.cameras.synthetic.p4`) and the rendered eyes' DPI camera (the DPI plugin's rendered profile: its rig is the DPI bench's).
-[D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md)
+repository) in [P4-SPEC](P4-SPEC.md). Its stages (`oi.p4.blob`, `oi.eye.center`) are in the core's stage registry,
+its outputs are `oi/p4…`, its gaze is the 3D eye model's `use_p4` option ([8.8.2](#882-p4-in-the-eye-model)), and the
+profiles that use it keep "DPI" in their names: the two synthetic rigs (the core's) and the real one (the
+Teledyne cameras', the Spinnaker plugin's). It builds on what any component builds on: the pupil and glint thresholds
+(`declare_pupil_threshold()`, `declare_glint_threshold()`), the synthetic eyes' P4 (`source.cameras.synthetic.p4`) and the
+rendered eyes' `dpi` setup (the P4 bench's rig).
+[D114](../decisions/114-dpi-ships-with-openiris-2.md), [D115](../decisions/115-dpi-credit-only.md), [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)
 
 ### 22.6 Building a plugin outside OpenIris 2
 
@@ -4653,7 +4646,7 @@ and tests, in seconds. The SDK is 52 MB unpacked and 16 MB zipped on macOS; ONNX
 1. **License.** Decided ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)):
    OpenIris 2 is AGPL-3.0-or-later with no plugin exception, so a plugin that links the core is under
    the AGPL (or the GPL-3.0, which the AGPL's section 13 lets combine with it) too, and a closed
-   plugin is not allowed. DPI's code is written from a reading of Ryan's GPL-3.0 plugin
+   plugin is not allowed. P4's code is written from a reading of Ryan's GPL-3.0 plugin
    ([SPEC 23.1](SPEC.md#231-in-this-specification) 3). **[open]** four items, tracked in
    [issue 139](https://github.com/ocular-motor-lab/OpenIris2/issues/139): an exception for linking
    the vendor SDKs (Spinnaker, Varjo), who holds the rights under a CLA, the copyright line ("The
@@ -5083,7 +5076,7 @@ what it gives: a component gives outputs of any family.
 - **Declared once, as data:** a record in a registry with its name, what it does in words, and the
   settings its members share (25.4). The core declares its own, a table (`core_families()`,
   `families.hpp`); a plugin declares the ones it adds in its body, before the components that are
-  in them (`declare_family`: `p4` by `dpi`, `saccades` and `blinks` by `events`). A family declared
+  in them (`declare_family`: `saccades` and `blinks` by `events`). A family declared
   twice is the same record, or the second module is refused, the reason naming both.
   `components.describe` lists them (`families`: the name, what it does, what declared it, the
   shared settings).
@@ -5099,17 +5092,17 @@ what it gives: a component gives outputs of any family.
 
 | | Form | The core's | A plugin's |
 |---|---|---|---|
-| **Output** (data) | `<library>/<family>/<what>`, with slashes | `oi/pupil/center` | `dpi/p4/predicted` |
-| **Component** (code) | `<who>.<family>.<method>`, with dots | `oi.pupil.centroid` | `dpi.p4.blob` |
+| **Output** (data) | `<library>/<family>/<what>`, with slashes | `oi/pupil/center` | `smoothing/gaze` |
+| **Component** (code) | `<who>.<family>.<method>`, with dots | `oi.pupil.centroid` | `smoothing.gaze.smooth` |
 
 - **Slashes are data, dots are code and settings:** a name says which it is, and no component ID
   is an output ID (an output's has no dot, a component's no slash).
 - **An output's library** says who defines it ([3.4](#34-ids-and-names)): `oi`, a plugin, or a
   library several plugins share (`mediapipe`, compiled into the core and no plugin's). A family's
-  one output in a library may stop at two parts (`oi/glints`, `dpi/p4`). Every part is lowercase
+  one output in a library may stop at two parts (`oi/glints`, `oi/p4`). Every part is lowercase
   letters, digits and underscores. A definition's file is at its ID's path
-  (`docs/outputs/oi/eye/model.json`, `plugins/dpi/outputs/dpi/p4/predicted.json`), and its C++
-  type is named from the ID after the library (`out::EyeModel`, `out::dpi::P4Predicted`).
+  (`docs/outputs/oi/eye/model.json`, `plugins/smoothing/outputs/smoothing/gaze.json`), and its C++
+  type is named from the ID after the library (`out::EyeModel`, `out::smoothing::Gaze`).
 - **The pictures are a family,** `image`: the eye's (`oi/image/eye`), a camera's whole frame by
   what it sees (`oi/image/face`, `oi/image/scene`, `oi/image/retina`), the colors
   (`oi/image/color`). The eyes' regions in a whole frame are in the family that finds the eyes
@@ -5138,7 +5131,7 @@ what it gives: a component gives outputs of any family.
 ### 25.3 Names made from an ID
 
 A name made from an ID leaves the core's `oi` out and keeps a plugin's name: a column
-(`left_pupil_center_x`, `left_dpi_p4_predicted_position_x`,
+(`left_pupil_center_x`, `left_p4_predicted_position_x`,
 [18.8](#188-files-names-and-commands)), the suffix of the columns of a second step that gives an
 output (`…__glints_blob_2` for the step `oi.glints.blob-2`) and a setting's address (25.4). So the
 core's names are the short ones, and **no plugin is named like a family**:
@@ -5148,7 +5141,7 @@ core's names are the short ones, and **no plugin is named like a family**:
 
 - **A component's own settings:** `<area>.<ID>.<name>`, the area being its kind's (`pipeline` for
   the stages, `calibration` for the fits, `analysis`, `source`): `pipeline.pupil.centroid.angles`,
-  `pipeline.dpi.p4.blob.edge_margin`, `source.cameras.webcam.camera0.exposure`. A second copy of a
+  `pipeline.p4.blob.edge_margin`, `source.cameras.webcam.camera0.exposure`. A second copy of a
   step has its own (`pipeline.glints.blob-2.blur`). One function makes it (`settings_address`). A
   plugin's two-part source has its settings right under its plugin and family
   (`source.spinnaker.cameras.camera0.serial`), which is where the address of a three-part one beside
@@ -5190,7 +5183,6 @@ and the regression (`oi.gaze.regression`, [8.6](#86-one-regression-for-gaze),
 |---|---|---|---|
 | The eye model's | `oi.gaze.eye_model` | `calibration.gaze.eye_model.*` | `oi/eye/model` (and `oi/head/model`, `oi/torsion/reference`) |
 | The regression on the pupil, and a glint | `oi.gaze.regression` | `calibration.gaze.regression.*` | `oi/gaze/regression_model` |
-| The eye model with DPI's signal (the `dpi` plugin) | `dpi.gaze.eye_model` | `calibration.dpi.gaze.eye_model.*` | the eye model's three, by the same code |
 | Gaze from the iris's shape (the `sam` plugin) | `sam.gaze.iris` | `calibration.sam.gaze.iris.*` | `sam/gaze/iris_model` |
 | SaccadeJS's regression on the network's embedding (the `webcam` plugin) | `webcam.gaze.embedding` | `calibration.webcam.gaze.embedding.*` | `oi/gaze/embedding_model` |
 | The head's reference | `oi.head.reference_fit` | none | `oi/head/reference` |
@@ -5363,8 +5355,7 @@ and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regressio
   inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
   and the outputs registered, and one that is no output is refused.
 - **The marks are each calibration's own.** The eye model's calibration marks itself and its
-  procedures only when it has no plugin's signal: with one it is the plugin's component
-  (`dpi.gaze.eye_model`). The regression's are set by its own class (`GazePupil`, through
+  procedures, with `use_p4` on or off (P4 is an optional input). The regression's are set by its own class (`GazePupil`, through
   `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
   Every plugin's calibration, and each of its procedures, is changing.
 - **The regression gives both eyes' outputs through the code it shares with the eye model's
@@ -5394,5 +5385,5 @@ checked, as for any input whose definition changed since
 ([8.7](#87-the-calibration-record)). *Built:* the eye model's every-frame part also
 gives the point on the screen ([8.5](#85-the-basic-sets)).
 **[open]** The event types, which have no definitions yet ([3.9](#39-events)) and take this form
-when they do; when `dpi.eye.center` goes; devices and streams
+when they do; devices and streams
 ([9.2](#92-sensors-are-sources-draft)), decided with the Varjo milestone.

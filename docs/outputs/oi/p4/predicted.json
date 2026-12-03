@@ -1,0 +1,30 @@
+{
+  "id": "oi/p4/predicted",
+  "name": "P4, predicted",
+  "kind": "measure",
+  "scope": "view",
+  "status": "draft",
+  "user": "Where the light's reflection on the back of the lens should show, from P1 and the pupil in a typical eye: P4 is looked for around it.",
+  "developer": "From P1, the pupil's center and where the eye's globe shows (p4_predicted, P4-SPEC 7): in Le Grand's eye P4 − P1 turns on a sphere of 6.4 mm (from the subject's eye's cornea and lens) as the pupil turns on its 10.4 mm, and moves 1.76 times P1's offset from the cornea's center, the other way. The globe from globe_in_view (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye, else the default eye model. oi.p4.blob searches within its search_radius (mm) of it, as the search setting says (the core's search: model, pupil or anywhere). Status not_measured without P1, a pupil, or a globe (no calibration and no camera pose). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "fields": [
+    {
+      "id": "position",
+      "name": "P4, predicted",
+      "type": "point",
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      },
+      "help": "Image coordinates; pixel centers are at integers (SPEC 9.1)."
+    },
+    {
+      "id": "search",
+      "name": "Search diameter",
+      "type": "number",
+      "units": "px",
+      "signs": "none",
+      "help": "The diameter of the circle P4 is looked for in around it: the search size (mm) at the eye's scale. Not a number when P4 is looked for anywhere in the pupil."
+    }
+  ]
+}

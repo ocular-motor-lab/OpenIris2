@@ -7722,7 +7722,7 @@ void Tracker::register_commands() {
                    return modules;
                  }});
   commands_.add({"plugins.set",
-                 "Turn a plugin on or off on this computer, at once (PLUGINS-SPEC 21.3): {\"name\": \"dpi\", \"on\": "
+                 "Turn a plugin on or off on this computer, at once (PLUGINS-SPEC 21.3): {\"name\": \"varjo\", \"on\": "
                  "true}. Off takes all it gives out of every list; not while tracking, nor one the profile uses. "
                  "Returns the plugin, as plugins.list lists it.",
                  idle, [this](const Json& p) { return set_plugin(p.at("name").get<std::string>(), p.at("on").get<bool>()); }});
@@ -7833,7 +7833,7 @@ void Tracker::register_commands() {
   commands_.add({"calibration.signal",
                  "What the procedure running fits on, on every frame since it started (UI-SPEC 12): \"names\", the "
                  "points in each eye's image it gives (Calibration::signal_points: \"pupil\"; with glints \"pupil − "
-                 "glint\", \"pupil\", \"glint\"; DPI \"P4 − P1\", \"P1\", \"P4\"), and per frame its time (\"t\", "
+                 "glint\", \"pupil\", \"glint\"; with P4 \"P4 − P1\", \"P1\", \"P4\"), and per frame its time (\"t\", "
                  "the engine's clock) and each eye's (\"left\", \"right\") [x, y, x, y...] in pixels, null where not "
                  "seen. {\"run\": n, \"from\": i}: only frames from i of run n (the \"run\" and \"count\" it gave), "
                  "so it can be followed; another run's from its start. The last run's stays until the next starts.",

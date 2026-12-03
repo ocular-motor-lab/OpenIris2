@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/eye_p4.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/prior_fit.hpp"
@@ -45,15 +46,15 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
   const bool both = present.size() == 2;
   // The head: x forward (the depth), y right, z down, mm; yaw, pitch, roll, deg; the eyes' distance over the radius.
   enum { kX, kY, kZ, kYaw, kPitch, kRoll, kIota, kHead };
-  // One eye's own parameters, from `kHead + slot * stride`: these, then the signal's, if it has one.
+  // One eye's own parameters, from `kHead + slot * stride`: these, then P4's, if the fit has it.
   // The globe's radius (the sclera's sphere through the limbus's ring: the cornea's and the iris's make it), the cornea's center and radius and the
   // pupil's offset behind the limbus's plane (those three over the radius): the iris, held at the fraction of the radius the eye starts with,
   // and the cornea's sphere make the limbus's plane, and the pupil is the offset behind it (EyeShape::from_cornea).
   // And the pupil's size term when the run moved the pupil's size (else held where the eye has it): the shift's (right, up) and the slope's four.
   enum { kRadius, kCorneaAt, kCorneaRadius, kPupilOffset, kReach, kKappaH, kKappaV, kGlintX, kGlintY, kShiftH, kShiftV, kSlopeHx, kSlopeHy, kSlopeVx, kSlopeVy, kOwn };
-  std::size_t n_signal = 0;
-  for (const int e : present) n_signal = std::max(n_signal, jobs[static_cast<std::size_t>(e)]->start.signal_parameters.size());
-  const std::size_t stride = kOwn + n_signal;
+  std::size_t n_p4 = 0;
+  for (const int e : present) n_p4 = std::max(n_p4, jobs[static_cast<std::size_t>(e)]->start.p4_parameters.size());
+  const std::size_t stride = kOwn + n_p4;
   // The eyes' distance counts with both eyes seen, and the roll (it moves one eye up and the other down); one eye's place
   // has no more to say of them than its left and up do.
   std::vector<PriorParameter> p = {
@@ -70,7 +71,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     const std::vector<Observation>* obs = nullptr;
     bool glints = false, use_glints = false, cornea = false, offset = false;
     double sigma = 0.2, side = 0.0;
-    double glint_sigma = 0.2;                        // the glint's: the signal's measurement when it has one, else the pupil's
+    double glint_sigma = 0.2;                        // the glint's: P4's measurement when P4 is in the fit (P1 is measured as P4 is), else the pupil's
     double depth = 0.0, height = 0.0, middle = 0.0;  // where the eye's place is in the head, before the head moves it
     double iris_fraction = 0.0;                      // half the iris's width over the globe's radius: held
   };
@@ -104,7 +105,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     const double distance = norm(e0.camera.position() - e0.rest_center);
     const double gain = size0 * e0.camera.lens.f / std::max(1.0, distance - size0);  // px per rad
     o.sigma = std::max(0.2, gain * 0.25 * kRadPerDeg);  // how well a target's pupil is known: 0.25° of the eye's turn, in px
-    o.glint_sigma = start.signal && start.signal->noise_px() > 0 ? start.signal->noise_px() : o.sigma;  // a glint a signal reads is measured as it measures
+    o.glint_sigma = start.with_p4() ? eye_p4::kNoisePx : o.sigma;  // with P4, P1 (the glint) is measured as P4 is
     p.push_back({.name = "radius", .value = globe0, .mean = r0, .width = start.shape ? r0 * pop.radius_sd_rel : 0.0, .step = 1e-3,
                  .lo = 5.0, .hi = 20.0});
     p.push_back({.name = "cornea_fraction", .value = e0.shape.cornea_offset_mm / globe0, .mean = pop.cornea_offset.mean,
@@ -127,9 +128,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     p.push_back({.name = "pupil_slope_hy", .value = term.slope[0][1], .mean = 0.0, .width = slope_sd, .step = 1e-5});
     p.push_back({.name = "pupil_slope_vx", .value = term.slope[1][0], .mean = 0.0, .width = slope_sd, .step = 1e-5});
     p.push_back({.name = "pupil_slope_vy", .value = term.slope[1][1], .mean = 0.0, .width = slope_sd, .step = 1e-5});
-    for (const SignalParameter& sp : start.signal_parameters) {
-      p.push_back({.name = sp.name, .value = sp.value, .mean = sp.mean, .width = sp.width, .step = sp.step, .lo = sp.lo, .hi = sp.hi});
-    }
+    for (const PriorParameter& q : start.p4_parameters) p.push_back(q);
   }
   // The eyes' distance starts where the eyes start: apart as the places they come from have them (the head model in effect's, after a calibration
   // found it; a typical head's before), not the population's typical. The prior's mean is the population's.
@@ -176,33 +175,26 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
   // eye are compared with each other, its glints with each other, and with fewer than six of a kind none is.
   struct Datum {
     std::size_t eye = 0, obs = 0;
-    bool glint = false, signal = false;
+    bool glint = false, p4 = false;
   };
-  // A signal's numbers the eye shows (EyeModelSignal::predict: the finite ones), and where the target gave them: the same for every evaluation, so the
-  // residuals keep their rows.
-  std::vector<std::vector<std::vector<std::size_t>>> signal_at(present.size());  // [eye][observation]: which of the signal's numbers are residuals
-  std::vector<double> signal_px(present.size(), 0.0);                            // each eye's: their largest spread (px), to say how far an outlier is
+  // Where a target gave P4 (and the eye can show it): the same for every evaluation, so the residuals keep their rows.
+  std::vector<std::vector<char>> p4_at(present.size());  // [eye][observation]
   {
     std::vector<double> start_values;
     for (const auto& q : p) start_values.push_back(q.value);
     for (std::size_t k = 0; k < present.size(); ++k) {
       const Own& o = own[k];
-      signal_at[k].resize(o.obs->size());
-      if (!o.start->signal) continue;
+      p4_at[k].assign(o.obs->size(), 0);
+      if (!o.start->with_p4()) continue;
       const std::size_t b = kHead + k * stride;
       const std::vector<double> sp(start_values.begin() + static_cast<std::ptrdiff_t>(b + kOwn), start_values.begin() + static_cast<std::ptrdiff_t>(b + stride));
       const Eye3D m = eye_at(start_values, k);
       for (std::size_t j = 0; j < o.obs->size(); ++j) {
         const Observation& ob = (*o.obs)[j];
-        if (ob.signal.empty()) continue;
-        std::vector<double> shown, spread;
-        if (!o.start->signal->predict(pop, m, pupil_axis_of(m, fick_direction(ob.h, ob.v), 0.0), sp, shown, spread)) return false;
-        for (std::size_t i = 0; i < shown.size() && i < ob.signal.size(); ++i) {
-          if (std::isfinite(shown[i]) && std::isfinite(ob.signal[i])) {
-            signal_at[k][j].push_back(i);
-            signal_px[k] = std::max(signal_px[k], spread[i]);
-          }
-        }
+        if (!ob.p4()) continue;
+        Point shown;
+        if (!eye_p4::shown(pop, m, pupil_axis_of(m, fick_direction(ob.h, ob.v), 0.0), sp, shown)) return false;
+        p4_at[k][j] = 1;
       }
     }
   }
@@ -217,8 +209,8 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
         groups.push_back({.size = 2, .set = static_cast<int>(2 * k + 1)});
         data.push_back({k, j, true, false});
       }
-      if (!signal_at[k][j].empty()) {
-        groups.push_back({.size = signal_at[k][j].size(), .set = static_cast<int>(2 * present.size() + k)});
+      if (p4_at[k][j]) {
+        groups.push_back({.size = 2, .set = static_cast<int>(2 * present.size() + k)});
         data.push_back({k, j, false, true});
       }
     }
@@ -257,17 +249,15 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
             r.push_back((gy + v[b + kGlintY] - ob.gy) / (o.glint_sigma / std::sqrt(ob.weight)));
           }
         }
-        const std::vector<std::size_t>& at = signal_at[k][j];
-        if (!at.empty()) {
+        if (p4_at[k][j]) {
           if (skip[group++]) {
-            r.insert(r.end(), at.size(), 0.0);
+            r.push_back(0.0);
+            r.push_back(0.0);
           } else {
-            std::vector<double> shown, spread;
-            if (!o.start->signal->predict(pop, m, pupil_axis_of(m, fick_direction(ob.h, ob.v), 0.0), sp, shown, spread)) return false;
-            for (const std::size_t i : at) {
-              if (i >= shown.size() || !std::isfinite(shown[i])) return false;
-              r.push_back((shown[i] - ob.signal[i]) / (spread[i] / std::sqrt(ob.weight)));
-            }
+            Point shown;
+            if (!eye_p4::shown(pop, m, pupil_axis_of(m, fick_direction(ob.h, ob.v), 0.0), sp, shown)) return false;
+            r.push_back((shown.x - ob.p4x) / (eye_p4::spread_px() / std::sqrt(ob.weight)));
+            r.push_back((shown.y - ob.p4y) / (eye_p4::spread_px() / std::sqrt(ob.weight)));
           }
         }
       }
@@ -319,12 +309,12 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
       const Datum& d = data[c.group];
       if (d.eye != k) continue;
       const Observation& ob = (*own[k].obs)[d.obs];
-      const double sigma = (d.signal ? signal_px[k] : d.glint ? own[k].glint_sigma : own[k].sigma) / std::sqrt(ob.weight);
-      out.rejected.push_back({{"input", d.signal ? "signal" : d.glint ? "glint" : "pupil"}, {"h", ob.h}, {"v", ob.v}, {"off_px", c.length * sigma},
+      const double sigma = (d.p4 ? eye_p4::spread_px() : d.glint ? own[k].glint_sigma : own[k].sigma) / std::sqrt(ob.weight);
+      out.rejected.push_back({{"input", d.p4 ? "p4" : d.glint ? "glint" : "pupil"}, {"h", ob.h}, {"v", ob.v}, {"off_px", c.length * sigma},
                               {"typical_px", c.median * sigma}});
     }
     out.eye = eye_at(values, k);
-    out.signal_values.assign(values.begin() + static_cast<std::ptrdiff_t>(b + kOwn), values.begin() + static_cast<std::ptrdiff_t>(b + stride));
+    out.p4_values.assign(values.begin() + static_cast<std::ptrdiff_t>(b + kOwn), values.begin() + static_cast<std::ptrdiff_t>(b + stride));
     out.eye.iris_px = kNaN;  // not measured here: the iris drawn at the width the eye keeps
     out.glint_offset = {values[b + kGlintX], values[b + kGlintY]};
     struct Part {
@@ -377,7 +367,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
       const PriorParameter& q = p[b + i];
       if (!q.held()) report(out.priors, q.name.c_str(), q.value, q.mean, q.width, q.spread, q.from_data);
     }
-    for (std::size_t i = kOwn; i < stride; ++i) {  // the signal's
+    for (std::size_t i = kOwn; i < stride; ++i) {  // P4's
       const PriorParameter& q = p[b + i];
       if (!q.held()) report(out.priors, q.name.c_str(), q.value, q.mean, q.width, q.spread, q.from_data);
     }
@@ -459,7 +449,7 @@ Json eye_values(const Eye3D& eye, const std::vector<Vec3>& lights, const Point& 
                 const Json& fitted, const Json& priors, const EyeCorners& corners, const Json& rejected) {
   Json v = eye_3d_json(eye);
   v["lids"] = eye_corners_json(corners);
-  v["glint_offset_px"] = {glint_offset.x, glint_offset.y};  // the fit's, whoever reads the glints: the pupil-to-glint vector, a signal's P1
+  v["glint_offset_px"] = {glint_offset.x, glint_offset.y};  // the fit's, whoever reads the glints: the pupil-to-glint vector, P1 with P4
   Json at = Json::array();
   for (const Vec3& l : lights) at.push_back({l.x, l.y, l.z});
   v["lights_mm"] = at;

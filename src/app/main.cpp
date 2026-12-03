@@ -4329,7 +4329,7 @@ class App {
     in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
   }
 
-  /// What a profile needs that's off: "DPI and Realistic synthetic eyes".
+  /// What a profile needs that's off: "Varjo headsets and Realistic synthetic eyes".
   std::string needs_text(const std::vector<std::string>& needs) {
     std::string out;
     for (std::size_t i = 0; i < needs.size(); ++i) {
@@ -9986,7 +9986,7 @@ class App {
   }
 
   /// What the calibration fits on in each eye's camera image beside the targets' field, image pixels
-  /// (y down): its points (Calibration::signal_points: the pupil, pupil − glint, DPI's P4 − P1, P1 and
+  /// (y down): its points (Calibration::signal_points: the pupil, pupil − glint, P4 − P1, P1 and
   /// P4), one drawn, chosen above when there are several; each eye scaled to where that point has
   /// been, one scale for x and y. While a procedure shows its targets:
   /// every frame since it started faint, the last 0.3 s as a line, now as a dot. After it, fitted or
@@ -12179,7 +12179,7 @@ class App {
     if (components_described_ == nullptr) refresh_plugins();
     return plugin_modules_;
   }
-  /// A plugin's title, for people ("DPI").
+  /// A plugin's title, for people ("Varjo headsets").
   std::string plugin_title(const std::string& name) {
     for (const auto& m : plugin_modules()) {
       if (m.value("name", "") == name) return m.value("title", name);
@@ -12519,7 +12519,7 @@ class App {
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the component
     // that uses its model and its line from the bottom lane goes up and to the right. Unless the
-    // procedure reads, through the boxes before it, what that component gives (dpi.gaze.eye_model's procedures
+    // procedure reads, through the boxes before it, what that component gives (the eye model's procedures
     // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
     // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
@@ -16725,7 +16725,7 @@ class App {
   }
 
   /// The glint search's overlay (PLUGINS-SPEC 10, kind lights): a cross where the eye model puts each light's glint, as P4's predicted place is drawn
-  /// (`dpi/p4/predicted`), from no output. The search radius is drawn with its setting's preview, not here.
+  /// (`oi/p4/predicted`), from no output. The search radius is drawn with its setting's preview, not here.
   /// The eye mark (PLUGINS-SPEC 10): the 3D eye model on the view its gaze is from, worked out here,
   /// where it's drawn, from the models in effect and the gaze given (oi::EyeModelOnImage): nothing
   /// of it is in the sample.
@@ -17786,7 +17786,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --about       open About OpenIris 2 (the version and build)
-//   --plugin-page P open Settings, Plugins at a page: a component ID, "plugin:dpi" ("plugin:core"), "kind:eye_stage"…, or "about"
+//   --plugin-page P open Settings, Plugins at a page: a component ID, "plugin:varjo" ("plugin:core"), "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Active profile, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 Plugins, 4 and 5 System, 6 Rig, 7 Eye model, 8 Details, 9 Profiles)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or

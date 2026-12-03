@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** Claude, in the DPI work on the rendered goggles
-- **Spec:** [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin), [DPI-SPEC 4](../spec/DPI-SPEC.md#4-the-dpi-outputs), [DPI-SPEC 5](../spec/DPI-SPEC.md#5-settings), [PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population)
+- **Spec:** [P4-SPEC 7](../spec/P4-SPEC.md#7-differences-from-ryans-plugin), [P4-SPEC 4](../spec/P4-SPEC.md#4-the-oip4-outputs), [P4-SPEC 5](../spec/P4-SPEC.md#5-settings), [PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population)
 
 Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that P4 is the brittle step: P4 is dim, and anything brighter in the pupil is taken for it. Commit c2b3c39 (2026-11-17, "P1 and P4 searched around where they should be"): P4 is searched within `pipeline.dpi.p4.search_radius` (per eye, 40 px; 0 meant anywhere in the pupil, as Ryan's) of where P1 and the pupil put it, so a brighter spot elsewhere in the pupil isn't taken for it. Only P4's brightest pixel must be in the circle; the spot is measured as before and must still lie inside the pupil ([D481](481-p4-must-lie-inside-the-pupil.md)).
 

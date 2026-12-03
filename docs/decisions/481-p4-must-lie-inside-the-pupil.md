@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** Claude, in the DPI work on the rendered goggles
-- **Spec:** [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin)
+- **Spec:** [P4-SPEC 7](../spec/P4-SPEC.md#7-differences-from-ryans-plugin)
 
 On the rendered goggles `dpi.p4` took the real P1, half on the pupil's edge, for P4 when P1 had been found elsewhere (commit 9d4f951, 2026-11-17), and a spot of the iris at the pupil's edge could be taken over the iris. Ryan's edge margin alone doesn't prevent it: a reflection on the edge shows inside the margin.
 

@@ -1,4 +1,4 @@
-// P1 and P4 through an eye population's cornea and lens (EyePopulation::purkinje, PLUGINS-SPEC 8.5.4): what DPI needs, from the optics. Against the
+// P1 and P4 through an eye population's cornea and lens (EyePopulation::purkinje, PLUGINS-SPEC 8.5.4): what P4 in the eye model needs, from the optics. Against the
 // ray tracer: plugins/dpi/tests/test_dpi_rendered.cpp.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -20,7 +20,7 @@ EyePopulation kind(const char* name) {
 }
 }  // namespace
 
-TEST_CASE("purkinje: Le Grand's eye gives the numbers DPI was fitted with on the rendered eyes", "[purkinje]") {
+TEST_CASE("purkinje: Le Grand's eye gives the numbers P4 was fitted with on the rendered eyes", "[purkinje]") {
   const EyePopulation le_grand = kind("le-grand");
   const Purkinje p = le_grand.purkinje();
   REQUIRE(p.valid());

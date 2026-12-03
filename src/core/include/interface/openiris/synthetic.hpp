@@ -2,7 +2,7 @@
 // accuracy tests.
 //
 // Each eye is drawn from a deterministic "truth" that depends only on time: pupil center, size
-// and shape, a glint (P1) and, when asked, P4 for dual Purkinje imaging (DPI-SPEC). The pupil
+// and shape, a glint (P1) and, when asked, P4 (P4-SPEC). The pupil
 // is deliberately not an ellipse: its edge follows
 // r(θ) = R (1 + a2 cos 2(θ − φ) + a3 cos 3θ) around the shape's center (cx, cy). The two harmonics
 // interact, so the true area centroid is slightly off the center (by about R·a2·a3); it's
@@ -63,7 +63,7 @@ struct SyntheticTruth {
   double glint_y = 0.0;
   bool glint = false;
   /// P4 moves almost as much as the pupil and P1 half as much, so P4 − P1 follows the eye's
-  /// rotation, as in a dual Purkinje tracker (DPI-SPEC 1). The synthetic eyes don't shift.
+  /// rotation, as in a dual Purkinje tracker (P4-SPEC 1). The synthetic eyes don't shift.
   double p4_x = 0.0;
   double p4_y = 0.0;
   bool p4 = false;

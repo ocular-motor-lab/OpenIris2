@@ -2,7 +2,7 @@
 // tracker, with a drift check; and oi.gaze.regression with stand-in producers: a camera slip isn't gaze (the
 // declared invariance), a lost glint uses the fit without it, and a profile without glints fits the
 // pupil alone; and a one-target fit on its own thread beside apply() on the live ones (a fit writes nothing apply() reads).
-// (dpi.gaze.eye_model's test is with the dpi plugin, plugins/dpi/tests/test_dpi_gaze.cpp.)
+// (The eye model's P4 option, and the gaze from it, are tested in plugins/dpi/tests/test_dpi_gaze.cpp.)
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 

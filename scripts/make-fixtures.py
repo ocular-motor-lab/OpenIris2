@@ -140,9 +140,9 @@ def make(serve, out):
     db = json.loads((REPO / "populations" / "eye-models.json").read_text())
     kept = {"openiris2_eye_models": db["openiris2_eye_models"], "populations": db["populations"]}
     (out / "populations" / "eye-models.json").write_text(json.dumps(kept, indent=2) + "\n")
-    for kind, ids in {"core": ["oi/pupil/center", "oi/glints", "oi/eye/angles"], "plugin": ["dpi/p4"]}.items():
+    for kind, ids in {"core": ["oi/pupil/center", "oi/glints", "oi/eye/angles"], "plugin": ["smoothing/gaze"]}.items():
         for i in ids:
-            src = (REPO / "docs" / "outputs" if kind == "core" else REPO / "plugins" / "dpi" / "outputs") / f"{i}.json"
+            src = (REPO / "docs" / "outputs" if kind == "core" else REPO / "plugins" / "smoothing" / "outputs") / f"{i}.json"
             dst = out / "outputs" / kind / f"{i}.json"
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src, dst)

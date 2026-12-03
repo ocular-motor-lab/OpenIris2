@@ -33,7 +33,7 @@ A plugin of **data and profiles**, with no renderer of its own:
   instead of from constants (section 6). [D492](../decisions/492-species-eyes-a-plugin-of-data-and-profiles.md)
 
 **Name: `other-eyes`**; its id is `other_eyes` because a plugin's id is an identifier (its generated C++ names are made from it). The folder `plugins/other_eyes`, the module `openiris-other_eyes`, the title *Other eyes*,
-**off by default**, turned on in Settings, Plugins (like `dpi` and `sam`; the species' populations are the core's file, so they are
+**off by default**, turned on in Settings, Plugins (like `varjo` and `sam`; the species' populations are the core's file, so they are
 choosable in Settings, Eye model with the plugin off or on: what the plugin adds is the profiles). [D494](../decisions/494-the-plugin-is-named-other-eyes.md), [D495](../decisions/495-other-eyes-plugin-is-off-by-default.md)
 
 ## 2. What the renderer takes from a population
@@ -61,7 +61,7 @@ limbus, not half the axial length, and the pupil is a `pupil_offset` behind the 
 | The iris's plane | `optics.lens_depth` | **the renderer draws the iris at the lens's front vertex**, `lens_depth` behind the apex (the chamber's depth: Le Grand's 3.6 mm, the cat's 4.51), and sees the pupil through the cornea, so the entrance pupil follows by refraction. The fit's model puts the iris in the limbus's plane (version 2); the two differ where the sphere through the limbus is deeper than the chamber (README, *Version 2*) |
 | The camera's aim | `pupil_offset` | the entrance pupil, `x_l` − `δ` from `B` (`le-grand` 10.4 mm from its center, `human` 9.44 from `B`) |
 | The posterior cornea | the cornea, the iris | Le Grand's thickness scaled with the cornea, and **the sphere that meets the iris's plane at the iris's root** (0.94 of the limbus's radius), as Le Grand's does: otherwise a deep cornea (the cat's) would stop the iris short and draw a limbus where there is none |
-| The lens's two surfaces and indices | `optics` | **from the entry** (DPI traces P1 and P4 through each population's lens, so the renderer's truth must agree with it): the front surface at the iris's plane with `lens_front_radius`, the back vertex `lens_thickness` behind it with `lens_back_radius`, and the two indices `lens_index` (refraction) and `cortex_index` (the surfaces P3 and P4 reflect from) in `EyeSurfaces::r3`, `c3`, `r4`, `c4`, `n_lens`, `n_cortex`; `le-grand` gives Le Grand's constants (c4 11.9) [D496](../decisions/496-the-renderer-draws-the-populations-lens.md) |
+| The lens's two surfaces and indices | `optics` | **from the entry** (the eye model with P4 traces P1 and P4 through each population's lens, so the renderer's truth must agree with it): the front surface at the iris's plane with `lens_front_radius`, the back vertex `lens_thickness` behind it with `lens_back_radius`, and the two indices `lens_index` (refraction) and `cortex_index` (the surfaces P3 and P4 reflect from) in `EyeSurfaces::r3`, `c3`, `r4`, `c4`, `n_lens`, `n_cortex`; `le-grand` gives Le Grand's constants (c4 11.9) [D496](../decisions/496-the-renderer-draws-the-populations-lens.md) |
 | The refractive indices | none | Le Grand's, unchanged |
 | The eyelids' sphere, the face's plane | `D`, `R`, `orbit_deg` | the sphere 0.3 `s` outside the apex (`le-grand` 13.8 = 13.5 + 0.3), the face plane 7.5 `s` behind the apex (`le-grand` 6.0 from `B`), **both in the orbit's frame: turned to the direction the orbit opens (below)** |
 | Kappa | `kappa_deg` | as the `kappa` setting does now (the optic axis against the line of sight) |
@@ -158,7 +158,7 @@ later breaks no entry and no renderer (the human is the default of each):
 | `lashes` | count and rows on each lid, length range, thickness, curl, direction, albedo; none (a species without) | the lashes' generator (the margin's roots, 12-segment curves); `lashes` and `mascara` are the switches that exist |
 | `sclera` | the sclera's albedo and color (white now: albedo 0.74), pigmented or dark in some species, so iris and sclera may not differ; whether a limbus ring is drawn | the albedo constants (`kAlbedoSclera`, `kAlbedoLimbus`) and the limbus's shading |
 | `lids` | the aperture (the canthi's azimuths and heights), the margins' curve (`U`, `L`, the exponent), how the upper lid follows the eye, the lid sphere's clearance, a third eyelid | the `Lids` structure (RENDERED-EYE-SPEC 4); PLUGINS-SPEC 24.10 for what the eyelid step reads |
-| `optics` | **what DPI needs for P4**: the lens's thickness and its two surfaces' radii (the posterior one is P4's mirror), the lens's index and its cortex's (P4's brightness), then the cornea's, aqueous's and vitreous's indices and the posterior cornea | the surfaces and indices in section 2's `EyeSurfaces`; the DPI plugin's P4 constants (below) [D496](../decisions/496-the-renderer-draws-the-populations-lens.md) |
+| `optics` | **what P4 needs**: the lens's thickness and its two surfaces' radii (the posterior one is P4's mirror), the lens's index and its cortex's (P4's brightness), then the cornea's, aqueous's and vitreous's indices and the posterior cornea | the surfaces and indices in section 2's `EyeSurfaces`; P4's constants (below) [D496](../decisions/496-the-renderer-draws-the-populations-lens.md) |
 | `fundus` | a tapetum (the cat's and ferret's eyeshine, a bright pupil in infrared) | the fundus's reflectance (the dark pupil now) |
 | `movements` | the oculomotor range, a saccade's amplitude and speed, the head-eye coupling | `rendered_eye_state` |
 
@@ -166,13 +166,13 @@ Each page of `docs/eye-populations` already has a section *Known, noted only* wi
 for its species, so a later version starts from sourced notes. **[open]** whether these blocks live in the
 population's file or in a second file beside it (the PLUGINS-SPEC 8.5.4 line: *"that is its own, beside the entry"*).
 
-**What DPI takes from it** (DPI-SPEC 9): DPI takes its numbers from the population, not from fixed human ones: **`EyePopulation::purkinje()`** traces P1 and P4 paraxially
+**What P4 takes from it** (P4-SPEC 9): the eye model with P4 takes its numbers from the population, not from fixed human ones: **`EyePopulation::purkinje()`** traces P1 and P4 paraxially
 through the population's cornea and lens (PLUGINS-SPEC 8.5.4 has the derivation) and gives the sphere P4 − P1 turns on (`turn_radius_mm`) and the coefficient. For `le-grand` 6.43 mm and 1.76; for the species (sphere / coefficient): rhesus 5.8 / 1.92,
-marmoset 2.6 / 1.75, cat 2.1 / 1.84, rat 1.0 / 2.68, mouse 0.2 / 2.86, ferret −0.9 / 2.77. Where the sphere is near zero DPI cannot tell the eye's turn from P4 − P1; that follows from the lens numbers, which are stand-ins. **The renderer reads the same
-`optics`** (section 2), so its truth and DPI's model agree for each species. The geometric `c4 − c1` of the pages (the paragraph below) is the first-order geometry, not the number DPI uses. [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
+marmoset 2.6 / 1.75, cat 2.1 / 1.84, rat 1.0 / 2.68, mouse 0.2 / 2.86, ferret −0.9 / 2.77. Where the sphere is near zero P4 cannot tell the eye's turn from P4 − P1; that follows from the lens numbers, which are stand-ins. **The renderer reads the same
+`optics`** (section 2), so its truth and the P4 model agree for each species. The geometric `c4 − c1` of the pages (the paragraph below) is the first-order geometry, not the number P4 uses. [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 **The optics** (README, *The lens and P4*; the core's schema: `lens_depth`, `lens_thickness`, `lens_front_radius`, `lens_back_radius`, `lens_index`, `cortex_index`):
 `populations/species.json` carries the `optics` block for the six species it holds (its stand-ins listed). `c4 − c1`: 5.8 mm in the rhesus, 2.5 in the marmoset, 1.6 in the cat
-(its back radius a stand-in), 0.1 in the mouse, 0.7 in the rat, −0.7 in the ferret (stand-in radii: the page's range is −0.7 to +1.8); so DPI is plausible in the primates and the cat and **not in the mouse, rat or ferret**.
+(its back radius a stand-in), 0.1 in the mouse, 0.7 in the rat, −0.7 in the ferret (stand-in radii: the page's range is −0.7 to +1.8); so P4 is plausible in the primates and the cat and **not in the mouse, rat or ferret**.
 
 ## 6. What has to change in the core
 

@@ -68,7 +68,7 @@ turn the plugin on.
 | Simple synthetic eyes, five cameras, 500 Hz | A fast five-camera rig |
 | Blackfly cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
 | Webcam (MediaPipe), Webcam (SaccadeJS) | A webcam: face, eyes, iris, gaze on the screen |
-| DPI, Varjo, SAM, species (marmoset, cat, ferret, mouse, rat, macaque) | The plugins of those names, off at first |
+| Varjo, SAM, species (marmoset, cat, ferret, mouse, rat, macaque) | The plugins of those names, off at first |
 
 ## Share a profile
 

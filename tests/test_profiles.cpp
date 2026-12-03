@@ -77,9 +77,9 @@ TEST_CASE("a profile that uses a plugin comes with it; the list says which (UI-S
       core = true;
       CHECK_FALSE(p.contains("plugin"));
     }
-    if (p["name"] == "Synthetic DPI rig (basic)") {
+    if (p["name"] == "Varjo headset (simulated)") {
       plugin = true;
-      CHECK(p.value("plugin", "") == "dpi");
+      CHECK(p.value("plugin", "") == "varjo");
     }
   }
   CHECK(core);

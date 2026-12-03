@@ -149,15 +149,15 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   z.path = "p.p4_threshold";
   z.type = ParamType::Double;
   z.default_value = 20.0;
-  z.preview = Preview::zoom("dpi/p4", "dpi/p4/predicted", "dpi/p4", "level", 0.75)
+  z.preview = Preview::zoom("oi/p4", "oi/p4/predicted", "oi/p4", "level", 0.75)
                   .smoothed_by("p.blur")
                   .leaving_out("oi/pupil/ellipse", "p.margin", "oi/glints", "p.exclusion");
   const int zoomed = s.declare(z);
   const Preview zoom = s.descriptors()[static_cast<std::size_t>(zoomed)].preview;
   REQUIRE(zoom.kind == Preview::Kind::Zoom);
-  REQUIRE(zoom.center == "dpi/p4");
-  REQUIRE(zoom.fallback == "dpi/p4/predicted");
-  REQUIRE(zoom.level_output == "dpi/p4");
+  REQUIRE(zoom.center == "oi/p4");
+  REQUIRE(zoom.fallback == "oi/p4/predicted");
+  REQUIRE(zoom.level_output == "oi/p4");
   REQUIRE(zoom.level_field == "level");
   REQUIRE(zoom.keep_output == "oi/pupil/ellipse");
   REQUIRE(zoom.keep_shrink == "p.margin");
@@ -166,11 +166,11 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(zoom.window_mm == 0.75);
   REQUIRE(zoom.blur == "p.blur");
   const auto zoom_json = to_json(zoom);
-  REQUIRE(zoom_json == nlohmann::json{{"zoom", {{"window_mm", 0.75}, {"fallback", "dpi/p4/predicted"}, {"level", {{"output", "dpi/p4"}, {"field", "level"}}},
+  REQUIRE(zoom_json == nlohmann::json{{"zoom", {{"window_mm", 0.75}, {"fallback", "oi/p4/predicted"}, {"level", {{"output", "oi/p4"}, {"field", "level"}}},
                                                   {"keep", {{"output", "oi/pupil/ellipse"}, {"shrink", "p.margin"}}},
                                                   {"drop", {{"center", "oi/glints"}, {"radius", "p.exclusion"}}}}},
                                       {"blur", "p.blur"},
-                                      {"center", "dpi/p4"},
+                                      {"center", "oi/p4"},
                                       {"color", "#FFD60A96"}});
   REQUIRE(preview_from_json(zoom_json) == zoom);  // the same from a remote interface's JSON
 

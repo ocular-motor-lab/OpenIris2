@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** Claude, in the DPI work on the rendered goggles
-- **Spec:** [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin), [DPI-SPEC 5](../spec/DPI-SPEC.md#5-settings), [PLUGINS-SPEC 8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)
+- **Spec:** [P4-SPEC 7](../spec/P4-SPEC.md#7-differences-from-ryans-plugin), [P4-SPEC 5](../spec/P4-SPEC.md#5-settings), [PLUGINS-SPEC 8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)
 
 Ryan's P1 is the bright spot nearest a rough position found in a circle of `PupilSearchRadius` (200 px) around the pupil: any bright region in the circle can be taken for it. On a camera that sees the lids (the rendered goggles) that circle holds lit skin and sclera as well, so the first version of `glints.p1` (the largest bright region, `rough` = `largest`) took the wrong region on some frames.
 

@@ -41,7 +41,7 @@ struct Definition {
   Json json;
   std::string library;    // "oi"
   std::string type_name;  // "PupilCenter"
-  std::string ns;         // "oi::out" or "oi::out::dpi"
+  std::string ns;         // "oi::out" or a plugin's, "oi::out::smoothing"
   std::uint64_t hash = 0;
   std::string kind;       // "Measure", "Model", "Image", "Region" (OutputKind)
 };

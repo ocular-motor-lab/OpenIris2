@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "openiris/eye_model.hpp"
-#include "openiris/eye_model_signal.hpp"
+#include "openiris/prior_fit.hpp"
 #include "openiris/eye_places.hpp"
 #include "openiris/eye_population.hpp"
 #include "openiris/rig.hpp"
@@ -34,8 +34,9 @@ struct Observation {
   double d = kNaN;              // the pupil's apparent diameter, mm at the rig's scale at the eye; NaN: not measured
   double weight = 1.0;          // 1 over the number of observations the target gave
   int target = 0;               // which target (the unit that is left out), as the run numbered it
-  std::vector<double> signal;   // a plugin's signal (EyeModelSignal): its numbers' medians over the frames; empty: none
+  double p4x = kNaN, p4y = kNaN;  // P4 (the fourth Purkinje image), px: its median over the target's frames; NaN: none (use_p4 off, or not seen)
   [[nodiscard]] bool glint() const { return std::isfinite(gx) && std::isfinite(gy); }
+  [[nodiscard]] bool p4() const { return std::isfinite(p4x) && std::isfinite(p4y); }
 };
 
 /// The eye's priors (PLUGINS-SPEC 8.5.3, 8.5.4): the subject's population, the eye's parts as fractions of its radius
@@ -67,10 +68,10 @@ struct FitStart {
   /// shows is off by an amount the fit finds (the glints' offset), so only how they move counts.
   bool lights_known = false;
   Point glint_offset{0.0, 0.0};  // px, where it starts
-  /// A plugin's signal that the eye shows with parameters of its own (EyeModelSignal::predict): the numbers each target gave are residuals of the fit, its
-  /// parameters part of it, each with the prior the signal gave it. Null: none.
-  const EyeModelSignal* signal = nullptr;
-  std::vector<SignalParameter> signal_parameters;
+  /// P4, which the eye shows with parameters of its own (eye_p4::shown): where each target gave it is a residual of the fit, its parameters part of it, each with
+  /// the prior eye_p4::parameters gave it. Empty: P4 is not in the fit.
+  std::vector<PriorParameter> p4_parameters;
+  [[nodiscard]] bool with_p4() const { return !p4_parameters.empty(); }
 };
 
 struct FitEnd {
@@ -79,7 +80,7 @@ struct FitEnd {
   Json priors = Json::object();  // each parameter that moved: its value, its prior, its spread, the data's share
   Json rejected = Json::array();  // what the fit left out as an outlier: which input, at which target, how far (px) from the model's
   Point glint_offset{0.0, 0.0};  // px: what the glints seen are off where the light taken puts them
-  std::vector<double> signal_values;  // the signal's parameters as fitted, in the order it gave them (their reports are in `priors`)
+  std::vector<double> p4_values;  // P4's parameters as fitted, in the order eye_p4::parameters gave them (their reports are in `priors`)
 };
 
 /// What a joint fit of the eyes seen says of the head (PLUGINS-SPEC 8.5.3): each of its parameters' value, prior and spread.

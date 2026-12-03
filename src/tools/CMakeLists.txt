@@ -18,9 +18,9 @@ target_link_libraries(openiris2-convert PRIVATE openiris::core openiris_warnings
 add_executable(openiris2-latency latency.cpp)
 target_link_libraries(openiris2-latency PRIVATE openiris::core openiris_warnings)
 
-# What P1 and P4 can tell about an eye's optics (the experiment on DPI's physical calibration).
-add_executable(openiris2-dpi-optics dpi_optics.cpp)
-target_link_libraries(openiris2-dpi-optics PRIVATE openiris::core openiris_warnings)
+# What P1 and P4 can tell about an eye's optics (the experiment on P4 in the eye model's fit).
+add_executable(openiris2-p4-optics p4_optics.cpp)
+target_link_libraries(openiris2-p4-optics PRIVATE openiris::core openiris_warnings)
 
 if(OPENIRIS_WITH_LSL)
   # Links only liblsl, the C shared-memory reader and a JSON parser: not the engine, whose Asio

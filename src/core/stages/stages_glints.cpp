@@ -1,4 +1,4 @@
-// Glint detection (spec 10.3), slot 3: the bright reflections of the lights near the pupil; DPI's P1 too (the PI, 2026-11-25: one detector).
+// Glint detection (spec 10.3), slot 3: the bright reflections of the lights near the pupil; P1 for P4 too (the PI, 2026-11-25: one detector).
 //
 // 1. Where to look (glint_search.hpp): round where the eye model predicts the glint of each of the rig's lights that reaches this eye (lights_reaching: the eye is
 //    within the light's beam; a light that doesn't is not looked for), else round the approximate pupil, within the same size in mm, or the whole eye region (as the
@@ -34,8 +34,8 @@ bool known(const Point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 class GlintBlobStage : public Stage {
  public:
   void declare(Declarations& d) override {
-    d.describe("Glints (P1, the cornea's reflection)", "The reflections of the lights on the eye, P1 for DPI",
-               "Finds the bright reflections of the lights on the eye, near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip, and DPI.",
+    d.describe("Glints (P1, the cornea's reflection)", "The reflections of the lights on the eye, P1 for P4",
+               "Finds the bright reflections of the lights on the eye, near the pupil: the corneal reflections (P1), for the pupil-to-glint vector, the slip, and P4.",
                "Ryan Ressmeyer's P1 method (OpenIrisDPI), for every glint: the image smoothed, its bright blocks grouped into regions a lash apart, those reaching "
                "into the search radius (mm) around where the eye model puts the reflection of each of the rig's lights (else around the approximate pupil) and no wider "
                "than the widest glint (the lid's skin and the sclera are wider) kept, each glint measured on its own region's pixels by centroid and second moments. "
@@ -51,11 +51,11 @@ class GlintBlobStage : public Stage {
     threshold_ = shared_eye_setting<double>(s, "glints", "threshold");  // the family's (families.hpp)
     blur_ = Param<int>{s.declare_int(d.prefix() + "blur", 0, 0, kMaxBlur, "px",
                                      "Smoothing before the threshold: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none (a small glint is a few pixels; smoothing "
-                                     "takes its peak below the threshold). Ryan's plugin smooths by 2, as DPI's real rig does.")};
+                                     "takes its peak below the threshold). Ryan's plugin smooths by 2, as the real rig with P4 does.")};
     std::tie(min_diameter_, max_diameter_) = declare_glint_size(s, d.prefix());
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxLights, "",
                                           "How many glints to keep when no light is known (the first, then the closest to the pupil): with search = model and lights "
-                                          "in the rig that reach the eye, the glints are those lights', however many, and this does not apply. 1: P1 alone, as DPI "
+                                          "in the rig that reach the eye, the glints are those lights', however many, and this does not apply. 1: P1 alone, as P4 "
                                           "needs it. 0: none.")};
     pick_ = Param<std::string>{s.declare_choice(
         d.prefix() + "pick", "nearest", {"nearest", "largest", "all"},

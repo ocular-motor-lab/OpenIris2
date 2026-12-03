@@ -555,7 +555,7 @@ How each was read: **full text**, **abstract only**, **citation only**; "viewed"
 
 *Added 2026-11-24 (the P4 round). It touches no other part of the page; where it supersedes a line above it says so. The PI: "for DPI, we need some
 geometry relevant to p4." `R` = 1.618 mm, `Rc` = 1.529 mm, `a` = 0.5185 mm (above); conventions and the reliability scale: the [README](README.md).
-The DPI model (DPI-SPEC 1 and 9): P4 moves with the eye as if its mirror's center of curvature were `c4` in front of the rest center `B`, P1's being the
+The DPI model (P4-SPEC 1 and 9): P4 moves with the eye as if its mirror's center of curvature were `c4` in front of the rest center `B`, P1's being the
 cornea's `c1`; the signal's sensitivity is `c4 − c1`. Lengths here are millimetres; the entry's lines are over `R`. "Summarizer" below means the paper's page
 was read through a summarizing fetch, so its numbers are as that tool quoted them (a second pass agreed where I ran one) and should be checked against the
 paper's own table; "full text" means read directly (Europe PMC XML).*

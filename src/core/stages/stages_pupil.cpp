@@ -1593,7 +1593,7 @@ class PupilCentroidStage : public Stage {
   void declare(Declarations& d) override {
     d.describe("Pupil (centroid)", "The pupil's center, size, ellipse and outline",
                "Finds the pupil: its center, its size, its ellipse and its outline, with gaps where an eyelid or a "
-               "reflection hides it. For infrared eye trackers, dual Purkinje (DPI) ones included: reflections in "
+               "reflection hides it. For infrared eye trackers, those that track the fourth Purkinje image (P4) included: reflections in "
                "the pupil or on its edge don't move it.",
                "From the first pass: the centroid of the pixels darker than the threshold within its size, a bit "
                "more; rays from there at N angles to where each leaves the pupil (crosses the threshold), out to "
@@ -1745,6 +1745,7 @@ void register_builtin_stages() {
   r.add({"pupil", "centroid", "Area centroid inside the pupil's edge, and its radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
+  register_p4_stages();
   register_torsion_stages();
   register_eyelid_stages();
   register_head_stages();

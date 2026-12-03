@@ -119,7 +119,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
                           std::to_string(kProfileVersion) +
                           (v1 || v2 || v3 || v4 || v5
                                ? ", where a gaze calibration is named by its method (oi.gaze.eye_model, oi.gaze.regression, "
-                                 "dpi.gaze.eye_model, sam.gaze.iris, webcam.gaze.embedding) and its settings follow its ID "
+                                 "sam.gaze.iris, webcam.gaze.embedding) and its settings follow its ID "
                                  "(PLUGINS-SPEC 25.5); an earlier profile names its calibration and the calibration's settings "
                                  "another way and isn't read: make it again"
                                : "") +

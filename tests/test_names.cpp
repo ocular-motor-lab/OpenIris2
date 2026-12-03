@@ -136,8 +136,8 @@ TEST_CASE("names: the core's families are D545's, each with what it does; a plug
   Tracker t;  // loads the plugins
   const auto all = FamilyRegistry::instance().all();
   // The core's, in the order of the functions of a frame.
-  const std::vector<std::string> core = {"cameras", "image",   "eyes",    "face", "pupil_approx", "pupil", "glints",
-                                         "iris",    "eyelids", "torsion", "eye",  "head",         "gaze",  "target"};
+  const std::vector<std::string> core = {"cameras", "image", "eyes", "face", "pupil_approx", "pupil", "glints", "p4",
+                                         "iris",    "eyelids", "torsion", "eye", "head", "gaze", "target"};
   REQUIRE(all.size() >= core.size());
   for (std::size_t i = 0; i < core.size(); ++i) {
     INFO(core[i]);
@@ -145,8 +145,7 @@ TEST_CASE("names: the core's families are D545's, each with what it does; a plug
     CHECK_FALSE(all[i].function.empty());
     CHECK(FamilyRegistry::instance().declared_by(core[i]) == "core");
   }
-  // What a plugin adds (the tests run with every plugin on): P4 is not a corneal glint.
-  CHECK(FamilyRegistry::instance().declared_by("p4") == "dpi");
+  // What a plugin adds (the tests run with every plugin on).
   CHECK(FamilyRegistry::instance().declared_by("saccades") == "events");
   CHECK(FamilyRegistry::instance().declared_by("blinks") == "events");
   CHECK(FamilyRegistry::instance().declared_by("nothing").empty());
@@ -178,7 +177,7 @@ TEST_CASE("names: components.describe gives the families, and for each component
   CHECK(families["pupil"]["settings"][0].at("per_eye") == true);
   CHECK(families["pupil"]["settings"][0].at("mark") == "stable");
   CHECK(families["pupil"]["settings"][0].at("family") == "pupil");
-  CHECK(families.at("p4").at("plugin") == "dpi");
+  CHECK(families.at("p4").at("plugin") == "core");  // P4 is not a corneal glint: its own family
   CHECK(families.at("image").at("settings").empty());  // a family may have only outputs, and no settings
   std::map<std::string, Json> components;
   for (const auto& c : described.at("components")) components[c.at("id").get<std::string>()] = c;
@@ -243,7 +242,6 @@ TEST_CASE("names 1: a component's ID is <who>.<family>.<method>, composed from w
   // And the plugins' (every shipped plugin is on in the tests; one that is not built here has none). A plugin's only source
   // has two parts: `spinnaker.cameras`, `varjo.cameras`, and `omlab.cameras`, a file reader and the source it opens.
   const std::map<std::string, std::vector<std::string>> of_plugins = {
-      {"dpi", {"dpi.p4.blob", "dpi.eye.center", "dpi.gaze.eye_model"}},
       {"events", {"events.saccades.velocity", "events.blinks.status"}},
       {"sam", {"sam.iris.segment", "sam.head.skin", "sam.gaze.iris"}},
       {"smoothing", {"smoothing.gaze.smooth"}},
@@ -453,8 +451,12 @@ TEST_CASE("names 2: an output's ID is <library>/<family> or <library>/<family>/<
   // MediaPipe's library is compiled into the core and is no plugin's (D508).
   CHECK(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("mediapipe/face/detection")) == "core");
   CHECK(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("mediapipe/face/landmarks")) == "core");
-  // A plugin's, in a family it declares (dpi's p4) or one of the core's (sam's skin is the head's), when it is loaded.
-  for (const char* id : {"dpi/p4", "dpi/p4/predicted", "dpi/p4/minus_p1", "sam/head/skin", "sam/gaze/iris_model", "omlab/face/blend_shapes",
+  // The core's P4 (D590 moved it in): its own family, the fourth image in the eye model's fit.
+  CHECK(kind_of("oi/p4") == OutputKind::Measure);
+  CHECK(kind_of("oi/p4/minus_p1") == OutputKind::Measure);
+  CHECK(kind_of("oi/p4/predicted") == OutputKind::Measure);
+  // A plugin's, in a family of the core's (sam's skin is the head's), when it is loaded.
+  for (const char* id : {"sam/head/skin", "sam/gaze/iris_model", "omlab/face/blend_shapes",
                          "omlab/gaze/look_at"}) {
     const std::string library = slashed(id)[0];
     const auto modules = plugin_modules();
@@ -589,7 +591,7 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
   CHECK(sources >= 7);  // the core's
   // The address leaves the core's `oi` out and keeps a plugin's name; a second copy of a step has its own.
   CHECK(settings_address("pipeline", "oi.pupil.centroid") == "pipeline.pupil.centroid.");
-  CHECK(settings_address("pipeline", "dpi.p4.blob") == "pipeline.dpi.p4.blob.");
+  CHECK(settings_address("pipeline", "smoothing.gaze.smooth") == "pipeline.smoothing.gaze.smooth.");
   CHECK(settings_address("pipeline", "oi.glints.blob-2") == "pipeline.glints.blob-2.");
   CHECK(settings_address("calibration", "oi.gaze.eye_model") == "calibration.gaze.eye_model.");
   CHECK(settings_address("source", "spinnaker.cameras") == "source.spinnaker.cameras.");
@@ -829,8 +831,8 @@ TEST_CASE("names 6: no plugin is named like a family, and no area's own setting 
   CHECK(of_components.count("source.cameras.synthetic.noise") == 1);
   CHECK(t.settings().index_of("source.cameras.synthetic.noise") >= 0);
   // Refused when declared: a family named like a plugin, shipped or loaded.
-  CHECK_THROWS_WITH(FamilyRegistry::instance().declare({"dpi", "something (tests)", {}}), ContainsSubstring("which is a plugin's name"));
-  CHECK(FamilyRegistry::instance().declared_by("dpi").empty());
+  CHECK_THROWS_WITH(FamilyRegistry::instance().declare({"smoothing", "something (tests)", {}}), ContainsSubstring("which is a plugin's name"));
+  CHECK(FamilyRegistry::instance().declared_by("smoothing").empty());
   CHECK_THROWS_AS(FamilyRegistry::instance().declare({"Not_A_Name", "something (tests)", {}}), NameRefused);
   CHECK_THROWS_AS(FamilyRegistry::instance().declare({"oi", "something (tests)", {}}), NameRefused);
   // And a family whose shared setting would not sit at <area>.<family>.<name>: its area and its name are one part each.

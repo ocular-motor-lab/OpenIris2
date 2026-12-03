@@ -51,7 +51,7 @@ struct GazeRegressionSetup {
   /// on a sphere of this radius around the eye's center, seen from the view's camera at its pixel
   /// size. 0: no default, a grid first (a network's numbers).
   double average_radius_mm = 0;
-  /// That point, from the position inputs: each input's weight (input 0 alone by default; DPI's is
+  /// That point, from the position inputs: each input's weight (input 0 alone by default; P4's is
   /// P4 − P1: {−1, +1}).
   std::vector<double> average_weights{1.0};
   /// Offers "Calibrate on the reference tracker" (OMLAB-SPEC 5.1): fitted to another tracker's gaze

@@ -1,0 +1,22 @@
+{
+  "id": "oi/p4/minus_p1",
+  "name": "P4 − P1",
+  "kind": "measure",
+  "scope": "view",
+  "status": "draft",
+  "user": "Where P4 is relative to P1: the difference of the two reflections. It changes when the eye rotates and hardly at all when the eye or the camera shifts. A calibration turns it into degrees.",
+  "developer": "oi/p4 minus P1 (the center of the glints' pattern, `oi/glints`), in image pixels, from the same frame (P4-SPEC 1, 4). Good only when both are; otherwise the status of the one missing (P1's first). Positions are pixels of the frame the pipeline sees, turned and flipped by the camera's mounting (SPEC 9.1): x right, y down, the top-left pixel's center (0, 0).",
+  "fields": [
+    {
+      "id": "minus_p1",
+      "name": "P4 − P1",
+      "type": "point",
+      "units": "px",
+      "signs": {
+        "x": "+ right",
+        "y": "+ down"
+      },
+      "help": "x and y of P4 minus those of P1."
+    }
+  ]
+}

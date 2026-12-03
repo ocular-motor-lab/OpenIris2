@@ -1659,7 +1659,7 @@ BarPlace bar_place(double across, double up) {
 /// Whether the rig places its cameras itself, on the five cameras' bar (not a custom setup).
 bool on_bar(const RenderedEyeParams& p) { return p.rig == RenderedCameraRig::Five && p.setup != RenderedSetup::Custom; }
 
-/// Whether the cameras and lights stand in front of the subject (a desk, DPI's bench, the bar)
+/// Whether the cameras and lights stand in front of the subject (a desk, the P4 bench, the bar)
 /// rather than on the head.
 bool on_world(const RenderedEyeParams& p) {
   return p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi || on_bar(p);
@@ -1682,7 +1682,7 @@ RenderedEyeParams::RenderedEyeParams() {
 CameraRig rendered_camera_rig(const RenderedEyeParams& p, int camera) {
   const RenderedRig g = rendered_rig(p, camera);
   CameraRig r;
-  // A desk, DPI's bench, the five cameras' bar, one camera for both eyes: on the world; goggles and
+  // A desk, the P4 bench, the five cameras' bar, one camera for both eyes: on the world; goggles and
   // a headset: the head.
   r.head_fixed = !(on_world(p) || rendered_eyes_of(p, camera).size() > 1);
   r.mirror = g.mirror;

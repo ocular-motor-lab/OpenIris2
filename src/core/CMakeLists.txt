@@ -75,6 +75,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   eye_model/slip.cpp
   stages/smoothing.cpp
   stages/stages_glints.cpp
+  stages/stages_p4.cpp
   stages/stages_eyelids.cpp
   stages/stages_pupil.cpp
   stages/pupil_shape.cpp
@@ -102,6 +103,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   eye_model/eye_view.cpp
   eye_model/globe.cpp
   eye_model/calibration_eye.cpp
+  eye_model/eye_p4.cpp
   eye_model/gaze_second_stage.cpp
   stages/stages_head.cpp
   calibration/calibration_regression.cpp

@@ -53,7 +53,7 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
 | Kappa, horizontal (nasal) and vertical | | 5°, 0° | 2° each | magnitude 5.0° ± 1.4° (5) |
 | Eyes' distance (between the eyeballs' centers) | | 5.34 (63 mm) | 0.31 (3.7 mm) | the interpupillary distance, far (6) |
 | Real pupil's smallest and largest diameter | | 0.17 and 0.68 (2 and 8 mm) | none | **the usual textbook range; no source read yet** (7) |
-| Lens (for the P4 image of DPI): front 3.6 mm behind the apex, 3.6 mm thick, radii 10.2 and 6.0 mm, indices 1.42 and 1.386 | | 0.305, 0.305, 0.864, 0.508 | none | **Gullstrand's and Le Grand's schematic eyes, not measured populations**; no spread known |
+| Lens (for the P4 image): front 3.6 mm behind the apex, 3.6 mm thick, radii 10.2 and 6.0 mm, indices 1.42 and 1.386 | | 0.305, 0.305, 0.864, 0.508 | none | **Gullstrand's and Le Grand's schematic eyes, not measured populations**; no spread known |
 
 ```json
 {

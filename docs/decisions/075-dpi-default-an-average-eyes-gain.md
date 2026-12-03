@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-11
 - **Who:** the PI
-- **Spec:** [PLUGINS-SPEC 8.8](../spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start), [PLUGINS-SPEC 8.8.2](../spec/PLUGINS-SPEC.md#882-a-signal-the-eye-model-computes-gaze-from)
+- **Spec:** [PLUGINS-SPEC 8.8](../spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start), [PLUGINS-SPEC 8.8.2](../spec/PLUGINS-SPEC.md#882-p4-in-the-eye-model)
 - **Was cited as:** PLUGINS-SPEC 8.8 decision 2 (before the log)
 
 The draft's question 2: DPI's default as a typical gain for P4 − P1 (degrees per pixel at the camera's magnification), or nothing until a grid is fitted?

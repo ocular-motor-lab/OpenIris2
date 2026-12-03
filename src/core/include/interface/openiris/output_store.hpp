@@ -296,7 +296,7 @@ struct OverlayMark {
   /// is (GlintPlacesOnImage), from no output (the search radius is drawn with its own setting, not here); shape: the closed curve of harmonics around a center (oi/pupil/shape).
   enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square, Eye, Shape };
   Kind kind = Kind::Spot;
-  std::string output;  ///< "dpi/p4"
+  std::string output;  ///< "oi/p4"
   /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
   std::string field;
   /// Spot: a number field with its diameter in px, or its area in px² (the glints'), of the disk it is ("size", "glints.size"); empty: a fixed spot.
@@ -330,7 +330,7 @@ struct OverlayMark {
 };
 /// "spot", "cross", "contour", "ellipse", "outline", "square", "eye", "shape".
 const char* to_string(OverlayMark::Kind kind);
-/// {"mark": "spot", "output": "dpi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
+/// {"mark": "spot", "output": "oi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
 nlohmann::json to_json(const OverlayMark& mark);
 
 /// A procedure a step offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the

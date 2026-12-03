@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-17
 - **Who:** the PI
-- **Spec:** [DPI-SPEC 3](../spec/DPI-SPEC.md#3-in-openiris-2-four-steps), [DPI-SPEC 7](../spec/DPI-SPEC.md#7-differences-from-ryans-plugin), [PLUGINS-SPEC 8.13](../spec/PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)
+- **Spec:** [P4-SPEC 3](../spec/P4-SPEC.md#3-in-openiris-2-four-steps), [P4-SPEC 7](../spec/P4-SPEC.md#7-differences-from-ryans-plugin), [PLUGINS-SPEC 8.13](../spec/PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)
 
 The DPI plugin had a pupil step of its own, `pupil.hull`: Ryan Ressmeyer's method as a step (the edge pixels of the dark region in a circle of `PupilSearchRadius` around the rough center, their convex hull, the pupil as the ellipse with the filled hull's moments), beside the core's `pupil.centroid`. The PI, late on 2026-11-17 (commit 9dd2238, dated 2026-11-18): *"i don't think we need a special pupil detector convex hull for dpi. We should merge with the otherone in core and dpi just uses that one... The idea that it needs to be convex is a good one"*.
 

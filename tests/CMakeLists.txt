@@ -57,6 +57,7 @@ add_executable(openiris_tests
   test_eye_surfaces.cpp
   test_eye_portrait.cpp
   test_purkinje.cpp
+  test_p4.cpp
   test_calibration_background.cpp
   test_rendered_eyelids.cpp
   test_eye_by_hand.cpp

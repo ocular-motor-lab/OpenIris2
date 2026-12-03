@@ -406,7 +406,7 @@ The Purkinje positions are the images of the **centers** of the LEDs (the chief 
 measured spot is the image of the whole disc, whose centroid is a little off that (the image of a
 disc in a curved mirror isn't exactly centered on the image of its center): the tests say by how
 much. The truth for P1 matches what the glint stage measures (P1, the first of `oi/glints`: the centroid of the saturated
-spot) and P4 their `dpi/p4` (the centroid of the spot above the pupil's level).
+spot) and P4 their `oi/p4` (the centroid of the spot above the pupil's level).
 
 The source keeps the state of its last frames, so a test (or anything else) can ask for the truth
 of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
@@ -505,7 +505,7 @@ clock, not by frame time).
   settings: at six gazes with the lids following them, on both eyes. And `camera.center_roi`, which
   finds the eye that way, from a ROI on the lashes.
 - **Glints:** P1 measured as the centroid of the saturated spot, P4 as the centroid of the dim spot
-  above the pupil's level (the DPI stages' method), against the truth; P4 − P1 against rotation.
+  above the pupil's level (the P4 stages' method), against the truth; P4 − P1 against rotation.
 - **Reflections' brightness:** P1 to P4's reflectances against Fresnel's from the index steps, and
   P3 and P4 in the image against P1 (P1 at a low LED power, unsaturated; P3 and P4 at a higher
   one). A P3 behind the iris, at the pupil's edge, is found and hidden.
