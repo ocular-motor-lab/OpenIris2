@@ -7244,6 +7244,8 @@ class App {
         explain = proc.value("description", "") + (n > 1 ? " " + std::to_string(n) + " targets, the center again last." : "");
       }
       if (!makes.empty()) explain += " Makes: " + makes + ".";
+      std::string missing_text;
+      for (const auto& m : missing) missing_text += "Needs " + output_name(m) + ", which nothing in this profile tracks." + producer_hint(m, 1000) + " ";
       if (parts & kCalButton) {
       if (mine) {
         char label[96];
@@ -7299,7 +7301,7 @@ class App {
                                   "it runs through as fast as possible, finds where the subject held their gaze, and groups "
                                   "those fixations by target. Then type in where each target was (the grid's are "
                                   "suggested), discard what isn't one, and fit. Then Reprocess on the playback bar uses it."
-                            : !missing.empty() ? "Something it needs isn't tracked."
+                            : !missing.empty() ? missing_text.c_str()
                             : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                             : by_hand        ? (proc.value("description", std::string()) +
                                                 " Holds the frame shown. On a file, pause where the eyes show best.")
@@ -7378,7 +7380,8 @@ class App {
       // The procedure's switch, if it has one: a setting; on whatever it says while the model it
       // stands in for is missing (forced).
       const bool has_settings = proc.contains("option") || (n > 1 && !on_file);
-      if ((parts & kCalSettings) && has_settings) ui::group_header(proc.value("name", pid).c_str());
+      const bool has_result = result.is_object() && result.value("component", "") == pname && result.value("procedure", "") == pid;
+      if ((parts & (kCalSettings | kCalResult)) && (has_settings || has_result)) ui::group_header(proc.value("name", pid).c_str());
       if ((parts & kCalSettings) && proc.contains("option")) {
         const oi::Json& o = proc["option"];
         bool on = o.value("on", false);
@@ -7435,10 +7438,6 @@ class App {
           const std::string what = by.is_string() ? fs::path(by.get<std::string>()).filename().string() : std::string();
           ImGui::TextColored(col::vec(col::kWarn), "No longer in effect: %s.",
                              what.empty() ? "its models were cleared" : ("replaced by " + what).c_str());
-        }
-        if (result.value("run", oi::Json()).is_string()) {
-          ui::caption("Kept with its frames: Save the calibration… writes them to a file.");
-          if (ImGui::IsItemHovered()) ui::tooltip("%s", result["run"].get<std::string>().c_str());
         }
         ImGui::PopTextWrapPos();
       }
@@ -7539,10 +7538,6 @@ class App {
     const oi::Json& status = cx.status;
     // The cameras (PLUGINS-SPEC 8.14 (d), D573): a notice while one isn't calibrated, a line when only the iris knows them.
     draw_cameras_notice(list);
-    cal_notes_seen_.clear();
-    for (const auto& p : list["calibrations"]) {
-      for (const auto& proc : p["procedures"]) draw_procedure(cx, p, proc, kCalNotes | kCalResult);
-    }
     draw_calibration_steps_popup();
     if (cx.active && status.value("by_hand", false)) {
       draw_placing(status, frames, sample);  // placed by hand: the eyes, large, in place of the gaze
@@ -7611,8 +7606,9 @@ class App {
       ImGui::Spacing();
     }
     ImGui::PopTextWrapPos();
+    cal_notes_seen_.clear();
     for (const auto& p : list["calibrations"]) {
-      for (const auto& proc : p["procedures"]) draw_procedure(cx, p, proc, kCalSettings);
+      for (const auto& proc : p["procedures"]) draw_procedure(cx, p, proc, kCalSettings | kCalNotes | kCalResult);
     }
     ui::group_header("Gaze");
     // The same on the calibration screen itself, over everything there (draw_gaze_overlay).
@@ -10203,6 +10199,9 @@ class App {
   /// rings (the one shown filled), each eye's gaze with a short trail.
   /// The gaze field: the targets and each eye's gaze on them, live, with the eyes' images beside it,
   /// small as in Monitor, to see the pupil is found while the subject looks at the targets.
+  /// A calibration's eye is good under this largest error, in degrees, and fair under the next; more is bad (the PI, 2026-12-02).
+  static constexpr double kCalibrationGood = 1.0, kCalibrationFair = 2.0;
+
   void draw_gaze_field(const oi::Json& list, const oi::Json& status) {
     // The targets: the procedure running, or the first with several targets.
     std::vector<std::pair<double, double>> targets;
@@ -10220,8 +10219,6 @@ class App {
     for (const auto& [h, v] : targets) extent = std::max({extent, std::abs(h), std::abs(v)});
     extent *= 1.4;
 
-    ui::begin_card("gazefield", ImGui::GetContentRegionAvail().y);
-    ui::card_title("Gaze");
     // The last 0.4 s of each eye's gaze, from the traces (in the set's time).
     const oi::Traces traces = client_->trace_last(0.4, 200);
     // Each eye's, and one for both eyes when the calibration gives that (a webcam network's).
@@ -10246,47 +10243,56 @@ class App {
     }
     const bool calibrated = has[0] || has[1] || has[2];
     const ImU32 kColor[] = {col::kLeft, col::kRight, col::kBoth};
-    ImGui::SameLine(0, 16);
-    ui::dot_text(col::kLeft, "left");
-    ImGui::SameLine(0, 12);
-    ui::dot_text(col::kRight, "right");
-    ImGui::SameLine(0, 12);
-    ui::dot_text(col::kBoth, "both");
-    if (calibrated && !trail.empty()) {
-      const auto& last = trail.back();
-      std::string now;
-      static const char* const kName[] = {"left", "right", "both"};
-      char buf[48];
-      for (int e = 0; e < 3; ++e) {
-        if (!has[e] || std::isnan(last.gaze_h[e])) continue;
-        std::snprintf(buf, sizeof buf, "%s %+.1f°, %+.1f°", kName[e], last.gaze_h[e], last.gaze_v[e]);
-        now += (now.empty() ? "" : "   ") + std::string(buf);
-      }
-      ImGui::SameLine(0, 24);
-      ui::caption("%s", now.c_str());
-    }
     const oi::Json result = status.value("result", oi::Json());
     const bool show_points = !status.value("active", false) && !gaze_points_.empty() && !result.contains("replaced");
     // What the last calibration says of itself goes in a caption row of its own over the field, clipped to it: written over the field
     // it ran into what is beside it.
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float caption_h = show_points && result.value("ok", false) ? ImGui::GetTextLineHeight() * 2 + 4 : 0.0f;
-    const ImVec2 caption_at = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, caption_h));
+    const bool failed = !status.value("active", false) && result.is_object() && !result.value("ok", true) && !result.contains("replaced");
+    const float caption_h = (show_points && result.value("ok", false)) || failed ? ImGui::GetTextLineHeight() * 2 + 4 : 0.0f;
+    // One box: the field fills the tab's area, with the caption row at its top and the legend at its top right; the one box inside it is the
+    // target screen, dashed.
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float side = std::max(100.0f, std::min(avail.x, avail.y) - 8);
-    const ImVec2 top = ImGui::GetCursorScreenPos();
-    const ImVec2 p0(top.x + (avail.x - side) * 0.5f, top.y);
-    const ImVec2 c(p0.x + side * 0.5f, p0.y + side * 0.5f);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(p0.x + avail.x, p0.y + avail.y);
+    const ImVec2 caption_at(p0.x + 12, p0.y + 8);
+    const float caption_w = avail.x - 24;
+    const float band = caption_h > 0 ? caption_h + 16 : 0.0f;  // the caption's room at the top
+    const float side = std::max(100.0f, std::min(avail.x, avail.y - band) - 8);
+    const ImVec2 c(p0.x + avail.x * 0.5f, p0.y + band + (avail.y - band) * 0.5f);
     // Fick angles from the point between the eyes (the targets', PLUGINS-SPEC 8.3) to the field.
     const float scale = side * 0.5f / static_cast<float>(extent);
     auto at = [&](double h, double v) { return ImVec2(c.x + static_cast<float>(h) * scale, c.y - static_cast<float>(v) * scale); };
-    dl->AddRectFilled(p0, ImVec2(p0.x + side, p0.y + side), col::kField, 6);
-    // A grid every 5°.
+    dl->AddRectFilled(p0, p1, col::kField, 6);
+    if (failed) {
+      dl->PushClipRect(p0, p1, true);
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), caption_at, col::kWarn, ("Not fitted: " + result.value("message", std::string())).c_str(), nullptr,
+                  caption_w);
+      dl->PopClipRect();
+    }
+    // The legend, inside the box.
+    {
+      static const char* const kWho[] = {"left", "right", "both"};
+      float x = p1.x - 12;
+      for (int e = 2; e >= 0; --e) {
+        x -= ImGui::CalcTextSize(kWho[e]).x;
+        dl->AddText(ImVec2(x, p0.y + 8), col::kTextDim, kWho[e]);
+        x -= 14;
+        dl->AddCircleFilled(ImVec2(x + 5, p0.y + 8 + ImGui::GetTextLineHeight() * 0.5f), 5, kColor[e]);
+        x -= 14;
+      }
+    }
+    // A grid every 5°, to the box's edges.
+    const double reach_h = avail.x * 0.5 / scale, reach_v = std::max(avail.y - band, 1.0f) * 0.5 / scale;
+    dl->PushClipRect(p0, p1, true);
+    for (double g = -std::floor(reach_h / 5) * 5; g <= reach_h; g += 5) {
+      dl->AddLine(ImVec2(at(g, 0).x, p0.y + band), ImVec2(at(g, 0).x, p1.y), g == 0 ? col::kTextFaint : col::kBorder);
+    }
+    for (double g = -std::floor(reach_v / 5) * 5; g <= reach_v; g += 5) {
+      dl->AddLine(ImVec2(p0.x, at(0, g).y), ImVec2(p1.x, at(0, g).y), g == 0 ? col::kTextFaint : col::kBorder);
+    }
+    dl->PopClipRect();
     for (double g = -std::floor(extent / 5) * 5; g <= extent; g += 5) {
-      const ImU32 gc = g == 0 ? col::kTextFaint : col::kBorder;
-      dl->AddLine(at(g, -extent), at(g, extent), gc);
-      dl->AddLine(at(-extent, g), at(extent, g), gc);
       if (g != 0 && std::fmod(std::abs(g), 10) == 0) {
         char lab[16];
         std::snprintf(lab, sizeof lab, "%+.0f°", g);
@@ -10353,7 +10359,7 @@ class App {
         }
         std::string foot = "Estimated error beside each target";
         if (beyond) foot += "; * extrapolated";
-        dl->AddText(small, size, ImVec2(p0.x + 8, p0.y + side - size - 6), col::kTextFaint, foot.c_str());
+        dl->AddText(small, size, ImVec2(p0.x + 12, p1.y - size - 8), col::kTextFaint, foot.c_str());
         break;
       }
     }
@@ -10375,8 +10381,10 @@ class App {
       // and how far they are from their targets (each frame's distance, the median), each eye's.
       static const char* const kKey[] = {"left", "right", "both"};
       std::vector<double> off[3];
-      dl->PushClipRect(p0, ImVec2(p0.x + side, p0.y + side), true);
+      double worst[3] = {NAN, NAN, NAN};  // each eye's largest error over the targets (each target's median distance)
+      dl->PushClipRect(p0, p1, true);
       for (const auto& t : gaze_points_) {
+        std::vector<double> here[3];
         const double th = t["at"][0].get<double>(), tv = t["at"][1].get<double>();
         for (int e = 0; e < 3; ++e) {
           for (const auto& q : t.value(kKey[e], oi::Json::array())) {
@@ -10384,6 +10392,12 @@ class App {
             from_between(e, gh, gv);
             dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
             off[e].push_back(oi::fick_angle_between(th, tv, gh, gv));
+            here[e].push_back(off[e].back());
+          }
+          if (!here[e].empty()) {
+            auto m = here[e].begin() + static_cast<std::ptrdiff_t>(here[e].size() / 2);
+            std::nth_element(here[e].begin(), m, here[e].end());
+            if (!(worst[e] >= *m)) worst[e] = *m;
           }
         }
       }
@@ -10402,10 +10416,43 @@ class App {
       std::snprintf(buf, sizeof buf, "%zu frames at %zu targets", frames, gaze_points_.size());
       // Not fitted: nothing to say here (the procedure's card says why; its frames are beside it).
       if (result.value("ok", false)) {
-        const std::string head = "Calibrated " + gaze_points_time_ + ", as its fit puts them: " + buf +
-                                 (said.empty() ? std::string() : "; from their targets, at the median, " + said);
-        dl->PushClipRect(caption_at, ImVec2(caption_at.x + avail.x, caption_at.y + caption_h), true);
-        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), caption_at, col::kTextDim, head.c_str(), nullptr, avail.x);
+        (void)said;  // the median distances: the verdict and the drawer's result say it
+        const std::string head = "Calibrated " + gaze_points_time_ + " · " + buf + ", each at its target as the fit puts it";
+        // Good, fair or bad for each eye, from its largest error (the PI, 2026-12-02: under 1° good, under 2° fair, more bad): the
+        // estimate's, on frames the fit left out, when there is one (the larger of the eye's errors at the targets, extrapolated ones
+        // too); else the fit's own, each target's median.
+        bool estimated = false;
+        for (const auto& m : list["models"]) {
+          const oi::Json quality = m.value("quality", oi::Json::object());
+          if (!quality.is_object() || !quality.contains("estimate") || !quality["estimate"].value("estimated", false)) continue;
+          double est[2] = {NAN, NAN};
+          for (const auto& t : quality["estimate"].value("per_target", oi::Json::array())) {
+            for (int e = 0; e < 2; ++e) {
+              const char* k = e == 0 ? "left_deg" : "right_deg";
+              if (t.contains(k) && t[k].is_number() && !(est[e] >= t[k].get<double>())) est[e] = t[k].get<double>();
+            }
+          }
+          if (!std::isnan(est[0]) || !std::isnan(est[1])) {
+            worst[0] = est[0];
+            worst[1] = est[1];
+            estimated = true;
+          }
+          break;
+        }
+        dl->PushClipRect(p0, p1, true);
+        float x = caption_at.x;
+        for (int e = 0; e < 2; ++e) {
+          if (std::isnan(worst[e])) continue;
+          const bool good = worst[e] < kCalibrationGood, fair = worst[e] < kCalibrationFair;
+          char verdict[64];
+          std::snprintf(verdict, sizeof verdict, "%s %s · max %.2f°", e == 0 ? "Left" : "Right", good ? "good" : fair ? "fair" : "bad", worst[e]);
+          dl->AddCircleFilled(ImVec2(x + 5, caption_at.y + ImGui::GetTextLineHeight() * 0.5f), 5, kColor[e]);
+          dl->AddText(ImVec2(x + 14, caption_at.y), good ? col::kGood : fair ? col::kWarn : col::kBad, verdict);
+          x += ImGui::CalcTextSize(verdict).x + 34;
+        }
+        dl->AddText(ImVec2(x, caption_at.y), col::kTextFaint, estimated ? "on frames left out of the fit" : "on the fit's own targets");
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(caption_at.x, caption_at.y + ImGui::GetTextLineHeight() + 2), col::kTextDim,
+                    head.c_str(), nullptr, caption_w);
         dl->PopClipRect();
       }
     }
@@ -10433,10 +10480,9 @@ class App {
       const char* msg = stats_.playback.empty() ? "Not calibrated: run a gaze procedure." : "Not calibrated at this point of the file.";
       const ImVec2 ts = ImGui::CalcTextSize(msg);
       (void)ts;
-      dl->AddText(ImVec2(p0.x + 8, p0.y + 6), col::kTextDim, msg);
+      dl->AddText(ImVec2(p0.x + 12, p0.y + band + 10), col::kTextDim, msg);
     }
-    ImGui::Dummy(ImVec2(avail.x, side));
-    ui::end_card();
+    ImGui::Dummy(avail);
   }
 
   /// The screen the targets go on: the one chosen, or a screen other than this window's.
@@ -10755,6 +10801,7 @@ class App {
   /// main area and its optional Advanced drawer on the right. A tab with no `advanced` has no drawer and no toggle.
   struct ViewParts {
     std::function<void()> actions, main, advanced;
+    std::string help;          ///< what the screen is for and what to do there, in the Help button's popup
     bool scroll_main = false;  ///< the main area scrolls when it does not fit (otherwise it is drawn to fit)
   };
 
@@ -10806,8 +10853,23 @@ class App {
       ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
       parts.actions();
     }
+    // At the row's right end: Help, then Advanced.
+    const float w = parts.advanced ? 118.0f : 0.0f, help_w = parts.help.empty() ? 0.0f : line_h;
+    if (!parts.help.empty()) {
+      ImGui::SameLine();
+      ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w - help_w - (w > 0 ? 8.0f : 0.0f));
+      ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
+      if (ui::icon_button("help", Icon::None, "?", Tone::Neutral, true, 0, help_w)) ImGui::OpenPopup("##viewhelp");
+      if (ImGui::IsItemHovered()) ui::tooltip("What this screen is for and what to do on it.");
+      ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + 6), ImGuiCond_Appearing, ImVec2(1, 0));
+      if (ImGui::BeginPopup("##viewhelp")) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+        ImGui::TextUnformatted(parts.help.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndPopup();
+      }
+    }
     if (!parts.advanced) return;
-    const float w = 118;
     ImGui::SameLine();
     ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
     ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
@@ -10849,10 +10911,26 @@ class App {
       parts.main = [this, &frames, &sample] { draw_eyes_view(frames, sample); };
       parts.advanced = [this] { draw_adjust_all(); };
       parts.scroll_main = true;
+      parts.help = "Eyes: check that each eye is tracked well before you calibrate or record.\n\n"
+                   "Each image is what the tracker found on that eye: the pupil's outline and center, the glints, the iris. Under it are the "
+                   "settings that change from subject to subject. Move the pupil threshold until the outline follows the pupil (Auto threshold "
+                   "sets both eyes' thresholds once, from the picture now), and the glint threshold until only the lights' reflections are marked. "
+                   "Overlays chooses what is drawn on the images.\n\n"
+                   "Advanced opens every other setting of the tracking steps, to try while you watch the eyes. Changes apply at once; they are "
+                   "saved with the profile when you Save it.";
     } else if (v == View::Calibrate) {
       parts.actions = [this] { draw_calibrate_actions(); };
       parts.main = [this, &frames, &sample] { draw_calibrate_main(frames, sample); };
       parts.advanced = [this] { draw_calibrate_advanced(); };
+      parts.help = "Calibrate: turn the eyes' positions in the images into gaze, in degrees.\n\n"
+                   "Start calibration: the subject looks at each target on the target screen in turn (the screen is set in Settings, Rig); "
+                   "the eyes' images on the left show that the pupil is still found, and under them where it was in the image. When it ends, "
+                   "each eye is graded good (its largest error under 1°), fair (under 2°) or bad, and the display shows where each eye looked "
+                   "at each target.\n\n"
+                   "Calibrate, 1 target / Drift correction: the subject looks at the center target; it places a typical eye the first time and "
+                   "corrects for the head having moved after that.\n\n"
+                   "Other ways (the arrow): placing the eye by hand, from the eyes' own movements, or on a reference tracker.\n\n"
+                   "Advanced: every setting of the procedures, the last result, the models in effect, and saving, loading or clearing the calibration.";
     }
     return parts;
   }

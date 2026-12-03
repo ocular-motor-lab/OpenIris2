@@ -72,7 +72,7 @@ A typical session has three moments, with different needs:
 - **One layout for a tab.** A tab is three parts: its **actions**, buttons on the tabs' row to the right of the tabs, after a
   divider, that change when the tab changes; its **main area**, the large displays; and an optional **Advanced** drawer on the right,
   with every setting of the tab, scrolling by itself so the main area stays in view. One **Advanced** button (a panel icon) at the right
-  end of the tabs' row opens and closes the drawer, and **each tab remembers its own state** in the app's preferences
+  end of the tabs' row opens and closes the drawer, with a **?** (Help) button beside it that explains what the screen is for and what to do on it, and **each tab remembers its own state** in the app's preferences
   (`advanced_open`, never in the profile), closed at first. A tab with no drawer shows no button. Explanations are hover hints
   (half a second), not lines on the page. Eyes and Calibrate are on it; Cameras and Monitor are not yet. In the code a tab supplies
   three draw functions (`ViewParts`: actions, main, advanced). [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
@@ -1252,15 +1252,18 @@ other step; this tab runs them.
   tracker*) as more buttons, and closes again. While a procedure runs the row holds its progress and **Stop** alone ("Target 3 of 9 ·
   collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"). What a procedure does and makes is its button's hover hint,
   not text on the page. [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
-- **The main area**, under what the procedures say (the cameras' notice, what a procedure needs that is missing, the last result): **on
+- **The main area**, under the cameras' notice when there is one: **on
   the left the eyes exactly as Monitor draws them** (the same function, the images small with their marks), and **under them, the per-eye
   displays**: each eye's pupil, or what the calibration fits on, in its camera image: its range, the frames of the run (every frame
   since it started, the last 0.3 s as a line, now as a dot; after it, each target's median numbered), with the choice of point when there are
-  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)). While a procedure places
+  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it and only the target screen, dashed, inside that, no position numbers. While a procedure places
   the eye by hand, refines the model or has fixations to type targets for, its view takes the main area in place of the eyes and the gaze.
-  What the last calibration says of itself ("Calibrated 10:42, as its fit puts them: 444 frames at 10 targets; … at the median left 0.10°")
-  is a line of its own above the display, never drawn over what is beside it.
-- **The Advanced drawer** holds everything that is set or kept: each procedure's settings (the targets' options below, and its switch, *Also set the
+  Above the display, in a caption row of its own (never drawn over what is beside it): **a verdict for each eye, good, fair or bad**, from
+  its largest error, **under 1° good, under 2° fair, more bad**, with *max* and whether it is the estimate's (on frames left out of the
+  fit, the larger of the eye's errors at the targets, extrapolated ones too) or the fit's own (each target's median distance), and
+  "Calibrated 10:42 · 444 frames at 10 targets". A procedure that did not fit says *Not fitted:* and why in the same row. Under the
+  actions there is no text: the notes and the last result are in the drawer, what a disabled button needs is its hover hint.
+- **The Advanced drawer** holds everything that is set or kept: each procedure's settings, what it needs that nothing tracks, its last result (the estimate, the fit's own error, a replaced one),  (the targets' options below, and its switch, *Also set the
   torsion reference*), *Show the gaze on the calibration screen*, and **Models in effect** with the estimated-error tables, the head
   model's lines, *Save the calibration…*, *Load a calibration…*, *Clear the calibration*. What a video does to the procedures
   ([On a file](#on-a-file)) is a note at the top of the drawer. Closed at first, remembered by the tab.
