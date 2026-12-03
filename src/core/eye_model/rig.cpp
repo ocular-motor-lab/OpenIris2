@@ -248,8 +248,10 @@ void declare_camera_rig(Settings& s, int camera) {
                    "The camera's orientation in the world, as Euler angles: roll, about the camera's own axis, positive clockwise seen from behind "
                    "the camera (its image turns the other way). With yaw and pitch.", kRigLive);
   s.declare_double(p + "focal_px", d.focal_px, 100, 50000, "px",  // a few mm to a long lens over a 3 to 5 µm pixel: a slider over a range that holds real lenses
-                   "The lens's focal length in pixels (a focal length in mm over the pixel's pitch in mm). With "
-                   "the distance, the size of a pixel at the eye.", kRigLive);
+                   "The lens's focal length in pixels: from one in mm, divide by the pixel's pitch in mm (8 mm on 3.45 µm "
+                   "pixels: 8 / 0.00345 = 2319). With the distance, the size of a pixel at the eye. In pixels, so the sensor's size in mm does not matter, "
+                   "but it is for the image as delivered: a smaller image made by scaling (a webcam asked for fewer "
+                   "pixels) scales it and the lens's center with it; a crop (the ROI) leaves it.", kRigLive);
   s.declare_choice(p + "calibration", to_string(d.calibration), {"none", "typed", "iris", "board"},
                    "How this camera's lens and pose are known (PLUGINS-SPEC 8.14 (d)): typed in (or the source's "
                    "exact numbers), by the iris, with the printed dot grid (board); none: not calibrated, and nothing "
