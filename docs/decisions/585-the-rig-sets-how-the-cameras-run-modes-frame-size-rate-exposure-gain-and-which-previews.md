@@ -15,6 +15,10 @@
 
 **Declared** (special-cased by nature, all of it a declaration): the webcam, 640 × 480, 1280 × 720 and 1920 × 1080 at 30 Hz (what webcams commonly give; the camera gives the nearest, and the Cameras card of a webcam does not say which it got); Spinnaker, only its own default, 720 × 450 at 500 Hz, because which others a camera has depends on its sensor and none was verified on hardware; the synthetic and rendered eyes none (their frame size is their ROI, which Custom edits).
 
+**Rotation on the rendered eyes:** a camera drawn from the rig delivers its picture turned the way the rig says it is mounted (the tracker turns it back by `rotation`, then flips for `mirror`), so the pipeline's picture is upright, and `height` × `width` for 90 and 270; the truth stays in that picture. The basic synthetic eyes don't read the rig (mirror and rotation alike) and draw as before.
+
+**Size modes and the lens:** picking a size mode changes only the size. A webcam's `focal_px` stays as typed (its lens is an assumed one, distance about ±10 %), so sizes in mm at the eye are only right at the size it was entered for. Not scaled by the engine (a hidden correction) and not carried along by the mode pick (the PI chose not to, 2026-12-03).
+
 **Not built:** per-camera modes (one list for the source); a mode's name or a user's own modes saved; the Data pipeline's source step shows neither (the rate is hidden there since 9cfb1490).
 
 Changes UI-SPEC 4 (the Rig) and PLUGINS-SPEC 8.15.
