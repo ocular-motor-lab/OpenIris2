@@ -318,7 +318,7 @@ Per eye, a function of time only (deterministic):
 - **Line of sight** (Fick h, v): smooth pursuit-like sines plus saccade-like steps every 0.6 s
   (within ±12° horizontally, ±7° vertically at `motion` 1), toward a point on the screen at the rig's
   screen distance (`rig.screen.distance`), seen from between the eyes: each eye turns to it from its own place, so the eyes converge as a
-  person's do (about 3° nasal for each eye at 600 mm), as they do to a calibration's targets. [D592](../decisions/592-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)
+  person's do (about 3° nasal for each eye at 600 mm), as they do to a calibration's targets. [D593](../decisions/593-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)
 - **Torsion:** Listing's law by default (`listing`): the orientation is the rotation from straight
   ahead about an axis in the frontal plane, which has Fick torsion at oblique positions. On top,
   torsion about the line of sight: a 2° sine at 0.23 Hz (`torsion`, the amplitude).

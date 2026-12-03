@@ -1,4 +1,4 @@
-# D592: The rendered eyes' free movement converges on the screen at the rig's distance
+# D593: The rendered eyes' free movement converges on the screen at the rig's distance
 
 - **Date:** 2026-12-03
 - **Who:** the PI ("our simulator of eye movements does not converge on the screen?... I think it should, otherwise it is very confusing"; "make the free motion converge at the rig's screen distance")
