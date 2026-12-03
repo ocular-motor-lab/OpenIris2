@@ -316,8 +316,9 @@ from the point between the eyes), lit as with the other rigs.
 Per eye, a function of time only (deterministic):
 
 - **Line of sight** (Fick h, v): smooth pursuit-like sines plus saccade-like steps every 0.6 s
-  (within ±12° horizontally, ±7° vertically at `motion` 1), the same for both eyes (targets at
-  infinity, no vergence).
+  (within ±12° horizontally, ±7° vertically at `motion` 1), toward a point on the screen at the rig's
+  screen distance (`rig.screen.distance`), seen from between the eyes: each eye turns to it from its own place, so the eyes converge as a
+  person's do (about 3° nasal for each eye at 600 mm), as they do to a calibration's targets. [D592](../decisions/592-the-rendered-eyes-free-movement-converges-on-the-screen-at-the-rigs-distance.md)
 - **Torsion:** Listing's law by default (`listing`): the orientation is the rotation from straight
   ahead about an axis in the frontal plane, which has Fick torsion at oblique positions. On top,
   torsion about the line of sight: a 2° sine at 0.23 Hz (`torsion`, the amplitude).
@@ -635,5 +636,5 @@ drawing, is what holds 500 Hz back.
 - **Lashes** have no sheen and aren't lit from behind; they don't move with blinks other than with
   the margin.
 - **No tear meniscus** (the bright line along the lower lid), no caruncle detail, no blood vessels.
-- **Eyes at infinity:** no vergence; both eyes make the same movements.
+- **Vergence is the line of sight's, not the eyes':** the free movement converges on the screen at the rig's distance; the eyes' own movements are not modeled (no vergence movements, no fixation disparity).
 - **Gray levels**, not photons: the noise is Gaussian and doesn't depend on brightness.
