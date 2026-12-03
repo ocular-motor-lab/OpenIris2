@@ -656,8 +656,9 @@ The eye region is set in the Cameras view. Future stages bring their own subject
 radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
 registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
-- **Independent per eye, always.** Each eye has its own controls and values. A *Copy to the other
-  eye* button copies all of this eye's subject parameters when they should match.
+- **Independent per eye, always.** Each eye has its own controls and values. Two buttons beside the Overlays,
+  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match; *Edit data pipeline*
+  beside them opens Settings at the profile's Data pipeline.
   [D302](../decisions/302-subject-parameters-are-independent-per-eye.md)
 - **Each control shows its effect while you use it:**
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);

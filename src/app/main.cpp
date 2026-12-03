@@ -10832,21 +10832,24 @@ class App {
     ImGui::SameLine(0, 28);
     ImGui::SetCursorPosY(switch_y);
     draw_overlay_choices();
-    // Copying one eye's subject parameters to the other: rarely, so a small menu on this row.
+    // Copying one eye's subject parameters to the other: two buttons, one for each way, on this row.
     if (columns > 1) {
-      ImGui::SameLine(0, 8);
-      ImGui::SetCursorPosY(switch_y);
-      if (ui::icon_button("copymenu", Icon::None, "Copy settings", Tone::Neutral)) ImGui::OpenPopup("##copymenu");
-      if (ImGui::IsItemHovered()) ui::tooltip("Give one eye the same subject parameters as the other.");
-      if (ImGui::BeginPopup("##copymenu")) {
-        for (oi::Eye from : shown) {
-          const oi::Eye to = from == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
-          const std::string item = std::string(eye_name(from)) + " to " + oi::to_string(to);
-          if (ImGui::MenuItem(item.c_str())) copy_subject_parameters(from, to);
+      for (const bool left_to_right : {true, false}) {
+        const oi::Eye from = left_to_right ? oi::Eye::Left : oi::Eye::Right;
+        const oi::Eye to = left_to_right ? oi::Eye::Right : oi::Eye::Left;
+        ImGui::SameLine(0, 8);
+        ImGui::SetCursorPosY(switch_y);
+        if (ui::icon_button(left_to_right ? "copy_lr" : "copy_rl", Icon::None, left_to_right ? "Copy left to right" : "Copy right to left", Tone::Neutral)) {
+          copy_subject_parameters(from, to);
         }
-        ImGui::EndPopup();
+        if (ImGui::IsItemHovered()) ui::tooltip("Give the %s eye the same subject parameters as the %s.", eye_name(to), eye_name(from));
       }
     }
+    // The steps these settings belong to: Settings at the profile's Data pipeline.
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(switch_y);
+    if (ui::icon_button("edit_pipeline", Icon::None, "Edit data pipeline", Tone::Neutral)) open_settings(static_cast<int>(Tab::Processing));
+    if (ImGui::IsItemHovered()) ui::tooltip("Open Settings at the profile's Data pipeline: the steps, and every setting of them.");
     // What is under the images, for the next frame. The eye panels are auto-sized children: they have the height of the last frame's content, so what is measured
     // here holds the images of the LAST frame (eyes_img_h_), not this one's: taking this frame's off would make the images' height a feedback with a period of six frames.
     if (!adjust_all_ && eyes_img_h_ > 0) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - eyes_img_h_);
