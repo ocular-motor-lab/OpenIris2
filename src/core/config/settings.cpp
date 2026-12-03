@@ -142,6 +142,7 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.internal) j["internal"] = true;
   if (d.with_image) j["with_image"] = true;
   if (!d.standard.empty()) j["standard"] = d.standard;
+  if (!d.measure.empty()) j["measure"] = d.measure;
   if (!d.family.empty()) j["family"] = d.family;
   if (d.turns) j["turns"] = true;
   if (!d.lead.empty()) j["lead"] = d.lead;
@@ -196,6 +197,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.internal = j.value("internal", false);
   d.with_image = j.value("with_image", false);
   d.standard = j.value("standard", std::string());
+  d.measure = j.value("measure", std::string());
   d.family = j.value("family", std::string());
   d.turns = j.value("turns", false);
   d.lead = j.value("lead", std::string());

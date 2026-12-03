@@ -5410,6 +5410,37 @@ class App {
 
   [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
 
+  /// The width of the Auto button (ui::icon_button's: a padding of 0.4 of the height each side of the label).
+  static float measure_button_width() { return ImGui::CalcTextSize("Auto").x + 2.0f * std::round(ImGui::GetFrameHeight() * 0.4f); }
+
+  /// The Auto button beside a setting that declares a command to measure it from the picture (ParamDesc::measure, issue #77): once, the
+  /// value written into the setting, which stays one.
+  void draw_measure(const oi::ParamDesc& d, bool locked) {
+    ImGui::BeginDisabled(locked);
+    const bool pressed = ui::icon_button("measure", Icon::None, "Auto", Tone::Neutral);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+      ui::tooltip("Set it once from the picture: the gray level the pupil is found at in this eye's image now. Not followed afterwards: it stays a "
+                  "setting, saved with the profile.");
+    }
+    if (pressed) measure_setting(d);
+  }
+
+  /// Runs a setting's measuring command and says what it wrote (or why it could not).
+  void measure_setting(const oi::ParamDesc& d) {
+    try {
+      const oi::Json r = client_->call(d.measure, oi::Json{{"setting", d.path}});
+      std::string said = d.label + ", " + std::string(eye_name(d.eye == 1 ? oi::Eye::Right : oi::Eye::Left)) + " eye: " +
+                         std::to_string(static_cast<int>(std::lround(r.at("value").get<double>()))) + " (the same pupil from " +
+                         std::to_string(static_cast<int>(std::lround(r.at("level_low").get<double>()))) + " to " +
+                         std::to_string(static_cast<int>(std::lround(r.at("level_high").get<double>()))) + ")";
+      if (r.value("at_edge", false)) said += "; the pupil reaches the edge of the eye's region";
+      notify(said, false);
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
+
   // ---- Groups (UI-SPEC 13.3): settings that are one thing, one row ----
 
   /// The first time this frame, in this place, that a group is met: its other parts draw nothing.
@@ -6094,7 +6125,8 @@ class App {
     // Every control's reset sits at the row's right end, whatever the control (UI-SPEC 13.3).
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     const float pin_w = control_pin_ ? ImGui::GetFontSize() + 8.0f : 0.0f;  // the pin beside the +, if asked
-    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f) - pin_w;
+    const float auto_w = !d.measure.empty() && (slider || typed) ? measure_button_width() + 4.0f : 0.0f;  // the Auto after it, if declared
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f) - pin_w - auto_w;
     const float bw = ImGui::GetFrameHeight();
     const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
@@ -6251,6 +6283,11 @@ class App {
         control_pin_();
       }
       engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+      if (!d.measure.empty()) {
+        ImGui::SameLine(0, 4);
+        draw_measure(d, locked);
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+      }
       if (steps != 0) {
         // One step is the last digit shown; within the range, if there is one.
         const bool ranged = d.min < d.max;

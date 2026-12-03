@@ -338,6 +338,10 @@ class Tracker {
   Json center_roi(int camera);
   /// The same for every camera (command camera.center_roi without a camera): {"cameras": [{"camera", the new ROI | "skipped" | "error"}]}.
   Json center_rois();
+  /// Writes into a pupil threshold (`setting`: one eye's, in one of its views) the gray level the pupil is found at in the picture that eye's
+  /// camera gives now, over the eye's region (find_pupil: no size, no other setting; command pupil.measure_threshold). Answers {"setting",
+  /// "value", "level_low", "level_high", "at_edge"}; throws, writing nothing, when there is no picture or no pupil in it.
+  Json measure_pupil_threshold(const std::string& setting);
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
   /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "oi/image/eye" (the eye's image); one
   /// that sees the face, the scene or anything else gives "oi/image/<view>" (the whole frame); every

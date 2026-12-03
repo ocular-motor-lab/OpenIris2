@@ -7285,6 +7285,45 @@ Json Tracker::center_roi(int camera) {
   return out;
 }
 
+Json Tracker::measure_pupil_threshold(const std::string& setting) {
+  const int index = settings_.index_of(setting);
+  if (index < 0) throw CommandError("no setting " + setting);
+  const ParamDesc d = settings_.descriptors()[static_cast<std::size_t>(index)];
+  if (d.measure != "pupil.measure_threshold" || d.eye < 0) throw CommandError(setting + " is not a pupil threshold of one eye");
+  const Eye eye = d.eye == 1 ? Eye::Right : Eye::Left;
+  // The eye's view this setting is for (its first, or an other one's, PLUGINS-SPEC 19.4), and the picture its camera gives now, as the pipeline
+  // sees it: the view's region is in that picture's axes.
+  EyeRegion where;
+  int seen = 0;
+  bool found_view = false;
+  for (const auto& v : views()) {
+    if (!v.both && v.eye == eye && v.tracked() && seen++ == d.view) {
+      where = v;
+      found_view = true;
+      break;
+    }
+  }
+  if (!found_view) throw CommandError("no camera shows the " + std::string(eye == Eye::Left ? "left" : "right") + " eye");
+  const auto streamed = latest_frames();
+  const auto c = static_cast<std::size_t>(where.camera);
+  if (c >= streamed.size() || !streamed[c]) throw CommandError("no picture from its camera yet: start tracking");
+  const Frame& frame = *streamed[c];
+  // The pupil step's own smoothing, this eye's view: the level is the one of the picture as that step reads it.
+  PupilParams pp;
+  {
+    const auto snap = settings_.snapshot();
+    const int blur = settings_.index_of("pipeline.pupil.blur" + d.path.substr(d.base.size()));
+    if (blur >= 0) {
+      const Value& v = snap->value(blur);
+      pp.blur = v.index() == 1 ? static_cast<int>(std::get<std::int64_t>(v)) : static_cast<int>(std::get<double>(v));
+    }
+  }
+  const PupilFound found = find_pupil(EyeImage{&frame, eye, where.region.empty() ? frame.info().roi : where.region, {}}, pp);
+  if (!found.measure.good()) throw CommandError("can't find the pupil (" + found.why + ")");
+  if (auto err = settings_.set(setting, found.level, ChangeOrigin::Code); !err.empty()) throw CommandError(err);
+  return Json{{"setting", setting}, {"value", found.level}, {"level_low", found.level_low}, {"level_high", found.level_high}, {"at_edge", found.at_edge}};
+}
+
 // The subject parameters (UI-SPEC 5.3, 8.2): the settings that declare a preview, something to
 // draw on the eye while they change. Profiles don't choose them.
 std::vector<std::string> Tracker::adjust_parameters() const {
@@ -7828,9 +7867,17 @@ void Tracker::register_commands() {
   commands_.add({"camera.center_roi",
                  "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}; without \"camera\", every "
                  "camera's, answering {\"cameras\": [...]} with what was done for each (a camera that shows no single eye or "
-                 "whose ROI can't move is \"skipped\", one that could not be centered has an \"error\"). Uses a full-sensor "
-                 "frame if the source can take one, else the last tracked pupil.",
+                 "whose ROI can't move is \"skipped\", one that could not be centered has an \"error\"). Finds the pupil with "
+                 "find_pupil, which reads no setting and no size, in the frame the pipeline has, else in a full-sensor frame if the "
+                 "source can take one, else at the last tracked pupil; each answer says which (\"from\") and the level.",
                  StateSet::all(), [this](const Json& p) { return p.contains("camera") ? center_roi(p.value("camera", 0)) : center_rois(); }});
+  commands_.add({"pupil.measure_threshold",
+                 "Write into a pupil threshold the gray level the pupil is found at in the picture the eye's camera gives now: "
+                 "{\"setting\": \"pipeline.pupil.threshold.left\"} (the eye's and view's own). The level is the middle, on a "
+                 "logarithmic scale, of the range of levels over which the same pupil is found (find_pupil: no size and no other setting "
+                 "is read). Answers {\"setting\", \"value\", \"level_low\", \"level_high\", \"at_edge\"}; with no pupil in the "
+                 "picture it refuses, with why, and writes nothing. Once, not dynamic: the value stays a setting.",
+                 StateSet::all(), [this](const Json& p) { return measure_pupil_threshold(p.value("setting", std::string())); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
                  [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
   commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {

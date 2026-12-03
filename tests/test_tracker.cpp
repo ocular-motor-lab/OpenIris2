@@ -1090,6 +1090,27 @@ TEST_CASE("camera.center_roi falls back to the last sample, and tells why it can
   CHECK(said.find("last sample: no pupil tracked") != std::string::npos);
 }
 
+TEST_CASE("pupil.measure_threshold: the pupil threshold declares it, and it refuses what is not a pupil threshold") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  const auto& set = t.settings();
+  // The family's declaration says how it is measured: the interface draws its Auto from this, no setting is named in the app.
+  const auto described = [&](const std::string& path) {
+    const int i = set.index_of(path);
+    REQUIRE(i >= 0);
+    return set.descriptors()[static_cast<std::size_t>(i)];
+  };
+  CHECK(described("pipeline.pupil.threshold.left").measure == "pupil.measure_threshold");
+  CHECK(described("pipeline.pupil.threshold.right").measure == "pupil.measure_threshold");
+  CHECK(described("pipeline.pupil.blur.left").measure.empty());
+  CHECK(described("pipeline.glints.threshold.left").measure.empty());
+  // Not a setting, a setting that is not measured this way, and no picture yet.
+  CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.nothing"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.blur.left"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.threshold.left"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", Json::object()), CommandError);
+}
+
 TEST_CASE("camera.center_roi names the reason a camera failed to give the whole sensor") {
   Tracker t;
   Watchdog dog(t, 30);
