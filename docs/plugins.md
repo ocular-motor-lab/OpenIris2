@@ -201,7 +201,7 @@ the pupil; they are longer, wider, or not darker than everything around them. Wh
 pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
 never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
 the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
-100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D588). It
+100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D589). It
 walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the
 default step on the Windows machine. A pupil as dark as a shadow it sits in is one blob with it: set
 the eye's region or the threshold to leave the shadow out.
@@ -254,11 +254,11 @@ the threshold), out to twice the iris's radius at most. The largest pupil is the
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
 that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
-recording of D588). The smallest is the subject's
+recording of D589). The smallest is the subject's
 kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
 for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
 scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
-which nobody typed in or measured), 1 px. A pupil smaller is none (D589). The first pass takes it too. A ray passes a glint (pixels brighter than
+which nobody typed in or measured), 1 px. A pupil smaller is none (D590). The first pass takes it too. A ray passes a glint (pixels brighter than
 `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
 leaves that edge unseen.
 

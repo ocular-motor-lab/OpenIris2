@@ -1754,7 +1754,7 @@ Most groups have a path of their own, which `settings.reset` and
 
 **The pupil's size is no setting:** the smallest is the subject's kind of eye's (Settings, Eye model: its smallest pupil, as the cornea shows it, halved for a scale
 that is off; 1 px while the camera is not known), the largest the iris's ([D175](../decisions/175-the-largest-pupil-is-the-iris.md)), which the rays look twice as far as. `pipeline.pupil.min_radius` went; a file that names it loads as before, without it.
-[D382](../decisions/382-the-pupils-size-as-two-radii.md), [D589](../decisions/589-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)
+[D382](../decisions/382-the-pupils-size-as-two-radii.md), [D590](../decisions/590-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)
 
 **The webcam's size** is what to *ask* the camera for, not a size it must have: the camera gives
 the size it has nearest, and the source uses what it got (`source.describe` says it, and the

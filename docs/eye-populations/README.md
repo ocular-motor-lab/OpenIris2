@@ -149,7 +149,7 @@ Derived, **the same way for every species** (the arithmetic is shown on each pag
   eye, the renderer's "13 % bigger"; 1.15 for the rhesus from its own `a` and `Rc`). A page gives the measured size, then
   `M`, then the real pupil `P_real = P_measured / M`, and the entry holds `P_real / R`: the conversion is shown, and it
   is the species' own `M`, not a corrected number. They are used to bound the subject's drawn pupil, and the pupil steps take their smallest
-  pupil from `pupil_min` (as the cornea shows it, halved for a scale that is off, in mm at the eye; D589). The core's `EyePopulation` reads them (`pupil_min`, `pupil_max`).
+  pupil from `pupil_min` (as the cornea shows it, halved for a scale that is off, in mm at the eye; D590). The core's `EyePopulation` reads them (`pupil_min`, `pupil_max`).
 - Widths of fractions: from the paper's own per-animal ratios when it gives them; otherwise the relative
   SDs of the part and of the size added in quadrature (assuming they are independent, which overstates the
   width of a fraction whose part and size correlate: said where used). A fraction with one study of a few

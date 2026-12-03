@@ -1454,14 +1454,14 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
 namespace {
 
 /// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or the eye nearer
-/// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D588). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
-/// rays look this many times as far as the iris (D589).
+/// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D589). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
+/// rays look this many times as far as the iris (D590).
 constexpr double kScaleOff = 2.0;
 
 /// The smallest pupil a view takes for one (px, a radius): the subject's kind of eye's smallest (`pupil_min`, D266, the real pupil), as the cornea
 /// shows it (`cornea_magnification`), over kScaleOff, by the pixel size at the eye. No scale, or only a guess at one (the view's camera not known:
 /// the default camera a rig starts with, which nobody typed in or measured): 1 px, as px_at_eye has it, "never a guess". Worked out again in mm
-/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D589).
+/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D590).
 class SmallestPupil {
  public:
   double operator()(const ViewContext& v, double mm_per_px) {
@@ -1697,7 +1697,7 @@ class PupilCentroidStage : public Stage {
 
  private:
   /// How far the rays look (px): the iris's radius (IrisRadiusOf), the largest pupil (D175), kScaleOff times, for a pixel size at the eye
-  /// that is off (D589). Unknown (no iris width or no pixel size): as far as the eye's region reaches.
+  /// that is off (D590). Unknown (no iris width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
     if (const double r = iris_px_(v, head_.eye_model); r > 0) return kScaleOff * r;
     const Rect r = eye_region(v.image);

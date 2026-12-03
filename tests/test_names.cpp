@@ -603,7 +603,7 @@ TEST_CASE("names 4: every setting a component declares is under its own address,
     CHECK(paths.count(std::string("pipeline.pupil.") + leaf) == 0);
   }
   for (const char* leaf : {"threshold", "blur"}) CHECK(paths.count(std::string("pipeline.pupil.") + leaf) == 1);
-  CHECK(paths.count("pipeline.pupil.min_radius") == 0);  // the smallest pupil is the subject's kind of eye's (D589)
+  CHECK(paths.count("pipeline.pupil.min_radius") == 0);  // the smallest pupil is the subject's kind of eye's (D590)
   const Json first_pass = describe_components("oi.pupil_approx.blob")[0];
   std::set<std::string> approx;
   for (const auto& s : first_pass.at("settings")) approx.insert(s.at("path").get<std::string>());

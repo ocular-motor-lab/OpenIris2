@@ -113,7 +113,7 @@ included (`lashes` stays the setting it is). A species' own lash length is what 
 **The pupil's size is a parameter of the population:** `pupil_min`
 and `pupil_max`, diameters over `R` (the globe's) with a mean and a width, shown in mm (README). The rendered source then keeps the subject's
 pupil between them (how it moves inside the range is [open]), and the pupil steps take the smallest from `pupil_min` (as the cornea shows it, halved for a scale that is off, in mm at the eye, so the
-camera's scale is the engine's; [D589](../decisions/589-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)), so a mouse's 1 mm pupil and a cat's slit are searched for at their size. Where a page has no sourced
+camera's scale is the engine's; [D590](../decisions/590-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)), so a mouse's 1 mm pupil and a cat's slit are searched for at their size. Where a page has no sourced
 range it says [open] and the entry's number is a named stand-in (the human's range in `R`, as for every other missing number). A slit or
 oval pupil (the cat's, the ferret's, the rodents') is drawn as a circle of its **area-equivalent diameter**, an equivalent, not the
 shape; the shape and its orientation stay **noted on each page only**. [D266](../decisions/266-pupil-range-in-the-eye-population.md)
