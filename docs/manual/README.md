@@ -3,7 +3,7 @@
 **A proposal for the PI** ([#61](https://github.com/ocular-motor-lab/OpenIris2/issues/61), the public
 documentation; its first pages are [#63](https://github.com/ocular-motor-lab/OpenIris2/issues/63), the
 freeze; the SDK is [#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)). The pages marked
-*written* below exist and are tested; everything else is the plan for 0.6. Nothing here is decided until the PI says
+*written* below exist and are tested; everything else is the plan for 0.7. Nothing here is decided until the PI says
 so: the questions are at the end.
 
 **In one paragraph.** Two manuals, one for the researcher who uses the app and one for the plugin author, written as
@@ -21,15 +21,15 @@ from them.
 
 | Part | Pages | State |
 |---|---|---|
-| Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.6 |
-| Install | Packages, building from source (from [building.md](../building.md)) | 0.6 |
-| Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.6 |
+| Start here | What OpenIris 2 is, what it needs, [what is promised](../interfaces.md) | 0.7 |
+| Install | Packages, building from source (from [building.md](../building.md)) | 0.7 |
+| Getting started | The first run with no camera (synthetic eyes, the demo video): track, record, open the folder. **First movie** | 0.7 |
 | **Recording guide** (for the person who runs sessions) | [Record a session](user/record-a-session.md): the start screen to a saved recording, what to watch, the disk, marks. [Calibrate](user/calibrate.md). [When something goes wrong](user/when-something-is-wrong.md) | *written*, from the app's code of 2026-11-30; no pictures yet |
-| **Profile guide** (for the person who sets up a rig or an experiment) | [Set up a profile](user/profiles.md): what it holds, New, Save as, the profiles that come with the program. [The rig and the eye model](user/rig-and-eye-model.md), with the cameras' calibration. [The data pipeline](user/data-pipeline.md), plugins and system settings. One generated page for each step comes at 0.6 | *written*, same |
+| **Profile guide** (for the person who sets up a rig or an experiment) | [Set up a profile](user/profiles.md): what it holds, New, Save as, the profiles that come with the program. [The rig and the eye model](user/rig-and-eye-model.md), with the cameras' calibration. [The data pipeline](user/data-pipeline.md), plugins and system settings. One generated page for each step comes at 0.7 | *written*, same |
 | **Read the data** | [The recording folder](user/recording-folder.md): its files, the samples, the sidecar, events and marks, frames and videos, the calibration. Units, axes and clocks (after [#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96) lands). Reprocessing | *written*, one section to complete |
-| **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.6 |
-| Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.6 | 2 *generated*; the rest 0.6 |
-| Troubleshooting, glossary | | 0.6 |
+| **Script it** | [Script the engine](user/script-the-engine.md) (the remote API). [The clients](user/clients.md): Python, MATLAB, C shared memory, UDP, LSL. Recipes: a stimulus program, gaze-contingent control, EEG | *written*; recipes 0.7 |
+| Reference | [The stable commands](reference/commands.md) and [the stable settings](reference/settings.md), *generated*. Outputs, steps, built-in profiles: generated; each page appears when its first item is promised, all of them at 0.7 | 2 *generated*; the rest 0.7 |
+| Troubleshooting, glossary | | 0.7 |
 
 ### The SDK manual: for a plugin author
 
@@ -76,12 +76,12 @@ always current.
 
 **What the reference lists.** Only what is promised: today the 28 commands and 12 settings the ledger marks stable. A
 committed page changes when something is promoted, not each time anyone adds a setting, so the check does not make
-every other change wait on the docs. At 0.6 the website is built with a generate step that takes everything, `changing`
+every other change wait on the docs. At 0.7 the website is built with a generate step that takes everything, `changing`
 items marked as such.
 
 **A limit worth knowing.** The declarations' texts were written for us. Many command `help` strings cite spec
 sections (`PLUGINS-SPEC 20.4`) and the first-time reader cannot follow them. The generator shows them as they are, so
-the gap is visible; the cure is to rewrite the declarations' text for the reader before 0.6, once, in the code, where the
+the gap is visible; the cure is to rewrite the declarations' text for the reader before 0.7, once, in the code, where the
 app's help gets it too.
 
 ## Where the text lives, and the format
@@ -247,7 +247,7 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 | The profile's user doc | [Set up a profile](user/profiles.md), written (the ledger points to it); the file's own keys are not written down yet |
 | Units, axes and clocks | after #96 lands: one section of the recording page and its examples |
 | The SDK manual: the front page and four pages | written, their code checked against the example (`from=`); the other parts are next |
-| Everything else marked 0.6 above, the site's release | milestone 0.6 |
+| Everything else marked 0.7 above, the site's release | milestone 0.7 |
 
 ## Questions for the PI
 
@@ -257,7 +257,7 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 2. **The app's motion:** (b) is built (above), taken up for the home page's movie.
 3. **The old reference pages.** [remote.md](../remote.md), [file-formats.md](../file-formats.md),
    [plugins.md](../plugins.md) and [building.md](../building.md) are the lab's reference as it grew. I did not touch
-   them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.6 I would
+   them: other branches change them now ([#96](https://github.com/ocular-motor-lab/OpenIris2/issues/96)). In 0.7 I would
    fold each into the manual (the command table becomes the generated reference; the file formats become the recording
    page's reference part; `plugins.md` becomes the generated steps), so that **each fact has one home**. Agreed?
 4. **The site generator:** MkDocs with the Material theme, like OpenIris's, decided
