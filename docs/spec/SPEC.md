@@ -718,8 +718,9 @@ distorts it, and in patients it can be irregular. So:
     and second moments (`oi/pupil/ellipse`).
 - **Shape: a fit, a few harmonics of the radius** (`oi/pupil/shape`, [D534](../decisions/534-the-pupil-shape-is-fitted-harmonics-of-the-radius-in-a-new-output.md)).
   The edge as r(θ) = r0 + Σ (a_k cos kθ + b_k sin kθ) about a fitted center, orders 2 to `pipeline.pupil.centroid.harmonics` + 1 (3 by default),
-  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.centroid.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is where
-  order 1 (a shifted circle) vanishes, so order 1 is not stored. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
+  fitted to the radii above by least squares with robust weights and a prior on orders 2 and up (a Gaussian about round, tighter the higher the order: `pipeline.pupil.centroid.harmonics_spread`, in mm at the eye, and `harmonics_decay`), none on the center and the size; the center is fitted
+  with the shape, one loss for all of them (Huber's on each edge point's radial residual, and the prior), so there is no order 1 (a shifted
+  circle) to store. Order 0 is the size, 2 the ellipse (amplitude about half the difference of
   its axes, long axis at atan2(b, a) / 2), 3 an egg shape, and so on. It fills where the edge was not seen: that part is the fit's, not a
   measurement, so the output says the longest gap (deg) and its quality is the share of the edge seen. Not measured when fewer than 6 rays saw
   the edge. The ellipse a reader needs is arithmetic on it. `oi/pupil/center` and `oi/pupil/size` stay the area's, as measured.
