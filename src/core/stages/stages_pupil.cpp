@@ -1453,8 +1453,8 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
 
 namespace {
 
-/// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or measured by
-/// the iris and still off (1.6 to 1.8 times on the recording of D585). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
+/// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or the eye nearer
+/// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D585). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
 /// rays look this many times as far as the iris (D586).
 constexpr double kScaleOff = 2.0;
 
