@@ -2339,7 +2339,10 @@ class App {
         groups(2, true);  // nothing used most yet: just all of them
       } else {
         for (const auto& [p, note] : top) row(*p, note, 1);
-        // All of them, opened in place (the list stays open).
+        // All of them, opened in place (the list stays open): set apart from the few above by a rule and some room.
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
         char all[64];
         std::snprintf(all, sizeof all, "All profiles (%d)", static_cast<int>(list.size()));
         if (ImGui::Selectable("##allprofiles", false, ImGuiSelectableFlags_NoAutoClosePopups,
@@ -2358,7 +2361,10 @@ class App {
           ui::draw_icon(ImGui::GetWindowDrawList(), profile_list_all_ ? Icon::Up : Icon::Down,
                         ImVec2(r1.x - 12, (r0.y + r1.y) * 0.5f), 10, col::kTextDim);
         }
-        if (profile_list_all_) groups(2, false);
+        if (profile_list_all_) {
+          ImGui::Spacing();
+          groups(2, false);
+        }
       }
       ImGui::EndCombo();
     }
@@ -4446,20 +4452,26 @@ class App {
     ImGui::BeginChild("##profiles_list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     ImGui::InputTextWithHint("##profiles_search", "Search profiles", profile_search_, sizeof profile_search_);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 3.0f));  // the rows close together: less to scroll
     ImFont* small = ui::fonts().small;
     const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
     // One row: the name (cut to fit, whole in the tip), a note on the right ("in use", "12 starts"); a double click is Use.
     auto row = [&](const oi::ProfileInfo& p, const std::string& note, int section) {
       ImGui::PushID(section);
       ImGui::PushID(p.name.c_str());
-      // The radio marks the profile in use; pressing one on another row loads it (what Use was). Not while tracking.
+      // The radio marks the profile in use; pressing one on another row loads it (what Use was). Not while tracking. Drawn here, one
+      // center for the ring and the dot: a ring outlined (the list is as dark as the empty circle), a dot inside it when in use.
+      const float line = ImGui::GetTextLineHeight();
       ImGui::BeginDisabled(!can_load);
-      if (ImGui::RadioButton("##use", p.name == current) && p.name != current) choose_profile(p);
+      if (ImGui::InvisibleButton("##use", ImVec2(line, line)) && p.name != current) choose_profile(p);
       ImGui::EndDisabled();
       {
-        // The empty circle is as dark as the list: outlined, so it is seen as something to press.
         const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        ImGui::GetWindowDrawList()->AddCircle(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), (b.y - a.y) * 0.5f - 1, col::kTextFaint, 0, 1.2f);
+        const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        const float r = line * 0.36f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddCircle(c, r, ImGui::IsItemHovered() && can_load ? col::kText : col::kTextFaint, 0, 1.2f);
+        if (p.name == current) dl->AddCircleFilled(c, r * 0.58f, col::kAccent);
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s", p.name == current ? "In use." : can_load ? "Use this profile." : "Stop tracking to change the profile.");
@@ -4502,6 +4514,7 @@ class App {
       }
     }
     if (searching && shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
+    ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::SameLine(0, 16);
 
