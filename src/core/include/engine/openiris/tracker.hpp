@@ -345,6 +345,11 @@ class Tracker {
   /// camera gives now, over the eye's region (find_pupil: no size, no other setting; command pupil.measure_threshold). Answers {"setting",
   /// "value", "level_low", "level_high", "at_edge"}; throws, writing nothing, when there is no picture or no pupil in it.
   Json measure_pupil_threshold(const std::string& setting);
+  /// The same for every eye's pupil threshold, in each of its views (command pupil.measure_threshold without a setting): {"settings": [{"setting",
+  /// "label", "eye", "view", and what the one setting answers | "skipped" | "error"}]}; the others are measured whatever one gives.
+  Json measure_pupil_thresholds();
+  /// Puts every eye's glint threshold back to the level that is usually right, 250 (command glints.reset_threshold): the same answer's shape.
+  Json reset_glint_thresholds();
   /// What the source produces, like a component's contract (PLUGINS-SPEC 2): from its cameras and
   /// what each sees (rig.camera<N>.sees). A camera that sees an eye gives "oi/image/eye" (the eye's image); one
   /// that sees the face, the scene or anything else gives "oi/image/<view>" (the whole frame); every

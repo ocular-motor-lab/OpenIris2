@@ -88,11 +88,12 @@ std::vector<Family> core_families() {
                   "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.",
                   Preview{}),  // no preview: its effect shows in the threshold's tint, which is made on the smoothed image (the PI, 2026-12-01)
   };
-  pupil[0].desc.measure = "pupil.measure_threshold";  // the Eyes view's Auto (Tracker::measure_pupil_threshold)
+  pupil[0].desc.auto_command = "pupil.measure_threshold";  // the Eyes view's Auto (Tracker::measure_pupil_thresholds)
   std::vector<FamilySetting> glints = {
       eye_setting("threshold", "Glint threshold", ParamType::Double, 230.0, 1, 255, "gray level",
                   "Pixels at least this bright can be glints.", Preview::tint_above(), Mark::Stable),
   };
+  glints[0].desc.auto_command = "glints.reset_threshold";  // the Eyes view's Auto (Tracker::reset_glint_thresholds)
   return {
       {"cameras", "deliver the cameras' frames", {}},
       {"image", "the pictures steps read", {}},

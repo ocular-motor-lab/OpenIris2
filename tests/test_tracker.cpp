@@ -1100,15 +1100,41 @@ TEST_CASE("pupil.measure_threshold: the pupil threshold declares it, and it refu
     REQUIRE(i >= 0);
     return set.descriptors()[static_cast<std::size_t>(i)];
   };
-  CHECK(described("pipeline.pupil.threshold.left").measure == "pupil.measure_threshold");
-  CHECK(described("pipeline.pupil.threshold.right").measure == "pupil.measure_threshold");
-  CHECK(described("pipeline.pupil.blur.left").measure.empty());
-  CHECK(described("pipeline.glints.threshold.left").measure.empty());
+  CHECK(described("pipeline.pupil.threshold.left").auto_command == "pupil.measure_threshold");
+  CHECK(described("pipeline.pupil.threshold.right").auto_command == "pupil.measure_threshold");
+  CHECK(described("pipeline.pupil.blur.left").auto_command.empty());
+  CHECK(described("pipeline.glints.threshold.left").auto_command == "glints.reset_threshold");
+  CHECK(described("pipeline.glints.threshold.right").auto_command == "glints.reset_threshold");
   // Not a setting, a setting that is not measured this way, and no picture yet.
   CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.nothing"}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.blur.left"}}), CommandError);
   CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", {{"setting", "pipeline.pupil.threshold.left"}}), CommandError);
-  CHECK_THROWS_AS(t.commands().invoke("pupil.measure_threshold", Json::object()), CommandError);
+  // Without a setting, every eye's: with no camera showing anything yet, each one says so and none is written.
+  const Json all = t.commands().invoke("pupil.measure_threshold", Json::object());
+  REQUIRE(all["settings"].size() >= 2);
+  for (const Json& one : all["settings"]) {
+    INFO(one.dump());
+    CHECK_FALSE(one.contains("value"));
+    CHECK((one.contains("skipped") || one.contains("error")));
+  }
+}
+
+TEST_CASE("glints.reset_threshold puts every eye's glint threshold back to 250, reading no picture") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  auto& set = t.settings();
+  const auto value_of = [&](const std::string& path) { return std::get<double>(set.snapshot()->value(set.index_of(path))); };
+  REQUIRE(set.set("pipeline.glints.threshold.left", 100.0).empty());
+  REQUIRE(set.set("pipeline.glints.threshold.right", 180.0).empty());
+  const Json r = t.commands().invoke("glints.reset_threshold");
+  REQUIRE(r["settings"].size() >= 2);
+  for (const Json& one : r["settings"]) {
+    INFO(one.dump());
+    CHECK(one["value"] == 250.0);
+    CHECK(one.contains("eye"));
+  }
+  CHECK(value_of("pipeline.glints.threshold.left") == 250.0);
+  CHECK(value_of("pipeline.glints.threshold.right") == 250.0);
 }
 
 TEST_CASE("camera.center_roi names the reason a camera failed to give the whole sensor") {
