@@ -213,8 +213,6 @@ TEST_CASE("spinnaker: the five-camera profile gives the rendered bar's six views
     CHECK(views[v].eye == (v < 3 ? Eye::Left : Eye::Right));
   }
   const auto all = t.settings().to_json();
-  CHECK(all.at("pipeline.pupil.min_radius.left_2") == 0.75);  // the close-up's, mm (40 px at its 0.0188 mm a pixel)
-  CHECK(all.at("pipeline.pupil.min_radius.right_3") == 0.8);  // the side camera's, mm (15 px at its 0.0531 mm a pixel)
   CHECK(all.at("source.spinnaker.cameras.leader") == "camera 0");
 }
 #endif

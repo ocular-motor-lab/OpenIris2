@@ -12,6 +12,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/glint_search.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/rig.hpp"
@@ -1452,13 +1453,43 @@ Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu
 
 namespace {
 
-/// Every setting of the pupil (centroid) step: the three its family shares (the threshold, the smallest radius, the
-/// smoothing: declared from the family's record, families.hpp), which the first pass reads too, and its own, under its
-/// address, so a pipeline without this step doesn't show them.
+/// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or measured by
+/// the iris and still off (1.6 to 1.8 times on the recording of D585). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
+/// rays look this many times as far as the iris (D586).
+constexpr double kScaleOff = 2.0;
+
+/// The smallest pupil a view takes for one (px, a radius): the subject's kind of eye's smallest (`pupil_min`, D266, the real pupil), as the cornea
+/// shows it (`cornea_magnification`), over kScaleOff, by the pixel size at the eye. No scale, or only a guess at one (the view's camera not known:
+/// the default camera a rig starts with, which nobody typed in or measured): 1 px, as px_at_eye has it, "never a guess". Worked out again in mm
+/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D586).
+class SmallestPupil {
+ public:
+  double operator()(const ViewContext& v, double mm_per_px) {
+    const SettingsSnapshot& s = v.settings;
+    const auto& rig = s.rig_ptr();
+    if (!rig || rig->camera(v.info.camera).calibration == CameraKnown::None) return 1.0;
+    if (&s != settings_ || s.version() != version_) {
+      settings_ = &s;
+      version_ = s.version();
+      const EyePopulation kind = population_of(s);
+      mm_ = 0.5 * cornea_magnification(kind.shape()) * kind.mm(kind.pupil_min) / kScaleOff;
+    }
+    const double px = px_at_eye(mm_, mm_per_px);
+    return std::isfinite(px) ? std::max(1.0, px) : 1.0;
+  }
+
+ private:
+  const SettingsSnapshot* settings_ = nullptr;
+  std::uint64_t version_ = 0;
+  double mm_ = kNaN;
+};
+
+/// Every setting of the pupil (centroid) step: the two its family shares (the threshold and the smoothing: declared from the
+/// family's record, families.hpp), which the first pass reads too, and its own, under its address, so a pipeline without
+/// this step doesn't show them.
 void declare_pupil_settings(Declarations& d, PupilHandles& h) {
   Settings& s = d.settings();
   h.threshold = shared_eye_setting<double>(s, "pupil", "threshold");
-  h.min_radius = shared_eye_setting<double>(s, "pupil", "min_radius");
   h.blur = shared_eye_setting<int>(s, "pupil", "blur");
   {
     ParamDesc e;
@@ -1512,21 +1543,23 @@ class PupilApproxStage : public Stage {
                "A blob detector on a coarse grid (its step setting) of the pixels darker than the pupil "
                "threshold, its reflections counted as dark, each blob after one erosion that cuts off what's thin "
                "(eyelashes, the lid's crease), grown back. Of the blobs a pupil's size and shape (3 % to half of the "
-               "picture's width across, no more than three times as long as wide, thick enough to survive the erosion), "
-               "the one most darker than the ring "
+               "picture's width across and no smaller than the smallest pupil, no more than three times as long as "
+               "wide, thick enough to survive the erosion), the one most darker than the ring "
                "around it, all around: the ring's mean level less the blob's, times the share of the ring that is not "
                "dark (hair, a brow, a shadow or a clump of lashes is not darker than all around it). When no blob is "
-               "like a pupil, the one that holds the widest dark disc. Its centroid and area. With pipeline.pupil.blur, "
-               "the threshold reads the image smoothed.");
-    // Only what it reads (UI-SPEC 5.3): the threshold, the smallest pupil, the smoothing: the pupil family's shared
-    // settings, which this step of another family reads (PLUGINS-SPEC 25.4).
+               "like a pupil, the one that holds the widest dark disc, if no smaller than the smallest pupil. Its "
+               "centroid and area. The smallest pupil is the subject's kind of eye's (Settings, Eye model), as the "
+               "cornea shows it, halved for a scale that is off, at the pixel size at the eye (with the camera not "
+               "known, typed in or measured, 1 px). With "
+               "pipeline.pupil.blur, the threshold reads the image smoothed.");
+    // Only what it reads (UI-SPEC 5.3): the threshold and the smoothing, the pupil family's shared settings, which this step of
+    // another family reads (PLUGINS-SPEC 25.4).
     threshold_ = shared_eye_setting<double>(d.settings(), "pupil", "threshold");
-    min_radius_ = shared_eye_setting<double>(d.settings(), "pupil", "min_radius");
     blur_ = shared_eye_setting<int>(d.settings(), "pupil", "blur");
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
     (void)d.require<out::ImageEye>("The eye's image.");
-    head_.declare(d, "The pixel size at the eye (the smallest pupil is in mm).");
+    head_.declare(d, "The pixel size at the eye: the smallest pupil, the subject's kind of eye's, is in mm.");
     center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
     size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
   }
@@ -1534,7 +1567,7 @@ class PupilApproxStage : public Stage {
     PupilParams p;
     const int e = index(v.eye());
     p.threshold = v.settings.get(threshold_[e]);
-    p.min_radius = std::max(1.0, px_at_eye(v.settings.get(min_radius_[e]), eye_scale(v, globe_of_, head_)));  // no scale: 1 px
+    p.min_radius = smallest_(v, eye_scale(v, globe_of_, head_));
     p.blur = v.settings.get(blur_[e]);
     p.coarse_step = v.settings.get(step_);
     const PupilMeasure m = approximate_pupil(v.image, p);
@@ -1543,11 +1576,12 @@ class PupilApproxStage : public Stage {
   }
 
  private:
-  EyeParam<double> threshold_, min_radius_;
+  EyeParam<double> threshold_;
   EyeParam<int> blur_;
   Param<int> step_;
   GlobeInputs head_;
   GlobeOf globe_of_;
+  SmallestPupil smallest_;
   Out<out::PupilApproxCenter> center_;
   Out<out::PupilApproxSize> size_;
 };
@@ -1564,8 +1598,8 @@ class PupilCentroidStage : public Stage {
                "the pupil or on its edge don't move it.",
                "From the first pass: the centroid of the pixels darker than the threshold within its size, a bit "
                "more; rays from there at N angles to where each leaves the pupil (crosses the threshold), out to "
-               "the iris's radius at most (the subject's iris width over the pixel size: the eye model's, else the "
-               "rig's). Each ray's edge is then where its levels cross halfway between the pupil's and the iris's "
+               "twice the iris's radius at most (the subject's iris width over the pixel size: the eye model's, else "
+               "the rig's, which may be off). Each ray's edge is then where its levels cross halfway between the pupil's and the iris's "
                "past it, on that ray: where the iris is darker on one side, its edge is still found, and the "
                "threshold only says what's pupil. A ray is unseen where a glint hides the edge (pixels brighter than "
                "glint_level, or their halo), where it leaves the image, where it's far from the others, or where it "
@@ -1578,13 +1612,16 @@ class PupilCentroidStage : public Stage {
                "glint too), and each pixel of the band weighted by its gray level between the pupil's and the "
                "iris's on its ray: its centroid, area and second moments (the ellipse). Twice, the second time from "
                "the first's centroid; the radial shape from the last. With too little of the edge seen, the dark "
-               "pixels' centroid. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
+               "pixels' centroid. Smaller than the smallest pupil, none: the subject's kind of eye's (Settings, Eye "
+               "model), as the cornea shows it, halved for a scale that is off; with the camera not known (typed in or "
+               "measured), 1 px. With pipeline.pupil.blur, the threshold and the rays read the image smoothed "
                "(for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d, h_);
     // Promised (D546): its ID, the stable outputs it gives, and that it will never require more than it does here.
     d.mark(Mark::Stable);
     (void)d.require<out::ImageEye>("The eye's image.");
-    head_.declare(d, "The pixel size at the eye: the smallest pupil is in mm, and the eye model's, from the iris it measured, gives how wide the largest is.");
+    head_.declare(d, "The pixel size at the eye: the smallest pupil, the subject's kind of eye's, is in mm, and the eye model's, from the iris it "
+                     "measured, gives how wide the largest is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
@@ -1605,7 +1642,9 @@ class PupilCentroidStage : public Stage {
                .missing = "Pupil not found"});
   }
   void process(ViewContext& v) override {
-    PupilParams p = h_.read(v.settings, v.eye(), eye_scale(v, globe_of_, head_));
+    const double mm_per_px = eye_scale(v, globe_of_, head_);
+    PupilParams p = h_.read(v.settings, v.eye(), mm_per_px);
+    p.min_radius = smallest_(v, mm_per_px);
     p.max_radius = largest(v);
     PupilMeasure approx;
     if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
@@ -1657,10 +1696,10 @@ class PupilCentroidStage : public Stage {
   }
 
  private:
-  /// The largest pupil this view can show (px): the iris's radius (IrisRadiusOf). Unknown (no iris
-  /// width or no pixel size): as far as the eye's region reaches.
+  /// How far the rays look (px): the iris's radius (IrisRadiusOf), the largest pupil (D175), kScaleOff times, for a pixel size at the eye
+  /// that is off (D586). Unknown (no iris width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
-    if (const double r = iris_px_(v, head_.eye_model); r > 0) return r;
+    if (const double r = iris_px_(v, head_.eye_model); r > 0) return kScaleOff * r;
     const Rect r = eye_region(v.image);
     return std::hypot(r.width, r.height);
   }
@@ -1668,6 +1707,7 @@ class PupilCentroidStage : public Stage {
   PupilHandles h_;
   GlobeInputs head_;
   GlobeOf globe_of_;
+  SmallestPupil smallest_;
   In<out::PupilApproxCenter> approx_;
   In<out::PupilApproxSize> approx_size_;
   Out<out::PupilCenter> center_;
@@ -1685,7 +1725,6 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye, double mm_per
   const int e = index(eye);
   PupilParams p;
   p.threshold = s.get(threshold[e]);
-  p.min_radius = std::max(1.0, px_at_eye(s.get(min_radius[e]), mm_per_px));
   p.blur = s.get(blur[e]);
   p.edge_tolerance = s.get(edge_tolerance[e]);
   p.angles = s.get(angles);

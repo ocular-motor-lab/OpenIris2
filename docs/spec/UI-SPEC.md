@@ -1747,10 +1747,9 @@ Most groups have a path of their own, which `settings.reset` and
 `source.varjo.cameras.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
 
-**The pupil's size as two radii:** `pipeline.pupil.min_radius` (mm at the eye, as the globe in view scales it), default 0.1788 (4 px at 0.0447 mm a pixel). The pupil stages
-and Center eye (which finds the eye with them) read it, and the preview shorthands are one range,
-both ends radii. A profile that sets `min_area` reports it as unknown.
-[D382](../decisions/382-the-pupils-size-as-two-radii.md)
+**The pupil's size is no setting:** the smallest is the subject's kind of eye's (Settings, Eye model: its smallest pupil, as the cornea shows it, halved for a scale
+that is off; 1 px while the camera is not known), the largest the iris's ([D175](../decisions/175-the-largest-pupil-is-the-iris.md)), which the rays look twice as far as. `pipeline.pupil.min_radius` went; a file that names it loads as before, without it.
+[D382](../decisions/382-the-pupils-size-as-two-radii.md), [D586](../decisions/586-the-pupils-sizes-are-the-eye-models-with-room-for-a-scale-twice-off.md)
 
 **The webcam's size** is what to *ask* the camera for, not a size it must have: the camera gives
 the size it has nearest, and the source uses what it got (`source.describe` says it, and the

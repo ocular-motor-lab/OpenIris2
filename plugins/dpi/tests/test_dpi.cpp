@@ -181,7 +181,6 @@ struct Pipeline1 {
     const double mm_per_px = eye_view(settings.snapshot()->rig_ptr()->camera(0), 0).mm_per_px;
     for (const auto& [path, px] : {std::pair<const char*, double>{"pipeline.glints.blob.min_diameter", 1.5},
                                    {"pipeline.glints.blob.max_diameter", 40.0},
-                                   {"pipeline.pupil.min_radius", 4.0},
                                    {"pipeline.dpi.p4.blob.min_diameter", 0.5},
                                    {"pipeline.dpi.p4.blob.edge_margin", 3.0},
                                    {"pipeline.dpi.p4.blob.p1_exclusion", 40.0}}) {

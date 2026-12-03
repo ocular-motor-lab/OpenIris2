@@ -4,7 +4,6 @@
 #include <map>
 #include <mutex>
 
-#include "openiris/glint_search.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/plugin.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -77,12 +76,6 @@ std::vector<Family> core_families() {
   std::vector<FamilySetting> pupil = {
       eye_setting("threshold", "Pupil threshold", ParamType::Double, 60.0, 0, 255, "gray level", "Pixels darker than this are pupil.",
                   Preview::tint_below().smoothed_by("pipeline.pupil.blur"), Mark::Stable),
-      // In mm at the eye (settings-in-mm): the 4 px it was, at the scale the defaults were made at (kSizeDefaultsMmPerPx).
-      eye_setting("min_radius", "Smallest pupil radius", ParamType::Double, 4 * kSizeDefaultsMmPerPx, 0.05, 20, "mm",
-                  "Smallest pupil radius accepted, in mm at the eye, as the globe in view scales it (the head's pose, the "
-                  "calibration's and the slip's). The largest is the iris's: the subject's iris width "
-                  "(set in Calibrate) over the pixel size at the eye.",
-                  Preview{}),  // no preview: not a subject parameter, not on every eye all the time (the PI, 2026-11-30)
       eye_setting("blur", "Pupil smoothing", ParamType::Int, std::int64_t{0}, 0, kMaxBlur, "px",
                   "Smoothing before the pupil threshold, for grainy images: the radius of a binomial kernel (about a "
                   "Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is.",

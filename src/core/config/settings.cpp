@@ -6,6 +6,7 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -30,6 +31,20 @@ const char* origin_name(ChangeOrigin o) {
     case ChangeOrigin::Code: return "code";
   }
   return "code";
+}
+
+/// Settings that went on purpose, which a file of an earlier release (a profile, a settings file, a recording's) may still name: loading one
+/// is no problem, its value is left out. Each with what does its work now. A path is retired when it is one of these or one's value for an
+/// eye or a view (`.left`, `.right_2`).
+constexpr std::string_view kRetired[] = {
+    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D586)
+};
+
+bool retired(std::string_view path) {
+  for (const std::string_view base : kRetired) {
+    if (path.starts_with(base) && (path.size() == base.size() || path[base.size()] == '.')) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -1115,6 +1130,7 @@ std::vector<std::string> Settings::load_json(const nlohmann::json& values, Chang
     return problems;
   }
   for (const auto& [path, v] : values.items()) {
+    if (retired(path)) continue;
     if (std::string err = set_json(path, v, origin); !err.empty()) problems.push_back(err);
   }
   return problems;
