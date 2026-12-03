@@ -12,7 +12,7 @@ status bar is also in the log: ☰ menu, *Log…*.
 | *can't open camera N. If macOS asked for camera access…* | macOS has not given the app the camera | Allow it in System Settings, Privacy & Security, Camera, and press **Start** again |
 | **Record** is grey, tooltip *Start tracking first, then record* | Recording needs tracking | Press **Start** |
 | **Calibrate** is grey | Not tracking, recording, or the profile has no calibration with targets (the tooltip says which), or the cameras are not calibrated | [Calibrate](calibrate.md) |
-| The profile list says *(needs …)* beside a profile | Its plugin is off | *Settings, Plugins*: turn it on |
+| The profile list says *(needs …)* beside a profile | A plugin it uses is off | Choose it and answer *Turn on and load*, or *Settings, Plugins*: turn it on |
 
 ## While tracking and recording
 

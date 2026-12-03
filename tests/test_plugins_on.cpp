@@ -1,7 +1,8 @@
 // Turning plugins on and off (PLUGINS-SPEC 21): an off plugin isn't loaded when the program starts,
 // and none of its pieces is in any list; turning one off while running takes them out at once,
-// turning it on puts them back or loads it; the profile's plugins can't be turned off; built-in
-// profiles that need an off plugin aren't listed, the user's are marked.
+// turning it on puts them back or loads it; the profile's plugins can't be turned off; a profile
+// that uses an off plugin is listed and marked, built-in or the user's (D584), and the profiles an
+// off plugin brings aren't listed.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -202,7 +203,7 @@ TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's s
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
 }
 
-TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the user's are marked") {
+TEST_CASE("plugins: a profile that uses an off plugin is listed and marked, built-in or the user's; an off plugin's own aren't listed") {
   const fs::path dir = temp_folder("plugins-profiles");
   {
     Tracker t;
@@ -219,7 +220,7 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     const auto list = t.profiles();
     for (const auto& p : list) {
       INFO(p.name);
-      if (p.built_in) REQUIRE(p.needs.empty());
+      if (p.built_in) REQUIRE(p.needs.empty());  // no shipped profile of another plugin uses DPI's or Varjo's pieces
       REQUIRE(p.name.find("DPI rig") == std::string::npos);
       REQUIRE(p.name.rfind("Varjo headset", 0) != 0);
     }
@@ -241,6 +242,50 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     t.load_profile("My Varjo rig");
     set_plugin_on("dpi", true);
     REQUIRE(listed(t.profiles(), "Synthetic DPI rig (basic)"));
+
+    // A built-in profile of a plugin that's on, with a step of one that's off, is listed and says what it needs (D584): a
+    // core profile with a saccades step added, stamped "core" until the end of the test.
+    const std::string mine_built_in = "Test: a built-in profile with a saccades step";
+    Json base;
+    for (const auto& b : built_in_profiles()) {
+      if (b["name"] == "Basic synthetic eyes, 1000 Hz") base = b;
+    }
+    REQUIRE(base.is_object());
+    base["name"] = mine_built_in;
+    base["analysis"] = Json::array({"events.saccades.velocity"});
+    ProfileRegistry::instance().add({mine_built_in, base});
+    struct Cleanup {
+      ~Cleanup() {
+        ProfileRegistry::instance().take_out("core");
+        set_plugin_on("events", true);
+      }
+    } cleanup;
+    REQUIRE(plugins_used(base) == std::vector<std::string>{"events"});
+    set_plugin_on("events", false);
+    const auto off = t.profiles();
+    const auto built_in = std::find_if(off.begin(), off.end(), [&](const auto& p) { return p.name == mine_built_in; });
+    REQUIRE(built_in != off.end());
+    REQUIRE(built_in->built_in);
+    REQUIRE(built_in->needs == std::vector<std::string>{"events"});
+    for (const auto& p : t.commands().invoke("profile.list")) {
+      if (p["name"] == mine_built_in) {
+        REQUIRE(p["built_in"] == true);
+        REQUIRE(p["needs"].size() == 1);
+        REQUIRE(p["needs"][0]["name"] == "events");
+      }
+    }
+    // The webcam's SaccadeJS profile has no saccades step: listed with nothing needed, whether events is on or not.
+    for (const auto& p : off) {
+      if (p.name == "Webcam (SaccadeJS)") REQUIRE(p.needs.empty());
+    }
+    // A step of an off plugin doesn't stop the load: the step stays in its place, not run (21.4); the app asks first.
+    t.load_profile(mine_built_in);
+    REQUIRE(t.missing_steps().size() == 1);
+    set_plugin_on("events", true);
+    const auto on = t.profiles();
+    const auto back = std::find_if(on.begin(), on.end(), [&](const auto& p) { return p.name == mine_built_in; });
+    REQUIRE(back != on.end());
+    REQUIRE(back->needs.empty());
   }
   std::error_code ec;
   fs::remove_all(dir, ec);

@@ -65,7 +65,7 @@ function groups(list) {   // who brings them: yours, the core's, each plugin's
 function renderMenu() {
   menu.hidden = !menuOpen; if (!menuOpen) return;
   const row = (p, note) => h("div", { class: "item" + (p.name === current() ? " sel" : ""), onclick: () => choose(p.name) },
-    h("span", { textContent: p.name, title: p.description }), h("small", { textContent: note ?? "" }));
+    h("span", { textContent: p.name + (p.needs?.length ? `  (needs ${p.needs.map((n) => n.title).join(" and ")})` : ""), title: p.description }), h("small", { textContent: note ?? "" }));
   const q = query.trim().toLowerCase();
   const body = [];
   if (q) {

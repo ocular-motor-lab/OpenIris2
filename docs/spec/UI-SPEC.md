@@ -203,10 +203,11 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   yours and loads it: a name already there asks *Replace*, *Keep both* ("Name 2") or *Cancel* (a built-in name only
   *Keep both*); a file the app can't read says why and changes nothing. With the engine on another computer the file is on
   this one (`profile.export`, `profile.import`). [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
-  Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
-  plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
-  off*, in amber), and loading it asks to turn that on first
-  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D98](../decisions/098-off-plugin-profiles-hidden-or-marked.md)
+  Built-in profiles are read-only: Save as… a new name. A profile that uses a
+  plugin that's off, built-in or yours, is marked with what it needs (*Needs DPI, which is
+  off*, in amber), and loading it asks to turn that on first; the profiles a plugin brings are not
+  listed while it is off
+  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)). [D584](../decisions/584-a-profile-that-uses-an-off-plugin-is-listed-marked-built-in-or-the-users.md)
 - **Details** (after Data pipeline; [D580](../decisions/580-a-profile-has-a-fourth-view-details-its-name-and-its-description-written-in-the-app.md)):
   what the profile is. **Name**: yours, a text box and **Rename** (`profile.rename`; the file is renamed with it); a built-in
   profile's, as text, with why it can't change. **Description**: a multi-line box, applied when it is left (`profile.describe`);
