@@ -17,6 +17,9 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
+#if defined(__APPLE__)
+#include "camera_permission.hpp"
+#endif
 
 #include "openiris/cameras.hpp"
 #include "openiris/clock.hpp"
@@ -400,12 +403,14 @@ class WebcamSource : public FrameSource {
     const int height = want_height_;
     const double fps = want_fps_;
 #if defined(__APPLE__)
+    // The first time, macOS asks the person and opens nothing until they answer: wait for that (this runs on the
+    // engine's start worker, not the window's thread), then open.
+    if (const auto why = wait_for_camera_permission(); !why.empty()) throw std::runtime_error(why);
     // macOS's own camera API (OpenCV would also try depth-camera drivers first).
     const bool opened = capture_.open(index, cv::CAP_AVFOUNDATION);
     if (!opened) {
       throw std::runtime_error("can't open camera " + std::to_string(index) +
-                               ". If macOS asked for camera access, allow it and try again; otherwise check System "
-                               "Settings > Privacy & Security > Camera for the app running OpenIris 2.");
+                               " (camera access is allowed, so another program may be using it)");
     }
 #else
     if (!capture_.open(index)) throw std::runtime_error("can't open camera " + std::to_string(index));
