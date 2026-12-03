@@ -72,9 +72,9 @@ A typical session has three moments, with different needs:
 - **One layout for a tab.** A tab is three parts: its **actions**, buttons on the tabs' row to the right of the tabs, after a
   divider, that change when the tab changes; its **main area**, the large displays; and an optional **Advanced** drawer on the right,
   with every setting of the tab, scrolling by itself so the main area stays in view. One **Advanced** button (a panel icon) at the right
-  end of the tabs' row opens and closes the drawer, with a **?** (Help) button beside it that explains what the screen is for and what to do on it, and **each tab remembers its own state** in the app's preferences
+  end of the tabs' row opens and closes the drawer, with a **?** (Help) button at its right that explains what the screen is for and what to do on it, and **each tab remembers its own state** in the app's preferences
   (`advanced_open`, never in the profile), closed at first. A tab with no drawer shows no button. Explanations are hover hints
-  (half a second), not lines on the page. Eyes and Calibrate are on it; Cameras and Monitor are not yet. In the code a tab supplies
+  (half a second), not lines on the page. Eyes, Calibrate and Cameras (its *Center eyes* action and Help; no drawer yet) are on it; Monitor is not yet. Help sits at the right end, after Advanced. In the code a tab supplies
   three draw functions (`ViewParts`: actions, main, advanced). [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
 - In **debug mode** (a system setting) a fifth tab, **Debug**, comes after Monitor
   ([14](#14-debug)).
