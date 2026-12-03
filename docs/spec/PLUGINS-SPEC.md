@@ -1445,7 +1445,7 @@ apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvat
 `D − (lens_depth + lens_thickness − lens_back_radius)`, the two P4 needs. The human and Le Grand entries carry Gullstrand's and Le Grand's lens
 (3.6 mm deep, 3.6 thick, radii 10.2 and 6.0, indices 1.42 and 1.386); the `le-grand` entry's lens is 4.0 mm thick, as the renderer draws it (its back
 vertex 5.9 mm from B). **The DPI plugin reads it**, and the renderer reads `lens_depth` for its iris
-plane; the renderer's lens surfaces are Le Grand's, scaled with the eye (*not built:* its reading the radii, the thickness and the indices too). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
+plane; the renderer draws the entry's lens ([D496](../decisions/496-the-renderer-draws-the-populations-lens.md): its depth, thickness, radii and indices; not a decentered or tilted one). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
 **P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the two numbers DPI needs (P4 − P1 turns on a sphere as the eye turns, and moves
 *k* times P1's offset from the cornea's center, the other way, as the light moves) follow from the eye's optics. A distant light's P1 is a convex mirror's
@@ -1461,8 +1461,8 @@ ray tracer, and the camera's own direction and the images' different depths are 
 size (an eye model fitted larger or smaller than the population's typical, `Purkinje::turn_radius_for`), k not at all. For the other eyes of the database the lens
 numbers give a sphere that falls from 5.8 mm (rhesus) and 2.6 (marmoset) to 2.1 (cat), 1.0 (rat), 0.2 (mouse) and −0.9 (ferret): where it is near zero, P4 − P1
 hardly turns with the eye, and DPI cannot tell the eye's turn (nor the eye's center from P1 and P4); that is the lens's geometry, not a fault to correct,
-though it rests on those entries' lens numbers, which are stand-ins until they are measured, and the renderer does not draw those lenses yet to check it
-against a ray tracer. [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
+though it rests on those entries' lens numbers, which are stand-ins until they are measured; the renderer draws those lenses (D496), so a ray tracer checks the
+relation, on rendered eyes only (the same spheres the paraxial picture uses). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
 `pupil_min` and `pupil_max` are the real pupil's smallest and largest diameter over `R` (shown in mm): where the rendered pupil is bounded and the pupil step looks for it. Their
 use there is **not built**; the entry carries them. **The sizes an eye has are shares of its radius, not millimeters:** the pupil's
@@ -1782,12 +1782,15 @@ placement measured against the truth; the globe found from ellipses over many fr
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. A component can give it
 another signal (`EyeModelSignal`, `eye_model_signal.hpp`; `make_eye_model_calibration`): its
-inputs, its fit on top of the pupil's (the globe and kappa still from the pupil), gaze from it, and
-where it puts the eye's center (`center_seen_px`). The eye model does the rest: placing by hand, one
-target, the grid, the globe, the head and the slip. The calibration is the component's, with its
-own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`).
-The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P4 = zero + R × (the eye's
-turn as the camera sees it) + w × P1, R from the subject's eye's cornea and lens (8.5.4: 6.4 mm in Le Grand's), w from 1.
+inputs (`read`), what it adds to the grid's joint fit (`parameters`, each with a prior, and `predict`: where its numbers show with the fit's eye
+when the pupil's axis is where the fit has it, with their spreads; a number the eye model has already, the glint, left NaN), its part of the model after the fit (`settle`: what it came to and what it leaves
+at the targets, kept under each eye's `signal`), its fit with one target and by hand (`fit`), gaze from it (`gaze`), and where it puts the eye's center (`center_seen_px`). So the signal is in the fit with
+the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
+target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. The calibration is the component's, with its
+own name and settings, and gives `oi/eye/model` (the signal's values under each eye's `signal`; each eye's `glint_offset_px` is kept whoever reads the glints).
+The DPI plugin's `dpi.gaze.eye_model` is the first ([DPI-SPEC 9](DPI-SPEC.md)): P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
+(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own); gaze is the line of sight whose P4 − P1 the fitted eye shows
+as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's).
 
 #### 8.8.3 N targets on a file's fixations
 
@@ -2288,11 +2291,13 @@ points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm 
 `webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
-**DPI's calibration reads P1 and P4 as two points,** not P4 − P1: the fit finds P1's weight, near
-1, a little different where the system is slightly nonlinear, while P1 and P4 moving together
-isn't gaze. In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal (8.8.2, [DPI-SPEC 9](DPI-SPEC.md)):
-P4 = zero + R × u(gaze) + w × P1, w held at 1 within ±0.02 on a grid; one target sets the zero
-(before a grid, with the subject's eye's R from its cornea and lens, 8.5.4, and w = 1). [D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md)
+**DPI's calibration reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
+moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `dpi.gaze.eye_model`, the 3D eye model with DPI's signal
+(8.8.2, [DPI-SPEC 9](DPI-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
+R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
+fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
+sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4).
+[D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md)
 
 ### 8.11 Frames and references
 

@@ -1,4 +1,4 @@
-# D590: The pupil's sizes are the eye model's, with room for a scale twice off; the setting went
+# D595: The pupil's sizes are the eye model's, with room for a scale twice off; the setting went
 
 - **Date:** 2026-12-02
 - **Who:** the PI, asked whether the eye model's pupil range was used by either pupil step (it was not): *"I think the range from the model plus minus 30%? may be good then setting can go away … just in case we got the scale wrong"*, then *"so maybe account for 2x scale off ... not sure"*

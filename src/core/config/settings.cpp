@@ -37,7 +37,7 @@ const char* origin_name(ChangeOrigin o) {
 /// is no problem, its value is left out. Each with what does its work now. A path is retired when it is one of these or one's value for an
 /// eye or a view (`.left`, `.right_2`).
 constexpr std::string_view kRetired[] = {
-    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D590)
+    "pipeline.pupil.min_radius",  // the smallest pupil is the subject's kind of eye's, halved (D595)
 };
 
 bool retired(std::string_view path) {

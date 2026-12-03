@@ -258,7 +258,7 @@ recording of D594). The smallest is the subject's
 kind of eye's (`pupil_min` of its population, the real pupil, D266) as the cornea shows it (1.13 times
 for the human), halved for the same, by the same pixel size: 0.57 mm in radius for the human. No
 scale, or only a guess at one (the view's camera not known: the default camera a rig starts with,
-which nobody typed in or measured), 1 px. A pupil smaller is none (D590). The first pass takes it too. A ray passes a glint (pixels brighter than
+which nobody typed in or measured), 1 px. A pupil smaller is none (D595). The first pass takes it too. A ray passes a glint (pixels brighter than
 `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
 leaves that edge unseen.
 
@@ -281,7 +281,7 @@ one into an iris darker than the threshold. Then the area inside that edge, ever
 counted fully (under a glint too), each pixel of a thin band at the edge weighted by its gray level
 between the pupil's and the iris's on its ray: its centroid, area and second moments, which give
 the ellipse. Once: a second area from the first's centroid, and the rays cast again from it, changed
-nothing measurable, and took 55 % of the step's time (D595). The radial shape keeps its rays' origin,
+nothing measurable, and took 55 % of the step's time (D596). The radial shape keeps its rays' origin,
 the dark pixels' centroid, which the contour stores with its radii. With too little of the edge seen,
 the dark pixels' centroid.
 
@@ -877,15 +877,15 @@ The settings of the three, each under its own name (`calibration.dpi.gaze.eye_mo
 
 ### dpi.gaze.eye_model
 
-**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), with the [3D eye model](#oigazeeye_model): the calibration of the DPI plugin's profiles. Everything the eye model has (Calibrate by hand, 1 target, the grid, the globe, the head, following the slip), with its own settings (`calibration.dpi.gaze.eye_model.*`): the pupil places the eye's globe, and P4 turns about it on its own sphere as the eye turns, P1 moving with the head. One target gives an average eye (Le Grand's); a grid (±8° in the DPI profiles: P4 hides behind the iris beyond about ±10°) fits P4's sphere and P1's weight to the subject. Gaze is from P1 and P4 on every frame: where P4 isn't seen, there's no gaze. On the rendered eyes, between the grid's targets as good as the regression it replaced (0.22° at worst, 0.12° median), and better beyond it.
+**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), with the [3D eye model](#oigazeeye_model): the calibration of the DPI plugin's profiles. Everything the eye model has (Calibrate by hand, 1 target, the grid, the globe, the head, following the slip), with its own settings (`calibration.dpi.gaze.eye_model.*`): the pupil places the eye's globe, and P1 (the glint) and P4 (the image the cornea and the lens make of the light) are in the same fit, both moving with the head. One target gives an average eye (Le Grand's); a grid (±8° in the DPI profiles: P4 hides behind the iris beyond about ±10°) fits the eye's own cornea and, as far as the population's widths allow, its lens, and shows the gains (how far P1 and P4 move per mm of the eye's turn) next to the population's. Gaze is from P1 and P4 on every frame: where P4 isn't seen, there's no gaze. On the rendered eyes, between the grid's targets about as good as the regression it replaced (0.21° to 0.25° at worst, 0.13° median), and as good beyond it.
 
-**For developers:** DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's eye model with the DPI signal (`EyeModelSignal`, `plugins/dpi/calibration_dpi.cpp`). Per eye, P4 = zero + R u + w P1, u the eye's turn in the image per mm on the sphere (the pupil fit's camera, kappa and pixel size); one target and by hand fit the zero, R and w kept (6.5 mm and 1 before a grid); a grid fits zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target. Its eye's center for the slip is P1 − k (P4 − P1), k the cornea's center against P4 − P1's sphere from the eye's shape (5.7 / 6.5 typical), as [`dpi.eye.center`](#dual-purkinje-imaging-dpi) gives it.
+**For developers:** DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's eye model with the DPI signal (`EyeModelSignal`, `plugins/dpi/calibration_dpi.cpp`). A grid is the eye model's one joint fit: the pupil, P1 as the glint the core already has (the cornea's center and radius), and P4 as a point on the pupil's axis at A4 = R + c₁ from the rotation center (R from the paraxial optics of the fitted cornea and the lens, whose depth, thickness and back radius are parameters within the population's widths; a zero of its own), through the camera; then the second stage's regression of the residuals (`second_stage`, off by default). Gaze is the line of sight whose P4 − P1 the fitted eye shows as seen, by Newton's method; one target and by hand fit the zero (the lens before a grid from the eye's cornea and lens: R 6.4 mm); there is no weight of P1 to fit (P1 and u are nearly collinear; the head moves both alike). The record keeps `signal`: `a4_mm`, `p4_zero_px`, `lens_mm`, `turn_mm`, the population's `population_turn_mm` and `residual_px`. Its eye's center for the slip is P1 − k (P4 − P1), k the cornea's center against P4 − P1's sphere from the eye's shape (5.7 / 6.5 typical), as [`dpi.eye.center`](#dual-purkinje-imaging-dpi) gives it.
 
 | | |
 |---|---|
 | **From** | the `dpi` plugin |
 | **Reads** | `oi/pupil/center` (required: the globe) · `oi/glints` (the center of the pattern: P1), `dpi/p4` (per eye) · the head and the slip (if there) · the rig |
-| **Produces** | `oi/eye/angles`, `oi/eye/model_angles`, `oi/eye/orientation` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/eye/model` (with each eye's `signal`: zero, R, w), `oi/head/model` |
+| **Produces** | `oi/eye/angles`, `oi/eye/model_angles`, `oi/eye/orientation` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/eye/model` (with each eye's `signal`: zero, R, the gains), `oi/head/model` |
 | **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target, then Drift correction (`one_point`): an average eye before a grid, the drift after one · Start calibration (`grid`) |
 
 ### webcam.gaze.embedding

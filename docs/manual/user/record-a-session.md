@@ -36,8 +36,8 @@ someone in your lab: [set up a profile](profiles.md) says how. Here, the profile
 9. **Press Stop** to end tracking and go back to Setup. From the ☰ menu, *Open recordings folder* shows
    where the sessions are.
 
-> **Enter and Space stop tracking.** With live cameras, Enter and Space start and stop tracking, and
-> stopping tracking while a recording runs ends the recording too. Keys are ignored while a text box has
+> **Stopping tracking ends the recording.** With live cameras, Enter and Space start tracking from the start screen; they never
+> stop it. Click the state pill in the top bar to stop tracking: stopping while a recording runs ends the recording too. Keys are ignored while a text box has
 > the focus, so click somewhere else after typing the participant's name, or R will be typed into the box.
 
 ## The four tabs

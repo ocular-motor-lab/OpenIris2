@@ -504,7 +504,7 @@ TEST_CASE("settings: typed numbers, named values and groups go to JSON and back"
 TEST_CASE("a setting that went on purpose loads from an older file as no problem, and only that one") {
   Settings s;
   s.declare_double("pipeline.pupil.threshold", 60, 0, 255, "gray level", "");
-  // pipeline.pupil.min_radius went (D590): the smallest pupil is the subject's kind of eye's. A profile of release 0.2 names it, for each eye and view.
+  // pipeline.pupil.min_radius went (D595): the smallest pupil is the subject's kind of eye's. A profile of release 0.2 names it, for each eye and view.
   const auto problems = s.load_json(nlohmann::json{{"pipeline.pupil.min_radius.left", 0.18},
                                                    {"pipeline.pupil.min_radius.right_2", 0.75},
                                                    {"pipeline.pupil.min_radius", 0.18},

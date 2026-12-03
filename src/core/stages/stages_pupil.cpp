@@ -1403,7 +1403,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
   // From there, once: the rays to the edge (shape), and the area they enclose. The weighted area
   // (edge_weighted_centroid) removes the bias of a plain threshold, which erodes or dilates the edge;
   // where it can't be measured, the rays' polygon. The rays keep their origin (ox, oy): a second
-  // area from the first's centroid, or the rays cast again from it, changed nothing measurable (D595).
+  // area from the first's centroid, or the rays cast again from it, changed nothing measurable (D596).
   m.ox = m.cx;
   m.oy = m.cy;
   double pupil = kNaN;  // its level, found from the rays
@@ -1454,13 +1454,13 @@ namespace {
 
 /// How far off the pixel size at the eye may be, either way, for the pupil's sizes: a camera's distance or lens typed roughly, or the eye nearer
 /// or farther than where it was measured, with no chinrest (1.6 to 1.8 times on the recording of D594). The smallest pupil is this many times smaller than the subject's kind of eye's, and the
-/// rays look this many times as far as the iris (D590).
+/// rays look this many times as far as the iris (D595).
 constexpr double kScaleOff = 2.0;
 
 /// The smallest pupil a view takes for one (px, a radius): the subject's kind of eye's smallest (`pupil_min`, D266, the real pupil), as the cornea
 /// shows it (`cornea_magnification`), over kScaleOff, by the pixel size at the eye. No scale, or only a guess at one (the view's camera not known:
 /// the default camera a rig starts with, which nobody typed in or measured): 1 px, as px_at_eye has it, "never a guess". Worked out again in mm
-/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D590).
+/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D595).
 class SmallestPupil {
  public:
   double operator()(const ViewContext& v, double mm_per_px) {
@@ -1675,7 +1675,7 @@ class PupilCentroidStage : public Stage {
       }
     }
     auto& c = v.write(contour_, m.status, shape_quality);
-    c.contour.origin = {m.ox, m.oy};  // where the rays start (D595)
+    c.contour.origin = {m.ox, m.oy};  // where the rays start (D596)
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
     std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
     // The shape fitted to those radii (D534). Measured where the pupil was and enough of its edge was seen.
@@ -1696,7 +1696,7 @@ class PupilCentroidStage : public Stage {
 
  private:
   /// How far the rays look (px): the iris's radius (IrisRadiusOf), the largest pupil (D175), kScaleOff times, for a pixel size at the eye
-  /// that is off (D590). Unknown (no iris width or no pixel size): as far as the eye's region reaches.
+  /// that is off (D595). Unknown (no iris width or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
     if (const double r = iris_px_(v, head_.eye_model); r > 0) return kScaleOff * r;
     const Rect r = eye_region(v.image);

@@ -1778,12 +1778,10 @@ class App {
     return "Starting…";
   }
 
-  void toggle_tracking() {
-    if (can_start()) {
-      start_tracking();
-    } else if (can("tracking.stop")) {
-      run("tracking.stop");
-    }
+  /// Enter and Space start tracking from the start screen; they never stop it (a key pressed anywhere in the app must not end a
+  /// session: the pill stops it).
+  void start_from_key() {
+    if (!running() && can_start()) start_tracking();
   }
 
   void toggle_recording() {
@@ -1907,10 +1905,10 @@ class App {
       if (scrollable) {
         run(stats_.paused ? "playback.play" : "playback.pause");
       } else if (!(stats_.seekable && running())) {
-        toggle_tracking();
+        start_from_key();
       }
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toggle_tracking();
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) start_from_key();
     if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording();
     // The arrows nudge a selected slider (draw_setting_control); otherwise they step playback. A
     // selection whose slider isn't on screen any more (its tab closed) lapses.
@@ -2062,25 +2060,10 @@ class App {
     // The pill is the tracking control: while tracking it stops it (idle is the start screen, with its own Start).
     const bool stoppable = running() || state == oi::State::Stopping;
     if (ui::state_pill("statepill", label, dot, stoppable, can("tracking.stop") && state != oi::State::Stopping)) run("tracking.stop");
-    if (stoppable && ImGui::IsItemHovered()) ui::tooltip("Stop tracking (Enter)");
+    if (stoppable && ImGui::IsItemHovered()) ui::tooltip("Stop tracking");
     const float actions_w = 150 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
     const float centered_x = (ImGui::GetWindowWidth() - actions_w) * 0.5f;
-    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3),
-    // shortened with "…" to the room left of the buttons (all of it when hovered).
-    float text_end = 0;
-    if (!idle()) {
-      ImGui::SameLine(0, 14);
-      ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
-      const std::string profile = current_profile();
-      const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_line();
-      const float text_x = ImGui::GetCursorPosX();
-      const float room = std::max(40.0f, centered_x - 24 - text_x);
-      const std::string shown = fit_text(what, room);
-      ImGui::TextColored(col::vec(col::kTextDim), "%s", shown.c_str());
-      if (shown != what && ImGui::IsItemHovered()) ui::tooltip("%s", what.c_str());
-      text_end = text_x + ImGui::CalcTextSize(shown.c_str()).x;
-    }
-    const float center_x = std::max(text_end + 24, centered_x);
+    const float center_x = centered_x;
     ImGui::SameLine(center_x);
     ImGui::SetCursorPosY((h - big) * 0.5f);
     draw_calibrate_button(big);
@@ -4457,7 +4440,7 @@ class App {
     const bool can_load = idle() && !busy_;
     const float avail = ImGui::GetContentRegionAvail().x;
     const float list_w = std::clamp(avail * 0.38f, 260.0f, 420.0f);
-    const auto top = frequent_profiles(list, current);  // also reads the start counts
+    frequent_profiles(list, current);  // reads the start counts
     auto starts_of = [&](const std::string& name) { return profile_starts_.value(name, 0); };
 
     ImGui::BeginChild("##profiles_list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
@@ -4503,11 +4486,7 @@ class App {
     };
     const bool searching = profile_search_[0] != 0;
     int shown = 0;
-    if (!searching && top.size() >= 2) {
-      ui::group_header("Most used", true);
-      for (const auto& [p, note] : top) row(*p, note, 1);
-    }
-    bool first = searching || top.size() < 2;
+    bool first = true;
     for (const auto& g : profile_groups(list)) {
       bool header = false;
       for (const oi::ProfileInfo* p : g.items) {
@@ -15978,8 +15957,11 @@ class App {
         if (fixed) ImPlot::SetupAxisLimits(ImAxis_Y1, y_lo, y_hi, ImPlotCond_Always);
         // Dragging scrolls back in time and the wheel zooms the span (pausing a live plot first), a double click gives the window back
         // (UI-SPEC 6.1, D592). Only the live traces: a file has its playback bar.
-        if (!file && ImPlot::IsPlotHovered()) {
-          const ImGuiIO& io = ImGui::GetIO();
+        // The pointer over the plot's area (our own test: with NoInputs ImPlot leaves the plot out of the input handling).
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool over_plot = ImGui::IsMouseHoveringRect(ImPlot::GetPlotPos(), ImVec2(ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x, ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y), false) &&
+                               ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        if (!file && over_plot) {
           const float plot_w = std::max(1.0f, ImPlot::GetPlotSize().x);
           const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) && io.MouseDelta.x != 0;
           const bool zooming = io.MouseWheel != 0;
