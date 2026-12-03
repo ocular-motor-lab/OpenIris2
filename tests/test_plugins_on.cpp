@@ -278,6 +278,10 @@ TEST_CASE("plugins: a profile that uses an off plugin is listed and marked, buil
     for (const auto& p : off) {
       if (p.name == "Webcam (SaccadeJS)") REQUIRE(p.needs.empty());
     }
+    // Its analysis list is empty, not missing: a profile with no list gets the default analyses, and blinks need a pupil.
+    for (const auto& b : built_in_profiles()) {
+      if (b["name"] == "Webcam (SaccadeJS)") REQUIRE((b.contains("analysis") && b["analysis"].empty()));
+    }
     // A step of an off plugin doesn't stop the load: the step stays in its place, not run (21.4); the app asks first.
     t.load_profile(mine_built_in);
     REQUIRE(t.missing_steps().size() == 1);

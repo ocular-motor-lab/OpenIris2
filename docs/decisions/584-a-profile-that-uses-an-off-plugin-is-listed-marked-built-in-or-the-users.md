@@ -9,7 +9,7 @@
 
 **Decided.**
 - **Marked, not hidden.** `Tracker::profiles()` gives every built-in profile its `needs` (the plugins it uses that are off), as it did for the user's. The start screen already shows *(needs Events)* beside a profile that has any, and choosing it asks *Turn on and load*; `profile.list` and the web client say it too.
-- **The SaccadeJS profile loses its analysis step.** It is the face and the gaze of both eyes on the screen; saccades are one step to add (`events.saccades.velocity`). It no longer uses `events`, so it is listed whether `events` is on or not. Blinks stay out: they read each eye's pupil, which this profile does not have.
+- **The SaccadeJS profile loses its analysis step.** It is the face and the gaze of both eyes on the screen; saccades are one step to add (`events.saccades.velocity`). It no longer uses `events`, so it is listed whether `events` is on or not. The list is empty (`"analysis": []`), not missing: a profile with no `analysis` key gets the default analyses (`default_analysis()`), and the default blinks step needs a pupil that this profile does not have, so tracking would not start. Blinks stay out: they read each eye's pupil, which this profile does not have.
 
 **Not changed.** The profiles an off plugin brings are still not listed while it is off: its module is not loaded at the start (or they were taken out with it), so there is no list to mark. Listing them would need the names of a plugin's profiles without loading it; not asked, not built.
 
