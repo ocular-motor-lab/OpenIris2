@@ -186,14 +186,24 @@ shared ones keep the name of what they describe (`pipeline.pupil.threshold`).
 
 **For developers:** a blob detector on a coarse grid of the pixels darker than the pupil
 threshold. The reflections in the pupil (bright spots up to 32 px across, enclosed by dark cells)
-count as dark. The pupil is the blob that holds the widest dark disc (centered on the cell farthest
-from any brighter one, by a chamfer distance), so a band along the lid or the wedge of a shaded eye
-corner loses to it even when it has more pixels. One erosion (a cell stays if its eight neighbors
-are dark too) cuts off what's under three cells thick (eyelashes, mascara, the lid's crease); the
-pupil's blob is grown back by that cell, and the result is its centroid and area. It takes about
-twice as long as a plain centroid of dark pixels: 13 µs for a 320 × 240 region (M2 Pro), a small
-part of the refined pupil's time. A dark area wider than the pupil (a background as dark as the
-pupil) still wins: set the eye's region or the threshold to leave it out.
+count as dark. One erosion (a cell stays if its eight neighbors are dark too) cuts off what's under
+three cells thick (eyelashes, mascara, the lid's crease); each dark region's blob, around its widest
+dark disc (the cell farthest from any brighter one, by a chamfer distance), is grown back by that
+cell. The pupil is, of the blobs a pupil's size and shape (a diameter from 3 % to half of the
+picture's width; the moments' major axis at most three times the minor, ElSe's limit; thick enough
+to survive the erosion, which a speck of mascara or a lash's tip is not), the one most
+darker than the ring of cells around it (within two cells), all around: the ring's mean level less
+the blob's (its cells darker than the threshold), times the share of the ring that is not dark
+(PuRe's test: a pupil is darker than the iris all around, a clump of lashes or a brow's tip only
+where it ends on the skin). Hair, a brow, a shadow in a wide picture can hold a wider dark disc than
+the pupil; they are longer, wider, or not darker than everything around them. When no blob is like a
+pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
+never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
+the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
+100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D585). It
+walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the
+default step on the Windows machine. A pupil as dark as a shadow it sits in is one blob with it: set
+the eye's region or the threshold to leave the shadow out.
 
 | | |
 |---|---|

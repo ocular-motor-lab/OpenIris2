@@ -166,6 +166,7 @@ TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark thin
   REQUIRE(std::hypot(ax / an - cx, ay / an - cy) > 30);
   const PupilMeasure first = approximate_pupil(img, pp);
   REQUIRE(first.good());
+  INFO("first pass at (" << first.cx << ", " << first.cy << "), diameter " << first.diameter << "; the pupil at (" << cx << ", " << cy << ")");
   REQUIRE(std::hypot(first.cx - cx, first.cy - cy) < 1.5);
   REQUIRE(std::abs(first.area / n - 1) < 0.15);
   const PupilMeasure m = refine_pupil(img, first, pp);
@@ -173,8 +174,40 @@ TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark thin
   REQUIRE(std::hypot(m.cx - cx, m.cy - cy) < 0.3);
 }
 
-TEST_CASE("the first pass takes the widest blob: a pupil beside a longer, thicker dark bar") {
-  // A dark bar 12 px thick and 200 long has more dark pixels than the pupil, but it's narrower.
+TEST_CASE("the first pass takes the pupil, not hair at the picture's side that holds a wider dark disc") {
+  // A wide picture, as a camera that sees the brow and the cheek gives (the PI's recording of 2026-12-02): the pupil is 7 % of the width,
+  // in its iris on the skin, and down the picture's side a mass of hair as dark as the pupil, wider, a few strands loose from it. The
+  // widest dark disc is in the hair (the first pass before D585 took it); the pupil is the blob of a pupil's size and shape most darker
+  // than what is around it.
+  constexpr int kW = 640, kH = 400;
+  constexpr double kPx = 230.4, kPy = 210.7, kPr = 22;
+  FramePool pool(1, kW, kH);
+  FrameRef ref = pool.acquire();
+  Frame& f = *ref.writable();
+  f.resize(kW, kH);
+  f.mutable_info().roi = Rect{0, 0, kW, kH};
+  double sx = 0, sy = 0, n = 0;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      double v = 170;                                                            // skin
+      if (std::hypot(x - kPx, y - kPy) < 60) v = 100;                           // iris
+      if (std::hypot(x - kPx, y - kPy) < kPr) v = 25, sx += x, sy += y, n += 1;  // pupil
+      if (std::hypot(x - (kPx + 6), y - (kPy + 9)) < 3) v = 255;                // P1
+      if (x >= 560 + 12 * std::sin(y / 23.0)) v = 20;                           // hair
+      for (int k = 0; k < 4; ++k) {                                              // strands
+        if (std::abs(x - (540 - 9 * k + 0.25 * y)) < 1.5 && y > 60 * k) v = 20;
+      }
+      f.mutable_row(y)[x] = static_cast<std::uint8_t>(v);
+    }
+  }
+  const PupilMeasure m = approximate_pupil(EyeImage{&f, Eye::Left, {}, {}}, PupilParams{});
+  REQUIRE(m.good());
+  REQUIRE(std::hypot(m.cx - sx / n, m.cy - sy / n) < 1.5);
+  REQUIRE(std::abs(m.area / n - 1) < 0.2);
+}
+
+TEST_CASE("the first pass takes the pupil, not a longer, thicker dark bar beside it") {
+  // A dark bar 12 px thick and 200 long has more dark pixels than the pupil, but it's narrower and long.
   FramePool pool(1, 320, 240);
   FrameRef ref = pool.acquire();
   Frame& f = *ref.writable();

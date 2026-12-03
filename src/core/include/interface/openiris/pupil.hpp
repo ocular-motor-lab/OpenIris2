@@ -52,9 +52,12 @@ struct PupilHandles {
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);
 
-/// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one
-/// erosion (which cuts off eyelashes and the lid's crease), the centroid and area of the blob that
-/// holds the widest dark disc.
+/// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one erosion (which cuts off eyelashes
+/// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
+/// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
+/// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark); when none is, the
+/// blob that holds the widest dark disc (D585).
+/// It reads the threshold, `min_radius`, `blur` and `coarse_step`; no size of the rig's or the eye model's.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
 /// What find_pupil found, or why not.
