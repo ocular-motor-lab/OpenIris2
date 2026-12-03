@@ -11,6 +11,7 @@
       "id": "outline",
       "name": "Eye outline",
       "type": "polygon",
+      "monitor": false,
       "units": "px",
       "signs": {
         "points.x": "+ right",
@@ -22,6 +23,7 @@
       "id": "width",
       "name": "Eye width",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none",
       "help": "From corner to corner."
@@ -30,6 +32,7 @@
       "id": "height",
       "name": "Eye height",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none",
       "help": "Between the lids, at the middle of the eye."

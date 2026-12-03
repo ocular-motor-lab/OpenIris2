@@ -887,7 +887,7 @@ For running the experiment. The traces are large; the cameras are small.
 - **A panel is one number of an output, named from its definition** ([D589](../decisions/589-the-monitors-panels-are-one-signal-each-titled-and-united-from-the-output-definitions.md)):
   its title is the output's field's name (*Eye horizontal*, *Pupil center x*, *Raw torsion*), its units the field's, its tooltip the field's
   help, with no name typed in the Monitor, in the app or the web client: the engine's `monitor.panels` gives them. An eye's numbers are a
-  panel each, never grouped: *Eye horizontal*, *Eye vertical*, *Eye torsion* and *Raw torsion* are four panels, the pupil's x and y two; what
+  panel each, never grouped: *Eye horizontal*, *Eye vertical*, *Eye false torsion* (the third Fick angle), *Eye torsion* (Listing's) and *Raw torsion* are five panels, the pupil's x and y two; a definition leaves a field out with `"monitor": false` (the face detector, the eyelid outline, the pupil's shape and ellipse, the torsion rings: drawings and details); what
   one frame has once, the head's pose, is one panel (*Head angles*: *Head yaw*, *Head pitch*, *Head roll*). The eye panels add a *Both eyes*
   line (the one place a panel plots a second output, `oi/gaze/conjugate_angles`).
 - **Default panels** of a profile with none of its own, chosen once when it is loaded from what its steps produce: *Eye horizontal* and *Eye

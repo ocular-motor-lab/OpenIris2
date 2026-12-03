@@ -144,6 +144,8 @@ struct FieldDef {
   /// A vector short enough that a record list's wildcard carries it (the pupil shape's harmonics); any other vector, radial or
   /// polygon is recorded only when the list names its output by its ID, being tens to hundreds of columns.
   bool small = false;
+  /// False: the Monitor does not offer this field as a panel (the definition says so, `"monitor": false`); it is still an output.
+  bool monitor = true;
   std::size_t count_offset = 0;  ///< Radial, profile, polygon, list: of the count, within the field.
   std::size_t data_offset = 0;   ///< Of the radii, heights, points or items, within the field.
   std::size_t item_size = 0;     ///< List: bytes per item.

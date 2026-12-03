@@ -11,6 +11,7 @@
       "id": "diameter",
       "name": "Iris diameter",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none"
     }

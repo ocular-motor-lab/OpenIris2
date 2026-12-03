@@ -23,14 +23,14 @@
     },
     {
       "id": "t",
-      "name": "Torsional vergence",
+      "name": "Torsional vergence (false)",
       "type": "number",
       "units": "deg",
       "signs": "+ incyclovergence"
     },
     {
       "id": "listing_torsion",
-      "name": "Listing vergence",
+      "name": "Torsional vergence",
       "type": "number",
       "units": "deg",
       "signs": "+ incyclovergence",

@@ -12,6 +12,7 @@
       "id": "center",
       "name": "Shape center",
       "type": "point",
+      "monitor": false,
       "units": "px",
       "signs": {
         "x": "+ right",
@@ -23,6 +24,7 @@
       "id": "radius",
       "name": "Mean radius",
       "type": "number",
+      "monitor": false,
       "units": "px",
       "signs": "none",
       "help": "Order 0: the radius of the circle the curve is closest to."
@@ -31,6 +33,7 @@
       "id": "cosines",
       "name": "Cosine terms",
       "type": "vector",
+      "monitor": false,
       "units": "px",
       "signs": {
         "values": "+ right"
@@ -47,6 +50,7 @@
       "id": "sines",
       "name": "Sine terms",
       "type": "vector",
+      "monitor": false,
       "units": "px",
       "signs": {
         "values": "+ down"
@@ -63,6 +67,7 @@
       "id": "gap",
       "name": "Longest gap",
       "type": "number",
+      "monitor": false,
       "units": "deg",
       "signs": "none",
       "help": "The longest stretch of the edge no ray saw (an eyelid, a glint): 0 when the whole edge was seen."

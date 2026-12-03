@@ -33,6 +33,7 @@ bool plottable(const Column& c, const OutputDef* def) {
   if (!def) return true;
   const std::string id = c.field.substr(0, c.field.find_first_of(".["));
   const auto f = std::find_if(def->fields.begin(), def->fields.end(), [&](const auto& x) { return x.id == id; });
+  if (f != def->fields.end() && !f->monitor) return false;
   return f == def->fields.end() || !(f->type == FieldType::Polygon || f->type == FieldType::Vector || f->type == FieldType::Radial ||
                                      f->type == FieldType::Label);
 }

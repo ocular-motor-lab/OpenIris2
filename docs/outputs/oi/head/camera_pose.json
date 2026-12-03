@@ -11,6 +11,7 @@
       "id": "quaternion",
       "name": "Head orientation from the camera",
       "type": "quaternion",
+      "monitor": false,
       "signs": {
         "w": "none",
         "x": "+ clockwise (w > 0)",
@@ -22,6 +23,7 @@
       "id": "euler",
       "name": "Head orientation from the camera, angles",
       "type": "euler",
+      "monitor": false,
       "units": "deg",
       "signs": {
         "z": "+ right",
@@ -38,6 +40,7 @@
       "id": "position",
       "name": "Head position from the camera",
       "type": "vector3",
+      "monitor": false,
       "units": "mm",
       "signs": {
         "x": "+ forward",
@@ -49,6 +52,7 @@
       "id": "camera",
       "name": "Camera",
       "type": "number",
+      "monitor": false,
       "signs": "none",
       "help": "Index of the camera that sees the face: whose place in the rig puts the head in the world."
     }
