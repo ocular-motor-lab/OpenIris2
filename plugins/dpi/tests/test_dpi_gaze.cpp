@@ -57,13 +57,15 @@ TEST_CASE("dpi.gaze.eye_model: P1 and P4 on the DPI synthetic eyes", "[slow]") {
   WARN("dpi.gaze.eye_model: " << result["message"].get<std::string>());
   const auto model = t.models().get("oi/eye/model");
   REQUIRE(model);
-  // The eye model with the DPI signal (DPI-SPEC 9): P4's sphere and P1's weight fitted per eye.
+  // The eye model with the DPI signal (DPI-SPEC 9): P1's and P4's gains fitted per eye, P4 − P1's sphere their difference.
   for (const char* eye : {"left", "right"}) {
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("signal"));
     const Json& signal = model->values[eye]["signal"];
     CHECK(signal["radius_mm"].get<double>() > 0);
-    CHECK(std::abs(signal["p1_weight"].get<double>() - 1.0) < 0.1);
+    CHECK_THAT(signal["turn_mm"]["p4"].get<double>() - signal["turn_mm"]["p1"].get<double>(), WithinAbs(signal["radius_mm"].get<double>(), 1e-9));
+    CHECK(signal.contains("population_turn_mm"));  // the population's, next to the eye's
+    CHECK(signal.contains("residual_px"));         // what P1 and P4 leave off a line, visible
   }
   {
     // What it fits on, for people to watch (Calibration::signal_points): P4 − P1 first, then P1, P4

@@ -2,12 +2,15 @@
 // eye model does everything it does for the pupil (placing by hand, one target, the grid, the globe,
 // the head, the slip); this adds its signal: P1 and P4, two inputs, and
 //
-//   P4 = zero + R × u(gaze) + w × P1     per eye, in the image
+//   P1 = zero1 + A1 × u(gaze) + head          P4 = zero4 + A4 × u(gaze) + head       per eye, in the image
 //
 // where u is how the eye's turn shows in the image per mm on the sphere (the pupil's axis, with the
-// camera's direction and roll and kappa the pupil fit gave, and its pixel size). Fitted: the zero
-// (px), R (mm: the subject's eye's, from its lens, to start) and w (1 to start, held near it: P1 and P4 moving together
-// isn't gaze). One target and placing by hand set the zero only; a grid fits the four, linearly.
+// camera's direction and roll and kappa the pupil fit gave, and its pixel size), and the head moves both images alike. A1 is the cornea's
+// center's distance from the eye's rotation center, A4 the same for P4's image (their optics, PLUGINS-SPEC 8.5.4): a grid of targets with one
+// light fits those two gains and the zeros, the only numbers P1 and P4 determine of the eye's optics there (docs: the identifiability note
+// of 2026-12-02); everything else of the cornea and the lens stays the population's. Gaze is from P4 − P1 = zero + R u, R = A4 − A1, the sphere
+// P4 − P1 turns on: P1 and P4 move together with the head, so P1's weight is 1, not a number to fit. One target and placing by hand set the
+// zero only.
 #include "dpi.hpp"
 
 #include <algorithm>
@@ -26,10 +29,6 @@ namespace oi {
 namespace {
 
 using Json = nlohmann::json;
-
-/// How firmly w stays at 1 on a grid: what 1 px at a target costs, against w this far from 1.
-constexpr double kWeightWidth = 0.02;
-constexpr double kTargetPx = 0.1;
 
 /// Solves the small normal equations a x = b (n × n, row-major), in place. False if singular.
 bool solve(std::vector<double> a, std::vector<double> b, int n, std::vector<double>& x) {
@@ -53,23 +52,69 @@ bool solve(std::vector<double> a, std::vector<double> b, int n, std::vector<doub
   return true;
 }
 
+}  // namespace
+
+namespace dpi {
+
+namespace {
+/// y = zero + a u over the points (x and y rows sharing `a`): least squares, the residual's rms and largest, px.
+bool fit_gain(const std::vector<Point>& u, const std::vector<Point>& y, Point& zero, double& a, double& rms, double& largest) {
+  std::vector<double> m(9, 0.0), b(3, 0.0);
+  auto row = [&](const double c[3], double v) {
+    for (int i = 0; i < 3; ++i) {
+      b[i] += c[i] * v;
+      for (int j = 0; j < 3; ++j) m[i * 3 + j] += c[i] * c[j];
+    }
+  };
+  for (std::size_t k = 0; k < u.size(); ++k) {
+    const double rx[3] = {1, 0, u[k].x}, ry[3] = {0, 1, u[k].y};
+    row(rx, y[k].x);
+    row(ry, y[k].y);
+  }
+  std::vector<double> x;
+  if (!::oi::solve(m, b, 3, x)) return false;
+  zero = {x[0], x[1]};
+  a = x[2];
+  double ss = 0;
+  largest = 0;
+  for (std::size_t k = 0; k < u.size(); ++k) {
+    const double ex = y[k].x - zero.x - a * u[k].x, ey = y[k].y - zero.y - a * u[k].y;
+    ss += ex * ex + ey * ey;
+    largest = std::max(largest, std::max(std::abs(ex), std::abs(ey)));
+  }
+  rms = std::sqrt(ss / (2.0 * static_cast<double>(u.size())));
+  return true;
+}
+}  // namespace
+
+bool fit_turn_gains(const std::vector<Point>& u, const std::vector<Point>& p1, const std::vector<Point>& p4, TurnGains& out) {
+  if (u.size() < 3 || p1.size() != u.size() || p4.size() != u.size()) return false;
+  return fit_gain(u, p1, out.zero1, out.a1_mm, out.rms1_px, out.largest1_px) && fit_gain(u, p4, out.zero4, out.a4_mm, out.rms4_px, out.largest4_px);
+}
+
+}  // namespace dpi
+
+namespace {
+
 class DpiSignal : public EyeModelSignal {
  public:
   void declare(Declarations& d) override {
     d.describe("3D eye model (DPI)", "Gaze from P1 and P4 with the eye model: targets or by hand",
                "Where each eye looks, from P1 and P4 (dual Purkinje imaging), with the 3D eye model: the pupil places "
-               "the eye's globe as in every eye model, and P4 turns about it on its own sphere as the eye turns, P1 "
-               "moving with the head. One look at a target is enough for roughly right gaze (an average eye, Le "
-               "Grand's); a grid of targets fits P4's sphere to the subject. Or Calibrate "
+               "the eye's globe as in every eye model, and P4 − P1 turns about it on its own sphere as the eye turns, "
+               "both moving with the head. One look at a target is enough for roughly right gaze (an average eye, Le "
+               "Grand's); a grid of targets fits the eye's own P1 and P4 gains (what its cornea and lens make of the "
+               "turn) and shows them next to the population's. Or Calibrate "
                "by hand, with no targets. Gaze is from P1 and P4 on every frame: where P4 isn't seen (beyond about "
                "±10°, behind the iris), there's no gaze.",
                "DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's 3D eye model (oi.gaze.eye_model's procedures, the globe from "
-               "the pupil, the head and the slip) with the DPI signal. Per eye, P4 = zero + R u + w P1, u the eye's "
-               "turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
-               "size). One target and by hand: the zero, R and w kept (the subject's kind of eye's R, from its cornea and lens, and 1 before a grid). A "
-               "grid: zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target "
-               "(P1 and P4 moving together isn't gaze). Under "
-               "the slip, the zero moves by (1 − w) times the globe's shift.");
+               "the pupil, the head and the slip) with the DPI signal. Per eye, P1 = zero1 + A1 u + head and P4 = zero4 + A4 u + head, "
+               "u the eye's turn in the image per mm on the sphere (eye_project with the pupil fit's camera, kappa and pixel "
+               "size); gaze from P4 − P1 = zero + R u, R = A4 − A1 (P1 and P4 move together with the head: P1's weight is 1). "
+               "One target and by hand: the zero, with R the subject's kind of eye's (from its cornea and lens, 8.5.4) or the grid's. A "
+               "grid: the two gains and the zeros by linear least squares, the only numbers of the eye's optics that P1 and P4 "
+               "determine with one light; the record keeps them (turn_mm), the population's (population_turn_mm) and what P1 and P4 leave off a line "
+               "(residual_px).");
     glints_ = d.require<out::Glints>("Per eye: the center of the glints' pattern, P1 (with one light, its one reflection's center), one of the two inputs.");
     p4_ = d.require<out::dpi::P4>("Per eye: P4, the other.");
   }
@@ -107,70 +152,60 @@ class DpiSignal : public EyeModelSignal {
       message = "the " + population.name + " eye's lens gives no P4, so no DPI signal";
       return false;
     }
-    double radius = purkinje.turn_radius_mm, weight = 1.0;
-    if (previous.is_object()) {
-      radius = previous.value("radius_mm", radius);
-      weight = previous.value("p1_weight", weight);
-    }
+    // The population's numbers: P1 turns on the cornea's center's distance from the eye's rotation center, P4 on its own (P4 − P1's sphere is their difference).
+    const double a1_population = population.mm(population.cornea_offset), a4_population = purkinje.turn_radius_mm + a1_population;
+    double radius = purkinje.turn_radius_mm;
+    if (previous.is_object()) radius = previous.value("radius_mm", radius);
     Point zero;
+    values = previous.is_object() ? previous : Json::object();  // one target keeps what the grid measured
     if (procedure == "grid") {
       if (obs.size() < 5) {
         message = "too few targets with P1 and P4";
         return false;
       }
-      // Unknowns: zero x, zero y, R, w; two rows per target, and w held near 1.
-      std::vector<double> ata(16, 0.0), atb(4, 0.0);
-      auto row = [&](const double r[4], double b, double weight_of_row) {
-        for (int i = 0; i < 4; ++i) {
-          atb[i] += weight_of_row * r[i] * b;
-          for (int j = 0; j < 4; ++j) ata[i * 4 + j] += weight_of_row * r[i] * r[j];
-        }
-      };
-      for (std::size_t k = 0; k < obs.size(); ++k) {
-        const auto& v = obs[k].values;
-        const double rx[4] = {1, 0, u[k].x, v[0]}, ry[4] = {0, 1, u[k].y, v[1]};
-        row(rx, v[2], 1.0);
-        row(ry, v[3], 1.0);
+      std::vector<Point> p1, p4;
+      for (const auto& o : obs) {
+        p1.push_back({o.values[0], o.values[1]});
+        p4.push_back({o.values[2], o.values[3]});
       }
-      const double prior = kTargetPx / kWeightWidth;
-      const double rw[4] = {0, 0, 0, prior};
-      row(rw, prior * 1.0, 1.0);
-      std::vector<double> x;
-      if (!solve(ata, atb, 4, x) || !(x[2] > 0)) {
+      dpi::TurnGains g;
+      if (!dpi::fit_turn_gains(u, p1, p4, g) || !(g.a4_mm - g.a1_mm > 0)) {
         message = "P1 and P4 at the targets don't separate";
         return false;
       }
-      zero = {x[0], x[1]};
-      radius = x[2];
-      weight = x[3];
-      char buf[120];
-      std::snprintf(buf, sizeof buf, "P4's sphere %.2f mm, P1's weight %.3f", radius, weight);
+      zero = {g.zero4.x - g.zero1.x, g.zero4.y - g.zero1.y};
+      radius = g.a4_mm - g.a1_mm;
+      values["turn_mm"] = {{"p1", g.a1_mm}, {"p4", g.a4_mm}};
+      values["population_turn_mm"] = {{"p1", a1_population}, {"p4", a4_population}};
+      values["residual_px"] = {{"p1", g.rms1_px}, {"p1_max", g.largest1_px}, {"p4", g.rms4_px}, {"p4_max", g.largest4_px}};
+      char buf[200];
+      std::snprintf(buf, sizeof buf, "P1 turns on %.2f mm and P4 on %.2f (the %s eye's: %.2f and %.2f), so P4 − P1's sphere is %.2f mm; P4 is %.2f px rms from a line (%.2f at most)", g.a1_mm,
+                    g.a4_mm, population.name.c_str(), a1_population, a4_population, radius, g.rms4_px, g.largest4_px);
       message = buf;
     } else {
-      // The zero alone, R and w as they are.
+      // The zero alone, R as it is.
       std::vector<double> zx, zy;
       for (std::size_t k = 0; k < obs.size(); ++k) {
         const auto& v = obs[k].values;
-        zx.push_back(v[2] - radius * u[k].x - weight * v[0]);
-        zy.push_back(v[3] - radius * u[k].y - weight * v[1]);
+        zx.push_back(v[2] - v[0] - radius * u[k].x);
+        zy.push_back(v[3] - v[1] - radius * u[k].y);
       }
       zero = {median(zx), median(zy)};
     }
-    values = {{"zero_px", {zero.x, zero.y}}, {"radius_mm", radius}, {"p1_weight", weight}};
+    values["zero_px"] = {zero.x, zero.y};
+    values["radius_mm"] = radius;
     return true;
   }
 
   bool gaze(const std::vector<double>& signal, const EyeGeometry& eye, double mm_per_px, const Json& values,
-            Point shift, double& h, double& v) const override {
+            Point /*shift*/, double& h, double& v) const override {
     if (signal.size() < 4 || !(mm_per_px > 0) || !values.contains("zero_px") || !values.contains("radius_mm")) return false;
-    const double radius = values["radius_mm"].get<double>();
-    const double weight = values.value("p1_weight", 1.0);
-    // P4 − w P1 on the sphere around its zero; the zero moved by what of the slip w doesn't cancel.
+    // P4 − P1 on the sphere around its zero. The head moves P1 and P4 alike, so the slip moves nothing here.
     EyeGeometry g = eye;
-    g.center_x = values["zero_px"][0].get<double>() + (1.0 - weight) * shift.x;
-    g.center_y = values["zero_px"][1].get<double>() + (1.0 - weight) * shift.y;
-    g.gain = radius / mm_per_px;
-    return eye_unproject(g, signal[2] - weight * signal[0], signal[3] - weight * signal[1], h, v);
+    g.center_x = values["zero_px"][0].get<double>();
+    g.center_y = values["zero_px"][1].get<double>();
+    g.gain = values["radius_mm"].get<double>() / mm_per_px;
+    return eye_unproject(g, signal[2] - signal[0], signal[3] - signal[1], h, v);
   }
 
   [[nodiscard]] std::vector<std::string> point_names() const override { return {"P4 − P1", "P1", "P4"}; }
