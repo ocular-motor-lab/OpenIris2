@@ -95,7 +95,7 @@ void dot_text(ImU32 dot, const char* fmt, ...) IM_FMTARGS(2);
 /// Caption text: small and dim.
 void caption(const char* fmt, ...) IM_FMTARGS(1);
 /// Starts a card (a rounded panel); end it with end_card(). Height 0 fits the content.
-/// `accent` (0: none) tints the card faintly and draws a bar of it down the card's left edge, to tell kinds of cards apart (the Rig's
+/// `accent` (0: none) makes the card a darker gray and draws a subdued bar of it down the card's left edge, to tell kinds of cards apart (the Rig's
 /// cameras from its lights).
 void begin_card(const char* id, float height = 0, ImU32 accent = 0);
 void end_card();
