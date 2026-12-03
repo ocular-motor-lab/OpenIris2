@@ -15957,8 +15957,11 @@ class App {
         if (fixed) ImPlot::SetupAxisLimits(ImAxis_Y1, y_lo, y_hi, ImPlotCond_Always);
         // Dragging scrolls back in time and the wheel zooms the span (pausing a live plot first), a double click gives the window back
         // (UI-SPEC 6.1, D592). Only the live traces: a file has its playback bar.
-        if (!file && ImPlot::IsPlotHovered()) {
-          const ImGuiIO& io = ImGui::GetIO();
+        // The pointer over the plot's area (our own test: with NoInputs ImPlot leaves the plot out of the input handling).
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool over_plot = ImGui::IsMouseHoveringRect(ImPlot::GetPlotPos(), ImVec2(ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x, ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y), false) &&
+                               ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        if (!file && over_plot) {
           const float plot_w = std::max(1.0f, ImPlot::GetPlotSize().x);
           const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) && io.MouseDelta.x != 0;
           const bool zooming = io.MouseWheel != 0;
