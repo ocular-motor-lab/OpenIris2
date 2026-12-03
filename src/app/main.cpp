@@ -4430,7 +4430,7 @@ class App {
       try {
         for (const auto& st : oi::steps_from_json(list, "profile")) t += (t.empty() ? "" : ", ") + title_of(st.component);
       } catch (const std::invalid_argument&) {
-        return {};  // a list the engine would refuse says nothing here
+        return std::string();  // a list the engine would refuse says nothing here
       }
       return t;
     };
