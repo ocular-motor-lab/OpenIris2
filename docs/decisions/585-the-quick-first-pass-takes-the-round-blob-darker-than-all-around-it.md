@@ -32,7 +32,7 @@
 What each lost to:
 - No size or shape test: lashes, the lower lid, a tuft of hair.
 - Compactness: a glint on the pupil's edge, not enclosed and so not filled, cuts the widest disc; so does the picture's edge.
-- Sizes from the iris: the rig's scale on this recording is about 1.8 times off (the eye model's iris 35 to 44 px, the picture's about 70), and the pupil went over three quarters of it.
+- Sizes from the iris: on this recording, made with no chinrest and the head moving freely, the scale is about 1.8 times off what the cameras gave (the eye model's iris 35 to 44 px, the picture's about 70), and the pupil went over three quarters of it.
 - Weighting by size: bigger shadows and clumps of hair win.
 - A box: its corners take in bright skin around a long or slanted blob.
 
