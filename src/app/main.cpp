@@ -10851,11 +10851,11 @@ class App {
       ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
       parts.actions();
     }
-    // At the row's right end: Help, then Advanced.
+    // At the row's right end: Advanced, then Help.
     const float w = parts.advanced ? 118.0f : 0.0f, help_w = parts.help.empty() ? 0.0f : line_h;
     if (!parts.help.empty()) {
       ImGui::SameLine();
-      ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w - help_w - (w > 0 ? 8.0f : 0.0f));
+      ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - help_w);
       ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
       if (ui::icon_button("help", Icon::None, "?", Tone::Neutral, true, 0, help_w)) ImGui::OpenPopup("##viewhelp");
       if (ImGui::IsItemHovered()) ui::tooltip("What this screen is for and what to do on it.");
@@ -10869,7 +10869,7 @@ class App {
     }
     if (!parts.advanced) return;
     ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - help_w - (help_w > 0 ? 8.0f : 0.0f) - w);
     ImGui::SetCursorPosY(row_y + (row_h - line_h) * 0.5f);
     const bool open = drawer_open(v);
     if (ui::icon_button("advanced_toggle", Icon::Panel, "Advanced", open ? Tone::Primary : Tone::Neutral, true, 0, w)) set_drawer_open(v, !open);
@@ -10916,6 +10916,21 @@ class App {
                    "Overlays chooses what is drawn on the images.\n\n"
                    "Advanced opens every other setting of the tracking steps, to try while you watch the eyes. Changes apply at once; they are "
                    "saved with the profile when you Save it.";
+    } else if (v == View::Cameras) {
+      if (any_roi_smaller(frames, cameras())) {
+        parts.actions = [this] {
+          draw_cameras_action();
+          if (stats_.recording) {
+            ImGui::SameLine(0, 16);
+            ui::pill("Recording: changes are logged", col::kRecord, true);
+          }
+        };
+      }
+      parts.main = [this, &frames, &sample] { draw_cameras_view(frames, sample); };
+      parts.help = "Cameras: set up what each camera sees before anything else.\n\n"
+                   "Each card is a camera's whole sensor with the frame it sends and the region where each eye is looked for (drag its corners to "
+                   "change it). Under it: which eye the camera sees and how, its region's position, and its gain and exposure. Center eyes moves "
+                   "every camera's region onto its eye once.";
     } else if (v == View::Calibrate) {
       parts.actions = [this] { draw_calibrate_actions(); };
       parts.main = [this, &frames, &sample] { draw_calibrate_main(frames, sample); };
@@ -10961,7 +10976,7 @@ class App {
       ui::caption("Each image is made only while it's open, on this computer only.");
     } else if (view_ == View::Monitor) {
       draw_monitor_header();
-    } else if (parts.actions || parts.advanced) {
+    } else if (parts.actions || parts.advanced || !parts.help.empty()) {
       draw_view_bar(view_, parts, row_y, kRowH);
     } else if (stats_.recording) {
       ImGui::SameLine(0, 24);
@@ -14869,7 +14884,6 @@ class App {
     const auto mapping = first_views(views);
     const auto cams = cameras();
     const auto reports = camera_reports();
-    draw_cameras_top(frames, cams);
     ImGui::BeginChild("##cameras_scroll", ImVec2(0, 0), false);  // a window too short for the cards scrolls them
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it. Up to
     // three in a row (six cameras: two rows).
@@ -15244,10 +15258,9 @@ class App {
     return nullptr;
   }
 
-  /// The top of the Cameras tab: one Center eyes for every camera, and what a drag does (UI-SPEC 5.2).
+  /// Center eyes has something to do only for a camera whose ROI is smaller than its sensor: on a full frame it is left out.
   template <class Cams>
-  void draw_cameras_top(const std::vector<oi::FrameRef>& frames, const Cams& cams) {
-    // Center eyes has something to do only for a camera whose ROI is smaller than its sensor: on a full frame it is left out.
+  bool any_roi_smaller(const std::vector<oi::FrameRef>& frames, const Cams& cams) {
     bool any_roi = false;
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (frames[c] && roi_group(static_cast<int>(c)) != nullptr) {
@@ -15257,15 +15270,17 @@ class App {
         any_roi = any_roi || r.width < sw || r.height < sh;
       }
     }
-    if (any_roi) {
+    return any_roi;
+  }
+
+  /// The Cameras tab's action, on the tabs' row: one Center eyes for every camera (UI-SPEC 5.2).
+  void draw_cameras_action() {
+    {
       if (ui::icon_button("center_eyes", Icon::Eye, "Center eyes", Tone::Primary, can("camera.center_roi"))) center_eyes();
       if (ImGui::IsItemHovered()) {
         ui::tooltip("Move every camera's ROI so its eye is in its middle. A camera looks at its whole sensor for a moment to "
                     "find the eye, if it can. One that shows no single eye, or whose ROI can't move, is left out.");
       }
-      ImGui::SameLine(0, 14);
-      ImGui::AlignTextToFramePadding();
-      ui::caption("Moves each camera's ROI so its eye is in the middle.");
     }
   }
 

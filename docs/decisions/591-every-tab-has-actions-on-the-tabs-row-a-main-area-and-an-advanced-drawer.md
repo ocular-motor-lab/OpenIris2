@@ -12,7 +12,8 @@
 - **Calibrate:** actions = *Start calibration* and the one target (*Calibrate, 1 target* / *Drift correction*), an arrow *Other ways* that opens the procedures with no targets as buttons to its right; while one runs, its progress and Stop. The main area: what is wrong or done above; the eyes on the left as Monitor draws them (the same function), the per-eye pupil displays under them, the XY gaze display on the right with the results drawn on it as before. The drawer: every setting, the gaze overlay switch, Models in effect with the estimated errors, the head model's lines, save, load, clear. Explanations are hover hints.
 - **Nothing is written under the actions** (the PI: "no text under the actions … mostly to advanced … a lot of redundant stuff"): the procedures' notes and last result go to the drawer, the disabled button's reason to its hover hint, "Kept with its frames" is dropped (Save's hint says it), the median distances are dropped from the gaze caption (the drawer's result has them).
 - **The gaze display is one box** (the PI): no card around it, no position numbers, the legend inside it at the top right, only the target screen, dashed, inside it.
-- **A Help button (?) beside Advanced** on every tab that has one (`ViewParts::help`): a popup saying what the screen is for and what to do there. The texts are typed in `view_parts` for now; the planned one-source help pages ([help-pages](../spec/UI-SPEC.md)) would replace them.
+- **Cameras** is on it too (the PI): *Center eyes* is its action on the tabs' row, the explanation line under it gone (its hover hint says it), no drawer yet.
+- **A Help button (?) at the right end, after Advanced** on every tab that has one (`ViewParts::help`): a popup saying what the screen is for and what to do there. The texts are typed in `view_parts` for now; the planned one-source help pages ([help-pages](../spec/UI-SPEC.md)) would replace them.
 - **A verdict for each eye, good, fair or bad** (the PI: under 1° of largest error good, under 2° fair, more bad), in the gaze display's caption row: the estimate's largest error at the targets when there is one, else the fit's own largest per-target median. The limits are `kCalibrationGood`/`kCalibrationFair`. Not applied to the conjugate gaze, and not shown for a model that is not a gaze fit with per-target points.
 - **The "Calibrated … frames" line** is drawn in a caption row of its own above the XY display, clipped to it, not over the display: it ran into the pupil plots beside it. The pupil plots' header lines are clipped to their boxes. "Not calibrated" is at the display's top-left, not over the targets.
 
@@ -20,4 +21,4 @@
 
 **Special-cased.** None in the drawing. The pupil displays (`draw_raw_pupils`) are shown by the same rule as before (a procedure running with targets shown, or a run's frames); with neither, the eyes take the whole left column.
 
-**Not done.** Cameras and Monitor are not on the layout.
+**Not done.** Monitor is not on the layout; Cameras has no drawer.
