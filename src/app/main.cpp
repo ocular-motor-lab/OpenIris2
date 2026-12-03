@@ -1008,6 +1008,12 @@ class App {
   [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
   [[nodiscard]] bool recording() const { return stats_.recording; }
   void show_quit_dialog() { quit_dialog_ = true; }
+  /// For screenshots: the Monitor paused, scrolled back `back` seconds and zoomed to `span` seconds (--monitor-pause).
+  void pause_monitor(double back, double span) {
+    monitor_pause_requested_ = true;
+    monitor_scroll_back_ = back;
+    monitor_scroll_span_ = span;
+  }
   void show_profile_list() { open_profile_list_ = true; }
   void show_play_popup() { open_play_popup_ = true; }
   void close_settings() { show_settings_ = false; }  // as its close button does (smoke runs)
@@ -15487,10 +15493,22 @@ class App {
   // ---- Monitor (UI-SPEC 6) ----
 
   void draw_monitor_header() {
-    const float right_w = 90 + 130 + 12;
+    const bool file_playing = stats_.seekable;  // a file has its playback bar: Pause is for the live traces
+    const float right_w = 90 + 130 + 12 + (file_playing ? 0 : 130 + 12);
     ImGui::SameLine(ImGui::GetWindowWidth() - right_w - ImGui::GetStyle().WindowPadding.x);
     const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f;
     ImGui::SetCursorPosY(y);
+    if (!file_playing) {
+      // Pause freezes every panel on the one time axis (UI-SPEC 6.1, D592); while paused it is Resume, back to live at the window set.
+      if (ui::icon_button("pause", monitor_paused_ ? Icon::Play : Icon::Pause, monitor_paused_ ? "Resume" : "Pause",
+                          monitor_paused_ ? Tone::Primary : Tone::Neutral, true, 0, 130)) {
+        if (monitor_paused_) monitor_paused_ = false;
+        else monitor_pause_requested_ = true;  // draw_monitor takes the newest row's time
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip(monitor_paused_ ? "Back to the live traces." : "Freeze the panels; then drag to scroll back, the wheel zooms.");
+      ImGui::SameLine(0, 12);
+      ImGui::SetCursorPosY(y);
+    }
     if (ui::icon_button("addpanel", Icon::Plus, "Add panel", Tone::Neutral, true, 0, 130)) ImGui::OpenPopup("Add panel");
     if (ImGui::BeginPopup("Add panel")) {
       const auto panels = monitor_panels();
@@ -15534,10 +15552,13 @@ class App {
     char current[16];
     std::snprintf(current, sizeof current, "%.0f s", trace_window_);
     if (ImGui::BeginCombo("##window", current)) {
-      for (double w : {2.0, 5.0, 10.0}) {
+      for (double w : {2.0, 5.0, 10.0, 20.0}) {
         char l[16];
         std::snprintf(l, sizeof l, "%.0f s", w);
-        if (ImGui::Selectable(l, w == trace_window_)) trace_window_ = w;
+        if (ImGui::Selectable(l, w == trace_window_)) {
+          trace_window_ = w;
+          monitor_view_span_ = w;  // paused: the window again, the zoom dropped
+        }
       }
       ImGui::EndCombo();
     }
@@ -15590,8 +15611,30 @@ class App {
     // Data.
     // The traces (ENGINE-SPEC 5.10): the columns the panels plot, in the set's time (the real time of each measurement, SPEC 9.5): 0 is
     // the newest row's, and the window the seconds before it. When rows arrived is only for debugging.
-    const double window = trace_window_;
-    oi::Traces traces = client_->trace_last(window, 2000);
+    const bool live_file = stats_.seekable;
+    if (monitor_paused_ && live_file) monitor_paused_ = false;  // a file has its own playback bar
+    // Paused: the window scrolled to, by the set time (the newest row's, when it was paused, is the axis's 0).
+    double newest_now = NAN;  // the live newest row's time
+    if (monitor_paused_ || monitor_pause_requested_) {
+      const oi::Traces tip = client_->trace_last(0.05, 4);
+      if (!tip.time.empty()) newest_now = tip.time.back();
+    }
+    // Waits for the first row, if there is none yet (--monitor-pause: for the seconds it scrolls back, so there is something to see).
+    const bool pause_ready = std::isfinite(newest_now) && (monitor_scroll_span_ <= 0 || newest_now > monitor_scroll_back_ + monitor_scroll_span_ + 1);
+    if (monitor_pause_requested_ && pause_ready) {
+      monitor_pause_requested_ = false;
+      monitor_paused_ = true;
+      monitor_origin_ = monitor_view_end_ = newest_now;
+      monitor_view_span_ = trace_window_;
+      if (monitor_scroll_span_ > 0) monitor_view_span_ = std::exchange(monitor_scroll_span_, 0.0);
+      monitor_view_end_ -= std::exchange(monitor_scroll_back_, 0.0);
+    }
+    // A run that started again (the set time went back) or one with nothing: live again.
+    if (monitor_paused_ && std::isfinite(newest_now) && newest_now < monitor_origin_ - 1e-6) monitor_paused_ = false;
+    const double window = monitor_paused_ ? monitor_view_span_ : trace_window_;
+    const double axis_end = monitor_paused_ ? monitor_view_end_ - monitor_origin_ : 0.0;  // the axis's right edge: 0 live
+    oi::Traces traces = monitor_paused_ ? client_->trace_between(monitor_view_end_ - monitor_view_span_, monitor_view_end_, 2000)
+                                        : client_->trace_last(window, 2000);
     // A file playing (SPEC 16): the plot follows the file, not the clock. 0 is the frame shown, a
     // pause holds the plot still, a seek moves it with the position; what was processed of the
     // file in the last seconds shows at its place in it, the newest of each frame, and a part not
@@ -15625,7 +15668,7 @@ class App {
         when.push_back(f);
       }
     }
-    const double now0 = file ? f_now : traces.time.empty() ? 0.0 : traces.time.back();  // the newest row's time
+    const double now0 = file ? f_now : monitor_paused_ ? monitor_origin_ : traces.time.empty() ? 0.0 : traces.time.back();  // the newest row's time (paused: when it was paused)
     const std::size_t n = rows.size();
     // Rows with a gap (or the end) on both sides: drawn as dots.
     std::vector<bool> lone(n, false);
@@ -15654,7 +15697,7 @@ class App {
     auto hidden = [&](const std::string& label) { return hidden_lines.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
-    collect_events(file ? 10.0 : window, now0, spans, ticks);  // a file: those of the rows kept
+    collect_events(file ? 10.0 : monitor_paused_ ? window - axis_end : window, now0, spans, ticks);  // a file: those of the rows kept
 
     // Panels.
     auto panels = monitor_panels();
@@ -15675,6 +15718,9 @@ class App {
     ImGui::BeginChild("##panels", ImVec2(avail.x - thumbs_w - gap, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     if (panels.empty()) {
       empty_state("No panels: add one with + Add panel.");
+    }
+    if (monitor_paused_) {
+      ImGui::TextColored(col::vec(col::kTextFaint), "Paused: drag to scroll back, the wheel zooms, double click for the window again. 0 is when it was paused.");
     }
     // Positions in the image's pixels: degrees need a calibration (the one place the Monitor says so; a one-point one is enough).
     if (std::find(produced.begin(), produced.end(), "oi/eye/angles") == produced.end()) {
@@ -15881,7 +15927,7 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Remove this panel");
 
       const float plot_h = ph - head_h - head_gap + (last ? time_axis_h_ : 0);
-      const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus;
+      const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoInputs;
       // A fixed range or middle: the limits from them, the rest from the data in view (its median,
       // or how far it goes from the middle).
       const bool fixed = fixed_span || fixed_center;
@@ -15913,8 +15959,32 @@ class App {
       if (ImPlot::BeginPlot("##p", ImVec2(-1, plot_h), pf)) {
         ImPlot::SetupAxes(last ? "seconds" : nullptr, nullptr, last ? 0 : ImPlotAxisFlags_NoTickLabels,
                           fixed ? 0 : ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit);
-        ImPlot::SetupAxisLimits(ImAxis_X1, -window, 0, ImPlotCond_Always);
+        ImPlot::SetupAxisLimits(ImAxis_X1, axis_end - window, axis_end, ImPlotCond_Always);
         if (fixed) ImPlot::SetupAxisLimits(ImAxis_Y1, y_lo, y_hi, ImPlotCond_Always);
+        // Dragging scrolls back in time and the wheel zooms the span (pausing a live plot first), a double click gives the window back
+        // (UI-SPEC 6.1, D592). Only the live traces: a file has its playback bar.
+        if (!file && ImPlot::IsPlotHovered()) {
+          const ImGuiIO& io = ImGui::GetIO();
+          const float plot_w = std::max(1.0f, ImPlot::GetPlotSize().x);
+          const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) && io.MouseDelta.x != 0;
+          const bool zooming = io.MouseWheel != 0;
+          if ((dragging || zooming) && !monitor_paused_) {
+            monitor_pause_requested_ = true;  // taken on the next frame: the view starts at the newest row, the window set
+          } else if (dragging || zooming || ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            if (dragging) monitor_view_end_ -= static_cast<double>(io.MouseDelta.x) / plot_w * monitor_view_span_;
+            if (zooming) {
+              const double frac = std::clamp(static_cast<double>(io.MousePos.x - ImPlot::GetPlotPos().x) / plot_w, 0.0, 1.0);
+              const double at = monitor_view_end_ - monitor_view_span_ * (1.0 - frac);  // the time under the pointer stays put
+              monitor_view_span_ = std::clamp(monitor_view_span_ * std::pow(1.25, -static_cast<double>(io.MouseWheel)), 0.05, oi::kTraceHistorySeconds);
+              monitor_view_end_ = at + monitor_view_span_ * (1.0 - frac);
+            }
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) monitor_view_span_ = trace_window_;
+            // Not past the newest row, nor further back than the engine keeps.
+            if (std::isfinite(newest_now)) {
+              monitor_view_end_ = std::clamp(monitor_view_end_, newest_now - oi::kTraceHistorySeconds + monitor_view_span_, newest_now);
+            }
+          }
+        }
         // Saccades and blinks as shaded spans, events from programs as ticks.
         ImDrawList* dl = ImPlot::GetPlotDrawList();
         const ImVec2 pp = ImPlot::GetPlotPos();
@@ -17628,6 +17698,12 @@ class App {
   bool log_problems_only_ = false;
   std::size_t log_shown_count_ = 0;
   double trace_window_ = 5;
+  // Paused (UI-SPEC 6.1, D592): the panels hold the window [end - span, end] of the set time, scrolled by dragging and zoomed by the wheel;
+  // `origin` is the newest row's time when it was paused, the 0 of the axis. Resume drops all of it.
+  bool monitor_paused_ = false;
+  bool monitor_pause_requested_ = false;
+  double monitor_scroll_back_ = 0, monitor_scroll_span_ = 0;  // --monitor-pause: applied when the pause starts
+  double monitor_origin_ = 0, monitor_view_end_ = 0, monitor_view_span_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
   float eyes_img_h_ = 0;     // Eyes: the images' height of the last frame
   float eyes_chrome_h_ = 0;  // Eyes: the height of all that is under the images (their settings, the switch row), measured on the last frame, so the images take the rest
@@ -17711,6 +17787,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --then C J    with --smoke: the same, once tracking has started (a calibration procedure)
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
+//   --monitor-pause BACK SPAN with --smoke: the Monitor paused, scrolled back BACK s and zoomed to SPAN s (use with --view 2)
 //   --profile-list with --smoke --idle: open the start screen's All profiles
 //   --play-popup  with --smoke --idle: open the start screen's Play
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
@@ -17746,6 +17823,7 @@ int main(int argc, char** argv) {
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   std::vector<std::pair<std::string, std::string>> thens;  // --then COMMAND JSON
   bool quit_dialog = false;
+  double monitor_back = -1, monitor_span = 0;  // --monitor-pause
   bool new_profile = false;  // --new-profile
   bool profile_list = false;
   bool play_popup = false;
@@ -17790,6 +17868,10 @@ int main(int argc, char** argv) {
       i += 2;
     }
     else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--monitor-pause" && i + 2 < argc) {
+      monitor_back = std::atof(argv[++i]);
+      monitor_span = std::atof(argv[++i]);
+    }
     else if (a == "--new-profile") new_profile = true;
     else if (a == "--profile-list") profile_list = true;
     else if (a == "--play-popup") play_popup = true;
@@ -18009,6 +18091,7 @@ int main(int argc, char** argv) {
             app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
           }
           if (quit_dialog) app.show_quit_dialog();
+          if (monitor_back >= 0) app.pause_monitor(monitor_back, monitor_span);
           if (new_profile) app.show_new_profile();
           if (profile_list) app.show_profile_list();
           if (play_popup) app.show_play_popup();

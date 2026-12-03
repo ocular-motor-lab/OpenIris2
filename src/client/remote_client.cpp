@@ -26,7 +26,6 @@ using asio::ip::tcp;
 
 namespace {
 
-constexpr double kHistorySeconds = 10.0;   // traces kept, as the engine keeps them
 constexpr double kTracesEvery = 0.1;       // s between fetches of the traces' new rows
 constexpr double kCalibrationEvery = 0.1;  // a procedure's progress moves all the time
 constexpr double kClockEvery = 2.0;        // s between round trips that measure the clock offset
@@ -233,6 +232,25 @@ class RemoteClient::Impl {
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
     out.stride = stride;
     for (std::size_t i = lo; i < trace_number_.size(); i += stride) {
+      out.frame_number.push_back(trace_number_[i]);
+      out.time.push_back(trace_time_[i]);
+      out.file_t.push_back(trace_file_t_[i]);
+      out.position.push_back(trace_position_[i]);
+      for (std::size_t k = 0; k < trace_cols_.size(); ++k) out.columns[k].push_back(trace_cols_[k][i]);
+    }
+    return out;
+  }
+
+  Traces trace_between(double from, double until, std::size_t max_points) {
+    std::lock_guard lock(m_);
+    Traces out;
+    out.names = trace_names_;
+    out.columns.resize(trace_names_.size());
+    const auto [lo, hi] = rows_between([&](std::size_t i) { return trace_time_[i]; }, trace_number_.size(), from, until);
+    const std::size_t n = hi - lo;
+    const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
+    out.stride = stride;
+    for (std::size_t i = lo; i < hi; i += stride) {
       out.frame_number.push_back(trace_number_[i]);
       out.time.push_back(trace_time_[i]);
       out.file_t.push_back(trace_file_t_[i]);
@@ -823,13 +841,13 @@ class RemoteClient::Impl {
       }
       trace_cursor_ = static_cast<double>(ni);
     }
-    // As the engine keeps: live, about 10 s; a file, kTraceFileSpanSeconds of it either side of
+    // As the engine keeps: live, kTraceHistorySeconds; a file, kTraceFileSpanSeconds of it either side of
     // the frame shown; at most 100 000 rows.
     std::size_t drop = 0;
     const double f_last = trace_file_t_.empty() ? NAN : trace_file_t_.back();
     while (drop < trace_number_.size() &&
            (std::isfinite(f_last) ? !(std::abs(trace_file_t_[drop] - f_last) <= kTraceFileSpanSeconds)
-                                  : trace_time_[drop] < trace_time_.back() - kHistorySeconds)) {
+                                  : trace_time_[drop] < trace_time_.back() - kTraceHistorySeconds)) {
       ++drop;
     }
     if (trace_number_.size() - drop > 100000) drop = trace_number_.size() - 100000;
@@ -926,6 +944,9 @@ Display RemoteClient::display() { return impl_->display(); }
 // Debug images stay on the computer that tracks (PLUGINS-SPEC 10).
 std::shared_ptr<const DebugImage> RemoteClient::debug_image(int, const std::string&, const std::string&) { return nullptr; }
 Traces RemoteClient::trace_last(double seconds, std::size_t max_points) { return impl_->trace_last(seconds, max_points); }
+Traces RemoteClient::trace_between(double from, double until, std::size_t max_points) {
+  return impl_->trace_between(from, until, max_points);
+}
 Traces RemoteClient::trace_of_file(double before, double after, std::size_t max_points) {
   return impl_->trace_of_file(before, after, max_points);
 }
