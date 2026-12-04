@@ -116,9 +116,9 @@ a file holds before it plays. *A recording*: the path, and under it, once the pa
 the engine says of it (`playback.inspect`: nothing is parsed in the window): a frame of each camera
 (its middle frame) with the camera's name, what it sees and its size and rate; the kind of file (an
 OpenIris 2 recording or a plugin's); its length in frames and seconds; when it was recorded and by which
-version; the profile it was recorded with; what it holds (the videos alone, or samples, events with the
-number of marks, the calibration record); whether it was calibrated, and by which models; and whether it
-has steps of its own. **With its own steps and settings** is off, with a tooltip saying why, for a file
+version; the profile it was recorded with; what it holds (the videos alone, or samples and events with the
+number of marks); whether it was calibrated, and by which models, or that its calibration is empty; and whether
+it has steps of its own, or that they are empty. **With its own steps and settings** is off, with a tooltip saying why, for a file
 that has none (another program's recording). A recording that can't play (a version this build doesn't
 know, a missing video, a folder that isn't one) says why in red, with what is known of it, and
 **Play** is off. *Videos, one per camera*: each camera's row shows its video's first frame, size, rate,

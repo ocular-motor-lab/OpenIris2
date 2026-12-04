@@ -2256,19 +2256,18 @@ class App {
       add("samples", "samples");
       const std::int64_t marks = rec.value("marks", std::int64_t{0});
       add("events", marks > 0 ? "events (" + std::to_string(marks) + (marks == 1 ? " mark)" : " marks)") : "events");
-      add("calibration", "calibration record");
       play_row("Holds", held.empty() ? "only the videos: no samples or events" : "the videos, " + held);
     }
     if (rec.contains("calibrated")) {
       std::string models;
       for (const auto& m : rec.value("models", oi::Json::array())) models += (models.empty() ? "" : ", ") + (m.get<std::string>().rfind("oi/", 0) == 0 ? m.get<std::string>().substr(3) : m.get<std::string>());
-      play_row("Calibration", rec["calibrated"].get<bool>() ? "calibrated (" + models + ")" : "not calibrated", rec["calibrated"].get<bool>() ? col::kText : col::kTextDim);
+      play_row("Calibration", rec["calibrated"].get<bool>() ? "calibrated (" + models + ")" : "empty: not calibrated", rec["calibrated"].get<bool>() ? col::kText : col::kTextDim);
     }
     if (rec.value("own_steps", false)) {
       const int steps = rec.value("steps", 0);
       play_row("Steps", std::to_string(steps) + (steps == 1 ? " step" : " steps") + " recorded: it can run with its own steps and settings");
     } else if (rec.contains("name") && !look.contains("problem")) {
-      play_row("Steps", "none recorded: it plays with this profile's steps", col::kTextDim);
+      play_row("Steps", "empty: it plays with this profile's steps", col::kTextDim);
     }
     ImGui::EndTable();
   }
