@@ -24,6 +24,7 @@
 #include "rig_support.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/play_together.hpp"
 #include "openiris/playback.hpp"
@@ -1000,9 +1001,93 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
   CHECK(t.source()->id() == "oi.cameras.video");
   CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
   CHECK(t.unsaved_changes() == unsaved_before);  // the profile's source is still the cameras
+  // Videos have no profile of their own: the current one runs, and a change to its rig made while they play is the profile's.
+  t.settings().set("rig.camera0.focal_px", 777.0);
+  CHECK(t.commands().invoke("profile.export").at("profile").at("settings").at("rig.camera0.focal_px") == 777.0);
+  const auto unsaved = t.unsaved_changes();
+  CHECK(std::find(unsaved.begin(), unsaved.end(), "rig.camera0.focal_px") != unsaved.end());
   t.close_playback();
   CHECK(t.source()->id() == "oi.cameras.synthetic");
   CHECK(t.settings().to_json()["rig.camera1.sees"] == "nothing");
+  CHECK(t.settings().to_json()["rig.camera0.focal_px"] == 777.0);  // kept when they close
+}
+
+TEST_CASE("a recording with no steps of its own plays under the current profile, and what is changed in the rig is the profile's") {
+  // A conversion of other software's files has no pipeline in its calibration record: it has no profile, so the current one runs and keeps
+  // the changes made to its rig while the file plays (the PI, 2026-12-03). What the file sets itself (its sidecar's rig keys) stays the file's.
+  const fs::path data = temp_folder("pb-noprofile");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "r"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 40; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  // No steps of its own: the record without its pipeline, the sidecar naming the record as it is now.
+  {
+    const fs::path record_file = fs::path(folder) / "r_calibration.json";
+    const fs::path sidecar_file = fs::path(folder) / "r_samples.json";
+    nlohmann::json record, sidecar;
+    {
+      std::ifstream in(record_file);
+      record = nlohmann::json::parse(in);
+    }
+    {
+      std::ifstream in(sidecar_file);
+      sidecar = nlohmann::json::parse(in);
+    }
+    record["pipeline"] = nlohmann::json::object();
+    // And its sidecar says only what the files themselves say (as a conversion's does): how many cameras, what each sees, and that the frames
+    // are as they are; not the lens, the rig's positions or anything a calibration sets.
+    sidecar["settings"] = {{"rig.cameras", 2},          {"rig.camera0.sees", "left eye"}, {"rig.camera1.sees", "right eye"},
+                           {"rig.camera0.rotation", "0"}, {"rig.camera1.rotation", "0"},    {"rig.camera0.mirror", false},
+                           {"rig.camera1.mirror", false}};
+    const std::string text = record.dump(1) + "\n";
+    {
+      std::ofstream out(record_file, std::ios::binary);
+      out << text;
+    }
+    sidecar["calibration_record"]["sha256"] = sha256_hex(text.data(), text.size());
+    std::ofstream out(sidecar_file);
+    out << sidecar.dump(1) << "\n";
+  }
+  Tracker t;
+  REQUIRE(t.settings().set("profiles.folder", (data / "profiles").string()).empty());
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("rig.camera0.focal_px", 500.0);   // the profile's lens, which the file doesn't give
+  t.settings().set("rig.camera1.sees", "nothing");   // what the file does give: its cameras
+  t.settings().set("eyes.left.x", std::int64_t{10});  // and the eye regions it clears
+  const auto unsaved_before = t.unsaved_changes();
+  t.commands().invoke("playback.open", {{"path", folder}});
+  CHECK(t.playback()["kind"] == "oi.cameras.recording");
+  const auto live = t.settings().to_json();
+  CHECK(live["rig.camera0.focal_px"] == 500.0);         // the profile's, there to calibrate
+  CHECK(live["rig.camera1.sees"] != "nothing");         // the file's cameras
+  CHECK(live["eyes.left.x"] == 0);                       // the file's eye regions
+  CHECK(t.unsaved_changes() == unsaved_before);         // opening it changes nothing of the profile
+
+  // Calibrated while it plays, by the iris or by hand: the profile's, and shown as unsaved.
+  t.settings().set("rig.camera0.focal_px", 777.0);
+  const auto unsaved = t.unsaved_changes();
+  CHECK(std::find(unsaved.begin(), unsaved.end(), "rig.camera0.focal_px") != unsaved.end());
+  const std::string file = t.save_profile("lab");
+  {
+    std::ifstream in(file);
+    const auto saved = nlohmann::json::parse(in);
+    CHECK(saved["settings"]["rig.camera0.focal_px"] == 777.0);
+    CHECK(saved["settings"]["rig.camera1.sees"] == "nothing");  // the file's cameras are not the profile's
+    CHECK(saved["settings"]["eyes.left.x"] == 10);               // nor its eye regions
+  }
+  // Closing keeps what was changed, and gives the rest back.
+  t.close_playback();
+  const auto back = t.settings().to_json();
+  CHECK(back["rig.camera0.focal_px"] == 777.0);
+  CHECK(back["rig.camera1.sees"] == "nothing");
+  CHECK(back["eyes.left.x"] == 10);
+  remove_folder(data);
 }
 
 TEST_CASE("playback and reprocessing are local only") {

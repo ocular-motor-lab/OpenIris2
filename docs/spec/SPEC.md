@@ -1323,6 +1323,14 @@ computer ([16.6](#166-local-only)).
   **[open]**.
 - While a recording is open, the profile's camera views, eye regions and models are set aside,
   and come back when it closes. Other settings changed meanwhile are the profile's and stay.
+- **A file with no profile of its own** (videos, 16.1; a recording with no steps, such as a
+  conversion of another software's files) sets only what the files themselves say: how many
+  cameras, what each sees, how the frames are turned. The rest of the rig is the profile in
+  use: a change made to it while the file plays, a camera calibrated on it by the iris, is the
+  profile's, listed as an unsaved change, saved with it, and kept when the file closes.
+  A recording with steps of its own keeps its rig as above (what a recording with a profile should
+  do with the changes made while it plays is **[open]**).
+  [D601](../decisions/601-a-file-with-no-profile-of-its-own-plays-under-the-current-one-and-its-rig-changes-are-the-profiles.md)
 
 **Calibration.** The recording's models are used, as they were: the recording may not hold the
 targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-own-models.md).

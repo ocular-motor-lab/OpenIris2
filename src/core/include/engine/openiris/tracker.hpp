@@ -25,6 +25,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -624,6 +625,12 @@ class Tracker {
     std::shared_ptr<const RecordedSession> session;  // a recording, or a file a reader read
     Json aside = Json::object();      // the profile's camera views and eye regions (describes_source)
     StoreContents aside_models;       // recording: the profile's models and the runs behind them
+    /// Which of the rig and eye settings (describes_source) the file owns, the ones its own values replaced the profile's: all of them for a
+    /// recording with steps of its own (a profile as recorded) and for a file a reader gives; only `given` for a playback that has no profile
+    /// of its own (videos, a recording with no steps): there the rest is the current profile's, edited and saved with it as ever.
+    bool owns_all = true;
+    std::set<std::string> given;      // what the file set when it opened (the sidecar's keys, the eye regions it cleared, what the source changed)
+    [[nodiscard]] bool owns(const std::string& path) const { return owns_all || given.contains(path); }
   };
   /// An OpenIris recording in place of the cameras (SPEC 16.2), its models replacing the profile's.
   void open_recording(const std::string& folder, bool as_recorded, bool loop);
@@ -666,6 +673,8 @@ class Tracker {
   /// The playback's file source again: for reprocessing (no loop, recorded timing) or playback.
   [[nodiscard]] FrameSourcePtr playback_source(const PlaybackState& pb, bool reprocess) const;
   [[nodiscard]] Json describes_source_values() const;
+  /// Records which rig and eye settings the file playing owns: `named` and whatever opening it changed from the profile's (a playback that has no profile of its own).
+  void note_given(const std::set<std::string>& named);
   void apply_values(const Json& values);
   /// Why the processing profile can't reprocess the open recording (its calibration, SPEC 16.2).
   [[nodiscard]] std::vector<std::string> playback_problems() const;

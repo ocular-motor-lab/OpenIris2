@@ -3161,7 +3161,12 @@ new count (refused, with the reason, before anything changes; idle only, not whi
 rig and what they see, and a camera added takes the declared default.
 **A file playing brings its own cameras:** `rig.cameras` follows an installed source (a file, or an object a test gives with
 `use_source`), the profile's comes back with its cameras when the file closes (it is among the settings set aside, `describes_source`),
-and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open). **Start
+and videos in place of the cameras keep the profile's count (loading a profile with another is refused while they are open).
+**What the file owns of the rig** (`PlaybackState::owns`) is all of it for a recording with steps of its own and for a file a reader
+gives, and, for videos and a recording with no steps (no profile of its own), only what opening it set (`given`: the sidecar's keys, the eye
+regions it cleared, the count a source follows): the rest is the profile in use, so a change to it while the file plays (a camera
+calibrated by the iris) is the profile's, an unsaved change, saved with the profile and kept when the file closes
+[D601](../decisions/601-a-file-with-no-profile-of-its-own-plays-under-the-current-one-and-its-rig-changes-are-the-profiles.md). **Start
 refuses a rig whose count is not the source's.** **The rendered eyes are given the rig's count** like every source, and draw the rig's cameras (below). **The Rig tab's *Cameras* card**
 has the *Camera type* (the profile's type's title, read only: one type for all the cameras, chosen with the profile and never changed
 in the Data pipeline), the count with *Add camera* and *Remove camera* (idle only, not while a file plays, within the type's

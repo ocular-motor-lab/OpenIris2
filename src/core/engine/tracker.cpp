@@ -3451,6 +3451,16 @@ Json Tracker::describes_source_values() const {
   return out;
 }
 
+void Tracker::note_given(const std::set<std::string>& named) {
+  const Json now = describes_source_values();
+  std::lock_guard lock(profile_mutex_);
+  if (!playback_) return;
+  playback_->given = named;
+  for (const auto& [path, value] : now.items()) {
+    if (!playback_->aside.contains(path) || playback_->aside[path] != value) playback_->given.insert(path);  // what opening it changed
+  }
+}
+
 void Tracker::apply_values(const Json& values) {
   // A path no longer declared (a camera the source doesn't have) is left out.
   for (const auto& [path, value] : values.items()) (void)settings_.set_json(path, value, ChangeOrigin::Code);
@@ -3460,14 +3470,14 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
   if (pb.kind == kRecordingSource) {
     models_.replace(pb.aside_models);
   }
-  // The eye regions as the profile had them (all of them: a recording may have set any).
+  // The eye regions as the profile had them (all the file owns: a recording may have set any). What the file didn't own is the profile's, as it is now.
   const auto snap = settings_.snapshot();
   for (int i = 0; i < snap->size(); ++i) {
     const ParamDesc& d = snap->desc(i);
-    if (d.path.rfind("eyes.", 0) == 0) (void)settings_.set_json(d.path, Settings::value_to_json(d.default_value), ChangeOrigin::Code);
+    if (d.path.rfind("eyes.", 0) == 0 && pb.owns(d.path)) (void)settings_.set_json(d.path, Settings::value_to_json(d.default_value), ChangeOrigin::Code);
   }
   for (const auto& [path, value] : pb.aside.items()) {
-    if (views || path.rfind("eyes.", 0) == 0) (void)settings_.set_json(path, value, ChangeOrigin::Code);
+    if (pb.owns(path) && (views || path.rfind("eyes.", 0) == 0)) (void)settings_.set_json(path, value, ChangeOrigin::Code);
   }
   replay_.reset();
   reprocessing_ = false;
@@ -3522,6 +3532,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
   pb.files = files;
   pb.loop = loop;
   pb.cameras = cams;
+  pb.owns_all = false;  // videos have no profile of their own: the rig stays the profile's, and so do the changes made to it
   pb.aside = describes_source_values();
   FrameSourcePtr source = playback_source(pb, false);  // throws if a file can't be read
   {
@@ -3529,6 +3540,7 @@ void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
     playback_ = std::move(pb);
   }
   install_source(std::move(source));
+  note_given({});
   std::string names;
   for (const auto& f : files) names += (names.empty() ? "" : ", ") + fs::path(f).filename().string();
   add_event("core", "videos replace the cameras: " + names);
@@ -3547,6 +3559,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   pb.folder = folder;
   pb.loop = loop;
   pb.session = session;
+  pb.owns_all = !session->pipeline.empty();  // with no steps of its own (a conversion of other software's files) it has no profile: the current one runs, and keeps the changes
   FrameSourcePtr source = playback_source(pb, false);
   close_playback();
   pb.aside = describes_source_values();
@@ -3577,6 +3590,9 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
       if (path.size() > 7 && path.compare(path.size() - 7, 7, ".mirror") == 0) value = false;
     }
     apply_values(values);
+    std::set<std::string> named;
+    for (const auto& [path, value] : values.items()) named.insert(path);
+    note_given(named);
   }
   // The recording's models, as they were when it started; the live path follows their changes.
   models_.replace(session->initial);
@@ -6880,7 +6896,13 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     models_.clear_all();
   }
   // The camera views and eye regions of the file playing stay (SPEC 16.1, 16.2).
-  const Json playing_values = playing ? describes_source_values() : Json();
+  Json playing_values = Json::object();  // what the file owns of them: the rest is the profile's, and is the new one's
+  if (playing) {
+    const Json now = describes_source_values();  // held: items() of a temporary would dangle in the loop
+    for (const auto& [path, value] : now.items()) {
+      if (playing->owns(path)) playing_values[path] = value;
+    }
+  }
   // Layers (spec 13.2): the declared defaults, then the profile (the rig is the profile's too: PLUGINS-SPEC 8.15).
   settings_.reset_to_defaults(is_machine_setting);
   Json values = profile.value("settings", Json::object());
@@ -7188,13 +7210,13 @@ Json Tracker::profile_content() const {
   }
   std::lock_guard lock(profile_mutex_);
   if (playback_) {
-    // A file plays: the profile's camera views and eye regions are those set aside, not the file's.
+    // A file plays: the profile's camera views and eye regions are those set aside, not the file's (what the file owns; the rest is the profile's, as it is now).
     for (auto it = values.begin(); it != values.end();) {
-      if (describes_source(it.key()) && !playback_->aside.contains(it.key())) it = values.erase(it);
+      if (describes_source(it.key()) && playback_->owns(it.key()) && !playback_->aside.contains(it.key())) it = values.erase(it);
       else ++it;
     }
     for (const auto& [path, value] : playback_->aside.items()) {
-      if (!is_machine_setting(path)) values[path] = value;  // the profile's, the rig with them
+      if (!is_machine_setting(path) && playback_->owns(path)) values[path] = value;  // the profile's, the rig with them
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
