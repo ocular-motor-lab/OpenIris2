@@ -50,13 +50,18 @@ TEST_CASE("standard cameras: the computer's cameras are listed, and one that ope
     SKIP(std::string("the camera can't be used here: ") + e.what());
   }
   source->start(Pacing::RealTime);
-  Frame frame;
+  // Frames come from a pool sized for the cameras as the source reports them once opened, as the engine makes it.
+  const auto cameras = source->cameras();
+  INFO(cameras[0].name << " " << cameras[0].width << " x " << cameras[0].height << " at " << cameras[0].frame_rate << " Hz");
+  FramePool pool(2, cameras[0].width, cameras[0].height);
+  const FrameRef ref = pool.acquire();
+  Frame& frame = *ref.writable();
   double last = -1;
   for (int i = 0; i < 5; ++i) {
     REQUIRE(source->grab(0, frame));
     const auto& info = frame.info();
-    CHECK(frame.width() > 0);
-    CHECK(frame.height() > 0);
+    CHECK(frame.width() == cameras[0].width);
+    CHECK(frame.height() == cameras[0].height);
     CHECK(std::isfinite(info.hw_timestamp));
     CHECK(info.hw_timestamp > last);  // the capture clock moves on
     last = info.hw_timestamp;
