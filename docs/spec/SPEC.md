@@ -1556,7 +1556,7 @@ there.
 
     Once fitted, the models hold for every frame, as one target's.
     [D194](../decisions/194-n-targets-on-a-files-fixations.md),
-    [D604](../decisions/604-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)
+    [D608](../decisions/608-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)
   - A calibration taught by another tracker (`oi/eye/reference`: ARKit's gaze in OMLab Mobile's
     recordings) runs through the whole file, as fast as possible, writing nothing
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).

@@ -1797,7 +1797,7 @@ For recordings and videos of a calibration paradigm: a clinic's nine positions o
 another program showed, another system's sessions. The targets the subject looked at are known
 (a targets file the stimulus wrote, or the file's own `oi/target`) or they are not (the person
 types in each fixation's position); the fit is the grid's in every case.
-[D604](../decisions/604-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md),
+[D608](../decisions/608-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md),
 [D194](../decisions/194-n-targets-on-a-files-fixations.md)
 
 **On a file, *Start calibration* of every gaze calibration with a grid asks where the targets were**,

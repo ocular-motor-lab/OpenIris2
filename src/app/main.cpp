@@ -425,6 +425,13 @@ class App {
     lines.help = "Monitor: the lines hidden by clicking them in a panel's key, by name, one a line.";
     lines.internal = true;  // the keys change it
     client_->declare(lines);
+    oi::ParamDesc gaze_hidden;
+    gaze_hidden.path = "ui.gaze_hidden";
+    gaze_hidden.type = oi::ParamType::Text;
+    gaze_hidden.default_value = std::string("both");
+    gaze_hidden.help = "Calibrate: the gaze not drawn in the field (left, right, both; comma-separated), changed by clicking its key. Both eyes' together starts hidden.";
+    gaze_hidden.internal = true;  // the field's key changes it
+    client_->declare(gaze_hidden);
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
@@ -1246,6 +1253,28 @@ class App {
     std::string joined;
     for (const auto& n : now) joined += (joined.empty() ? "" : "\n") + n;
     set_setting("ui.monitor_lines_hidden", joined);
+  }
+  /// The gaze the Calibrate field leaves out, by its key's names ("left", "right", "both"): ui.gaze_hidden, "both" until chosen.
+  [[nodiscard]] std::set<std::string> gaze_hidden() {
+    std::set<std::string> out;
+    const oi::Value v = value_of("ui.gaze_hidden");
+    if (const auto* t = std::get_if<std::string>(&v)) {
+      std::stringstream in(*t);
+      for (std::string name; std::getline(in, name, ',');) {
+        if (!name.empty()) out.insert(name);
+      }
+    } else {
+      out.insert("both");
+    }
+    return out;
+  }
+  void set_gaze_hidden(const std::string& who, bool hide) {
+    std::set<std::string> now = gaze_hidden();
+    if (hide) now.insert(who);
+    else now.erase(who);
+    std::string joined;
+    for (const auto& n : now) joined += (joined.empty() ? "" : ",") + n;
+    set_setting("ui.gaze_hidden", joined);
   }
   /// What the Overlays list hides or shows for a mark of a step: the step's ID, or its ID and the mark's layer (`<ID>/<layer>`) when it has one.
   [[nodiscard]] static std::string overlay_key(const std::string& step, const oi::Json& mark) {
@@ -7006,6 +7035,89 @@ class App {
     ImGui::TreePop();
   }
 
+  /// What the eye model fitted, beside what a typical eye of the subject's population has, in Models in effect: each eye's parameters (the record's
+  /// `priors`: the value fitted, the prior's mean and width the fit started from, null for a parameter the data alone set), and how many widths
+  /// the value is from the mean, to see at once a parameter the data bent far (3 widths in the warning color, 5 in the bad one). Read where it
+  /// is, so it is of the model in effect and stays while it is.
+  void draw_fitted_parameters(const oi::Json& m) {
+    const oi::Json values = m.value("values", oi::Json::object());
+    auto priors_of = [&](const char* eye) -> const oi::Json* {
+      if (!values.contains(eye) || !values[eye].is_object() || !values[eye].contains("priors") || !values[eye]["priors"].is_object()) return nullptr;
+      return &values[eye]["priors"];
+    };
+    const oi::Json* eyes[2] = {priors_of("left"), priors_of("right")};
+    if (!eyes[0] && !eyes[1]) return;
+    // How far a parameter is from the mean its prior gave, in the prior's widths; NaN for one with no width (the data set it).
+    auto off_of = [](const oi::Json& p) {
+      const double w = p.contains("width") && p["width"].is_number() ? p["width"].get<double>() : 0.0;
+      return w > 0 ? std::abs(p.value("value", 0.0) - p.value("prior", 0.0)) / w : std::nan("");
+    };
+    std::set<std::string> names;
+    int far = 0;
+    for (const oi::Json* e : eyes) {
+      if (!e) continue;
+      for (const auto& [name, p] : e->items()) {
+        names.insert(name);
+        if (p.is_object() && off_of(p) >= 3.0) ++far;
+      }
+    }
+    std::string label = "Fitted parameters";
+    if (far > 0) label += " \xC2\xB7 " + std::to_string(far) + " far from a typical eye";
+    label += "##fitted";
+    ImGui::PushStyleColor(ImGuiCol_Text, col::vec(far > 0 ? col::kWarn : col::kText));
+    const bool open = ImGui::TreeNodeEx(label.c_str());
+    ImGui::PopStyleColor();
+    if (!open) return;
+    ImGui::PushTextWrapPos(0);
+    ui::caption("What each eye's fit settled on, beside the typical eye's value and its width, the prior the fit started from, and how many widths "
+                "apart they are (3 or more in yellow, 5 or more in red). A parameter far from typical has been bent by the data, often to take up "
+                "something the model does not have; \"free\" ones have no prior.");
+    ImGui::PopTextWrapPos();
+    auto number_text = [](double v) {
+      char b[32];
+      std::snprintf(b, sizeof b, std::abs(v) >= 100 ? "%.0f" : std::abs(v) >= 10 ? "%.1f" : "%.3g", v);
+      return std::string(b);
+    };
+    if (ImGui::BeginTable("##fitted", 7, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("Parameter", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+      for (const char* who : {"Left", "typical", "off", "Right", "typical", "off"}) ImGui::TableSetupColumn(who, ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      ImGui::TableHeadersRow();
+      for (const std::string& name : names) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        std::string shown = name;
+        std::replace(shown.begin(), shown.end(), '_', ' ');
+        ImGui::TextUnformatted(shown.c_str());
+        for (const oi::Json* e : eyes) {
+          const oi::Json* p = e && e->contains(name) && (*e)[name].is_object() ? &(*e)[name] : nullptr;
+          ImGui::TableNextColumn();
+          if (!p) {
+            for (int k = 0; k < 2; ++k) {
+              ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+              ImGui::TableNextColumn();
+            }
+            ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+            continue;
+          }
+          const double off = off_of(*p);
+          const ImU32 tone = std::isnan(off) ? col::kText : off >= 5.0 ? col::kBad : off >= 3.0 ? col::kWarn : col::kText;
+          ImGui::TextColored(col::vec(tone), "%s", number_text(p->value("value", 0.0)).c_str());
+          ImGui::TableNextColumn();
+          if (std::isnan(off)) {
+            ImGui::TextColored(col::vec(col::kTextDim), "free");
+          } else {
+            ImGui::TextColored(col::vec(col::kTextDim), "%s \xC2\xB1 %s", number_text(p->value("prior", 0.0)).c_str(), number_text(p->value("width", 0.0)).c_str());
+          }
+          ImGui::TableNextColumn();
+          if (std::isnan(off)) ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+          else ImGui::TextColored(col::vec(tone), "%.1f", off);
+        }
+      }
+      ImGui::EndTable();
+    }
+    ImGui::TreePop();
+  }
+
   /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
   /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
   static std::string second_stage_text(const oi::Json& q) {
@@ -7320,7 +7432,8 @@ class App {
                         static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
         } else if (status.contains("targets_file")) {
           // The whole file, on the targets it gives (PLUGINS-SPEC 8.8.3): how many have been seen so far.
-          std::snprintf(label, sizeof label, "On the file's targets · %d seen", status.value("targets", 0));
+          std::snprintf(label, sizeof label, "On the file's targets · %d seen%s", status.value("targets", 0),
+                        status.value("phase", "") == "fitting" ? " · fitting" : "");
         } else if (status.contains("window")) {
           // Through a stretch of the file: on fixations (PLUGINS-SPEC 8.8.3), or one target (SPEC 16.9).
           const std::string phase = status.value("phase", "");
@@ -7345,9 +7458,15 @@ class App {
                         seen == "left" ? " · left eye" : seen == "right" ? " · right eye" : "");
         }
         const float bar_y = ImGui::GetCursorPosY();
-      ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
-        ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(std::clamp(ImGui::GetContentRegionAvail().x - 400.0f, 200.0f, 520.0f), ImGui::GetFrameHeight()), label);
-        ImGui::PopStyleColor();
+        if (run_in_playback_bar()) {
+          // The playback bar under the tabs is this run's progress (draw_playback): a second bar here said it twice, and did not stop with it.
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(label);
+        } else {
+          ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
+          ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(std::clamp(ImGui::GetContentRegionAvail().x - 400.0f, 200.0f, 520.0f), ImGui::GetFrameHeight()), label);
+          ImGui::PopStyleColor();
+        }
         ImGui::SameLine();
         ImGui::SetCursorPosY(bar_y);
         if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
@@ -7756,6 +7875,7 @@ class App {
       }
       if (id == oi::out::HeadModel::kId) draw_head_model_lines(m);
       draw_estimate(m);
+      if (id == oi::out::EyeModel::kId) draw_fitted_parameters(m);
       if (id == oi::out::EyeModel::kId) draw_second_stage(m);
       ImGui::PopID();
     }
@@ -10383,15 +10503,27 @@ class App {
                   caption_w);
       dl->PopClipRect();
     }
-    // The legend, inside the box.
+    // The legend, inside the box: each key hides or shows its gaze when clicked, as the Monitor's do (ui.gaze_hidden); a hidden one is an outline.
+    static const char* const kWho[] = {"left", "right", "both"};
+    const std::set<std::string> hidden_gaze = gaze_hidden();
+    const bool shown[3] = {hidden_gaze.count(kWho[0]) == 0, hidden_gaze.count(kWho[1]) == 0, hidden_gaze.count(kWho[2]) == 0};
     {
-      static const char* const kWho[] = {"left", "right", "both"};
       float x = p1.x - 12;
       for (int e = 2; e >= 0; --e) {
-        x -= ImGui::CalcTextSize(kWho[e]).x;
-        dl->AddText(ImVec2(x, p0.y + 8), col::kTextDim, kWho[e]);
+        const float tw = ImGui::CalcTextSize(kWho[e]).x, lh = ImGui::GetTextLineHeight();
+        const ImVec2 lo(x - tw - 14 - 10, p0.y + 4), hi(x, p0.y + 12 + lh);
+        const bool over = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(lo, hi);
+        if (over) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip(shown[e] ? "Click to hide this gaze." : "Click to show this gaze.");
+          if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) set_gaze_hidden(kWho[e], shown[e]);
+        }
+        x -= tw;
+        dl->AddText(ImVec2(x, p0.y + 8), shown[e] ? (over ? col::kText : col::kTextDim) : col::kTextFaint, kWho[e]);
         x -= 14;
-        dl->AddCircleFilled(ImVec2(x + 5, p0.y + 8 + ImGui::GetTextLineHeight() * 0.5f), 5, kColor[e]);
+        const ImVec2 dot(x + 5, p0.y + 8 + lh * 0.5f);
+        if (shown[e]) dl->AddCircleFilled(dot, 5, kColor[e]);
+        else dl->AddCircle(dot, 4.5f, kColor[e], 0, 1.5f);
         x -= 14;
       }
     }
@@ -10502,7 +10634,7 @@ class App {
           for (const auto& q : t.value(kKey[e], oi::Json::array())) {
             double gh = q[0].get<double>(), gv = q[1].get<double>();
             from_between(e, gh, gv);
-            dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
+            if (shown[e]) dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
             off[e].push_back(oi::fick_angle_between(th, tv, gh, gv));
             here[e].push_back(off[e].back());
           }
@@ -10569,6 +10701,7 @@ class App {
       }
     }
     for (int e = 0; e < 3; ++e) {
+      if (!shown[e]) continue;
       const ImU32 ec = kColor[e];
       ImVec2 prev(NAN, NAN);
       for (const auto& p : trail) {
@@ -16936,6 +17069,10 @@ class App {
 
 
 
+  /// Whether the playback bar under the tabs is the progress of the calibration running on the file (draw_playback): then the Calibrate row says
+  /// what it is doing and holds Stop, and draws no bar of its own.
+  [[nodiscard]] bool run_in_playback_bar() const { return (stats_.reprocessing || !local()) && stats_.teaching; }
+
   void draw_playback() {
     const float fh = ImGui::GetFrameHeight();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1);
@@ -16946,7 +17083,12 @@ class App {
       char label[128];
       float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
       const oi::Json cal = stats_.teaching ? calibration_status() : oi::Json();
-      if (cal.contains("window")) {
+      const bool fitting = cal.is_object() && cal.value("active", false) && cal.value("phase", "") == "fitting";
+      if (fitting) {
+        // The frames are all through: the models are being fitted, which takes a while on some files (the bar moves; it has no end to show).
+        std::snprintf(label, sizeof label, "Calibrating on the file: all %lld frames through, fitting the models", static_cast<long long>(last + 1));
+        progress = -1.0f * static_cast<float>(ImGui::GetTime());
+      } else if (cal.contains("window")) {
         // Through a stretch of the file, for its fixations (PLUGINS-SPEC 8.8.3) or one target
         // (SPEC 16.9): how far through it.
         const auto& w = cal["window"];

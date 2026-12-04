@@ -1245,13 +1245,14 @@ other step; this tab runs them.
   *Calibrate, 1 target* or *Drift correction*), the calibration it belongs to beside it when there are several, and an arrow, ***Other ways***,
   that opens toward the right the procedures with no targets (*Calibrate by hand*, *From eye movements*, *Calibrate on the reference
   tracker*) as more buttons, and closes again. While a procedure runs the row holds its progress and **Stop** alone ("Target 3 of 9 ·
-  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"). What a procedure does and makes is its button's hover hint,
+  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"); on a file the progress is the playback bar's, the one bar, so the row
+  says what it is doing in words ("On the file's targets · 13 seen · fitting") beside **Stop**, and the bar moves without an end while the models are fitted. What a procedure does and makes is its button's hover hint,
   not text on the page. [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
 - **The main area**, under the cameras' notice when there is one: **on
   the left the eyes exactly as Monitor draws them** (the same function, the images small with their marks), and **under them, the per-eye
   displays**: each eye's pupil, or what the calibration fits on, in its camera image: its range, the frames of the run (every frame
   since it started, the last 0.3 s as a line, now as a dot; after it, each target's median numbered), with the choice of point when there are
-  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it and only the target screen, dashed, inside that, no position numbers. While a procedure places
+  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it (each key, left, right and both, hides or shows its gaze when clicked, as the Monitor's keys do, kept with the profile as `ui.gaze_hidden`; both eyes' together starts hidden) and only the target screen, dashed, inside that, no position numbers. While a procedure places
   the eye by hand, refines the model or has fixations to type targets for, its view takes the main area in place of the eyes and the gaze.
   Above the display, in a caption row of its own (never drawn over what is beside it): **a verdict for each eye, good, fair or bad**, from
   its largest error, **under 1° good, under 2° fair, more bad**, with *max* and whether it is the estimate's (on frames left out of the
@@ -1293,7 +1294,7 @@ other step; this tab runs them.
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the estimate of the error on frames it was not fitted on and the fit's own error, the drift one target found after a grid, or "an average eye,
   placed by one target"; **Estimated error**, open, under the model that carries it: how it was made, a row per target as shown from between the eyes (each eye's error there, *extrapolated* where it was scored by extrapolation), the rms and the largest, and with passes each pass's, a pass in which something moved standing out; or *Error not estimated:* and why; the same in the web client; for the 3D eye model with a second stage, its error on left-out targets beside the model's
-  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
+  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Fitted parameters** (closed, its title saying how many are far from a typical eye): each eye's fitted values beside the typical eye's value and width, the prior the fit started from (*free* for one with none), and how many widths apart they are, 3 or more in yellow and 5 or more in red, to see a parameter the data bent far; **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
   typical iris, the one assumed, is a constant of the typical eye, with no setting and no row
   ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
   Loading a profile starts uncalibrated, unless the profile names a calibration. The models
@@ -1428,7 +1429,7 @@ other step; this tab runs them.
   of 613 frames", and a notice gives the result when it ends, with "Reprocess to apply it to every
   frame". [D361](../decisions/361-reference-tracker-calibration-runs-on-files.md)
 - **Where were this file's targets?** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file),
-  [D604](../decisions/604-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)):
+  [D608](../decisions/608-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)):
   *Start calibration…* of a grid on a file, unless the file gives its own targets (`oi/target`: it
   just starts). The question stands under the button with **Load targets file…** (the system's
   dialog for a `.tsv`; the file's rows are checked first and a refusal says what is wrong and
