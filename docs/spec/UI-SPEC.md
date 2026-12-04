@@ -935,8 +935,8 @@ For running the experiment. The traces are large; the cameras are small.
 - **Each panel's y axis:** two small toggles in its header, by its arrows, **Range** and **Zero**. Neither: it fits
   the data. **Range**: the span shown when it was turned on stays, its middle following the
   median of the data in view (a trace that drifts stays in the panel, at the same scale), with
-  **−** and **+** beside it to zoom in and out (×1.5). **Zero**: the middle shown when it was
-  turned on stays, the span fitting the data around it. Both: fixed limits. Saved with the
+  **+** and **−** beside it to zoom in and out (×1.5). **Zero**: the median of the data in view when it was
+  turned on stays (not the midpoint of its extremes, which an outlier drags), the span fitting the data around it. Both: fixed limits. Saved with the
   profile (`monitor.panels` axes), and gone with the panel. [D401](../decisions/401-a-panels-y-axis-range-and.md)
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
   measures (pupil position in pixels) are never plotted; they're still recorded. Without a

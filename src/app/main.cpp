@@ -15820,6 +15820,18 @@ class App {
       const oi::Json axes = panel_list->value("axes", oi::Json::object());
       const oi::Json axis = axes.value(panels[pi], oi::Json::object());
       const bool fixed_span = axis.contains("span"), fixed_center = axis.contains("center");
+      // The values in view, and their median: the middle of a panel, which an outlier hardly moves (never the midpoint of min and max).
+      std::vector<double> all;
+      for (const auto& s : series) {
+        for (double y : s.y) {
+          if (std::isfinite(y)) all.push_back(y);
+        }
+      }
+      std::optional<double> median;
+      if (!all.empty()) {
+        std::nth_element(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2), all.end());
+        median = all[all.size() / 2];
+      }
       auto set_axis = [&](oi::Json a) {
         oi::Json all = axes;
         if (a.empty()) {
@@ -15897,8 +15909,7 @@ class App {
         if (fixed_center) {
           a.erase("center");
         } else {
-          const double center = shown != last_view_.end() ? (shown->second.first + shown->second.second) * 0.5 : 0.0;
-          a["center"] = std::isfinite(center) ? center : 0.0;
+          a["center"] = median.value_or(0.0);
         }
         set_axis(a);
       }
@@ -15947,18 +15958,7 @@ class App {
       const bool fixed = fixed_span || fixed_center;
       double y_lo = 0, y_hi = 1;
       if (fixed) {
-        std::vector<double> all;
-        for (const auto& s : series) {
-          for (double y : s.y) {
-            if (std::isfinite(y)) all.push_back(y);
-          }
-        }
-        double median = shown != last_view_.end() ? (shown->second.first + shown->second.second) * 0.5 : 0.0;
-        if (!all.empty()) {
-          std::nth_element(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2), all.end());
-          median = all[all.size() / 2];
-        }
-        const double center = fixed_center ? axis["center"].get<double>() : median;
+        const double center = fixed_center ? axis["center"].get<double>() : median.value_or(shown != last_view_.end() ? (shown->second.first + shown->second.second) * 0.5 : 0.0);
         double span = 1.0;
         if (fixed_span) {
           span = axis["span"].get<double>();
@@ -16024,12 +16024,17 @@ class App {
           const ImU32 c = sp.blink ? IM_COL32(0, 0, 0, 90) : IM_COL32(255, 255, 255, 16);
           dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), c);
         }
+        // A tick's text is drawn only where the one before it has ended: events close in time (a calibration's) would print over each other.
+        float text_free = -1e30f;
         for (const auto& tk : ticks) {
           const double at = tk.t - now0;
           if (std::isnan(at)) continue;
           const float px = ImPlot::PlotToPixels(at, 0).x;
           dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);
-          if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
+          if (pi == 0 && px + 4 >= text_free) {
+            dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
+            text_free = px + 4 + ImGui::CalcTextSize(tk.text.c_str()).x + 8;
+          }
         }
         // Nothing to draw: say why, in the plot.
         {
