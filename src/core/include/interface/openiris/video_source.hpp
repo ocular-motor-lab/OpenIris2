@@ -53,6 +53,16 @@ std::vector<std::string> find_sample_videos();
 /// size, at 30 Hz unless said otherwise.
 FrameSourcePtr make_webcam_source(int index, int width = 1280, int height = 720, double fps = 30);
 
+/// Standard cameras (D610, issue 152): the cameras of this computer that need no vendor's driver, through the system's own camera API; one device per
+/// camera of the rig (`cameras`). Their settings are the standard ones, and `infrared`.
+FrameSourcePtr make_standard_cameras_source(int cameras = 1);
+struct StandardCameraDevice {
+  std::string name;  ///< For people.
+  std::string id;    ///< The system's own.
+};
+/// The cameras this computer lists, in the order of a `device` setting.
+std::vector<StandardCameraDevice> list_standard_cameras();
+
 struct GrayImage {
   int width = 0;
   int height = 0;

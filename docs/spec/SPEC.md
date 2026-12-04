@@ -588,11 +588,11 @@ Each camera has a clock of its own, and the data's time is one the engine define
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
   `simulated` (a simulation's time from 0: the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame
   rate), `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam; it has no physical time, so it is
-  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
+  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md)). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
 - **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a
-  live source whose cameras have `hardware` or `varjo` clocks, the engine fits each camera a line from its `hw_timestamp` to the
+  live source whose cameras have `hardware`, `varjo` or `capture` clocks, the engine fits each camera a line from its `hw_timestamp` to the
   engine's clock (`CameraClockMap`): on the camera's clock latches when its source gives them (`FrameSource::clock_latch`: the
   camera's clock read at a known moment of the computer's, free of the transfer delay; Teledyne cameras do, once a second), else on
   the earliest arrivals (the lower envelope over the last 30 s, which stays late by the frames' shortest transfer). A frame's mapped

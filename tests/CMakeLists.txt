@@ -67,6 +67,7 @@ add_executable(openiris_tests
   test_iris_limbus.cpp
   test_cameras.cpp
   test_camera_target.cpp
+  test_standard_cameras.cpp
   test_rig.cpp
   test_rig_cameras.cpp
   test_remote.cpp

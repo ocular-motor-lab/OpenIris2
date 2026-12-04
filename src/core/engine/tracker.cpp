@@ -5151,7 +5151,7 @@ void Tracker::sync_loop() {
     std::shared_lock source_lock(source_mutex_);
     const bool live = source_ && !source_->capabilities().seekable && pacing_ == Pacing::RealTime;
     bool own_clocks = n > 0;
-    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo);
+    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo || c.clock == CameraClock::Capture);
     map_clocks = live && own_clocks;
     by_number = n < 2 || !source_ || source_->cameras_triggered_together();
   }
