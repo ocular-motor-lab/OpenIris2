@@ -16024,17 +16024,12 @@ class App {
           const ImU32 c = sp.blink ? IM_COL32(0, 0, 0, 90) : IM_COL32(255, 255, 255, 16);
           dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), c);
         }
-        // A tick's text is drawn only where the one before it has ended: events close in time (a calibration's) would print over each other.
-        float text_free = -1e30f;
+        // Events from programs are a line each; their text is in the Events list and the log (labels came out over each other).
         for (const auto& tk : ticks) {
           const double at = tk.t - now0;
           if (std::isnan(at)) continue;
           const float px = ImPlot::PlotToPixels(at, 0).x;
           dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);
-          if (pi == 0 && px + 4 >= text_free) {
-            dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
-            text_free = px + 4 + ImGui::CalcTextSize(tk.text.c_str()).x + 8;
-          }
         }
         // Nothing to draw: say why, in the plot.
         {
