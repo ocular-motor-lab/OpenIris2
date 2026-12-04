@@ -230,7 +230,7 @@ GlintSpot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P
 namespace {
 
 Param<int> declare_blur(Settings& s, const std::string& prefix) {
-  return Param<int>{s.declare_int(prefix + "blur", 2, 0, kMaxBlur, "px",
+  return Param<int>{s.declare_int(prefix + "blur", P4Params{}.blur, 0, kMaxBlur, "px",
                                   "Smoothing before the thresholds: the radius of a binomial kernel (about a Gaussian "
                                   "of σ = √(radius / 2) px). 0: none.")};
 }
@@ -280,13 +280,13 @@ class P4Stage : public Stage {
     t.path = d.prefix() + "threshold";
     t.label = "P4 threshold";
     t.type = ParamType::Double;
-    t.default_value = 20.0;
+    t.default_value = P4Params{}.threshold;
     t.min = 0;
     t.max = 255;
     t.units = "gray level";
     t.help = "How far above the average brightness of the pupil pixels P4 is searched in a pixel must be to be P4: the pixels brighter than that level, joined to the "
              "brightest, are P4, and its weights are their brightness above it. The average is worked out every frame, so the level follows the pupil's brightness (the "
-             "light, the exposure, the gain). The default (20) is what the rendered eyes of a P4 setup (a pupil about 10 gray) need; real P4 images haven't been checked.";
+             "light, the exposure, the gain). The default (10, with the smoothing at 1) is what the faint P4 of the real DPI images needs: at 20 (smoothing 2) it was missed in about 4 % of the first session's frames.";
     // Watching P4: a magnified window around it, the pixels above its level tinted (where P4 should be when none is found).
     // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
     t.preview = Preview::zoom("oi/p4", "oi/p4/predicted", "oi/p4", "level", 0.75)

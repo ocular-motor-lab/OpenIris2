@@ -56,8 +56,9 @@ class PurkinjeOf {
 
 struct P4Params {
   /// P4's level, in gray levels above the average of the smoothed pupil pixels it is searched in (find_p4 works the average out every frame): relative, so it
-  /// follows the pupil's brightness when the light, the exposure or the gain change.
-  double threshold = 20;
+  /// follows the pupil's brightness when the light, the exposure or the gain change. 10: the real P4 of Ryan Ressmeyer's rig is faint and small (1-2 px); with 20
+  /// (and the smoothing at 2) it was missed in about 4 % of the frames of the first recorded session.
+  double threshold = 10;
   double min_diameter = 0.5; ///< Narrowest width of a real P4, px.
   /// Widest P4, px (0: no limit, Ryan's rule). A brighter spot that's wider (P3, the reflection
   /// from the front of the lens, is larger than P4) is set aside and the next brightest tried.
@@ -67,7 +68,8 @@ struct P4Params {
   /// P4's brightest pixel is this close to where it's predicted (find_p4's `predicted`), px; 0, or
   /// no prediction: anywhere in the pupil.
   double search_radius = 40;
-  int blur = 2;
+  /// Radius of the binomial smoothing before the levels, px. 1: smoothing lowers the peak of a small spot (the real P4 is 1-2 px), so a faint one needs little.
+  int blur = 1;
 };
 
 /// Working memory of one P4 stage instance: nothing is allocated per frame once warmed up.

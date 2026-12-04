@@ -659,7 +659,7 @@ TEST_CASE("the P4 stages run as a pipeline and write their outputs") {
   const auto p4 = sample->read<out::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->position.x, p4->position.y, s.p4_x, s.p4_y) < 0.08);
-  CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
+  CHECK(p4->level == Approx(s.pupil_level + P4Params{}.threshold).margin(0.5));  // P4's level, as the Eyes tab's zoom draws it: the pupil's average plus the setting's default
   // Its size is an area, px² of the frame, as a glint's: a spot 1 to 6 px across (the diameters the stage's own spot is checked to above) is π/4 of that squared.
   CHECK(p4->size > std::numbers::pi / 4 * 1.0);
   CHECK(p4->size < std::numbers::pi / 4 * 36.0);
@@ -680,7 +680,7 @@ TEST_CASE("P4's level is given on a frame with no P4, where the zoom on it is mo
     const auto sample = pl.run(r.image());
     const auto p4 = sample->read<out::P4>(view);
     CHECK(p4.status() == Status::Failed);
-    CHECK(p4->level == Approx(s.pupil_level + 20.0).margin(0.5));
+    CHECK(p4->level == Approx(s.pupil_level + P4Params{}.threshold).margin(0.5));
     CHECK(std::isnan(p4->position.x));
   }
   {

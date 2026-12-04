@@ -28,7 +28,6 @@
     "pipeline.glints.blob.search": "model",
     "pipeline.glints.blob.search_radius": 3.0,
     "pipeline.glints.threshold": 240.0,
-    "pipeline.p4.blob.blur": 1,
     "pipeline.p4.blob.max_diameter": 0.18,
     "pipeline.p4.blob.p1_exclusion": 0.51,
     "pipeline.pupil.threshold": 30.0,

@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 6,
   "name": "DPI binocular rig",
-  "description": "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images.",
+  "description": "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. Pupil, P1, P4 and the DPI signal P4 − P1. P1 and P4 agree with Ryan's on three of his recorded calibration sessions; calibration on them waits for the rig's geometry.",
   "source": {
     "type": "spinnaker.cameras"
   },
