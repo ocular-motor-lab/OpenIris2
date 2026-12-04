@@ -931,7 +931,7 @@ constexpr double kPassLongest = 3.0;     // its moments' major axis over their m
 constexpr double kPassDarker = 1.3;      // the ring's mean level over the blob's, at least (find_pupil's kFindRange: a pupil is more than 1.3 times darker than the iris): shade and a lash's shadow are not
 
 // Whether a blob of this diameter (px) and elongation is a pupil's size and shape, in a picture `width` px wide, the widest pupil `p.widest`
-// where a scale says (D604). (And it survived the erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's
+// where a scale says (D606). (And it survived the erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's
 // tip, is no pupil.)
 bool pupil_like(double diameter, double elongation, int width, const PupilParams& p) {
   const double widest = std::isfinite(p.widest) ? std::min(kPassWidest * width, p.widest) : kPassWidest * width;
@@ -1114,7 +1114,7 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   // around: a dark disc on a lighter iris, as the literature's detectors choose it (Swirski 2012's centre-surround; ElSe, Fuhl 2016, and
   // PuRe, Santini 2018: inside darker than outside). Hair, a brow or a shadow in a wide picture can hold a wider dark disc than the pupil,
   // but they are wider than a pupil, longer, or not darker than everything around them; a clump of lashes is darker than the skin it ends
-  // on, not than the lashes beside it. And a blob is a pupil only if that holds for real (D603): it is more than kPassDarker times darker
+  // on, not than the lashes beside it. And a blob is a pupil only if that holds for real (D605): it is more than kPassDarker times darker
   // than its ring, which a patch of shade or a closed lid's lashes are not, and the picture shows its ring all around, not cut off by the
   // edge (a headset's dark rim, the lid's shadow at the side). When no blob is, there is no pupil: the frame says so (NoPupil), never a
   // fill-in with the widest dark disc.
@@ -1149,7 +1149,7 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   const bool placed = std::isfinite(p.reach) && std::isfinite(p.globe.x) && std::isfinite(p.globe.y);
   for (const Blob& b : found) {
     if (!(b.shape.contrast > 0) || b.shape.at_edge || b.shape.ratio < kPassDarker) continue;
-    if (placed && std::hypot(b.m.cx - p.globe.x, b.m.cy - p.globe.y) > p.reach) continue;  // beyond where the pupil can be (D604)
+    if (placed && std::hypot(b.m.cx - p.globe.x, b.m.cy - p.globe.y) > p.reach) continue;  // beyond where the pupil can be (D606)
     if (best == nullptr || b.shape.contrast > best->shape.contrast) best = &b;
   }
   if (best != nullptr) return best->m;
@@ -1456,12 +1456,12 @@ namespace {
 /// rays look this many times as far as the iris (D595).
 constexpr double kScaleOff = 2.0;
 
-/// How many of its widths the scale and the eye's place are allowed to be off, once they were measured or declared (D604): the population's spread of
+/// How many of its widths the scale and the eye's place are allowed to be off, once they were measured or declared (D606): the population's spread of
 /// the iris's width is how well the iris tells the scale, the rig's head tolerance is how far the eye may be from where it was put; three of either
 /// leave one eye in a thousand outside.
 constexpr double kCover = 3.0;
 
-/// What a view's scale and the globe's place say about the first pass's pupil (D604). NaN, or 1 px for the smallest: nothing said.
+/// What a view's scale and the globe's place say about the first pass's pupil (D606). NaN, or 1 px for the smallest: nothing said.
 struct PupilLimits {
   double smallest = 1.0;    ///< px, a radius: no smaller pupil is taken.
   double widest = kNaN;     ///< px, a diameter: no wider.
@@ -1471,7 +1471,7 @@ struct PupilLimits {
 
 /// What a view's scale says of the pupil (px), and with a calibrated globe, where it is. The sizes in mm are the subject's kind of eye's (`pupil_min`,
 /// `pupil_max`, D266, the real pupil) as the cornea shows them (`cornea_magnification`), by the pixel size at the eye. By how well the scale and the globe
-/// are known (D604; D595 for the smallest):
+/// are known (D606; D595 for the smallest):
 ///  - the view's camera not known (the default camera a rig starts with, which nobody typed in or measured): no scale, 1 px and no widest, "never a guess";
 ///  - the camera typed in or fitted to a board: the lens, not the distance the subject is at, and a typed number may be a default or an exact one: kScaleOff
 ///    off, either way (the smallest that much smaller, the widest that much wider);

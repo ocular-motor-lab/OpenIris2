@@ -223,11 +223,11 @@ TEST_CASE("sample videos: a built-in profile uses them") {
   REQUIRE(t.source()->id() == "oi.cameras.samples");
 }
 
-TEST_CASE("sample videos: the first pass finds no pupil in the left eye while the blink has it shut, and finds it either side (D603)") {
+TEST_CASE("sample videos: the first pass finds no pupil in the left eye while the blink has it shut, and finds it either side (D605)") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   // The sample videos' one blink at 100 Hz: the left eye is shut in frames 3823 to 3829, the right in 3824 to 3828 (frames counted from 0).
-  // Before D603 the first pass took the lid's shade or the lashes for the pupil in every one of them (the right eye's: four of five). Of
-  // the right eye's five, D603 alone left one, a sliver 19 px across: under the smallest pupil the scale at the eye allows (D604, 21 px).
+  // Before D605 the first pass took the lid's shade or the lashes for the pupil in every one of them (the right eye's: four of five). Of
+  // the right eye's five, D605 alone left one, a sliver 19 px across: under the smallest pupil the scale at the eye allows (D606, 21 px).
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
@@ -257,7 +257,7 @@ TEST_CASE("sample videos: the first pass finds no pupil in the left eye while th
   t.stop();
 }
 
-TEST_CASE("sample videos: the smallest pupil the first pass takes follows how far the rig lets the head go in depth, the scale being measured (D604)") {
+TEST_CASE("sample videos: the smallest pupil the first pass takes follows how far the rig lets the head go in depth, the scale being measured (D606)") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   // The demo profile's eyes have a measured scale (an eye model calibrated on them, the iris as measured), so the smallest pupil is the
   // population's, by the pixel size at the eye, off by the iris's spread and by the depth the rig allows (rig.head_tolerance.x), three

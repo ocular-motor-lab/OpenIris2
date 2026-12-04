@@ -5,7 +5,7 @@
 - **Spec:** `docs/plugins.md` (`oi.pupil_approx.blob`), `approximate_pupil` (pupil.hpp)
 - **Revises:** [D457](457-first-pupil-pass-is-a-blob-detector.md): the blob with the widest dark disc stays, as what the pass takes when no blob is like a pupil.
 
-Revised by [D603](603-the-quick-first-pass-says-no-pupil-where-nothing-is-darker-than-its-ring-or-the-edge-cuts-it.md) (2026-12-03): the blob must also have a ring more than 1.3 times as bright and not be cut off by the region's edge, and when none does there is no pupil: the widest dark disc, which this kept as the last resort, is no longer taken.
+Revised by [D605](605-the-quick-first-pass-says-no-pupil-where-nothing-is-darker-than-its-ring-or-the-edge-cuts-it.md) (2026-12-03): the blob must also have a ring more than 1.3 times as bright and not be cut off by the region's edge, and when none does there is no pupil: the widest dark disc, which this kept as the last resort, is no longer taken.
 
 **Found.** The recording (2,439 frames an eye at 100 Hz, 720 × 450, threshold 45 to 70 on the left, 34 on the right) sees the brow, the cheek, the nose's shadow, hair at the picture's side and, from the right camera, the other eye. The pupil is 5.5 to 12 % of the picture's width. The first pass took the widest dark disc, and that was in the hair, a brow or a shadow in 53 % of the left eye's frames and 18 % of the right's. (The truth: the pupil where `find_pupil`, with the sizes it had before D583's, found a blob over 15 px in radius and one of the rules below agreed: 2,303 and 2,045 frames; the frames where they disagree were looked at by eye.)
 

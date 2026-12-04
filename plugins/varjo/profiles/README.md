@@ -9,7 +9,7 @@ start screen.
 - "Varjo headset", set on an XR-4 (2026-11-20, one subject, a 5 s recording):
   - Each eye's region (`eyes.left.*`, `eyes.right.*`) leaves out the headset's own lens housing,
     black in both lower corners of each eye camera's image and fixed there whoever wears it: searched
-    whole, the pupil's first pass took it, the widest dark blob (since D603 a blob the region's edge
+    whole, the pupil's first pass took it, the widest dark blob (since D605 a blob the region's edge
     cuts off is not taken, so a whole-frame search at 45 finds the pupil too).
   - The pupil's threshold, 30: a dark iris is below the default (60), the whole iris then taken for
     the pupil (170 to 220 px across; the pupil is about 65). At 25 the pupil breaks up around its

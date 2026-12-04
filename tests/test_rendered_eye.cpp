@@ -369,9 +369,9 @@ TEST_CASE("rendered eyes: the pupil's first pass finds the pupil on the whole se
        << worst_refined << " px (a plain dark-pixel centroid: " << nearest_plain << " px or more)");
 }
 
-TEST_CASE("rendered eyes: the pupil's first pass finds no pupil under a closed lid, in the eye's region, and the pupil while it shows (D603)", "[rendered]") {
+TEST_CASE("rendered eyes: the pupil's first pass finds no pupil under a closed lid, in the eye's region, and the pupil while it shows (D605)", "[rendered]") {
   // The upper lid sweeping from wide open to shut, four gazes, in a region round the iris (the setting a user gives to leave out what
-  // is dark far from the eye: Center eyes). Before D603 a closing lid's lashes and shade, always a dark blob in the region, were taken
+  // is dark far from the eye: Center eyes). Before D605 a closing lid's lashes and shade, always a dark blob in the region, were taken
   // for the pupil in 10 of the 33 frames where it was hidden.
   RenderedEyeParams p;
   Image img;

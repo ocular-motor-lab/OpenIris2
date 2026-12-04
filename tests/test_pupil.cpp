@@ -261,7 +261,7 @@ struct Drawn {
 
 }  // namespace
 
-TEST_CASE("the first pass finds no pupil in a patch of shade that is not 1.3 times darker than what is around it (D603)") {
+TEST_CASE("the first pass finds no pupil in a patch of shade that is not 1.3 times darker than what is around it (D605)") {
   // A round dark patch of a pupil's size, below the threshold (60), in a surround just above it. Its ring is 1.28 times as bright as the
   // patch: shade, a lash's shadow, the lid's crease; a pupil is darker than its iris by more than that. The same patch at 40 is 1.6 times
   // darker, and is taken.
@@ -281,10 +281,10 @@ TEST_CASE("the first pass finds no pupil in a patch of shade that is not 1.3 tim
   REQUIRE(std::abs(m.area / (kPi * 20 * 20) - 1) < 0.15);
 }
 
-TEST_CASE("the first pass does not take a dark blob the picture's edge cuts off, however dark: a headset's rim, a lid's shadow at the side (D603)") {
+TEST_CASE("the first pass does not take a dark blob the picture's edge cuts off, however dark: a headset's rim, a lid's shadow at the side (D605)") {
   // A pupil (25 in an iris of 100, on skin of 150), and a black rim at the picture's left edge, a half disc of 40 px radius at 5: darker
   // against the skin than the pupil is against its iris, so the pupil it is not. Where the rim is the only dark thing, there is no pupil
-  // (the first pass before D603 took the widest dark disc, the rim); where the pupil itself goes out of the picture, the first pass does
+  // (the first pass before D605 took the widest dark disc, the rim); where the pupil itself goes out of the picture, the first pass does
   // not claim it either (find_pupil says so with `at_edge`: the pupil may go on outside).
   auto picture = [](bool rim, double pupil_x) {
     return Drawn(320, 240, [=](int x, int y) {
@@ -306,7 +306,7 @@ TEST_CASE("the first pass does not take a dark blob the picture's edge cuts off,
   REQUIRE(approximate_pupil(whole.image(), PupilParams{}).good());
 }
 
-TEST_CASE("the first pass takes no pupil wider than a known scale says, and none beyond where a known globe lets it be (D604)") {
+TEST_CASE("the first pass takes no pupil wider than a known scale says, and none beyond where a known globe lets it be (D606)") {
   // Two pupils on a bright face, each in its own iris: a big one (30 px radius) at (100, 120), the darker, so it wins by contrast; a small one
   // (15 px) at (240, 120). Without a scale or a globe the big one is taken (the picture's shares: 3 % to half its width, 10 to 160 px across).
   auto picture = []() {

@@ -27,7 +27,7 @@ struct PupilParams {
   /// tolerances within which it counts as the edge, not as something over the pupil, and the
   /// divisor of how near a glint it's taken for its halo (refine_pupil).
   double edge_tolerance = 1.0;
-  /// What a known scale and a known globe add to the first pass (approximate_pupil, D604); NaN: none, the picture's shares and no place. The
+  /// What a known scale and a known globe add to the first pass (approximate_pupil, D606); NaN: none, the picture's shares and no place. The
   /// widest pupil's diameter, px (the pupil steps: the subject's kind of eye's, in mm at the eye); and where the globe's center shows with how far
   /// the pupil's center may be from it, px.
   double widest = kNaN;
@@ -61,10 +61,10 @@ Rect eye_region(const EyeImage& image);
 /// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
 /// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
 /// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark), if its ring is more than
-/// 1.3 times as bright as it and the region's edge does not cut it off (D594, D603). When none is, the status is NoPupil: a closed lid, a
+/// 1.3 times as bright as it and the region's edge does not cut it off (D594, D605). When none is, the status is NoPupil: a closed lid, a
 /// headset's rim or a patch of shade is not made into a pupil, and the frame says so.
 /// It reads the threshold, `min_radius`, `blur` and `coarse_step`; its other sizes are shares of the picture, none the rig's or the eye
-/// model's (its step gives `min_radius` from the subject's kind of eye, D595). Where a scale says (D604) it also reads `widest`, the widest
+/// model's (its step gives `min_radius` from the subject's kind of eye, D595). Where a scale says (D606) it also reads `widest`, the widest
 /// pupil's diameter (narrower than half the picture's width: the picture's share stays the limit where `widest` is NaN or wider), and, with a
 /// calibrated globe, `globe` and `reach`: a blob whose center is farther from `globe` than `reach` is not taken. Each NaN is none.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
