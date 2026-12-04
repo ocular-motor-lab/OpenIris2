@@ -14915,10 +14915,13 @@ class App {
       const oi::Frame& f = *frames[c];
       textures_[c].update(f);
       const oi::Rect& roi = f.info().roi;
-      // The sensor, at least as far as the frame reaches: a recording that says its frames sit at an offset but not how big
-      // the sensor is would otherwise draw the frame outside the sensor's rectangle.
-      const int sensor_w = std::max(c < cams.size() ? cams[c].width : 0, roi.x + roi.width);
-      const int sensor_h = std::max(c < cams.size() ? cams[c].height : 0, roi.y + roi.height);
+      // A recording that says where its frames sat on the sensor but not how big the sensor was: the frame is drawn alone (the
+      // sensor is not known), and what is placed on it follows the frame's corner.
+      const int cam_w = c < cams.size() ? cams[c].width : 0, cam_h = c < cams.size() ? cams[c].height : 0;
+      const bool sensor_known = cam_w >= roi.x + roi.width && cam_h >= roi.y + roi.height;
+      const int off_x = sensor_known ? 0 : roi.x, off_y = sensor_known ? 0 : roi.y;
+      const int sensor_w = sensor_known ? cam_w : roi.width;
+      const int sensor_h = sensor_known ? cam_h : roi.height;
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const auto roi_g = roi_group(static_cast<int>(c));  // the source's rectangle on this camera
       const bool has_roi = roi_g != nullptr;
@@ -14940,7 +14943,7 @@ class App {
       const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       auto to_screen = [&](double x, double y) {
-        return ImVec2(p0.x + static_cast<float>(x * scale), p0.y + static_cast<float>(y * scale));
+        return ImVec2(p0.x + static_cast<float>((x - off_x) * scale), p0.y + static_cast<float>((y - off_y) * scale));
       };
       // The sensor (dark where the camera doesn't send), then the frame at its ROI.
       dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kField, 8);
