@@ -14871,10 +14871,6 @@ class App {
     const ImVec2 q1(q0.x + size, q0.y + size);
     dl->AddImage(t.im(), q0, q1);
     dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
-    char text[48];
-    if (std::isnan(level)) std::snprintf(text, sizeof text, "No level");
-    else std::snprintf(text, sizeof text, "Level %.1f", level);
-    chip(ImVec2(q0.x + 6, q1.y - 32), text, color | IM_COL32_A_MASK);
   }
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----
