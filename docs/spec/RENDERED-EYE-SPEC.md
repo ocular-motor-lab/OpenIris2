@@ -165,8 +165,10 @@ margin in two or three irregular rows, denser in the middle:
 They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
 corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
 whole sensor). The pupil's first pass (`oi.pupil_approx.blob`), a blob detector that erodes the
-thin dark things away and keeps the widest blob, finds the pupil on the whole sensor
-([11](#11-tests-and-what-they-measured)). [D457](../decisions/457-first-pupil-pass-is-a-blob-detector.md)
+thin dark things away and keeps the blob a pupil's size and shape most darker than its ring, finds
+the pupil on the whole sensor, and none under a closed lid in the eye's region
+([11](#11-tests-and-what-they-measured)). [D457](../decisions/457-first-pupil-pass-is-a-blob-detector.md),
+[D605](../decisions/605-the-quick-first-pass-says-no-pupil-where-nothing-is-darker-than-its-ring-or-the-edge-cuts-it.md)
 
 ## 5. Lights
 
@@ -503,7 +505,10 @@ clock, not by frame time).
   refraction.
 - **The first pass on the whole sensor,** lashes, crease and dark corners in view, default
   settings: at six gazes with the lids following them, on both eyes. And `camera.center_roi`, which
-  finds the eye that way, from a ROI on the lashes.
+  finds the eye that way, from a ROI on the lashes. And the upper lid sweeping shut at four gazes, in
+  the iris's box: no pupil while the pupil's edge is hidden, the pupil while it shows. (On the whole
+  sensor the eye's shaded corner is still taken in 21 of those 33 frames (before D605, 33): an eye region
+  leaves it out.)
 - **Glints:** P1 measured as the centroid of the saturated spot, P4 as the centroid of the dim spot
   above the pupil's level (the P4 stages' method), against the truth; P4 − P1 against rotation.
 - **Reflections' brightness:** P1 to P4's reflectances against Fresnel's from the index steps, and
@@ -532,6 +537,7 @@ On the development Mac (M2 Pro, 10 cores), while other heavy work shared it:
 | How far the cornea moves the pupil's centroid (refracted vs. projected straight) | 1.5 to 6.5 px (0.07 to 0.29 mm), growing with the angle between gaze and camera |
 | The whole tracker (profile, first pass included) against the truth | within 0.75 px |
 | The first pass on the whole sensor, lashes in view | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
+| The first pass in the iris's box, the upper lid sweeping shut | a pupil taken in none of 33 frames with the pupil's edge hidden, and found, within 0.4 px, in all 31 with it showing; before D605, in 10 of the 33 |
 | P1, centroid of the saturated spot | within 0.27 px (the image of a disc in a curved mirror isn't centered on its center's image) |
 | P4, centroid above the pupil's level | within 0.08 px (0.13 px with noise) |
 | P2, P3, P4 against P1 | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |

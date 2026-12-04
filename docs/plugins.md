@@ -194,9 +194,25 @@ darker than the ring of cells around it (within two cells), all around: the ring
 the blob's (its cells darker than the threshold), times the share of the ring that is not dark
 (PuRe's test: a pupil is darker than the iris all around, a clump of lashes or a brow's tip only
 where it ends on the skin). Hair, a brow, a shadow in a wide picture can hold a wider dark disc than
-the pupil; they are longer, wider, or not darker than everything around them. When no blob is like a
-pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
-never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
+the pupil; they are longer, wider, or not darker than everything around them. A blob counts only if
+its ring is more than 1.3 times as bright as it (the shade of a closing lid, a lash's shadow and a
+closed eye's lashes are not that much darker than what is around them; `find_pupil`'s own limit) and
+the edge of the eye's region does not cut it off (a headset's dark rim, the lid's shadow at the
+side: the pupil may go on outside the region, and a blob the picture cuts off is not measured). When
+no blob counts there is no pupil: the step says so, with no fill-in (D605; before it took the blob
+that held the widest dark disc, D457). A threshold at the pupil's own level, which leaves only a
+piece of it dark, finds no pupil in the frames where that piece is small: set it at the pupil's level
+(Auto, in the Eyes view, writes one). The sizes are shares of the picture's width
+(D583) where the camera is not known (typed in, fitted to a board or by the iris): the step needs no
+scale and no iris. Where it is, the subject's kind of eye's pupil sizes in mm at the eye apply too
+(D606): no pupil smaller than its smallest or wider than its largest, as the cornea shows them, the
+scale being off by 2 for a camera typed in or fitted to a board (a typed number may be a default or an
+exact one, and the subject's distance is not known), and by three widths of the iris's spread and of
+the depth the rig allows (`rig.head_tolerance.x`) where it was measured at the eye (the camera
+known by the iris, or an eye model calibrated on the eye). And with a calibrated eye model, the
+pupil's center lies within the pupil's distance from the globe's center, plus three times how far
+the rig lets the eye be from where it was put (`rig.head_tolerance`: 10 mm by default, which leaves
+the whole picture in reach). The default eye, where the rig expects one, narrows nothing. On a recording with the brow,
 the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
 100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D594). It
 walks every dark region, about 1.5 times the widest disc's time: 0.2–0.26 ms for 720 × 450 at the

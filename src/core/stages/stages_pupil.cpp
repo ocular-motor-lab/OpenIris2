@@ -868,6 +868,7 @@ struct BlobShape {
   double reach = 0;          // px: the radius of the widest dark disc in it
   double elongation = 1;     // its second moments' major axis over their minor: 1 a disc, 1.9 half a disc, a band far more
   double contrast = kNaN;    // gray levels: how much darker it is than the ring around it, all around (the quick first pass's, of a blob like a pupil)
+  double ratio = kNaN;       // the ring's mean level over the blob's: how many times brighter than it the surround is (the quick first pass's, of a blob like a pupil)
   bool at_edge = false;      // it reaches the region's edge: the pupil may go on outside it
 };
 
@@ -927,11 +928,14 @@ void sample_grid(const EyeImage& image, const Rect& region, int step, int blur, 
 constexpr double kPassNarrowest = 0.03;  // the narrowest pupil, its diameter over the picture's width: 2 mm in a picture of the whole eye, brow to cheek (about 65 mm)
 constexpr double kPassWidest = 0.5;      // the widest: half the picture's width, as find_pupil's
 constexpr double kPassLongest = 3.0;     // its moments' major axis over their minor, at most (ElSe's limit, Fuhl 2016): a disc is 1, half a disc under a lid 1.9
+constexpr double kPassDarker = 1.3;      // the ring's mean level over the blob's, at least (find_pupil's kFindRange: a pupil is more than 1.3 times darker than the iris): shade and a lash's shadow are not
 
-// Whether a blob of this diameter (px) and elongation is a pupil's size and shape, in a picture `width` px wide. (And it survived the
-// erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's tip, is no pupil.)
-bool pupil_like(double diameter, double elongation, int width) {
-  return diameter >= kPassNarrowest * width && diameter <= kPassWidest * width && elongation <= kPassLongest;
+// Whether a blob of this diameter (px) and elongation is a pupil's size and shape, in a picture `width` px wide, the widest pupil `p.widest`
+// where a scale says (D606). (And it survived the erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's
+// tip, is no pupil.)
+bool pupil_like(double diameter, double elongation, int width, const PupilParams& p) {
+  const double widest = std::isfinite(p.widest) ? std::min(kPassWidest * width, p.widest) : kPassWidest * width;
+  return diameter >= kPassNarrowest * width && diameter <= widest && elongation <= kPassLongest;
 }
 
 // The first pass's blob around cell `seed` of the dark cells of `g` (their distances to a bright cell in g.depth, g.mark clear there), found at
@@ -1016,7 +1020,7 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
     // each of its cells: along the rows, then the columns) that are not in it. The ring's mean level less the mean of its cells darker
     // than the threshold, times the share of the ring that is not dark: a pupil is darker than the iris all around it, a clump of lashes
     // or the tip of a brow only where it ends on the skin (PuRe's test, Santini 2018: the share of the outline darker inside than out).
-    if (levels && below_n > 0 && core > 0 && pupil_like(2.0 * std::sqrt(area / kPi), shape->elongation, region.width)) {
+    if (levels && below_n > 0 && core > 0 && pupil_like(2.0 * std::sqrt(area / kPi), shape->elongation, region.width, p)) {
       widened.assign(grown.size(), 0);
       for (int y = 0; y < bh; ++y) {
         const std::uint8_t* row = grown.data() + static_cast<std::ptrdiff_t>(y) * bw;
@@ -1039,7 +1043,10 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
           if (v >= p.threshold) light += 1;
         }
       }
-      if (ring_n > 0) shape->contrast = (ring / ring_n - below / below_n) * (light / ring_n);
+      if (ring_n > 0) {
+        shape->contrast = (ring / ring_n - below / below_n) * (light / ring_n);
+        shape->ratio = (ring / ring_n) / (below / below_n);
+      }
     }
   }
   // From the grid (with its border) to full-sensor coordinates.
@@ -1052,20 +1059,6 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
   return m;
 }
 
-// The widest dark disc's blob: the first pass for one threshold. Its center is the cell farthest from a brighter one or the region's edge.
-PupilMeasure blob_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, BlobShape* shape = nullptr) {
-  const int longest = std::max(1, kReflection / step);
-  fill_reflections(g, longest * longest);
-  const int seed = deepest_cell(g.dark.data(), g.depth, g.w, g.h);
-  if (g.depth[static_cast<std::size_t>(seed)] == 0) {
-    PupilMeasure m;
-    m.status = Status::NoPupil;
-    return m;
-  }
-  std::fill(g.mark.begin(), g.mark.end(), 0);
-  return blob_from_seed(g, seed, region, step, p, shape);
-}
-
 // A blob of the first pass with its shape.
 struct Blob {
   PupilMeasure m;
@@ -1073,7 +1066,7 @@ struct Blob {
 };
 
 // The blob of every dark region (8-connected) of `g` that could hold a pupil, not only the one with the widest disc: each around its own
-// widest disc, as blob_in_grid's. For the level finder, where a shaded corner darker than the pupil has the widest disc at some levels.
+// widest disc. For the level finder, where a shaded corner darker than the pupil has the widest disc at some levels, and the quick first pass.
 void blobs_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, std::vector<Blob>& out) {
   out.clear();
   const int longest = std::max(1, kReflection / step);
@@ -1121,8 +1114,10 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   // around: a dark disc on a lighter iris, as the literature's detectors choose it (Swirski 2012's centre-surround; ElSe, Fuhl 2016, and
   // PuRe, Santini 2018: inside darker than outside). Hair, a brow or a shadow in a wide picture can hold a wider dark disc than the pupil,
   // but they are wider than a pupil, longer, or not darker than everything around them; a clump of lashes is darker than the skin it ends
-  // on, not than the lashes beside it. When no blob is like a pupil, the blob that holds the widest dark disc, as before (a band along the
-  // lid, or the wedge of a shaded eye corner, is narrower, even when it has more pixels).
+  // on, not than the lashes beside it. And a blob is a pupil only if that holds for real (D605): it is more than kPassDarker times darker
+  // than its ring, which a patch of shade or a closed lid's lashes are not, and the picture shows its ring all around, not cut off by the
+  // edge (a headset's dark rim, the lid's shadow at the side). When no blob is, there is no pupil: the frame says so (NoPupil), never a
+  // fill-in with the widest dark disc.
   PupilMeasure m;
   const Rect region = eye_region(image);
   const int step = std::max(1, p.coarse_step);
@@ -1151,11 +1146,15 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   thread_local std::vector<Blob> found;
   blobs_in_grid(g, region, step, narrow, found);
   const Blob* best = nullptr;
+  const bool placed = std::isfinite(p.reach) && std::isfinite(p.globe.x) && std::isfinite(p.globe.y);
   for (const Blob& b : found) {
-    if (b.shape.contrast > 0 && (best == nullptr || b.shape.contrast > best->shape.contrast)) best = &b;
+    if (!(b.shape.contrast > 0) || b.shape.at_edge || b.shape.ratio < kPassDarker) continue;
+    if (placed && std::hypot(b.m.cx - p.globe.x, b.m.cy - p.globe.y) > p.reach) continue;  // beyond where the pupil can be (D606)
+    if (best == nullptr || b.shape.contrast > best->shape.contrast) best = &b;
   }
   if (best != nullptr) return best->m;
-  return blob_in_grid(g, region, step, p);
+  m.status = Status::NoPupil;
+  return m;
 }
 
 namespace {
@@ -1457,30 +1456,87 @@ namespace {
 /// rays look this many times as far as the iris (D595).
 constexpr double kScaleOff = 2.0;
 
-/// The smallest pupil a view takes for one (px, a radius): the subject's kind of eye's smallest (`pupil_min`, D266, the real pupil), as the cornea
-/// shows it (`cornea_magnification`), over kScaleOff, by the pixel size at the eye. No scale, or only a guess at one (the view's camera not known:
-/// the default camera a rig starts with, which nobody typed in or measured): 1 px, as px_at_eye has it, "never a guess". Worked out again in mm
-/// only when the settings change. It replaces `pipeline.pupil.min_radius` (D595).
-class SmallestPupil {
+/// How many of its widths the scale and the eye's place are allowed to be off, once they were measured or declared (D606): the population's spread of
+/// the iris's width is how well the iris tells the scale, the rig's head tolerance is how far the eye may be from where it was put; three of either
+/// leave one eye in a thousand outside.
+constexpr double kCover = 3.0;
+
+/// What a view's scale and the globe's place say about the first pass's pupil (D606). NaN, or 1 px for the smallest: nothing said.
+struct PupilLimits {
+  double smallest = 1.0;    ///< px, a radius: no smaller pupil is taken.
+  double widest = kNaN;     ///< px, a diameter: no wider.
+  Point globe{kNaN, kNaN};  ///< px: where the globe's center shows ...
+  double reach = kNaN;      ///< ... and how far from it the pupil's center may be, px.
+};
+
+/// What a view's scale says of the pupil (px), and with a calibrated globe, where it is. The sizes in mm are the subject's kind of eye's (`pupil_min`,
+/// `pupil_max`, D266, the real pupil) as the cornea shows them (`cornea_magnification`), by the pixel size at the eye. By how well the scale and the globe
+/// are known (D606; D595 for the smallest):
+///  - the view's camera not known (the default camera a rig starts with, which nobody typed in or measured): no scale, 1 px and no widest, "never a guess";
+///  - the camera typed in or fitted to a board: the lens, not the distance the subject is at, and a typed number may be a default or an exact one: kScaleOff
+///    off, either way (the smallest that much smaller, the widest that much wider);
+///  - the scale measured at the eye (the camera known by the iris, or a calibrated eye model's: its iris as measured): off by the population's spread of the
+///    iris's width, and by how far the rig lets the head go in depth (`rig.head_tolerance.x`; 0 holds it), kCover widths;
+///  - a calibrated globe: where it shows, the pupil's center within the pupil's distance of it (the sphere the pupil turns on, in the eye model's own shape)
+///    and kCover times how far the rig lets the eye be from where it was put (`rig.head_tolerance`: 10 mm by default, which does not narrow it).
+/// The default eye, where the rig expects one, is a place to look, never a measure: it narrows nothing. Worked out again in mm only when the settings
+/// change. It replaces `pipeline.pupil.min_radius` (D595).
+class PupilSizes {
  public:
-  double operator()(const ViewContext& v, double mm_per_px) {
-    const SettingsSnapshot& s = v.settings;
-    const auto& rig = s.rig_ptr();
-    if (!rig || rig->camera(v.info.camera).calibration == CameraKnown::None) return 1.0;
-    if (&s != settings_ || s.version() != version_) {
-      settings_ = &s;
-      version_ = s.version();
-      const EyePopulation kind = population_of(s);
-      mm_ = 0.5 * cornea_magnification(kind.shape()) * kind.mm(kind.pupil_min) / kScaleOff;
+  /// The first pass's limits.
+  PupilLimits first_pass(ViewContext& v, GlobeOf& globe_of, const GlobeInputs& head) {
+    PupilLimits out;
+    const GlobeInView* g = nullptr;
+    const double mm_per_px = eye_scale(v, globe_of, head, g);
+    const CameraKnown camera = camera_known(v);
+    if (camera == CameraKnown::None) return out;
+    refresh(v.settings);
+    const bool calibrated = g->known && g->calibrated;
+    double margin = kScaleOff;
+    if (camera == CameraKnown::Iris || calibrated) {
+      double spread = iris_spread_;
+      if (depth_mm_ > 0 && g->camera_distance_mm > 0) spread = std::hypot(spread, depth_mm_ / g->camera_distance_mm);
+      margin = 1.0 + kCover * spread;
     }
-    const double px = px_at_eye(mm_, mm_per_px);
+    if (const double px = px_at_eye(smallest_mm_ / margin, mm_per_px); std::isfinite(px)) out.smallest = std::max(1.0, px);
+    out.widest = px_at_eye(widest_mm_ * margin, mm_per_px);
+    if (Eye3D eye; calibrated && mm_per_px > 0 && std::isfinite(g->image.x) && std::isfinite(g->image.y) && globe_of.eye_now(eye)) {
+      out.globe = g->image;
+      out.reach = (eye.shape.pupil_distance_mm + kCover * place_mm_) / mm_per_px;
+    }
+    return out;
+  }
+
+  /// The smallest pupil (px, a radius) the pupil step after it takes, kScaleOff off, at `mm_per_px`.
+  double smallest(const ViewContext& v, double mm_per_px) {
+    if (camera_known(v) == CameraKnown::None) return 1.0;
+    refresh(v.settings);
+    const double px = px_at_eye(smallest_mm_ / kScaleOff, mm_per_px);
     return std::isfinite(px) ? std::max(1.0, px) : 1.0;
   }
 
  private:
+  static CameraKnown camera_known(const ViewContext& v) {
+    const auto& rig = v.settings.rig_ptr();
+    return rig ? rig->camera(v.info.camera).calibration : CameraKnown::None;
+  }
+  void refresh(const SettingsSnapshot& s) {
+    if (&s == settings_ && s.version() == version_) return;
+    settings_ = &s;
+    version_ = s.version();
+    const EyePopulation kind = population_of(s);
+    const double magnification = cornea_magnification(kind.shape());
+    smallest_mm_ = 0.5 * magnification * kind.mm(kind.pupil_min);  // a radius
+    widest_mm_ = magnification * kind.mm(kind.pupil_max);          // a diameter
+    iris_spread_ = kind.iris_radius.mean > 0 ? kind.iris_radius.sd / kind.iris_radius.mean : 0.0;
+    const HeadTolerance& t = s.rig().shared.head_tolerance;
+    depth_mm_ = t.x;
+    place_mm_ = std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z);
+  }
+
   const SettingsSnapshot* settings_ = nullptr;
   std::uint64_t version_ = 0;
-  double mm_ = kNaN;
+  double smallest_mm_ = kNaN, widest_mm_ = kNaN, iris_spread_ = 0.0, depth_mm_ = 0.0, place_mm_ = 0.0;
 };
 
 /// Every setting of the pupil (centroid) step: the two its family shares (the threshold and the smoothing: declared from the
@@ -1542,14 +1598,22 @@ class PupilApproxStage : public Stage {
                "A blob detector on a coarse grid (its step setting) of the pixels darker than the pupil "
                "threshold, its reflections counted as dark, each blob after one erosion that cuts off what's thin "
                "(eyelashes, the lid's crease), grown back. Of the blobs a pupil's size and shape (3 % to half of the "
-               "picture's width across and no smaller than the smallest pupil, no more than three times as long as "
+               "picture's width across, no smaller than the smallest pupil and, where a scale is known, no wider than the "
+               "largest, no more than three times as long as "
                "wide, thick enough to survive the erosion), the one most darker than the ring "
                "around it, all around: the ring's mean level less the blob's, times the share of the ring that is not "
-               "dark (hair, a brow, a shadow or a clump of lashes is not darker than all around it). When no blob is "
-               "like a pupil, the one that holds the widest dark disc, if no smaller than the smallest pupil. Its "
-               "centroid and area. The smallest pupil is the subject's kind of eye's (Settings, Eye model), as the "
-               "cornea shows it, halved for a scale that is off, at the pixel size at the eye (with the camera not "
-               "known, typed in or measured, 1 px). With "
+               "dark (hair, a brow, a shadow or a clump of lashes is not darker than all around it). A blob is taken "
+               "only if its ring is more than 1.3 times as bright as it and the picture shows the ring all around, "
+               "not cut off by the edge of the eye's region (a headset's dark rim, the shade of a closing lid or the "
+               "lashes of a closed eye are not). When no blob is, there is no pupil: the step says so, with no "
+               "fill-in. Its centroid and area. Where the camera is known (typed in, fitted to a board or by the iris), the "
+               "pupil's sizes are the subject's kind of eye's (Settings, Eye model), as the cornea shows them, at the "
+               "pixel size at the eye: no smaller than its smallest and no wider than its largest, the scale taken to be "
+               "off by 2 where it was typed in or fitted to a board, and by three widths of the iris's spread and of "
+               "the depth the rig allows where it was measured at the eye (the iris, or a calibrated eye model); with the "
+               "camera not known, 1 px and the picture's shares. With a calibrated eye model, the pupil is within the "
+               "pupil's distance of the globe's center, and three times how far the rig lets the eye be from where it "
+               "was put (rig.head_tolerance). With "
                "pipeline.pupil.blur, the threshold reads the image smoothed.");
     // Only what it reads (UI-SPEC 5.3): the threshold and the smoothing, the pupil family's shared settings, which this step of
     // another family reads (PLUGINS-SPEC 25.4).
@@ -1566,7 +1630,11 @@ class PupilApproxStage : public Stage {
     PupilParams p;
     const int e = index(v.eye());
     p.threshold = v.settings.get(threshold_[e]);
-    p.min_radius = smallest_(v, eye_scale(v, globe_of_, head_));
+    const PupilLimits limits = sizes_.first_pass(v, globe_of_, head_);
+    p.min_radius = limits.smallest;
+    p.widest = limits.widest;
+    p.globe = limits.globe;
+    p.reach = limits.reach;
     p.blur = v.settings.get(blur_[e]);
     p.coarse_step = v.settings.get(step_);
     const PupilMeasure m = approximate_pupil(v.image, p);
@@ -1580,7 +1648,7 @@ class PupilApproxStage : public Stage {
   Param<int> step_;
   GlobeInputs head_;
   GlobeOf globe_of_;
-  SmallestPupil smallest_;
+  PupilSizes sizes_;
   Out<out::PupilApproxCenter> center_;
   Out<out::PupilApproxSize> size_;
 };
@@ -1643,7 +1711,7 @@ class PupilCentroidStage : public Stage {
   void process(ViewContext& v) override {
     const double mm_per_px = eye_scale(v, globe_of_, head_);
     PupilParams p = h_.read(v.settings, v.eye(), mm_per_px);
-    p.min_radius = smallest_(v, mm_per_px);
+    p.min_radius = sizes_.smallest(v, mm_per_px);
     p.max_radius = largest(v);
     PupilMeasure approx;
     if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
@@ -1706,7 +1774,7 @@ class PupilCentroidStage : public Stage {
   PupilHandles h_;
   GlobeInputs head_;
   GlobeOf globe_of_;
-  SmallestPupil smallest_;
+  PupilSizes sizes_;
   In<out::PupilApproxCenter> approx_;
   In<out::PupilApproxSize> approx_size_;
   Out<out::PupilCenter> center_;
