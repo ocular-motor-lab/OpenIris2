@@ -194,8 +194,15 @@ darker than the ring of cells around it (within two cells), all around: the ring
 the blob's (its cells darker than the threshold), times the share of the ring that is not dark
 (PuRe's test: a pupil is darker than the iris all around, a clump of lashes or a brow's tip only
 where it ends on the skin). Hair, a brow, a shadow in a wide picture can hold a wider dark disc than
-the pupil; they are longer, wider, or not darker than everything around them. When no blob is like a
-pupil, the blob that holds the widest dark disc (D457). The sizes are shares of the picture's width,
+the pupil; they are longer, wider, or not darker than everything around them. A blob counts only if
+its ring is more than 1.3 times as bright as it (the shade of a closing lid, a lash's shadow and a
+closed eye's lashes are not that much darker than what is around them; `find_pupil`'s own limit) and
+the edge of the eye's region does not cut it off (a headset's dark rim, the lid's shadow at the
+side: the pupil may go on outside the region, and a blob the picture cuts off is not measured). When
+no blob counts there is no pupil: the step says so, with no fill-in (D603; before it took the blob
+that held the widest dark disc, D457). A threshold at the pupil's own level, which leaves only a
+piece of it dark, finds no pupil in the frames where that piece is small: set it at the pupil's level
+(Auto, in the Eyes view, writes one). The sizes are shares of the picture's width,
 never the rig's millimetres (D583): the step needs no scale and no iris. On a recording with the brow,
 the cheek and the nose in view (720 × 450, the pupil 6 to 12 % of the width), it found the pupil in
 100 % and 99.6 % of the two eyes' frames, against 47 % and 82 % for the widest dark disc (D594). It

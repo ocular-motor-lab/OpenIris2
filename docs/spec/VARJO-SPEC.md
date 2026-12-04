@@ -200,8 +200,9 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
   frame waits for its sample (at most 10 ms; not with `source.varjo.cameras.gaze` off). The latency from a
   frame's arrival is 3.1 ms median (4.4 at p99.9). [D489](../decisions/489-each-frame-waits-for-varjos-gaze-sample.md)
 - **The profile:** the headset's lens housing is black in both lower corners of each image, the
-  widest dark blob, so each eye's region leaves it out; a dark iris is under the default pupil
-  threshold, so 30 (`plugins/varjo/profiles/README.md`). Pipeline 0.7 ms per frame set.
+  widest dark blob (D603: a blob the region's edge cuts off is no longer taken), so each eye's region leaves it out;
+  a dark iris is under the default pupil threshold, so 30 (`plugins/varjo/profiles/README.md`; open
+  question 13). Pipeline 0.7 ms per frame set.
   [D486](../decisions/486-first-xr4-run-of-the-varjo-plugin.md)
 
 ## 9. Open questions
@@ -235,6 +236,12 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
 12. **Reprocessing a recording.** The head's pose and Varjo's gaze aren't in the frames: a recording
     keeps them in its samples, but reprocessing it gives *not measured* until the recording source
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
+13. **The profile's pupil threshold, 30, and the first pass (D603).** On the recording the profile was set
+    on (2026-11-20, 2,749 frames an eye), with the profile's regions and smoothing, the first pass at 30
+    finds no pupil in 233 of the 2,492 left frames and 520 of the 2,513 right frames that have one
+    (before D603: 30 and 74), for only a piece of the pupil is under 30. At 34 it finds it in all of the
+    left and all but 10 of the right, at 42 and up in all. The profile keeps 30 until the PI chooses
+    ([D603](../decisions/603-the-quick-first-pass-says-no-pupil-where-nothing-is-darker-than-its-ring-or-the-edge-cuts-it.md)).
 
 ## 10. The head and Varjo's gaze from the source
 

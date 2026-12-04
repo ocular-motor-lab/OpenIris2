@@ -868,6 +868,7 @@ struct BlobShape {
   double reach = 0;          // px: the radius of the widest dark disc in it
   double elongation = 1;     // its second moments' major axis over their minor: 1 a disc, 1.9 half a disc, a band far more
   double contrast = kNaN;    // gray levels: how much darker it is than the ring around it, all around (the quick first pass's, of a blob like a pupil)
+  double ratio = kNaN;       // the ring's mean level over the blob's: how many times brighter than it the surround is (the quick first pass's, of a blob like a pupil)
   bool at_edge = false;      // it reaches the region's edge: the pupil may go on outside it
 };
 
@@ -927,6 +928,7 @@ void sample_grid(const EyeImage& image, const Rect& region, int step, int blur, 
 constexpr double kPassNarrowest = 0.03;  // the narrowest pupil, its diameter over the picture's width: 2 mm in a picture of the whole eye, brow to cheek (about 65 mm)
 constexpr double kPassWidest = 0.5;      // the widest: half the picture's width, as find_pupil's
 constexpr double kPassLongest = 3.0;     // its moments' major axis over their minor, at most (ElSe's limit, Fuhl 2016): a disc is 1, half a disc under a lid 1.9
+constexpr double kPassDarker = 1.3;      // the ring's mean level over the blob's, at least (find_pupil's kFindRange: a pupil is more than 1.3 times darker than the iris): shade and a lash's shadow are not
 
 // Whether a blob of this diameter (px) and elongation is a pupil's size and shape, in a picture `width` px wide. (And it survived the
 // erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's tip, is no pupil.)
@@ -1039,7 +1041,10 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
           if (v >= p.threshold) light += 1;
         }
       }
-      if (ring_n > 0) shape->contrast = (ring / ring_n - below / below_n) * (light / ring_n);
+      if (ring_n > 0) {
+        shape->contrast = (ring / ring_n - below / below_n) * (light / ring_n);
+        shape->ratio = (ring / ring_n) / (below / below_n);
+      }
     }
   }
   // From the grid (with its border) to full-sensor coordinates.
@@ -1052,20 +1057,6 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
   return m;
 }
 
-// The widest dark disc's blob: the first pass for one threshold. Its center is the cell farthest from a brighter one or the region's edge.
-PupilMeasure blob_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, BlobShape* shape = nullptr) {
-  const int longest = std::max(1, kReflection / step);
-  fill_reflections(g, longest * longest);
-  const int seed = deepest_cell(g.dark.data(), g.depth, g.w, g.h);
-  if (g.depth[static_cast<std::size_t>(seed)] == 0) {
-    PupilMeasure m;
-    m.status = Status::NoPupil;
-    return m;
-  }
-  std::fill(g.mark.begin(), g.mark.end(), 0);
-  return blob_from_seed(g, seed, region, step, p, shape);
-}
-
 // A blob of the first pass with its shape.
 struct Blob {
   PupilMeasure m;
@@ -1073,7 +1064,7 @@ struct Blob {
 };
 
 // The blob of every dark region (8-connected) of `g` that could hold a pupil, not only the one with the widest disc: each around its own
-// widest disc, as blob_in_grid's. For the level finder, where a shaded corner darker than the pupil has the widest disc at some levels.
+// widest disc. For the level finder, where a shaded corner darker than the pupil has the widest disc at some levels, and the quick first pass.
 void blobs_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParams& p, std::vector<Blob>& out) {
   out.clear();
   const int longest = std::max(1, kReflection / step);
@@ -1121,8 +1112,10 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   // around: a dark disc on a lighter iris, as the literature's detectors choose it (Swirski 2012's centre-surround; ElSe, Fuhl 2016, and
   // PuRe, Santini 2018: inside darker than outside). Hair, a brow or a shadow in a wide picture can hold a wider dark disc than the pupil,
   // but they are wider than a pupil, longer, or not darker than everything around them; a clump of lashes is darker than the skin it ends
-  // on, not than the lashes beside it. When no blob is like a pupil, the blob that holds the widest dark disc, as before (a band along the
-  // lid, or the wedge of a shaded eye corner, is narrower, even when it has more pixels).
+  // on, not than the lashes beside it. And a blob is a pupil only if that holds for real (D603): it is more than kPassDarker times darker
+  // than its ring, which a patch of shade or a closed lid's lashes are not, and the picture shows its ring all around, not cut off by the
+  // edge (a headset's dark rim, the lid's shadow at the side). When no blob is, there is no pupil: the frame says so (NoPupil), never a
+  // fill-in with the widest dark disc.
   PupilMeasure m;
   const Rect region = eye_region(image);
   const int step = std::max(1, p.coarse_step);
@@ -1152,10 +1145,12 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   blobs_in_grid(g, region, step, narrow, found);
   const Blob* best = nullptr;
   for (const Blob& b : found) {
-    if (b.shape.contrast > 0 && (best == nullptr || b.shape.contrast > best->shape.contrast)) best = &b;
+    if (!(b.shape.contrast > 0) || b.shape.at_edge || b.shape.ratio < kPassDarker) continue;
+    if (best == nullptr || b.shape.contrast > best->shape.contrast) best = &b;
   }
   if (best != nullptr) return best->m;
-  return blob_in_grid(g, region, step, p);
+  m.status = Status::NoPupil;
+  return m;
 }
 
 namespace {
@@ -1545,9 +1540,11 @@ class PupilApproxStage : public Stage {
                "picture's width across and no smaller than the smallest pupil, no more than three times as long as "
                "wide, thick enough to survive the erosion), the one most darker than the ring "
                "around it, all around: the ring's mean level less the blob's, times the share of the ring that is not "
-               "dark (hair, a brow, a shadow or a clump of lashes is not darker than all around it). When no blob is "
-               "like a pupil, the one that holds the widest dark disc, if no smaller than the smallest pupil. Its "
-               "centroid and area. The smallest pupil is the subject's kind of eye's (Settings, Eye model), as the "
+               "dark (hair, a brow, a shadow or a clump of lashes is not darker than all around it). A blob is taken "
+               "only if its ring is more than 1.3 times as bright as it and the picture shows the ring all around, "
+               "not cut off by the edge of the eye's region (a headset's dark rim, the shade of a closing lid or the "
+               "lashes of a closed eye are not). When no blob is, there is no pupil: the step says so, with no "
+               "fill-in. Its centroid and area. The smallest pupil is the subject's kind of eye's (Settings, Eye model), as the "
                "cornea shows it, halved for a scale that is off, at the pixel size at the eye (with the camera not "
                "known, typed in or measured, 1 px). With "
                "pipeline.pupil.blur, the threshold reads the image smoothed.");

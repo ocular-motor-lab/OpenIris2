@@ -241,6 +241,71 @@ TEST_CASE("no pupil is reported as no_pupil") {
   REQUIRE(refine_pupil(img, approx, pp).status == Status::NoPupil);
 }
 
+namespace {
+
+/// A picture drawn by hand: `level(x, y)` is the gray level of each pixel; the region is all of it.
+struct Drawn {
+  FramePool pool;
+  FrameRef ref;
+  template <class Level>
+  Drawn(int w, int h, Level level) : pool(1, w, h), ref(pool.acquire()) {
+    Frame& f = *ref.writable();
+    f.resize(w, h);
+    f.mutable_info().roi = Rect{0, 0, w, h};
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) f.mutable_row(y)[x] = static_cast<std::uint8_t>(level(x, y));
+    }
+  }
+  [[nodiscard]] EyeImage image() const { return EyeImage{ref.get(), Eye::Left, {}, {}}; }
+};
+
+}  // namespace
+
+TEST_CASE("the first pass finds no pupil in a patch of shade that is not 1.3 times darker than what is around it (D603)") {
+  // A round dark patch of a pupil's size, below the threshold (60), in a surround just above it. Its ring is 1.28 times as bright as the
+  // patch: shade, a lash's shadow, the lid's crease; a pupil is darker than its iris by more than that. The same patch at 40 is 1.6 times
+  // darker, and is taken.
+  auto picture = [](double patch) {
+    return Drawn(320, 240, [=](int x, int y) {
+      if (std::hypot(x - 170.0, y - 120.0) < 20) return patch;
+      return std::hypot(x - 170.0, y - 120.0) < 70 ? 64.0 : 150.0;  // the surround, then skin
+    });
+  };
+  const Drawn shade = picture(50);
+  const PupilMeasure none = approximate_pupil(shade.image(), PupilParams{});
+  REQUIRE(none.status == Status::NoPupil);
+  const Drawn dark = picture(40);
+  const PupilMeasure m = approximate_pupil(dark.image(), PupilParams{});
+  REQUIRE(m.good());
+  REQUIRE(std::hypot(m.cx - 170, m.cy - 120) < 1.5);
+  REQUIRE(std::abs(m.area / (kPi * 20 * 20) - 1) < 0.15);
+}
+
+TEST_CASE("the first pass does not take a dark blob the picture's edge cuts off, however dark: a headset's rim, a lid's shadow at the side (D603)") {
+  // A pupil (25 in an iris of 100, on skin of 150), and a black rim at the picture's left edge, a half disc of 40 px radius at 5: darker
+  // against the skin than the pupil is against its iris, so the pupil it is not. Where the rim is the only dark thing, there is no pupil
+  // (the first pass before D603 took the widest dark disc, the rim); where the pupil itself goes out of the picture, the first pass does
+  // not claim it either (find_pupil says so with `at_edge`: the pupil may go on outside).
+  auto picture = [](bool rim, double pupil_x) {
+    return Drawn(320, 240, [=](int x, int y) {
+      if (rim && std::hypot(x - 0.0, y - 120.0) < 40) return 5.0;
+      if (std::hypot(x - pupil_x, y - 150.0) < 20) return 25.0;
+      if (std::hypot(x - pupil_x, y - 150.0) < 50) return 100.0;
+      return 150.0;
+    });
+  };
+  const Drawn both = picture(true, 230);
+  const PupilMeasure m = approximate_pupil(both.image(), PupilParams{});
+  REQUIRE(m.good());
+  REQUIRE(std::hypot(m.cx - 230, m.cy - 150) < 1.5);
+  const Drawn rim_only = picture(true, -400);
+  REQUIRE(approximate_pupil(rim_only.image(), PupilParams{}).status == Status::NoPupil);
+  const Drawn cut = picture(false, 3);  // the pupil's middle 3 px from the edge
+  REQUIRE(approximate_pupil(cut.image(), PupilParams{}).status == Status::NoPupil);
+  const Drawn whole = picture(false, 60);
+  REQUIRE(approximate_pupil(whole.image(), PupilParams{}).good());
+}
+
 TEST_CASE("an eye region restricts the search and uses full-sensor coordinates") {
   SyntheticParams p;
   p.noise = 0;

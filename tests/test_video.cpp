@@ -222,3 +222,35 @@ TEST_CASE("sample videos: a built-in profile uses them") {
   REQUIRE(t.load_profile("Demo video").empty());
   REQUIRE(t.source()->id() == "oi.cameras.samples");
 }
+
+TEST_CASE("sample videos: the first pass finds no pupil in the left eye while the blink has it shut, and finds it either side (D603)") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  // The sample videos' one blink at 100 Hz: the left eye is shut in frames 3823 to 3829 (frames counted from 0). Before D603 the first
+  // pass took the lid's shade or the lashes for the pupil in every one of them. The right eye's blink, frames 3824 to 3828, is not
+  // asserted: its lid's shade still passes in one of the five (the shade of a closing lid is a dark blob with a bright ring).
+  Tracker t;
+  REQUIRE(t.load_profile("Demo video").empty());
+  t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
+  t.start();
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 5; }, 10.0));
+  t.commands().invoke("playback.pause");
+  auto at = [&](std::int64_t position) {
+    t.commands().invoke("playback.seek", {{"position", position}});
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->info.source_position == position && s->view_info(Eye::Left)->tracked;
+    }, 10.0));
+    return t.latest_sample();
+  };
+  for (std::int64_t position = 3823; position <= 3829; ++position) {
+    INFO("frame " << position);
+    CHECK_FALSE(at(position)->read<out::PupilApproxCenter>(Eye::Left).good());
+  }
+  for (const std::int64_t position : {3700, 3810, 3820, 3832, 3850, 3900}) {
+    INFO("frame " << position);
+    const auto s = at(position);
+    CHECK(s->read<out::PupilApproxCenter>(Eye::Left).good());
+    CHECK(s->read<out::PupilCenter>(Eye::Left).good());
+  }
+  t.stop();
+}
