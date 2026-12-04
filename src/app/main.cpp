@@ -1906,7 +1906,7 @@ class App {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
     if (engine_lost()) return;  // nothing to send the keys to
-    if (reprocess_dialog_open_) return;  // Enter or Space would act behind the dialog
+    if (reprocess_dialog_open_ || ImGui::IsPopupOpen("###play_files")) return;  // Enter or Space would act behind the dialog
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
     // Playback is local only, and reprocessing doesn't scroll (SPEC 16.5, 16.6).
@@ -1931,37 +1931,22 @@ class App {
 
   // ---- Top bar (UI-SPEC 7) ----
 
-  /// Play or Process (the top bar): a recording, or one video per camera, in place of the cameras.
-  /// Play or Process: a recording or videos. It opens under the row of buttons that open it (above,
-  /// when there's no room below), as wide as the row, so it doesn't jump or change width when the
-  /// choice changes what it holds.
-  void draw_play_files_popup(ImVec2 row_min, ImVec2 row_max) {
-    if (ImGui::IsPopupOpen("##play_files")) {
-      if (!play_popup_placed_) {
-        // Below the row when its tallest form fits there (a video per camera), else above.
-        const float line = ImGui::GetFrameHeightWithSpacing();
-        const float tallest = line * (6.0f + 7.0f * static_cast<float>(std::max<std::size_t>(1, camera_views_now().size()))) + 120.0f;
-        const ImGuiViewport* vp = ImGui::GetMainViewport();
-        const float below = vp->WorkPos.y + vp->WorkSize.y - row_max.y;
-        const float above = row_min.y - vp->WorkPos.y;
-        play_popup_above_ = below < tallest && above > below;
-        play_popup_placed_ = true;
-      }
-      // Pinned to the row every frame: it grows away from the buttons as what it holds changes.
-      // As wide as the row, or wider where it shows what a file holds (the frames beside the facts), centered on it.
-      const float width = std::max(row_max.x - row_min.x, 640.0f);
-      const float left = std::max(8.0f, (row_min.x + row_max.x) * 0.5f - width * 0.5f);
-      ImGui::SetNextWindowPos(play_popup_above_ ? ImVec2(left, row_min.y - 6) : ImVec2(left, row_max.y + 6),
-                              ImGuiCond_Always, play_popup_above_ ? ImVec2(0, 1) : ImVec2(0, 0));
-      ImGui::SetNextWindowSize(ImVec2(width, 0));
-      // Never taller than the room it grows into: what doesn't fit scrolls.
-      const ImGuiViewport* vp = ImGui::GetMainViewport();
-      const float room = play_popup_above_ ? row_min.y - vp->WorkPos.y - 12 : vp->WorkPos.y + vp->WorkSize.y - row_max.y - 12;
-      ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(120.0f, room)));
-    } else {
-      play_popup_placed_ = false;
+  /// Play or Process (the start screen): a recording, or one video per camera, in place of the cameras. A dialog with a title bar
+  /// and a close button, centered across the window, as wide as what it shows needs; what doesn't fit its height scrolls.
+  void draw_play_files_popup() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float top = vp->WorkPos.y + std::min(60.0f, vp->WorkSize.y * 0.08f);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, top), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(680.0f, vp->WorkSize.x - 40.0f), 0));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(200.0f, vp->WorkPos.y + vp->WorkSize.y - top - 20.0f)));
+    bool open = true;
+    const std::string title = std::string(play_process_ ? "Process a file" : "Play a file") + "###play_files";
+    if (!ImGui::BeginPopupModal(title.c_str(), &open, ImGuiWindowFlags_NoMove)) return;
+    if (!open || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+      return;
     }
-    if (!ImGui::BeginPopup("##play_files")) return;
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", play_process_ ? "Track every frame once, as fast as possible, into a new session."
                                     : "In place of the cameras: pause, scroll, and change settings on the frame shown.");
@@ -2748,9 +2733,8 @@ class App {
     if (ui::icon_button("playfiles", Icon::Folder, "Play", Tone::Neutral, files_ok, 34, half) || open_play_popup_) {
       play_process_ = false;
       open_play_popup_ = false;
-      ImGui::OpenPopup("##play_files");
+      ImGui::OpenPopup("###play_files");
     }
-    const ImVec2 row_min = ImGui::GetItemRectMin();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(local() ? "Play a recording, or videos in place of the cameras: pause, scroll, change settings"
                           : "Playback is only on the engine's computer");
@@ -2758,13 +2742,13 @@ class App {
     ImGui::SameLine();
     if (ui::icon_button("processfiles", Icon::StepForward, "Process", Tone::Neutral, files_ok, 34, half)) {
       play_process_ = true;
-      ImGui::OpenPopup("##play_files");
+      ImGui::OpenPopup("###play_files");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(local() ? "Track every frame of a recording or videos once, as fast as possible, into a new session"
                           : "Processing is only on the engine's computer");
     }
-    draw_play_files_popup(row_min, ImGui::GetItemRectMax());
+    draw_play_files_popup();
     ImGui::Spacing();
     ui::end_card();
     ImGui::EndChild();
@@ -17935,8 +17919,6 @@ class App {
   bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
   bool open_main_menu_ = false;     // the ☰ menu, opened (smoke runs)
   bool open_new_profile_ = false;   // the start screen's New profile, opened (smoke runs)
-  bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
-  bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
   oi::Json calibration_check_;           // a file the steps in use can't use: calibration.check's answer
   bool open_calibration_steps_ = false;  // the dialog that says why opens next frame

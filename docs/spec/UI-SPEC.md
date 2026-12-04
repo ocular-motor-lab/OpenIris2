@@ -111,7 +111,7 @@ Shown only while idle. **Only the profile**: the start screen has the profiles w
 [SPEC 16](SPEC.md#16-offline-processing)). Settings is in the menu; Edit opens it on the profile.
 [D389](../decisions/389-the-start-screens-profiles-one-dropdown.md)
 
-**The Play dialog** (Play and Process open the same one, under their row, as wide as the row) says what
+**The Play dialog** (Play and Process open the same one: a dialog with a title bar and a close button, centered across the window near its top, 680 px wide, Esc or the X closing it; what doesn't fit its height scrolls) says what
 a file holds before it plays. *A recording*: the path, and under it, once the path stops changing, what
 the engine says of it (`playback.inspect`: nothing is parsed in the window): a frame of each camera
 (its middle frame) with the camera's name, what it sees and its size and rate; the kind of file (an
