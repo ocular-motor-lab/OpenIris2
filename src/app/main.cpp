@@ -7187,6 +7187,15 @@ class App {
   /// The parts of a procedure's drawing: its button (or progress and Stop), what is wrong with it, its settings, its last result.
   enum : int { kCalButton = 1, kCalNotes = 2, kCalSettings = 4, kCalResult = 8 };
 
+  /// The calibration a row of buttons belongs to, said once after its last button (when the profile has several).
+  void draw_calibration_name(const CalCtx& cx, const oi::Json& p) {
+    if (!cx.several) return;
+    const oi::Json* entry = catalog_entry(p["name"]);
+    ImGui::SameLine(0, 10);
+    ImGui::AlignTextToFramePadding();
+    ui::caption("%s", entry ? entry->value("name", p["name"].get<std::string>()).c_str() : p["name"].get<std::string>().c_str());
+  }
+
   void draw_procedure(const CalCtx& cx, const oi::Json& p, const oi::Json& proc, int parts) {
     const oi::Json& status = cx.status;
     const oi::Json& result = cx.result;
@@ -7301,11 +7310,6 @@ class App {
                                                                                                 : "Shows the targets and fits when done. Esc stops.");
           ui::tooltip("%s%s%s", tip.c_str(), explain.empty() ? "" : "\n\n", explain.c_str());
         }
-      }
-      if (several) {
-        ImGui::SameLine(0, 10);
-        ImGui::AlignTextToFramePadding();
-        ui::caption("%s", entry ? entry->value("name", pname).c_str() : pname.c_str());
       }
       }
       ImGui::PushTextWrapPos(0);
@@ -7469,6 +7473,7 @@ class App {
         for (const auto& proc : p["procedures"]) {
           if (cx.status.value("component", "") == p.value("name", "") && cx.status.value("procedure", "") == proc.value("id", "")) {
             draw_procedure(cx, p, proc, kCalButton);
+            draw_calibration_name(cx, p);
           }
         }
       }
@@ -7477,6 +7482,7 @@ class App {
     bool first = true, others = false;
     const float y = ImGui::GetCursorPosY();  // the buttons on one line
     for (const auto& p : cx.list["calibrations"]) {
+      bool drew = false;
       for (const auto& proc : p["procedures"]) {
         if (proc["targets"].empty()) {  // no targets shown to the subject: by hand, from eye movements, a reference tracker
           others = true;
@@ -7488,7 +7494,9 @@ class App {
         }
         first = false;
         draw_procedure(cx, p, proc, kCalButton);
+        drew = true;
       }
+      if (drew) draw_calibration_name(cx, p);
     }
     if (!others) return;
     ImGui::SameLine(0, 8);
@@ -7502,12 +7510,15 @@ class App {
     }
     if (!other_ways_open_) return;
     for (const auto& p : cx.list["calibrations"]) {
+      bool drew = false;
       for (const auto& proc : p["procedures"]) {
         if (!proc["targets"].empty()) continue;
         ImGui::SameLine(0, 8);
         ImGui::SetCursorPosY(y);
         draw_procedure(cx, p, proc, kCalButton);
+        drew = true;
       }
+      if (drew) draw_calibration_name(cx, p);
     }
   }
 
