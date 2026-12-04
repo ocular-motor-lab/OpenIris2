@@ -1556,7 +1556,23 @@ void open_looks(Tracker& t, const fs::path& data, const std::string& folder) {
 Json calibrate_on_file(Tracker& t, const fs::path& targets) {
   const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "grid"}, {"targets_file", targets.string()}});
   CHECK(started["targets_file"]["name"] == targets.filename().string());
-  REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 60.0 * time_scale()));
+  // While it runs the status says where the file's targets are and which is in force, for the field to draw (not the grid's own, which the
+  // run's count of targets would light by index): each place listed, the one in force one of them or none.
+  REQUIRE(wait_for(
+      [&] {
+        const Json s = t.calibration_status();
+        if (s.value("active", false)) {
+          INFO(s.dump());
+          REQUIRE(s.contains("places"));
+          const int n = static_cast<int>(s["places"].size());
+          CHECK(n >= 1);
+          CHECK(s["place"].get<int>() >= -1);
+          CHECK(s["place"].get<int>() < n);
+          for (const auto& p : s["places"]) CHECK((p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number()));
+        }
+        return !s.value("active", true);
+      },
+      60.0 * time_scale()));
   REQUIRE(t.wait_until_finished(10.0 * time_scale()));
   t.commands().invoke("tracking.stop");  // as the app does
   return t.calibration_status();

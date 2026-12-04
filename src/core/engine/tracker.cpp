@@ -7872,7 +7872,9 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status",
                  "The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes "
-                 "that see the target shown; shown_by: who shows the targets, interface, source or program) and the last result.",
+                 "that see the target shown; shown_by: who shows the targets, interface, source or program; on the targets a file "
+                 "gives, places: [h, v] of each, and place: the index of the one in force on the frame processed, -1 for none) and "
+                 "the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "

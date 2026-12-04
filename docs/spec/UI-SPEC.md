@@ -1434,7 +1434,9 @@ other step; this tab runs them.
   dialog for a `.tsv`; the file's rows are checked first and a refusal says what is wrong and
   where), **I don't have it** and **Cancel**. A targets file runs through the whole file: the row
   says "On the file's targets · 11 seen", the playback bar "Calibrating on the file's targets:
-  frame N of M", and when it ends a notice gives the result ("Calibrated on the targets of
+  frame N of M", the gaze field draws the file's own targets (not the grid's) and lights the one
+  in force on the frame being processed (and after the run, with the errors beside them, the
+  targets it fitted), and when it ends a notice gives the result ("Calibrated on the targets of
   x.tsv: …. Reprocess to apply it to every frame") and the file plays again, paused where it was
   when the person started.
 - **On the subject's fixations** (*I don't have it*, [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)):

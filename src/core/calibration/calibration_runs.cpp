@@ -963,9 +963,33 @@ class FileTargetsRun : public CalibrationRun {
   [[nodiscard]] Json status() const override {
     std::lock_guard lock(mutex_);
     const auto n = static_cast<int>(visits_.size());
+    // Where the file's targets are, for a display of them (the Calibrate field draws these, not the procedure's own): all of a targets
+    // file's from the start, those seen so far when it is the file's own oi/target; and which one the subject is looking at now (-1: none).
+    std::vector<Target> places;
+    auto add_place = [&places](const Target& t) {
+      if (std::none_of(places.begin(), places.end(), [&t](const Target& p) { return same_place(p, t); })) places.push_back(t);
+    };
+    if (file_) {
+      for (const auto& row : file_->rows) {
+        if (row.at) add_place(*row.at);
+      }
+    } else {
+      for (const Visit& v : visits_) add_place(v.at);
+    }
+    int place = -1;
+    if (current_ >= 0) {
+      const Target& now = visits_[static_cast<std::size_t>(current_)].at;
+      for (std::size_t i = 0; i < places.size(); ++i) {
+        if (same_place(places[i], now)) place = static_cast<int>(i);
+      }
+    }
+    Json listed = Json::array();
+    for (const Target& p : places) listed.push_back(Json::array({p.h, p.v}));
     return {{"targets_file", identity()},
             {"target", std::max(0, n - 1)},
             {"targets", n},
+            {"places", std::move(listed)},
+            {"place", place},
             {"phase", "collecting"},
             {"progress", total_ <= 0 ? 0.0 : std::clamp(static_cast<double>(position_ + 1) / static_cast<double>(total_), 0.0, 1.0)}};
   }

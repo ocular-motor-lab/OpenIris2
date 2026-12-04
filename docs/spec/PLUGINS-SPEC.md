@@ -1825,7 +1825,11 @@ passes (8.8.6). A visit with no frame past the settle is not a target, and the e
 that leaves too few targets is refused by the fit, and the models stay as they were. The run ends
 with the last row when it shows no target, else with the file, and the app plays the file again
 paused where it was. Every n-th frame of a file over 12,000 is kept. A target that moves is not a
-grid: each position would be a target; the file is for steps.
+grid: each position would be a target; the file is for steps. While it runs, `calibration.status` says
+where the targets are (`places`: [h, v] of each, all of a targets file's from the start, those seen so
+far for the file's own `oi/target`) and which is in force on the frame processed (`place`, -1 for
+none), for an interface to draw: `target` counts the visits so far and is not an index of the
+procedure's own targets.
 
 **The targets file** (`targets_file.hpp`, [file-formats.md](../file-formats.md)): tab-separated,
 the header `frame_number`, `h`, `v`; a row holds until the next; empty `h` and `v`: no target from

@@ -10313,6 +10313,21 @@ class App {
         }
       }
     }
+    // A run on the targets a file gives (a targets file, or the file's own oi/target) draws those targets, and lights the one in force on
+    // the frame being processed: its own order and places, not the procedure's; and its last targets, with the errors beside them, after it.
+    const bool active_run = status.value("active", false);
+    int lit = active_run ? status.value("target", -1) : -1;  // the index among the targets drawn
+    const oi::Json last = status.value("result", oi::Json());
+    if (active_run && status.contains("places")) {
+      targets.clear();
+      for (const auto& t : status["places"]) targets.emplace_back(t[0].get<double>(), t[1].get<double>());
+      lit = status.value("place", -1);
+    } else if (!active_run && last.is_object() && last.contains("targets_file") && !gaze_points_.empty()) {
+      targets.clear();
+      for (const auto& p : gaze_points_) {
+        if (p.contains("at")) targets.emplace_back(p["at"][0].get<double>(), p["at"][1].get<double>());
+      }
+    }
     double extent = 10;
     for (const auto& [h, v] : targets) extent = std::max({extent, std::abs(h), std::abs(v)});
     extent *= 1.4;
@@ -10423,10 +10438,9 @@ class App {
     }
     // Targets.
     const bool active = status.value("active", false);
-    const int shown = active ? status.value("target", -1) : -1;
     for (std::size_t i = 0; i < targets.size(); ++i) {
       const ImVec2 tp = at(targets[i].first, targets[i].second);
-      if (static_cast<int>(i) == shown) {
+      if (static_cast<int>(i) == lit) {
         dl->AddCircleFilled(tp, 9, col::kAccent);
         dl->AddCircle(tp, 15, col::kAccent, 0, 1.5f);
       } else {

@@ -53,7 +53,7 @@ targets?**:
   program goes through the whole recording as fast as it can, collects at each target from when it appeared plus the settle
   time (*Settle*, in the calibration's settings: the same as live) until it moved, and fits as it does live. A place the target
   visited again counts as the next pass, so the estimate leaves a pass out, as it does for *Passes of the grid*. The row says
-  *On the file's targets · 11 seen*; when it ends a notice gives the result and the recording is shown again, paused where it was.
+  *On the file's targets · 11 seen*, and the field draws the file's own targets, lighting the one the recording is at; when it ends a notice gives the result and the recording is shown again, paused where it was.
   A file with a mistake is refused before anything starts, and the message names the line.
 - **I don't have it:** the program finds where the subject held their gaze in a minute of the recording from the frame shown,
   groups those fixations, and you type in where each target was.

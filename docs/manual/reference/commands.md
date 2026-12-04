@@ -28,7 +28,7 @@ Start a procedure: {"component": "oi.gaze.eye_model", "procedure": "grid"}. Its 
 
 **Allowed while:** any state. **A query.**
 
-The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes that see the target shown; shown_by: who shows the targets, interface, source or program) and the last result.
+The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes that see the target shown; shown_by: who shows the targets, interface, source or program; on the targets a file gives, places: [h, v] of each, and place: the index of the one in force on the frame processed, -1 for none) and the last result.
 
 ## `calibration.stop`
 
