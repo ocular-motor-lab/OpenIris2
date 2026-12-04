@@ -27,7 +27,7 @@ GlintSearchParams declare_glint_search(Settings& s, const std::string& prefix, c
   radius.type = ParamType::Double;
   radius.default_value = default_radius_mm;
   radius.min = 0.5;
-  radius.max = 40.0;
+  radius.max = 10.0;
   radius.units = "mm";
   radius.help = "How far from where the eye model predicts it (or from the pupil) it is looked for: wide enough for an eye far from typical or a head far from where the rig "
                 "puts it, small enough to leave out the lit skin and the lens's reflections. In millimeters at the eye, as the globe in view scales them (the head's pose, "
