@@ -15500,12 +15500,11 @@ class App {
   // ---- Monitor (UI-SPEC 6) ----
 
   void draw_monitor_header() {
-    const bool file_playing = stats_.seekable;  // a file has its playback bar: Pause is for the live traces
-    const float right_w = 90 + 130 + 12 + (file_playing ? 0 : 130 + 12);
+    const float right_w = 90 + 130 + 12 + 130 + 12;
     ImGui::SameLine(ImGui::GetWindowWidth() - right_w - ImGui::GetStyle().WindowPadding.x);
     const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f;
     ImGui::SetCursorPosY(y);
-    if (!file_playing) {
+    {
       // Pause freezes every panel on the one time axis (UI-SPEC 6.1, D592); while paused it is Resume, back to live at the window set.
       if (ui::icon_button("pause", monitor_paused_ ? Icon::Play : Icon::Pause, monitor_paused_ ? "Resume" : "Pause",
                           monitor_paused_ ? Tone::Primary : Tone::Neutral, true, 0, 130)) {
@@ -15618,39 +15617,49 @@ class App {
     // Data.
     // The traces (ENGINE-SPEC 5.10): the columns the panels plot, in the set's time (the real time of each measurement, SPEC 9.5): 0 is
     // the newest row's, and the window the seconds before it. When rows arrived is only for debugging.
-    const bool live_file = stats_.seekable;
-    if (monitor_paused_ && live_file) monitor_paused_ = false;  // a file has its own playback bar
-    // Paused: the window scrolled to, by the set time (the newest row's, when it was paused, is the axis's 0).
-    double newest_now = NAN;  // the live newest row's time
+    if (monitor_paused_ && monitor_pause_file_ != stats_.seekable) monitor_paused_ = false;  // another kind of source: live again
+    // Paused: the window scrolled to, by the set time (a file's: its own time; the newest row's, when it was paused, is the axis's 0).
+    double newest_now = NAN;  // the live newest row's time (a file: the time in it of the frame shown)
     if (monitor_paused_ || monitor_pause_requested_) {
-      const oi::Traces tip = client_->trace_last(0.05, 4);
-      if (!tip.time.empty()) newest_now = tip.time.back();
+      if (stats_.seekable) {
+        newest_now = client_->trace_of_file(0.0, 0.0, 1).file_now;
+      } else {
+        const oi::Traces tip = client_->trace_last(0.05, 4);
+        if (!tip.time.empty()) newest_now = tip.time.back();
+      }
     }
     // Waits for the first row, if there is none yet (--monitor-pause: for the seconds it scrolls back, so there is something to see).
     const bool pause_ready = std::isfinite(newest_now) && (monitor_scroll_span_ <= 0 || newest_now > monitor_scroll_back_ + monitor_scroll_span_ + 1);
     if (monitor_pause_requested_ && pause_ready) {
       monitor_pause_requested_ = false;
       monitor_paused_ = true;
+      monitor_pause_file_ = stats_.seekable;
       monitor_origin_ = monitor_view_end_ = newest_now;
       monitor_view_span_ = trace_window_;
       if (monitor_scroll_span_ > 0) monitor_view_span_ = std::exchange(monitor_scroll_span_, 0.0);
       monitor_view_end_ -= std::exchange(monitor_scroll_back_, 0.0);
     }
     // A run that started again (the set time went back) or one with nothing: live again.
-    if (monitor_paused_ && std::isfinite(newest_now) && newest_now < monitor_origin_ - 1e-6) monitor_paused_ = false;
+    if (monitor_paused_ && !monitor_pause_file_ && std::isfinite(newest_now) && newest_now < monitor_origin_ - 1e-6) monitor_paused_ = false;
     const double window = monitor_paused_ ? monitor_view_span_ : trace_window_;
     const double axis_end = monitor_paused_ ? monitor_view_end_ - monitor_origin_ : 0.0;  // the axis's right edge: 0 live
-    oi::Traces traces = monitor_paused_ ? client_->trace_between(monitor_view_end_ - monitor_view_span_, monitor_view_end_, 2000)
-                                        : client_->trace_last(window, 2000);
+    oi::Traces traces;
+    if (!monitor_paused_) traces = client_->trace_last(window, 2000);
+    else if (!monitor_pause_file_) traces = client_->trace_between(monitor_view_end_ - monitor_view_span_, monitor_view_end_, 2000);
     // A file playing (SPEC 16): the plot follows the file, not the clock. 0 is the frame shown, a
     // pause holds the plot still, a seek moves it with the position; what was processed of the
     // file in the last seconds shows at its place in it, the newest of each frame, and a part not
     // processed (skipped by a seek) is a gap.
     // (A pause adds no rows: what plays is known from the source, not from the last seconds.)
-    const bool file = stats_.seekable || (!traces.file_t.empty() && std::isfinite(traces.file_t.back()));
+    const bool file = monitor_paused_ ? monitor_pause_file_ : stats_.seekable || (!traces.file_t.empty() && std::isfinite(traces.file_t.back()));
     // A file: the window before the frame shown, by time in the file, the newest of each frame
     // (the engine keeps 40 s of the file either side of it, whenever processed).
-    if (file) traces = client_->trace_of_file(window, 0.0, 4000);
+    // Paused (D592): the window scrolled to, in the file's time, around the frame shown now.
+    if (file) {
+      traces = monitor_paused_ && std::isfinite(newest_now)
+                   ? client_->trace_of_file(newest_now - (monitor_view_end_ - monitor_view_span_), monitor_view_end_ - newest_now, 4000)
+                   : client_->trace_of_file(window, 0.0, 4000);
+    }
     const double f_now = file && std::isfinite(traces.file_now) ? traces.file_now : 0.0;
     // The rows plotted, in order (indexes into the traces; -1: a break in the line), and when each is.
     std::vector<long> rows;
@@ -15675,7 +15684,7 @@ class App {
         when.push_back(f);
       }
     }
-    const double now0 = file ? f_now : monitor_paused_ ? monitor_origin_ : traces.time.empty() ? 0.0 : traces.time.back();  // the newest row's time (paused: when it was paused)
+    const double now0 = monitor_paused_ ? monitor_origin_ : file ? f_now : traces.time.empty() ? 0.0 : traces.time.back();  // the newest row's time (paused: when it was paused)
     const std::size_t n = rows.size();
     // Rows with a gap (or the end) on both sides: drawn as dots.
     std::vector<bool> lone(n, false);
@@ -15704,7 +15713,7 @@ class App {
     auto hidden = [&](const std::string& label) { return hidden_lines.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
-    collect_events(file ? 10.0 : monitor_paused_ ? window - axis_end : window, now0, spans, ticks);  // a file: those of the rows kept
+    collect_events(monitor_paused_ ? window - axis_end : file ? 10.0 : window, now0, spans, ticks);  // a file: those of the rows kept
 
     // Panels.
     auto panels = monitor_panels();
@@ -15826,7 +15835,7 @@ class App {
       ImGui::PushID(static_cast<int>(pi));
       // Header: title and units, the key, then the axis's controls, up, down, remove on the right.
       const float bs = head_h;
-      const float axis_w = mini_width("Range") + 4 + mini_width("Zero") + (fixed_span ? 4 + mini_width("−") + 4 + mini_width("+") : 0) + 12;
+      const float axis_w = mini_width("Range") + 4 + mini_width("Zero") + (fixed_span ? 4 + mini_width("+") + 4 + mini_width("−") : 0) + 12;
       const float right_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - 3 * (bs + 4) - axis_w;
       ImGui::TextUnformatted(k->title.c_str());
       if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
@@ -15881,7 +15890,7 @@ class App {
       }
       if (ImGui::IsItemHovered()) {
         ui::tooltip(fixed_span ? "Fixed range: click to fit the data again."
-                               : "Keep this range (zoom with − and +); its middle follows the data's median, unless Zero "
+                               : "Keep this range (zoom with + and −); its middle follows the data's median, unless Zero "
                                  "is fixed too.");
       }
       ImGui::SameLine(0, 4);
@@ -15903,14 +15912,14 @@ class App {
       if (fixed_span) {
         const double span = axis["span"].get<double>();
         ImGui::SameLine(0, 4);
-        if (mini_button("in", "−", false, bs)) {
+        if (mini_button("in", "+", false, bs)) {
           oi::Json a = axis;
           a["span"] = span / 1.5;
           set_axis(a);
         }
         if (ImGui::IsItemHovered()) ui::tooltip("Zoom in: a smaller range");
         ImGui::SameLine(0, 4);
-        if (mini_button("out", "+", false, bs)) {
+        if (mini_button("out", "−", false, bs)) {
           oi::Json a = axis;
           a["span"] = span * 1.5;
           set_axis(a);
@@ -15969,12 +15978,12 @@ class App {
         ImPlot::SetupAxisLimits(ImAxis_X1, axis_end - window, axis_end, ImPlotCond_Always);
         if (fixed) ImPlot::SetupAxisLimits(ImAxis_Y1, y_lo, y_hi, ImPlotCond_Always);
         // Dragging scrolls back in time and the wheel zooms the span (pausing a live plot first), a double click gives the window back
-        // (UI-SPEC 6.1, D592). Only the live traces: a file has its playback bar.
+        // (UI-SPEC 6.1, D592). A file too: its plots hold still while it plays on.
         // The pointer over the plot's area (our own test: with NoInputs ImPlot leaves the plot out of the input handling).
         const ImGuiIO& io = ImGui::GetIO();
         const bool over_plot = ImGui::IsMouseHoveringRect(ImPlot::GetPlotPos(), ImVec2(ImPlot::GetPlotPos().x + ImPlot::GetPlotSize().x, ImPlot::GetPlotPos().y + ImPlot::GetPlotSize().y), false) &&
                                ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        if (!file && over_plot) {
+        if (over_plot) {
           const float plot_w = std::max(1.0f, ImPlot::GetPlotSize().x);
           const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f) && io.MouseDelta.x != 0;
           const bool zooming = io.MouseWheel != 0;
@@ -15991,7 +16000,9 @@ class App {
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) monitor_view_span_ = trace_window_;
             // Not past the newest row, nor further back than the engine keeps.
             if (std::isfinite(newest_now)) {
-              monitor_view_end_ = std::clamp(monitor_view_end_, newest_now - oi::kTraceHistorySeconds + monitor_view_span_, newest_now);
+              // A file keeps 40 s of its processed frames either side of the one shown (ENGINE-SPEC 5.10).
+              const double kept = monitor_pause_file_ ? 40.0 : oi::kTraceHistorySeconds;
+              monitor_view_end_ = std::clamp(monitor_view_end_, newest_now - kept + monitor_view_span_, monitor_pause_file_ ? newest_now + 40.0 : newest_now);
             }
           }
         }
@@ -17713,6 +17724,7 @@ class App {
   bool monitor_paused_ = false;
   bool monitor_pause_requested_ = false;
   double monitor_scroll_back_ = 0, monitor_scroll_span_ = 0;  // --monitor-pause: applied when the pause starts
+  bool monitor_pause_file_ = false;  // paused on a file (its own time) or on the live traces
   double monitor_origin_ = 0, monitor_view_end_ = 0, monitor_view_span_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
   float eyes_img_h_ = 0;     // Eyes: the images' height of the last frame
