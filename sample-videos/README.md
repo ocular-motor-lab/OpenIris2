@@ -1,7 +1,7 @@
 # Sample videos
 
 `JorgeLeft.mp4` and `JorgeRight.mp4` are about 40 seconds of the left and right eye, recorded at
-100 Hz with a mirrored camera: the *Demo video* profile plays them as two live cameras
+100 Hz with a mirrored camera: the *Torsion video* profile plays them as two live cameras
 (`source.samples`), and the tests use them. They're the same videos as the
 [OpenIris](https://github.com/ocular-motor-lab/OpenIris) repository's `sample-videos`, made from its
 full quality recordings (`JorgeLeft.avi` and `JorgeRight.avi`, about 335 MB each, too large for
@@ -28,7 +28,7 @@ to 240), the front of the eye taken 36.5 mm from the camera (the 50 mm to the ey
 rig assumed), the typical iris (11.7 mm): focal lengths of about 577 and 565 px, each lens's axis at
 its image's center. Recalibrating them (Calibrate, Cameras) keeps that on the computer instead.
 
-Their calibration, which *Demo video* loads in this order, each a calibration record (its models,
+Their calibration, which *Torsion video* loads in this order, each a calibration record (its models,
 the runs behind them with the frames they were fitted on, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-the-calibration-record)):
 `JorgeEyeModels.json`, the eye models, each globe fitted by the iris from the eyes' own movements and
 placed by hand there (PLUGINS-SPEC 8.8.4), and `JorgeOneTarget.json`, 1 target over frames 190 to

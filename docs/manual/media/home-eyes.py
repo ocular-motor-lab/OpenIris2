@@ -1,13 +1,13 @@
 # makes: home-eyes.mp4
 # runs: app
-# depends: src/app, src/core/profiles/demo_video.json, src/core/stages, sample-videos
+# depends: src/app, src/core/profiles/torsion_video.json, src/core/stages, sample-videos
 # people: the demo video, a person's eyes (sample-videos, CC BY 4.0, D554); shown on the home page at the PI's request, 2026-11-30
 """The home page's movie: the two eyes side by side, with the eyelids, the iris pattern and the pupil the tracker drew
 on each, over a stretch of the demo video where the head rolls (the iris turns about the line of sight, the torsion
 oscillates like a sine wave) and the eyes make saccades. Nothing else: no window, no traces.
 
 Recipe (docs/manual/README.md, Media): `python3 scripts/manual.py media home-eyes` runs this with the app's program
-and the file to write. It starts the app on the "Demo video" profile on its *Eyes* tab (`--smoke`, `--view 0`), which
+and the file to write. It starts the app on the "Torsion video" profile on its *Eyes* tab (`--smoke`, `--view 0`), which
 saves a picture of its window fifteen times a second (`--frames`); ffmpeg cuts out the two eye pictures (a crop at
 fixed fractions of the window: the app's layout puts them there, so a change of layout shows up as a wrong crop) and
 makes the movie. The app runs in a home folder of its own, so it reads nothing of the person's: no profile, no plugin
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="oi-media-") as folder:
     for attempt in range(TRIES):
         shutil.rmtree(frames, ignore_errors=True)
         frames.mkdir()
-        run = subprocess.run([app, "--smoke", str(START + SECONDS + 3), "--profile", "Demo video", "--view", "0",
+        run = subprocess.run([app, "--smoke", str(START + SECONDS + 3), "--profile", "Torsion video", "--view", "0",
                               "--frames", str(frames), "--frame-rate", str(RATE), "--frames-from", str(START)],
                              env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, check=True)

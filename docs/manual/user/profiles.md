@@ -49,23 +49,23 @@ the cameras and lights are, which eye, then what tracks it.
 |---|---|---|
 | Basic synthetic eyes | 1 to 2 | Fast simple eyes with exact truth, for trying things |
 | Realistic synthetic eyes | 1 to 8 | Ray-traced eyes lit by the rig's lights |
-| Demo video | fixed by its files | The sample videos: real eyes, looping like live cameras |
+| Torsion video | fixed by its files | The sample videos: real eyes, looping like live cameras |
 | Webcam | 1 | MediaPipe and SaccadeJS profiles |
 | Teledyne cameras | 1 to 8 | Needs Teledyne's Spinnaker SDK on the computer |
 | Varjo headset | 2 | The plugin is off at first |
 
 ## The profiles that come with the program
 
-They are listed under *OpenIris 2* on the start screen, and under the name of their plugin for the others. A profile that a plugin
+They are listed under *Demo* on the start screen, and under the name of their plugin for the others. A profile that a plugin
 brings is hidden while that plugin is off; any profile that uses a plugin that is off says *(needs …)*, and choosing it offers to
 turn the plugin on.
 
 | Profile | For |
 |---|---|
-| Basic synthetic eyes, 1000 Hz; 250 Hz, noisy | Trying the program with no camera; the second is a harder case |
-| Demo video | Real eyes from the sample videos, with torsion and the lids |
-| Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye, three cameras per eye, five cameras | Rigs of rendered eyes |
-| Simple synthetic eyes, five cameras, 500 Hz | A fast five-camera rig |
+| Basic synthetic eyes, 1000 Hz | Trying the program with no camera |
+| Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye | Rigs of rendered eyes; the last is a monocular tracker |
+| Torsion video | Real eyes from the sample videos, with torsion and the lids |
+| *OpenIris 2 experimental* (a plugin, off at first): Basic synthetic eyes, 250 Hz, noisy; Realistic synthetic eyes, three cameras per eye and five cameras; Simple synthetic eyes, five cameras, 500 Hz | Harder and larger rigs |
 | Blackfly cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
 | Webcam (MediaPipe), Webcam (SaccadeJS) | A webcam: face, eyes, iris, gaze on the screen |
 | Varjo, SAM, species (marmoset, cat, ferret, mouse, rat, macaque) | The plugins of those names, off at first |

@@ -2458,7 +2458,7 @@ class App {
     std::vector<const oi::ProfileInfo*> items;
   };
   std::vector<ProfileGroup> profile_groups(const std::vector<oi::ProfileInfo>& list) {
-    std::vector<ProfileGroup> groups = {{"This recording", {}}, {"Yours", {}}, {"OpenIris 2", {}}};
+    std::vector<ProfileGroup> groups = {{"This recording", {}}, {"Yours", {}}, {"Demo", {}}};
     std::map<std::string, ProfileGroup> by_plugin;  // by title: the order shown
     for (const auto& p : list) {
       if (&p == &list.front() && p.name == "As recorded") groups[0].items.push_back(&p);

@@ -929,7 +929,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   (median, each frame's worse eye) against 0.42° with no torsion measured; with its torsion held
   while calibrated, 0.33° (the pupil-to-glint vector 0.08°, against 0.29°): tests/test_slip.cpp.
   Fitting kappa at the reference's torsion would remove it (open). Its model holds the crop and
-  the pattern, in the model. The *Demo video* profile loads the videos' eye models, then 1 target
+  the pattern, in the model. The *Torsion video* profile loads the videos' eye models, then 1 target
   (`JorgeEyeModels.json`, then `JorgeOneTarget.json`, made by the tests tagged `[.sample-eye-models]`
   and `[.demo-calibration]`): frames 190 to 240, the steadiest look, the subject looking at the
   center throughout (one target over a stretch of a file, [SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)),
@@ -4616,8 +4616,10 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   ([21.4](#214-where-an-off-plugin-goes)), and go and come back with the plugin
   ([21.3](#213-on-and-off)). Of two with the same name, the core's come first, then the plugins' in
   the order they load; a later one is left out, with a warning naming both.
-- **The core keeps only the profiles that use only the core** (`src/core/profiles/`): the basic,
-  realistic and simple synthetic eyes and the *Demo video* (torsion on). A
+- **The core keeps only the demo's profiles** (`src/core/profiles/`, the *Demo* group): the basic synthetic eyes at 1000 Hz and the realistic synthetic eyes with one camera
+  for both eyes, one camera per eye and one camera on one eye (monocular), and the *Torsion video* (the sample videos, torsion on). The others that use only the core (the noisy fast basic eyes, three and five cameras and the simple five
+  cameras) are the `experimental` plugin's, which brings only profiles
+  ([D609](../decisions/609-the-cores-profiles-are-the-demo-group-the-rest-are-the-experimental-plugins.md)). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
   `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
   it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's reading of it are the core's:

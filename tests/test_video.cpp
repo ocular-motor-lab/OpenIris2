@@ -219,7 +219,7 @@ TEST_CASE("sample videos: tracked live in real time, past the end of the loop", 
 TEST_CASE("sample videos: a built-in profile uses them") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   REQUIRE(t.source()->id() == "oi.cameras.samples");
 }
 
@@ -229,7 +229,7 @@ TEST_CASE("sample videos: the first pass finds no pupil in the left eye while th
   // Before D605 the first pass took the lid's shade or the lashes for the pupil in every one of them (the right eye's: four of five). Of
   // the right eye's five, D605 alone left one, a sliver 19 px across: under the smallest pupil the scale at the eye allows (D606, 21 px).
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
   t.start();
   REQUIRE(wait_for([&] { return t.stats().live_processed > 5; }, 10.0));
@@ -264,7 +264,7 @@ TEST_CASE("sample videos: the smallest pupil the first pass takes follows how fa
   // widths of it. The right eye's frame 3829 has a lid half over the pupil: 22.6 px across. At the default 10 mm of depth (about a fifth of
   // the camera's distance) the smallest is 20.8 px across, and it is taken; with the depth held (0) the smallest is 30 px, and it is not.
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
   t.start();
   REQUIRE(wait_for([&] { return t.stats().live_processed > 5; }, 10.0));

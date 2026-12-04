@@ -1022,7 +1022,7 @@ analysis components and all their settings.
   improve the built-in profiles without changing anyone's copy.
 - **A profile can load a calibration** with it (`"calibration_files"`: calibration records,
   loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). Otherwise loading
-  a profile starts uncalibrated. The *Demo video* profile loads the demo videos' eye models, then
+  a profile starts uncalibrated. The *Torsion video* profile loads the demo videos' eye models, then
   their torsion reference. Saving a profile doesn't write one: models belong to the subject.
   [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md), [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **A profile moves as one JSON file**: Export writes the profile in use to a file, Load adds one to yours
@@ -1538,7 +1538,7 @@ there.
     possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
     every one kept with the images its component reads; the component fits them as live, the result
     says the window, and the file plays again paused where it starts. The torsion reference then
-    takes the best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240,
+    takes the best of them (PLUGINS-SPEC 8.5.1): the *Torsion video* profile's, of frames 190 to 240,
     the steadiest look. Without a window, the next frame. *Not built:* choosing the stretch in the
     app (its progress shows there). [D488](../decisions/488-one-target-over-a-stretch-of-a-file.md)
   - **N targets on the subject's fixations**

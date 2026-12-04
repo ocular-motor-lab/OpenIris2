@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// The demo videos' calibration, beside them, which the Demo video profile loads in this order: their
+/// The demo videos' calibration, beside them, which the Torsion video profile loads in this order: their
 /// eye models (fitted by the iris from the eyes' movements, made by the test tagged
 /// [.sample-eye-models]), then one target over the steadiest look, which sets gaze's zero and the
 /// torsion reference.
@@ -179,14 +179,14 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
                                                             << " %; " << wedges / measured << " wedges of 12 counted");
 }
 
-// The Demo video profile loads its calibration (PLUGINS-SPEC 8.7): the torsion reference is in
+// The Torsion video profile loads its calibration (PLUGINS-SPEC 8.7): the torsion reference is in
 // effect from the first frame, and the reference's own frames read zero.
-TEST_CASE("torsion on the demo videos: the Demo video profile loads its reference", "[slow]") {
+TEST_CASE("torsion on the demo videos: the Torsion video profile loads its reference", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   if (!fs::exists(fs::path(files[0]).parent_path() / kDemoOneTarget)) SKIP("needs the demo videos' calibration beside them");
   Tracker t;
-  const auto problems = t.load_profile("Demo video");
+  const auto problems = t.load_profile("Torsion video");
   INFO((problems.empty() ? std::string() : problems[0]));
   CHECK(problems.empty());
   REQUIRE(t.models().get("oi/eye/model"));
@@ -232,18 +232,18 @@ TEST_CASE("torsion on the demo videos: the Demo video profile loads its referenc
     std::sort(v.begin(), v.end());
     CHECK(v[v.size() / 2] < 0.2);
   }
-  WARN("the Demo video profile: both eyes measured in " << 100.0 * before_both / before << " % of frames 0 to 190; on the "
+  WARN("the Torsion video profile: both eyes measured in " << 100.0 * before_both / before << " % of frames 0 to 190; on the "
        "reference's frames the median |torsion| is " << on[0][on[0].size() / 2] << " and " << on[1][on[1].size() / 2] << " deg");
 }
 
-// Makes the demo videos' one target again, when the videos or their eye models change: the Demo video
+// Makes the demo videos' one target again, when the videos or their eye models change: the Torsion video
 // profile's steps and eye models, one target over the steadiest look (gaze's zero and the torsion
 // reference), saved beside the videos. Hidden: run it by its tag, [.demo-calibration].
 TEST_CASE("torsion on the demo videos: their calibration, made again", "[.demo-calibration]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  (void)t.load_profile("Demo video");  // its one target may be missing: it's being made
+  (void)t.load_profile("Torsion video");  // its one target may be missing: it's being made
   // From the eye models alone: the profile also loads the one target this replaces, whose eye model
   // the new one would start from.
   t.commands().invoke("models.reset", Json::object());

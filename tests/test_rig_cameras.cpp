@@ -273,7 +273,7 @@ TEST_CASE("profile.new: a profile from scratch, the camera type and the rig it g
 
   // Refused, with the reason, and nothing changes.
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "From scratch"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("already exists"));
-  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Demo video"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("built-in"));
+  CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Torsion video"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("built-in"));
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Videos"}, {"type", "oi.cameras.video"}}), ContainsSubstring("no camera type \"oi.cameras.video\""));
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "Nothing"}, {"type", "nonesuch"}}), ContainsSubstring("no camera type \"nonesuch\""));
   CHECK_THROWS_WITH(t.commands().invoke("profile.new", {{"name", "a/b"}, {"type", "oi.cameras.synthetic"}}), ContainsSubstring("can't be empty or contain"));

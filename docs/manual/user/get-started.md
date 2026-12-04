@@ -58,7 +58,7 @@ folder, with your recordings, stays.
 ## A first run, with no camera
 
 1. **Open the app.** It opens on the *Setup* screen, with a list under *Choose a profile*.
-2. **Pick a profile:** *Realistic synthetic eyes, one camera per eye* (under *OpenIris 2*). It draws two eyes with a
+2. **Pick a profile:** *Realistic synthetic eyes, one camera per eye* (under *Demo*). It draws two eyes with a
    physical model, lit by an infrared light, and tracks them as if two cameras filmed them.
 
    ![The Setup screen: Choose a profile, with Start, Play and Process](../media/app-setup.png)
