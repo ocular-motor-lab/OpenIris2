@@ -13,8 +13,9 @@
 - **How far back: 60 s** (proposed, and accepted: "otherwise good"). The engine keeps that much of the traces, not 10 s: at 1000 Hz and 32 channels of float32 about 8 MB. Playing a file already keeps 40 s either side of the frame shown, which is as far as a file scrolls.
 - **Zoomed in, the plot asks the engine again** for just the span in view at full resolution (the Monitor asks for at most 2000 points a window, thinned), so a saccade is not drawn coarse.
 - **Both clients:** the app and the web client, with the same history behind them.
+- **A file playing too** (the PI, 2026-12-03: "i want the play pause in the monitor everywhere"; first it was left to the playback bar): the same button and gestures, in the file's time; 0 is the frame shown when it was paused, and the scroll reaches the 40 s the engine keeps either side. The web client's Monitor does not draw a file at all yet, so it has nothing to pause there.
 
-**Built** on claude/monitor-pause (2026-12-03).
+**Built** on claude/monitor-pause (2026-12-03); files on claude/monitor-pause-file.
 **Open:** the history length is one number (60 s); whether it should be a setting waits for a need.
 
 Changes UI-SPEC 6.1 and ENGINE-SPEC 5.10 when built.

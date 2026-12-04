@@ -909,7 +909,9 @@ For running the experiment. The traces are large; the cameras are small.
   scrolls back in time, the wheel zooms the time span (the time under the pointer stays), a double click gives the window back; starting
   to drag or scroll a live plot pauses it. 0 on the axis is the newest row when it was paused. The engine keeps 60 s of the live traces
   (`kTraceHistorySeconds`), and the plot asks it for just the span in view, so a short span is at full resolution. *Resume* goes back to
-  live at the window set: the zoom and the scroll are not kept. Not for a file playing, which has its playback bar.
+  live at the window set: the zoom and the scroll are not kept. A file playing has it too, in the file's time: 0 is the frame shown when it was
+  paused, the plots hold still while the file plays on, and the engine keeps 40 s of the processed frames either side of the one shown, so
+  that is as far as the scroll goes. (The web client's Monitor does not draw a file yet.)
 - **The lines are drawn in the set's time, never by when rows arrived** (`time` of the traces,
   [ENGINE-SPEC 5.10](ENGINE-SPEC.md#510-history-and-the-rest)): the set time, the mean of the cameras' own times from the source's
   first set ([SPEC 9.5](SPEC.md#95-clocks)), is the real time of a measurement, the same for both eyes; frames arrive in bursts
