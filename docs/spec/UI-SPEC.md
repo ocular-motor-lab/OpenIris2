@@ -111,6 +111,21 @@ Shown only while idle. **Only the profile**: the start screen has the profiles w
 [SPEC 16](SPEC.md#16-offline-processing)). Settings is in the menu; Edit opens it on the profile.
 [D389](../decisions/389-the-start-screens-profiles-one-dropdown.md)
 
+**The Play dialog** (Play and Process open the same one, under their row, as wide as the row) says what
+a file holds before it plays. *A recording*: the path, and under it, once the path stops changing, what
+the engine says of it (`playback.inspect`: nothing is parsed in the window): a frame of each camera
+(its middle frame) with the camera's name, what it sees and its size and rate; the kind of file (an
+OpenIris 2 recording or a plugin's); its length in frames and seconds; when it was recorded and by which
+version; the profile it was recorded with; what it holds (the videos alone, or samples, events with the
+number of marks, the calibration record); whether it was calibrated, and by which models; and whether it
+has steps of its own. **With its own steps and settings** is off, with a tooltip saying why, for a file
+that has none (another program's recording). A recording that can't play (a version this build doesn't
+know, a missing video, a folder that isn't one) says why in red, with what is known of it, and
+**Play** is off. *Videos, one per camera*: each camera's row shows its video's first frame, size, rate,
+length and size on disk, or in red why it can't be read. Nothing is read while a path is being typed, and
+the engine asks the files, never the window.
+[D607](../decisions/607-the-play-dialog-says-what-a-file-holds-before-it-plays.md)
+
 **A profile with a step whose component isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
 loads all the same, so it can be changed: a red line under the source says it can't start and
 why ("eye_model.manual isn't available"), Start is off (its tooltip says the same), loading says

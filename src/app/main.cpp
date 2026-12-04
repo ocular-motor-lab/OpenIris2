@@ -1015,7 +1015,15 @@ class App {
     monitor_scroll_span_ = span;
   }
   void show_profile_list() { open_profile_list_ = true; }
-  void show_play_popup() { open_play_popup_ = true; }
+  void show_play_popup(const std::vector<std::string>& paths = {}, bool videos = false) {
+    open_play_popup_ = true;
+    play_videos_ = videos ? 1 : 0;
+    if (!videos && !paths.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", paths[0].c_str());
+    if (videos) {
+      video_paths_.resize(std::max(video_paths_.size(), paths.size()));
+      for (std::size_t c = 0; c < paths.size(); ++c) std::snprintf(video_paths_[c].data(), video_paths_[c].size(), "%s", paths[c].c_str());
+    }
+  }
   void close_settings() { show_settings_ = false; }  // as its close button does (smoke runs)
   void show_main_menu() { open_main_menu_ = true; }
   /// For screenshots: the start screen's New profile, opened.
@@ -1078,6 +1086,8 @@ class App {
     bool error;
     double time;
   };
+    if (play_look_thread_.joinable()) play_look_thread_.join();
+    for (auto& t : play_look_.thumbs) t.texture.release();
   struct LatencyView {
     bool done = false;
     std::string error;
@@ -1930,7 +1940,7 @@ class App {
       if (!play_popup_placed_) {
         // Below the row when its tallest form fits there (a video per camera), else above.
         const float line = ImGui::GetFrameHeightWithSpacing();
-        const float tallest = line * (6.0f + 2.0f * static_cast<float>(std::max<std::size_t>(1, camera_views_now().size())));
+        const float tallest = line * (6.0f + 7.0f * static_cast<float>(std::max<std::size_t>(1, camera_views_now().size()))) + 120.0f;
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         const float below = vp->WorkPos.y + vp->WorkSize.y - row_max.y;
         const float above = row_min.y - vp->WorkPos.y;
@@ -1938,9 +1948,16 @@ class App {
         play_popup_placed_ = true;
       }
       // Pinned to the row every frame: it grows away from the buttons as what it holds changes.
-      ImGui::SetNextWindowPos(play_popup_above_ ? ImVec2(row_min.x, row_min.y - 6) : ImVec2(row_min.x, row_max.y + 6),
+      // As wide as the row, or wider where it shows what a file holds (the frames beside the facts), centered on it.
+      const float width = std::max(row_max.x - row_min.x, 640.0f);
+      const float left = std::max(8.0f, (row_min.x + row_max.x) * 0.5f - width * 0.5f);
+      ImGui::SetNextWindowPos(play_popup_above_ ? ImVec2(left, row_min.y - 6) : ImVec2(left, row_max.y + 6),
                               ImGuiCond_Always, play_popup_above_ ? ImVec2(0, 1) : ImVec2(0, 0));
-      ImGui::SetNextWindowSize(ImVec2(row_max.x - row_min.x, 0));
+      ImGui::SetNextWindowSize(ImVec2(width, 0));
+      // Never taller than the room it grows into: what doesn't fit scrolls.
+      const ImGuiViewport* vp = ImGui::GetMainViewport();
+      const float room = play_popup_above_ ? row_min.y - vp->WorkPos.y - 12 : vp->WorkPos.y + vp->WorkSize.y - row_max.y - 12;
+      ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(120.0f, room)));
     } else {
       play_popup_placed_ = false;
     }
@@ -1962,11 +1979,14 @@ class App {
       browse_into("browse", true, recording_folder_, sizeof recording_folder_);
       ui::caption("The last recording is filled in for you.");
       ImGui::Checkbox("With its own steps and settings", &as_recorded_);
-      if (ImGui::IsItemHovered()) {
-        ui::tooltip("As it was recorded (the profile \"As recorded\"). Off: with this profile's steps and settings. "
-                    "Either way its cameras, eye regions, events and calibration come from the recording.");
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(own_steps ? "As it was recorded (the profile \"As recorded\"). Off: with this profile's steps and settings. "
+                                "Either way its cameras, eye regions, events and calibration come from the recording."
+                              : "This file has no steps and settings of its own: it plays with this profile's.");
       }
-      ready = recording_folder_[0] != 0;
+      draw_play_recording_look(folder, look);
+      ready = !folder.empty() && !(look.is_object() && look.contains("problem"));
     } else {
       const auto views = camera_views_now();
       size_video_paths(views.size());
@@ -1982,8 +2002,8 @@ class App {
         if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
         ImGui::PopID();
       }
-      ready = !files.empty() && files.size() == video_paths_.size();
-      if (!ready) ui::caption("One video for each camera of this profile.");
+      ready = !files.empty() && files.size() == video_paths_.size() && !problem;
+      if (files.size() != video_paths_.size()) ui::caption("One video for each camera of this profile.");
     }
     ImGui::Spacing();
     if (ui::icon_button("go", play_process_ ? Icon::StepForward : Icon::Play, play_process_ ? "Process" : "Play",
@@ -2000,6 +2020,11 @@ class App {
       }
       ImGui::CloseCurrentPopup();
     }
+      const std::string folder(recording_folder_);
+      const oi::Json look = look_at_play_file(folder.empty() ? oi::Json() : oi::Json{{"path", folder}});
+      const bool own_steps = !look.is_object() || !look.contains("recording") || look["recording"].value("own_steps", false);
+      if (!own_steps) as_recorded_ = false;
+      ImGui::BeginDisabled(!own_steps);
     ImGui::SameLine();
     if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost, true, 0, 90)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
@@ -2009,6 +2034,14 @@ class App {
   static std::string fit_text(const std::string& text, float width) {
     if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
     std::string t = text;
+      oi::Json request = oi::Json{{"files", oi::Json::array()}};
+      bool any = false;
+      for (const auto& v : video_paths_) {
+        request["files"].push_back(std::string(v.data()));
+        any = any || v[0] != 0;
+      }
+      const oi::Json look = look_at_play_file(any ? request : oi::Json());
+      bool problem = false;
     while (!t.empty()) {
       // One whole character off the end: its continuation bytes, then its first byte.
       while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
@@ -2019,6 +2052,7 @@ class App {
     }
     return "…";
   }
+        problem = draw_play_video_look(c, std::string(video_paths_[c].data()), look) || problem;
 
   void draw_top_bar(float h) {
     const float fh = ImGui::GetFrameHeight();
@@ -2044,6 +2078,245 @@ class App {
     const char* label = "Idle";
     bool pulsing = false;
     switch (state) {
+  /// What the Play dialog knows of `request` (playback.inspect's, null for nothing chosen): the answer once it is back (null until
+  /// then), asked for in the background a moment after the path stops changing. Called every frame the dialog is drawn.
+  oi::Json look_at_play_file(const oi::Json& request) {
+    const std::string key = request.is_null() ? std::string() : request.dump();
+    const double now = ImGui::GetTime();
+    std::lock_guard lock(play_look_mutex_);
+    if (play_look_.fresh) {
+      for (auto& t : play_look_.thumbs) {
+        if (t.width <= 0) continue;
+        t.texture.rgba.resize(t.gray.size() * 4);
+        for (std::size_t i = 0; i < t.gray.size(); ++i) {
+          t.texture.rgba[4 * i] = t.texture.rgba[4 * i + 1] = t.texture.rgba[4 * i + 2] = t.gray[i];
+          t.texture.rgba[4 * i + 3] = 255;
+        }
+        t.texture.upload(t.width, t.height);
+      }
+      play_look_.fresh = false;
+    }
+    if (key != play_look_.wanted) {
+      play_look_.wanted = key;
+      play_look_.changed_at = now;
+    }
+    if (key.empty()) {
+      play_look_.fetched.clear();
+      play_look_.result = nullptr;
+      return nullptr;
+    }
+    if (play_look_.wanted != play_look_.fetched && !play_look_.busy && now - play_look_.changed_at > 0.3) {
+      if (play_look_thread_.joinable()) play_look_thread_.join();
+      play_look_.busy = true;
+      play_look_thread_ = std::thread([this, key, request] {
+        oi::Json result;
+        std::vector<PlayThumb> thumbs;
+        std::string error;
+        try {
+          result = client_->call("playback.inspect", request);
+          // The pictures leave the answer for textures: a recording's thumbnails, or each video's own.
+          auto take = [&](oi::Json& list) {
+            for (auto& t : list) {
+              PlayThumb th;
+              if (t.is_object()) {
+                th.gray = oi::base64_decode(t.value("pixels", ""));
+                th.width = t.value("width", 0);
+                th.height = t.value("height", 0);
+                if (th.gray.size() != static_cast<std::size_t>(th.width) * static_cast<std::size_t>(th.height)) th = PlayThumb{};
+              }
+              thumbs.push_back(std::move(th));
+            }
+          };
+          if (result.contains("thumbnails")) take(result["thumbnails"]);
+          if (result.contains("videos")) {
+            for (auto& v : result["videos"]) {
+              oi::Json one = oi::Json::array();
+              if (v.contains("thumbnails") && !v["thumbnails"].empty()) one.push_back(v["thumbnails"][0]);
+              else one.push_back(nullptr);
+              take(one);
+              v.erase("thumbnails");
+            }
+          }
+          result.erase("thumbnails");
+        } catch (const std::exception& e) {
+          error = e.what();
+          result = nullptr;
+        }
+        std::lock_guard lock(play_look_mutex_);
+        for (auto& t : play_look_.thumbs) t.texture.release();
+        play_look_.thumbs = std::move(thumbs);
+        play_look_.result = std::move(result);
+        play_look_.error = error;
+        play_look_.fetched = key;
+        play_look_.fresh = true;
+        play_look_.busy = false;
+      });
+    }
+    // What is shown is the answer to what is asked now; while a new one is being read, the dialog says so.
+    return play_look_.fetched == play_look_.wanted ? (play_look_.error.empty() ? play_look_.result : oi::Json{{"problem", play_look_.error}})
+                                                   : oi::Json();
+  }
+
+  /// A thumbnail `width` pixels across (its place kept while there is none), and what it is below it.
+  void draw_play_thumb(std::size_t i, float width, const std::string& caption) {
+    float h = width * 0.75f;
+    const PlayThumb* th = nullptr;
+    {
+      std::lock_guard lock(play_look_mutex_);
+      if (i < play_look_.thumbs.size() && play_look_.thumbs[i].width > 0 && play_look_.thumbs[i].texture.id) th = &play_look_.thumbs[i];
+    }
+    ImGui::BeginGroup();
+    if (th) {
+      h = width * static_cast<float>(th->height) / static_cast<float>(th->width);
+      ImGui::Image(th->texture.im(), ImVec2(width, h));
+    } else {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + width, p.y + h), col::kField, 4.0f);
+      ImGui::Dummy(ImVec2(width, h));
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ui::caption("%s", caption.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndGroup();
+  }
+
+  static std::string play_seconds(double s) {
+    char buf[48];
+    if (s >= 90) std::snprintf(buf, sizeof buf, "%d min %02d s", static_cast<int>(s / 60), static_cast<int>(s) % 60);
+    else std::snprintf(buf, sizeof buf, "%.1f s", s);
+    return buf;
+  }
+
+  static std::string play_camera_text(const oi::Json& c) {
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%d × %d px at %g Hz", c.value("width", 0), c.value("height", 0), c.value("frame_rate", 0.0));
+    return buf;
+  }
+
+  void play_row(const char* label, const std::string& value, ImU32 color = col::kText) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ui::caption("%s", label);
+    ImGui::TableNextColumn();
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextWrapped("%s", value.c_str());
+    ImGui::PopStyleColor();
+  }
+
+  /// The Play dialog, a recording chosen: a frame of each camera, and what the recording is and holds.
+  void draw_play_recording_look(const std::string& folder, const oi::Json& look) {
+    if (folder.empty()) return;
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (!look.is_object()) {
+      ui::caption("Reading %s…", fs::path(folder).filename().string().c_str());
+      return;
+    }
+    const oi::Json rec = look.contains("recording") ? look["recording"] : oi::Json::object();
+    if (look.contains("title") && look["title"].is_string()) {
+      ImGui::TextUnformatted(look["title"].get<std::string>().c_str());
+      if (rec.contains("name")) {
+        ImGui::SameLine(0, 8);
+        ui::caption("%s", rec.value("name", "").c_str());
+      }
+    }
+    if (look.contains("problem")) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kBad);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(look["problem"].get<std::string>().c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
+      if (!rec.contains("cameras")) return;
+    }
+    const oi::Json cams = rec.value("cameras", oi::Json::array());
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const std::size_t n = cams.size();
+    const float tile = n > 0 ? std::min(110.0f, 230.0f / static_cast<float>(n) - gap) : 0.0f;
+    if (n > 0) {
+      ImGui::BeginGroup();
+      for (std::size_t c = 0; c < n; ++c) {
+        if (c) ImGui::SameLine();
+        const std::string sees = cams[c].value("sees", "");
+        std::string cap = "Camera " + std::to_string(c);
+        if (!sees.empty() && sees != "nothing") cap += ": " + sees;
+        cap += "\n" + play_camera_text(cams[c]);
+        draw_play_thumb(c, tile, cap);
+      }
+      ImGui::EndGroup();
+      ImGui::SameLine(0, 16);
+    }
+    if (!rec.contains("frames") || !ImGui::BeginTable("##playlook", 2, ImGuiTableFlags_SizingFixedFit)) return;
+    ImGui::TableSetupColumn("##k", ImGuiTableColumnFlags_WidthFixed, 84);
+    ImGui::TableSetupColumn("##v", ImGuiTableColumnFlags_WidthStretch);
+    const std::int64_t frames = rec.value("frames", std::int64_t{0});
+    const double rate = n > 0 ? cams[0].value("frame_rate", 0.0) : 0.0;
+    std::string length = std::to_string(frames) + " frames";
+    if (rate > 0) length += ", " + play_seconds(static_cast<double>(frames) / rate);
+    play_row("Length", length);
+    if (rec.contains("started")) {
+      std::string when = rec["started"].get<std::string>();
+      if (when.size() >= 16) when = when.substr(0, 10) + " " + when.substr(11, 5);
+      const oi::Json sw = rec.value("software", oi::Json::object());
+      if (sw.contains("version")) when += "  ·  " + sw.value("name", "OpenIris 2") + " " + sw.value("version", "");
+      play_row("Recorded", when);
+    }
+    if (rec.contains("profile")) play_row("Profile", rec["profile"].get<std::string>());
+    const oi::Json has = rec.value("has", oi::Json::object());
+    if (!has.empty()) {
+      std::string held;
+      auto add = [&](const char* key, const std::string& what) {
+        if (has.value(key, false)) held += (held.empty() ? "" : ", ") + what;
+      };
+      add("samples", "samples");
+      const std::int64_t marks = rec.value("marks", std::int64_t{0});
+      add("events", marks > 0 ? "events (" + std::to_string(marks) + (marks == 1 ? " mark)" : " marks)") : "events");
+      add("calibration", "calibration record");
+      play_row("Holds", held.empty() ? "only the videos: no samples or events" : "the videos, " + held);
+    }
+    if (rec.contains("calibrated")) {
+      std::string models;
+      for (const auto& m : rec.value("models", oi::Json::array())) models += (models.empty() ? "" : ", ") + (m.get<std::string>().rfind("oi/", 0) == 0 ? m.get<std::string>().substr(3) : m.get<std::string>());
+      play_row("Calibration", rec["calibrated"].get<bool>() ? "calibrated (" + models + ")" : "not calibrated", rec["calibrated"].get<bool>() ? col::kText : col::kTextDim);
+    }
+    if (rec.value("own_steps", false)) {
+      const int steps = rec.value("steps", 0);
+      play_row("Steps", std::to_string(steps) + (steps == 1 ? " step" : " steps") + " recorded: it can run with its own steps and settings");
+    } else if (rec.contains("name") && !look.contains("problem")) {
+      play_row("Steps", "none recorded: it plays with this profile's steps", col::kTextDim);
+    }
+    ImGui::EndTable();
+  }
+
+  /// The Play dialog, one camera's video chosen: its frame and what the file is. True when it can't play.
+  bool draw_play_video_look(std::size_t c, const std::string& path, const oi::Json& look) {
+    if (path.empty()) return false;
+    if (!look.is_object() || !look.contains("videos") || c >= look["videos"].size()) {
+      ui::caption("Reading…");
+      return false;
+    }
+    const oi::Json& v = look["videos"][c];
+    if (v.contains("problem")) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kBad);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(v["problem"].get<std::string>().c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
+      return true;
+    }
+    draw_play_thumb(c, 96, "");
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    const oi::Json cam = v.value("camera", oi::Json::object());
+    ui::caption("%s", play_camera_text(cam).c_str());
+    std::string length = std::to_string(v.value("frames", std::int64_t{0})) + " frames";
+    if (v.contains("duration")) length += ", " + play_seconds(v["duration"].get<double>());
+    ui::caption("%s", length.c_str());
+    if (v.contains("bytes")) ui::caption("%.1f MB", static_cast<double>(v["bytes"].get<std::int64_t>()) / 1e6);
+    ImGui::EndGroup();
+    return false;
+  }
+
       case oi::State::Idle: break;
       case oi::State::Starting: dot = col::kWarn; label = "Starting…"; break;
       case oi::State::Tracking: dot = col::kGood; label = stats_.paused ? "Paused" : "Tracking"; break;
@@ -7271,9 +7544,15 @@ class App {
                         seen == "left" ? " · left eye" : seen == "right" ? " · right eye" : "");
         }
         const float bar_y = ImGui::GetCursorPosY();
-      ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
-        ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(std::clamp(ImGui::GetContentRegionAvail().x - 400.0f, 200.0f, 520.0f), ImGui::GetFrameHeight()), label);
-        ImGui::PopStyleColor();
+        if (run_in_playback_bar()) {
+          // The playback bar under the tabs is this run's progress (draw_playback): a second bar here said it twice, and did not stop with it.
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(label);
+        } else {
+          ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
+          ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(std::clamp(ImGui::GetContentRegionAvail().x - 400.0f, 200.0f, 520.0f), ImGui::GetFrameHeight()), label);
+          ImGui::PopStyleColor();
+        }
         ImGui::SameLine();
         ImGui::SetCursorPosY(bar_y);
         if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
@@ -17063,6 +17342,10 @@ class App {
                         "%.1f GB free; this recording writes %.0f MB/s. It stops by itself before the disk is full, "
                         "so its files close whole (recording.keep_free_mb).",
                         s.disk_free_bytes / 1e9, s.recording_bytes_per_second / 1e6);
+  /// Whether the playback bar under the tabs is the progress of the calibration running on the file (draw_playback): then the Calibrate row says
+  /// what it is doing and holds Stop, and draws no bar of its own.
+  [[nodiscard]] bool run_in_playback_bar() const { return (stats_.reprocessing || !local()) && stats_.teaching; }
+
           item(minutes < 3 ? col::kBad : minutes < 15 ? col::kWarn : col::kTextFaint, buf, disk_help);
         }
       }
@@ -17894,6 +18177,24 @@ int main(int argc, char** argv) {
     else if (a == "--step" && i + 1 < argc) step = argv[++i];
     else if (a == "--search" && i + 1 < argc) search = argv[++i];
     else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
+  /// What the Play dialog says of the file chosen (playback.inspect), asked for in the background when the path stops changing.
+  struct PlayThumb {
+    std::vector<std::uint8_t> gray;
+    int width = 0, height = 0;
+    Texture texture;
+  };
+  struct PlayLook {
+    std::string wanted;   // the request that should be shown, as text
+    std::string fetched;  // the request `result` is the answer to
+    double changed_at = 0;
+    bool busy = false, fresh = false;
+    oi::Json result;                 // the answer, its pixels moved to `thumbs`
+    std::vector<PlayThumb> thumbs;   // a recording's: a frame per camera; videos: one per video
+    std::string error;
+  };
+  std::mutex play_look_mutex_;
+  PlayLook play_look_;
+  std::thread play_look_thread_;
     else if (a == "--run" && i + 2 < argc) {
       runs.emplace_back(argv[i + 1], argv[i + 2]);
       i += 2;
@@ -18065,6 +18366,8 @@ int main(int argc, char** argv) {
     if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
     ImGui::Render();
     int w = 0;
+//   --play-path P with --play-popup: the recording folder (or, with --play-videos, the videos) the dialog starts with
+//   --play-videos with --play-popup: open on "Videos, one per camera"
     int h = 0;
     glfwGetFramebufferSize(window, &w, &h);
     glViewport(0, 0, w, h);
@@ -18101,6 +18404,8 @@ int main(int argc, char** argv) {
         if (!started && t > 0.3 && app.ready()) {
           started = true;
           if (videos) app.command("source.set", {{"type", "oi.cameras.samples"}});
+  bool play_videos_first = false;
+  std::vector<std::string> play_paths;
           for (const auto& [name, params] : runs) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());
@@ -18128,7 +18433,7 @@ int main(int argc, char** argv) {
           if (monitor_back >= 0) app.pause_monitor(monitor_back, monitor_span);
           if (new_profile) app.show_new_profile();
           if (profile_list) app.show_profile_list();
-          if (play_popup) app.show_play_popup();
+          if (play_popup) app.show_play_popup(play_paths, play_videos_first);
           if (close_settings) app.close_settings();
           if (main_menu) app.show_main_menu();
           if (reprocess_dialog) app.show_reprocess_dialog();
@@ -18149,6 +18454,8 @@ int main(int argc, char** argv) {
       // whole core: while recording, that core goes to the recording (two cameras at 500 Hz on an
       // 8-core Xeon: 1.3 cores drawing at 60, 0.4 at 30).
       {
+    else if (a == "--play-path" && i + 1 < argc) play_paths.emplace_back(argv[++i]);
+    else if (a == "--play-videos") play_videos_first = true;
         static auto next_frame = std::chrono::steady_clock::now();
         const auto now_t = std::chrono::steady_clock::now();
         const auto period = std::chrono::microseconds(app.recording() ? 33333 : 8333);
