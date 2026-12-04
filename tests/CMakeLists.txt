@@ -45,6 +45,7 @@ add_executable(openiris_tests
   test_names.cpp
   test_debug_images.cpp
   test_plugins.cpp
+  test_inspect.cpp
   test_plugins_on.cpp
   test_pupil.cpp
   test_pupil_shape.cpp

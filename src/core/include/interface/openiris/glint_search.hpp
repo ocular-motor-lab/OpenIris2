@@ -66,6 +66,8 @@ inline constexpr double kSizeDefaultsMmPerPx = 0.006 * 59.6 / 8.0;
 /// How many millimeters a pixel is at the eye in `v` this frame: the globe in view's (the head's pose, the calibration's, the slip's), else the rig's where it expects
 /// the eye; NaN when nothing says. For a step whose sizes are in mm and that looks for no glint (the pupil's).
 [[nodiscard]] double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head);
+/// The same, and the globe in view it came from (`in_view`, valid until the next call on `globe`), for a step that reads where the globe shows too.
+[[nodiscard]] double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlobeInView*& in_view);
 
 /// Where the eye in 3D `eye`, its pupil showing at `pupil` (px), puts the reflection of each of the globe's lights `g.lights`, in the rig's order (light k is the glints' slot
 /// k): `at[k]` is NaN for a light it has no place for (beyond the cornea's edge, its reflection missing the camera) and for one that isn't in `reaching` (the indices of the

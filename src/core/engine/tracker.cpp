@@ -3,6 +3,7 @@
 #include "openiris/calibration_estimate.hpp"
 #include "openiris/euler.hpp"
 #include "openiris/glint_pattern.hpp"
+#include "openiris/inspect.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/component_catalog.hpp"
@@ -7668,6 +7669,17 @@ void Tracker::register_commands() {
                  "regions, events, its source's outputs and (OpenIris recordings) its models are used; playback.close "
                  "brings the profile's back.",
                  idle, open_file_command});
+  commands_.add({"playback.inspect",
+                 "What a file holds, before it plays: {\"path\": what playback.open takes} or {\"files\": what playback.videos takes}, "
+                 "\"thumbnail_width\" (192). For a recording: its kind and title, `recording` (name, profile, started, finished, "
+                 "software, cameras, frames, calibrated, models, steps, what files it has, marks), `thumbnails` (a frame per camera, "
+                 "gray, base64) and `problem` (why it can't play). For videos: each one's camera, frames, duration and thumbnail.",
+                 StateSet::all(), [](const Json& p) {
+                   if (!p.is_object() || !(p.contains("path") || p.contains("files"))) {
+                     throw CommandError("give {\"path\": a recording} or {\"files\": [videos]}");
+                   }
+                   return inspect_playback(p, p.value("thumbnail_width", 192));
+                 }});
   commands_.add({"playback.close", "Back to the profile's cameras, camera views, eye regions and models.", idle,
                  [this](const Json&) {
                    close_playback();
@@ -8407,7 +8419,7 @@ void Tracker::register_commands() {
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout", "log.recent"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
-  commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
+  commands_.set_local_only({"playback.videos", "playback.open", "playback.inspect", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
   // The scripts' API (#81, docs/interfaces.md): what a script may rely on after 0.2. A name here
   // only gets added to, never renamed or removed (#80); every other command is the app-to-engine

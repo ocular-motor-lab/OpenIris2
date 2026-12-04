@@ -62,6 +62,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   engine/step_timing.cpp
   engine/debug_image.cpp
   recording/playback.cpp
+  recording/inspect.cpp
   plugins/component_catalog.cpp
   plugins/families.cpp
   plugins/plugin_loader.cpp

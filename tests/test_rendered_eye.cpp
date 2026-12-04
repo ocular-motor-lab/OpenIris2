@@ -22,6 +22,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/eye_population.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/rendered_eye.hpp"
@@ -366,6 +367,61 @@ TEST_CASE("rendered eyes: the pupil's first pass finds the pupil on the whole se
   REQUIRE(nearest_plain > 30);  // what lashes do to a plain centroid: the test has them in view
   WARN("whole sensor, lashes in view: first pass within " << worst_first << " px of the pupil, refined within "
        << worst_refined << " px (a plain dark-pixel centroid: " << nearest_plain << " px or more)");
+}
+
+TEST_CASE("rendered eyes: the pupil's first pass finds no pupil under a closed lid, in the eye's region, and the pupil while it shows (D605)", "[rendered]") {
+  // The upper lid sweeping from wide open to shut, four gazes, in a region round the iris (the setting a user gives to leave out what
+  // is dark far from the eye: Center eyes). Before D605 a closing lid's lashes and shade, always a dark blob in the region, were taken
+  // for the pupil in 10 of the 33 frames where it was hidden.
+  RenderedEyeParams p;
+  Image img;
+  // The smallest pupil the pupil step takes for this eye, as it sets it (D595): the kind of eye's smallest, as the cornea shows it, halved,
+  // and halved again for a scale that may be off by 2.
+  const EyePopulation& kind = EyePopulations::instance().human();
+  const double smallest_mm = 0.25 * cornea_magnification(kind.shape()) * kind.mm(kind.pupil_min);
+  int hidden = 0, open = 0, hidden_taken = 0, open_lost = 0, whole_taken = 0;
+  double worst = 0;
+  for (const auto [h, v] : {std::pair{0.0, 0.0}, {-12.0, 6.0}, {12.0, -6.0}, {6.0, 12.0}}) {
+    for (double up = 30; up >= -30; up -= 3) {
+      RenderedEyeState s = rendered_eye_looking(Eye::Left, 0.0, h, v, p);
+      s.upper_lid = up;
+      s.lower_lid = -32;
+      s.pupil_diameter = 4.0;
+      const RenderedEyeTruth t = rendered_eye_truth(p, 0, Eye::Left, s);
+      if (t.pupil_edge_visible > 0.15 && t.pupil_edge_visible < 0.9) continue;  // part of it shows: either answer is fair
+      render(img, p, s);
+      const Frame& f = *img.frame;
+      const double half = 0.5 * t.iris_diameter;
+      const int x0 = std::max(static_cast<int>(t.iris_x - half), 0), y0 = std::max(static_cast<int>(t.iris_y - half), 0);
+      const int x1 = std::min(static_cast<int>(t.iris_x + half), f.width()), y1 = std::min(static_cast<int>(t.iris_y + half), f.height());
+      const EyeImage e{&f, Eye::Left, Rect{x0, y0, x1 - x0, y1 - y0}, {}};
+      PupilParams pp;
+      pp.min_radius = smallest_mm / t.mm_per_px;
+      const PupilMeasure first = approximate_pupil(e, pp);
+      INFO("gaze " << h << ", " << v << ", upper lid " << up << ", the pupil shows " << t.pupil_edge_visible);
+      if (t.pupil_edge_visible <= 0.15) {
+        ++hidden;
+        hidden_taken += first.good() ? 1 : 0;
+        INFO("mm/px " << t.mm_per_px << ", first pass at " << first.cx << ", " << first.cy << " diameter " << first.diameter << " px, the pupil at " << t.pupil_x << ", " << t.pupil_y << " diameter " << 2 * std::sqrt(t.pupil_area / kPi));
+        CHECK_FALSE(first.good());
+        whole_taken += approximate_pupil(EyeImage{&f, Eye::Left, f.info().roi, {}}, pp).good() ? 1 : 0;
+      } else {
+        ++open;
+        if (!first.good()) {
+          ++open_lost;
+        } else {
+          worst = std::max(worst, std::hypot(first.cx - t.pupil_x, first.cy - t.pupil_y));
+        }
+      }
+    }
+  }
+  REQUIRE(hidden >= 20);
+  REQUIRE(open >= 20);
+  CHECK(open_lost == 0);
+  CHECK(worst < 1.0);
+  WARN("a closing lid, in the iris's box: a pupil taken in " << hidden_taken << " of " << hidden << " frames with it hidden, lost in " << open_lost
+       << " of " << open << " with it open, within " << worst << " px of it; on the whole sensor, the eye's shaded corner is taken in "
+       << whole_taken << " of the hidden (an eye region leaves it out)");
 }
 
 TEST_CASE("rendered eyes: P1 and P4 measured as the P4 stages do match the truth", "[rendered]") {
