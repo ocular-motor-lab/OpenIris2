@@ -93,7 +93,6 @@
     "calibration.gaze.eye_model.settle": 0.4,
     "calibration.gaze.eye_model.targets": "9",
     "calibration.gaze.eye_model.torsion_with_one_target": false,
-    "calibration.gaze.eye_model.use_glints": false,
     "calibration.target_eyes": "binocular",
     "engine.buffer_seconds": 1.0,
     "engine.live_spin": 2.0,

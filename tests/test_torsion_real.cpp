@@ -78,6 +78,9 @@ TEST_CASE("torsion on the demo videos: the two eyes agree", "[slow]") {
   test::use_rig_of_source(t);  // the rig is the profile's: the synthetic eyes' cameras, which the videos stand in for
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.torsion.iris"}}});
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
+  // The pupil alone: the glints step is in the pipeline, which would make the one target below the pupil-to-glint vector (PLUGINS-SPEC 8.10); the
+  // two eyes agree to 0.30° with the pupil, 0.48° with the vector (the limit below is 0.4°).
+  t.commands().invoke("pipeline.connect", {{"step", "oi.gaze.eye_model"}, {"input", "oi/glints"}, {"from", nullptr}});
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
   // The eye models first: the iris is read through them.

@@ -819,7 +819,9 @@ TEST_CASE("the DPI binocular rig's stages fit together, with Ryan's settings") {
   CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
   // Calibrated by the eye model with P1 and P4.
   CHECK((*it)["calibration"] == Json::array({"oi.gaze.eye_model"}));
-  CHECK((*it)["settings"]["calibration.gaze.eye_model.use_p4"] == true);
+  // P1 and P4 are in its pipeline, so the eye model reads them: no setting says so (PLUGINS-SPEC 8.10).
+  CHECK_FALSE((*it)["settings"].contains("calibration.gaze.eye_model.use_p4"));
+  CHECK(t.pipeline_config().dump().find("oi.p4.blob") != std::string::npos);
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.
   REQUIRE((*it)["monitor"]["panels"][0] == "oi/p4/minus_p1");

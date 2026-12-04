@@ -2442,6 +2442,11 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     last_result_ = Json();
     last_points_ = Json();
   }
+  SampleLayoutPtr pipeline_layout;  // what the calibration's inputs are connected to: the points it fits on follow
+  {
+    std::lock_guard lock(profile_mutex_);
+    pipeline_layout = layout_;
+  }
   {
     std::lock_guard lock(run_signal_mutex_);
     const std::uint64_t number = run_signal_.run + 1;
@@ -2449,7 +2454,7 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
     run_signal_.run = number;
     run_signal_.calibration = found;
     run_signal_.settings = settings_.snapshot();
-    run_signal_.names = found->signal_points(*run_signal_.settings);
+    if (pipeline_layout) run_signal_.names = found->signal_points(*run_signal_.settings, *pipeline_layout);
   }
   procedure_active_ = true;
   if (core->plays) {
@@ -3007,7 +3012,9 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
                     {"message", r.message}, {"time", wall}, {"samples", count}, {"eyes", eyes},
                     {"run", kept ? Json(kept->id) : Json()}, {"models", made}, {"estimate", estimate.to_json()}};
     last_points_ = {{"time", wall}, {"targets", std::move(result_targets)}};
-    if (c.calibration) last_points_["signal_points"] = c.calibration->signal_points(*snapshot);
+    if (c.calibration && !c.samples.empty() && c.samples.front().sample) {
+      last_points_["signal_points"] = c.calibration->signal_points(*snapshot, c.samples.front().sample->layout());
+    }
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};

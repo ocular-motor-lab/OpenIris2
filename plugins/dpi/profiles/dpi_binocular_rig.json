@@ -21,7 +21,6 @@
   ],
   "settings": {
     "calibration.gaze.eye_model.amplitude": 8.0,
-    "calibration.gaze.eye_model.use_p4": true,
     "pipeline.glints.blob.blur": 2,
     "pipeline.glints.blob.max_count": 1,
     "pipeline.glints.blob.min_diameter": 0.085,

@@ -75,7 +75,9 @@ struct Bench {
   std::shared_ptr<const SampleLayout> layout;
   ModelStore models;
 
-  Bench() {
+  /// `glints_connected`: the pipeline connects the glints to the eye model (its pupil-to-glint vector, PLUGINS-SPEC 8.10); else the pupil alone,
+  /// the glints in the samples left unread.
+  explicit Bench(bool glints_connected = false) {
     register_builtin_calibrations();
     plugin = CalibrationRegistry::instance().create("oi.gaze.eye_model");
     REQUIRE(plugin);
@@ -90,7 +92,12 @@ struct Bench {
     size = stage.provide<out::PupilSize>();
     Declarations eye(settings, "calibration.gaze.eye_model.", "oi.gaze.eye_model", 1);
     plugin->declare(eye);
-    layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
+    ComponentDeclaration stage_declaration = stage.take(), eye_declaration = eye.take();
+    SampleLayout::Connections connections(2);  // the stage reads nothing; each input of the eye model by the rule, but the glints' when not connected
+    for (const DeclaredInput& in : eye_declaration.inputs) {
+      connections[1].push_back(!glints_connected && in.def == &out::Glints::def() ? SampleLayout::kUnconnected : SampleLayout::kAny);
+    }
+    layout = SampleLayout::build({stage_declaration, eye_declaration}, {Eye::Left, Eye::Right}, connections);
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel, its sensor
     // 320 × 240.
     declare_rig_cameras(settings);  // the rig's count (2, the default) and every camera's settings
@@ -368,16 +375,15 @@ TEST_CASE("a glint beyond the cornea's cap: not predicted in tracking, predicted
   }
 }
 
-TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the vector (PLUGINS-SPEC 8.5.3)") {
+TEST_CASE("a grid measures the cornea from the glints when the pipeline has them, and only then (PLUGINS-SPEC 8.5.3, 8.10)") {
   // An eye bigger than the default and its cornea's center nearer the center of rotation than in
   // proportion, seen through the bench's cameras with their sensors' size given (the lens's center
   // known), a light at each camera: its glint the light's reflection on the cornea. The grid fits
   // the cornea from where the glints show.
   const EyeShape truth{.pupil_distance_mm = 11.0, .cornea_offset_mm = 5.0, .cornea_radius_mm = 7.8 * 11.0 / 10.4};
-  for (const bool vector : {false, true}) {
-    INFO((vector ? "pupil-to-glint vector" : "pupil"));
-    Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.use_glints", vector);
+  for (const bool glints : {false, true}) {
+    INFO((glints ? "the pupil and the glints (the pupil-to-glint vector)" : "the pupil alone: the glints unconnected"));
+    Bench bench(glints);
     std::array<Eye3D, 2> eyes{};
     for (int e = 0; e < 2; ++e) {
       CameraRig rig = camera_rig(*bench.settings.snapshot(), e);
@@ -424,16 +430,19 @@ TEST_CASE("a grid measures the cornea from the glints, on the pupil and on the v
     for (const char* key : {"left", "right"}) {
       INFO(key << ": " << m->values[key]["priors"].dump());
       const Json& fitted = m->values[key]["fitted"];
-      CHECK(std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end());
+      // The cornea is the glints' to measure: with none connected the data say nothing of it.
+      CHECK((std::find(fitted.begin(), fitted.end(), Json("cornea")) != fitted.end()) == glints);
       ModelEye read;
       REQUIRE(model_eye(m->values[key], read));
-      // The cornea's share of the eye's size is the glints'; the depth is the rig's, held (its width 0), so the size is
-      // the data's, within 0.15 mm. Gaze is right whatever the split.
-      CHECK(m->values[key]["priors"]["cornea"]["from_data"].get<double>() > 0.95);
-      CHECK_FALSE(m->values[key]["priors"].contains("depth"));  // held: not reported as moving
-      CHECK_THAT(read.eye.shape.cornea_offset_mm / read.eye.shape.pupil_distance_mm,
-                 WithinAbs(truth.cornea_offset_mm / truth.pupil_distance_mm, 0.005));
-      CHECK_THAT(read.eye.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
+      if (glints) {
+        // The cornea's share of the eye's size is the glints'; the depth is the rig's, held (its width 0), so the size is
+        // the data's, within 0.15 mm. Gaze is right whatever the split.
+        CHECK(m->values[key]["priors"]["cornea"]["from_data"].get<double>() > 0.95);
+        CHECK_FALSE(m->values[key]["priors"].contains("depth"));  // held: not reported as moving
+        CHECK_THAT(read.eye.shape.cornea_offset_mm / read.eye.shape.pupil_distance_mm,
+                   WithinAbs(truth.cornea_offset_mm / truth.pupil_distance_mm, 0.005));
+        CHECK_THAT(read.eye.shape.pupil_distance_mm, WithinAbs(truth.pupil_distance_mm, 0.15));
+      }
       // The truth's pupil is 0.18 mm in front of its limbus's plane (5.0 + sqrt(8.25^2 - 5.85^2) = 10.82 against 11.0), 1.6 widths from the
       // population's offset behind it (0.46 mm, width 0.4): the prior pulls, and the gaze is off 0.036 deg instead of 0.003 (PLUGINS-SPEC 8.5.4).
       CHECK(m->quality["error_deg"][key].get<double>() < 0.05);
@@ -969,8 +978,7 @@ TEST_CASE("the iris's width: the fits don't read it, the eye model keeps the typ
 TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re-places it") {
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
-    Bench bench;
-    bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
+    Bench bench(glints);
     // Each camera below and to the side, rolled, where the rig says: the grid takes it from there
     // (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
@@ -1210,6 +1218,8 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid", "[slow]") 
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
+  // The pupil alone: the default pipeline has the glints step, which would make it the pupil-to-glint vector (PLUGINS-SPEC 8.10).
+  t.commands().invoke("pipeline.connect", {{"step", "oi.gaze.eye_model"}, {"input", "oi/glints"}, {"from", nullptr}});
   // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
   CHECK_THAT(eye_view(camera_rig(*t.settings().snapshot(), 0), 0).mm_per_px, WithinAbs(10.4 / 150, 1e-9));
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
@@ -1408,6 +1418,7 @@ struct HandBench {
   std::shared_ptr<const SampleLayout> layout;
   ModelStore models;
 
+  /// The pupil alone: the glints in the samples are left unconnected (the pipeline's, PLUGINS-SPEC 8.10).
   HandBench() {
     register_builtin_calibrations();
     model = CalibrationRegistry::instance().create("oi.gaze.eye_model");
@@ -1420,7 +1431,12 @@ struct HandBench {
     iris = stage.provide<out::IrisSize>();
     Declarations m(settings, "calibration.gaze.eye_model.", "oi.gaze.eye_model", 1);
     model->declare(m);
-    layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
+    ComponentDeclaration stage_declaration = stage.take(), model_declaration = m.take();
+    SampleLayout::Connections connections(2);  // the stage reads nothing; each input of the eye model by the rule, but the glints'
+    for (const DeclaredInput& in : model_declaration.inputs) {
+      connections[1].push_back(in.def == &out::Glints::def() ? SampleLayout::kUnconnected : SampleLayout::kAny);
+    }
+    layout = SampleLayout::build({stage_declaration, model_declaration}, {Eye::Left, Eye::Right}, connections);
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
     // mirror), at 0.07 mm per pixel, its sensor 320 × 240.
     declare_rig_cameras(settings);  // the rig's count (2, the default) and every camera's settings

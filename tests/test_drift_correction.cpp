@@ -112,13 +112,12 @@ struct Move {
 
 struct Case {
   const char* setup;
-  bool glints;  // gaze from the pupil-to-glint vector
   bool slip;    // oi.head.slip
 };
 
 void report(const Case& c, const char* what, Tracker& t, const RenderedEyeParams& truth_params, const After& after) {
   const Head truth = truth_head(truth_params), got = model_head(t);
-  WARN(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip") << " | " << what
+  WARN(c.setup << (c.slip ? ", slip" : ", no slip") << " | " << what
                 << ": head found left " << got.left << " up " << got.up << " forward " << got.forward << " roll " << got.roll << " apart " << got.apart
                 << " | truth " << truth.left << ", " << truth.up << ", " << truth.forward << ", " << truth.roll << ", " << truth.apart
                 << " | error " << got.left - truth.left << " mm, " << got.up - truth.up << " mm, " << got.roll - truth.roll
@@ -129,8 +128,9 @@ void report(const Case& c, const char* what, Tracker& t, const RenderedEyeParams
 }  // namespace
 
 TEST_CASE("drift correction after the head moves: where it lands, and what it refers to, on rendered eyes", "[rendered]") {
-  for (const Case c : {Case{"desk", false, false}, Case{"desk", true, true}, Case{"goggles", true, true}}) {
-    INFO(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip"));
+  // The glints are in the pipeline, so gaze is the pupil-to-glint vector (PLUGINS-SPEC 8.10); the head is found from them, with the slip step or without.
+  for (const Case c : {Case{"desk", false}, Case{"desk", true}, Case{"goggles", true}}) {
+    INFO(c.setup << (c.slip ? ", slip" : ", no slip"));
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     RenderedEyeParams where;
@@ -141,7 +141,6 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
     if (c.slip) (void)t.add_step("oi.head.slip");
     if (std::string(c.setup) == "desk") (void)t.add_step("oi.head.fixed");
     REQUIRE(t.plugin_problems().empty());
-    set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
     if (c.slip) set(t, "pipeline.head.slip.window", 1.0);
@@ -205,7 +204,7 @@ TEST_CASE("drift correction after the head moves: where it lands, and what it re
       CHECK(median(after.error) < 0.8);
       // It says how far the head moved since the calibration, and keeps the calibration's head.
       const std::string said = result["message"].get<std::string>();
-      WARN(c.setup << (c.glints ? ", vector" : ", pupil") << (c.slip ? ", slip" : ", no slip") << " | " << m.name << ": " << said);
+      WARN(c.setup << (c.slip ? ", slip" : ", no slip") << " | " << m.name << ": " << said);
       CHECK(said.find("drift corrected") == 0);
       CHECK((said.find("since the calibration") != std::string::npos || said.find("where it was calibrated") != std::string::npos));
       CHECK(t.models().get("oi/head/model")->values["at_calibration"] == at_calibration);

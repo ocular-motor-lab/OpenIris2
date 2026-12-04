@@ -129,7 +129,7 @@ Head calibration with the headset is mostly setting a reference. It's the core's
   tracked but not calibrated on: `oi.gaze.eye_model`'s `oi/glints` is left
   unconnected (`"inputs": {"oi/glints": null}`, [PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)),
   as the headset's ring of LEDs isn't in the rig yet; with it connected, a grid fits the cornea from
-  them (even with `use_glints` off) as if from one light at the camera.
+  them, and gaze is the pupil-to-glint vector (PLUGINS-SPEC 8.10), as if from one light at the camera.
   [D490](../decisions/490-varjo-glints-tracked-but-not-calibrated.md) Monitor: horizontal,
   vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
   recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level

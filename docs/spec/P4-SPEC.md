@@ -24,7 +24,7 @@ sub-arcminute precision at 500 Hz).
 
 **In OpenIris 2 P4 is not a tracker of its own: it is one more thing the eye model sees.** The core's eye
 model (`oi.gaze.eye_model`) fits a 3D eye to what the cameras see: the pupil, and the lights' reflections on
-the cornea, which are P1. With its `use_p4` setting on, the fit also takes P4, the image the cornea and the
+the cornea, which are P1. With P1 and P4 both in the pipeline, the fit also takes P4, the image the cornea and the
 lens make of the light together: one more reflection the fitted eye predicts, with the lens as one more part
 of the eye the population gives (9). Gaze is still the line of sight of that eye. The profiles that use it
 are the ones named "DPI …" (6): the name is a kind of rig, not a component.
@@ -80,7 +80,7 @@ The steps, in the order they run:
 - **P1 is a glint,** found by `oi.glints.blob` (Ryan's P1 method, see 7), before the refined pupil (neither reads the other, so the profile's
   order decides). It searches around where the rig's light puts it, or around the rough pupil center instead of the fitted one
   (7). It is the first of `oi/glints` (all its glints are P1s), so everything that knows glints works with no change: the app draws it, and
-  a pupil-to-glint calibration can use it. `oi.p4.blob`, `oi.eye.center` and the eye model with `use_p4` read it as the center of the glints' pattern
+  a pupil-to-glint calibration can use it. `oi.p4.blob`, `oi.eye.center` and the eye model with P1 and P4 in its pipeline read it as the center of the glints' pattern
   (`glints_center`; with the one light a rig with P4 has, that light's reflection). [D290](../decisions/290-one-glint-detector-p1-is-the.md)
 - **The pupil** is the core's pupil step, with Ryan's idea in it: the pupil is convex, so a ray to
   its edge that stops well inside the convex hull of the others met a reflection over the pupil,
@@ -103,7 +103,7 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 
 Definitions in [docs/outputs/oi/p4.json](../outputs/oi/p4.json) and [docs/outputs/oi/p4/](../outputs/oi/p4/), generated with the core's
 (`openiris/outputs.hpp`: `oi::out::P4`, `P4Predicted` and `P4MinusP1`). All per
-view, in image pixels. The eye model gives its own model, `oi/eye/model`, with P4 in it when `use_p4` is on (9).
+view, in image pixels. The eye model gives its own model, `oi/eye/model`, with P4 in it when P1 and P4 are in the pipeline (9).
 
 | ID | Fields | Status |
 |---|---|---|
@@ -139,7 +139,6 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.p4.blob.p1_exclusion` | (P1RoiRadius) | 1.788 mm | advanced | `oi.p4.blob` |
 | `pipeline.p4.blob.search` | (new) | model (synthetic profile: anywhere) | advanced | `oi.p4.blob`: where P4 is looked for, the core's search as P1's: around where P1 and the pupil put it (`model`), around the pupil, or anywhere in the pupil (7) |
 | `pipeline.p4.blob.search_radius` | (new) | 1.5 mm | subject, per eye | `oi.p4.blob`: P4 is searched this close to where P1 and the pupil put it (or to the pupil), in mm at the eye; the same setting as P1's (7) |
-| `calibration.gaze.eye_model.use_p4` | (new) | off | the calibration's | `oi.gaze.eye_model`: the fit and the gaze take P4 too (9) |
 
 The pupil threshold is the pupil's alone (in Ryan's plugin it is also P4's background level; 7 says why P4 has a level of its own). **The default of the P4
 threshold is 10, with the smoothing at 1 px** (D600): the P4 of Ryan's real rig is faint and 1-2 px across, and with 20 and
@@ -154,7 +153,7 @@ drawn around its place on the Eyes tab while it's set.
 Three, each a profile like any other, listed with the others while the `dpi` plugin is on: all are that plugin's
 ([plugins/dpi/profiles/](../../plugins/dpi/profiles/), a plugin that brings only profiles and the tests that run them: it is off until someone turns it on,
 [PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins), [D599](../decisions/599-the-dpi-profiles-are-the-dpi-plugins.md)); the real rig's also needs the Spinnaker plugin's cameras.
-Each has P4's step and the eye model with `use_p4`, which are the core's. "DPI" in their names is the kind of rig they are for (a camera with a high magnification and one light),
+Each has P4's step and the eye model, which read P1 and P4 as they are in the pipeline, both the core's. "DPI" in their names is the kind of rig they are for (a camera with a high magnification and one light),
 nothing in the engine is named after it.
 
 **"DPI binocular rig"**, for a real rig:
@@ -166,7 +165,7 @@ nothing in the engine is named after it.
   `oi.p4.blob`. The slip's steps (`oi.eye.center`, `oi.head.slip`, the slip estimator) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5). P4's threshold and smoothing are left at their defaults (10 above the pupil's average, 1 px), which the first recorded session
   needed (D600).
-- **Calibration:** `oi.gaze.eye_model` with `use_p4`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
+- **Calibration:** `oi.gaze.eye_model`, with P1 and P4 in the pipeline: the 3D eye model with P1 and P4 (9), 9 targets at ±8°; no correction
   unless chosen (PLUGINS-SPEC 8.5).
 - **Monitor:** P4 − P1 (`oi/p4/minus_p1`) and the pupil.
 
@@ -191,7 +190,7 @@ Search radius 110 px (P1's, without the light). P3 stays as
 bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
 farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
 width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
-the eye model with `use_p4`, as the rig's.
+the eye model with P1 and P4 in the pipeline, as the rig's.
 
 ## 7. Differences from Ryan's plugin
 
@@ -291,7 +290,7 @@ Changed, on purpose:
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
   width, a brightest spot wider than it is set aside and the next brightest tried (up to three
   tries in all, with those reaching outside the pupil: a pupil has two or three bright patches). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable:
-  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it the eye model's calibration from P1 and P4 (`use_p4`) on the
+  without the 7 px limit, P3 is the brightest spot in the search circle on some frames and is taken for P4, and with it the eye model's calibration from P1 and P4 on the
   realistic profile is 0.12° at the targets (max 0.24°). What could replace it (the spot nearest where
   P4 should be, not the brightest; a narrower search circle) is not decided. [D295](../decisions/295-p4-a-resampled-centroid-three-tries.md)
 - **P4's position is measured on a resampled image.** Measured on the pixel grid, the centroid of a spot a few pixels across is pulled toward the pixel centers by an amount that depends on where the
@@ -376,7 +375,7 @@ To check on a real rig:
 4. **Failure cases:** P4 near the pupil edge (set aside when its spot reaches outside it, 7),
    P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** the three DPI profiles use `oi.gaze.eye_model` with `use_p4`: the 3D eye
+5. **Calibration:** the three DPI profiles use `oi.gaze.eye_model` with P1 and P4 in the pipeline: the 3D eye
    model with P1 and P4 (9). Real
    data will tell whether the linear correction is enough and how far P4 stays visible. Ryan's
    calibrates outside the tracker.
@@ -384,9 +383,9 @@ To check on a real rig:
 
 ## 9. Gaze from the eye model
 
-*Built.* P4 is in the eye model's one fit (D590, 2026-12-03, from an experiment of the optics: what P1 and P4 can determine) and an option of the core's `oi.gaze.eye_model` (D597): `use_p4`, off by default.
+*Built.* P4 is in the eye model's one fit (D590, 2026-12-03, from an experiment of the optics: what P1 and P4 can determine) and a mode of the core's `oi.gaze.eye_model` (D597), the one it takes when P1 and P4 are both in the pipeline (D602: no setting).
 
-- **`use_p4` is an option of the 3D eye model, not a second calibration.** With it on, the eye model reads P4 (the `oi/p4` output) as well as the pupil and the glints, and has everything the eye model has and will
+- **P4 is a mode of the 3D eye model, not a second calibration.** With P1 and P4 in the pipeline, the eye model reads P4 (the `oi/p4` output) as well as the pupil and the glints, and has everything the eye model has and will
   have: placing by hand, one target, the grid, the globe, the head and the slip. Its P4 part is `oi::eye_p4` (`src/core/eye_model/eye_p4.cpp`): the parameters, where P4 shows with the fitted eye,
   the record's P4 values, the gaze and the center for `center_seen_px`.
 - **Two stages, as in every eye model:** the model's fit (one joint fit of the pupil, P1 and P4, below), then the regression of what is left, the eye model's second stage

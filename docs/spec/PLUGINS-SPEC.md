@@ -726,7 +726,7 @@ position (`eye_orientation()`, `kappa_turn()`; back from the pupil's axis, `line
 in a few iterations). [D202](../decisions/202-the-eye-model-owns-its-shape.md), [D196](../decisions/196-kappa-a-turn-fixed-in-the.md) The eye is
 in 3D, fixed in the head, seen through the rig's camera exactly ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)):
 its pupil through the camera's pinhole, the camera moving around it as the head and the slip move
-it. With `use_glints` it reads the pupil-to-glint vector, the glint the nearest light's reflection
+it. With the glints in the pipeline it reads the pupil-to-glint vector, the glint the nearest light's reflection
 on the cornea, which follows the camera moving on the head. Every frame it gives the eye's orientation in the head frame
 (`oi/eye/orientation`, a quaternion, and `oi/eye/angles`, its Fick angles and Listing torsion): one orientation, built from the
 pupil's axis and the measured torsion in the camera's frame and turned into the head's (8.5.1),
@@ -1075,7 +1075,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   refraction), only where an interface shows the eye. Where the drawn iris sits off the iris, the
   model is off: its place, its size, or the subject's iris width. Only on that view: another camera
   of the same eye shows none. [D235](../decisions/235-the-eye-models-overlay-is-the.md), [D230](../decisions/230-the-eye-model-on-the-image.md)
-- **Glints** (with `use_glints`; an eye's glints are those of the rig's lights that reach it, below): the first glint is the nearest light's reflection on the cornea by
+- **Glints** (when the pipeline connects them; an eye's glints are those of the rig's lights that reach it, below): the first glint is the nearest light's reflection on the cornea by
   the law of reflection (the rig's lights; none: a light at the camera), and gaze is the eye's
   orientation whose pupil and glint show the vector seen, solved each frame. The cornea is its
   sphere out to the limbus: a reflection whose normal is farther from the axis than the iris's edge
@@ -1522,7 +1522,7 @@ record ([8.7](#87-the-calibration-record)) and the point on the screen
 | `webcam.gaze.embedding` (`webcam`) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
 | pupil and glints, free head (*not built*) | pupil, P1 (and more glints); can use: head pose | with the fixate-and-move block | |
 
-`oi.gaze.eye_model` reads P4 too when `use_p4` is on ([8.8.2](#882-p4-in-the-eye-model)).
+`oi.gaze.eye_model` reads P4 too when P1 and P4 are both in the pipeline ([8.8.2](#882-p4-in-the-eye-model)).
 
 **The fit:** ridge regression, one per output coordinate, on standardized inputs (so λ means the
 same whatever their units), with an unpenalized intercept. Linear by default; `quadratic`, `cubic`
@@ -1779,7 +1779,7 @@ placement measured against the truth; the globe found from ellipses over many fr
 
 #### 8.8.2 P4 in the eye model
 
-The eye model computes gaze from the pupil, or the pupil-to-glint vector. With its `use_p4` setting on it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
+The eye model computes gaze from the pupil, or the pupil-to-glint vector. With P1 and P4 both in the pipeline it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
 P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
 (the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own). P4's part of the model
 is `oi::eye_p4` (`eye_p4.cpp`): the parameters it adds to the grid's joint fit (each with a prior), where P4 shows with the fit's eye when the pupil's axis is where the fit has it, with its spread, its part of the model after the fit
@@ -2224,7 +2224,7 @@ follows (8.12), and for where the glint search looks for P1 (`eye_glint`, [P4-SP
 
 **The lights change while tracking:** `rig.lights`, `rig.light<N>.*` and `rig.lights_fixed_to` are live like the rest of the rig (not while recording or calibrating).
 The steps read the lights from the rig in the snapshot, which is decoded again when a rig setting changes, so they follow at the
-next frame. A fit on the glints (the eye model with `use_glints`, or `use_p4`) was made with the other lights: it is forgotten when a
+next frame. A fit on the glints (the eye model with the glints in its pipeline, with P4 or not) was made with the other lights: it is forgotten when a
 *person* changes them (the interface or a remote client; a source's own sync is not a person), and a fit on the pupil alone is
 not. The glint step's number of glints follows the lights: an eye has one for each light that reaches it (`lights_reaching`: the eye, where the rig
 expects it, is within the light's beam, the angle about its axis where its intensity is half), however many lights the rig has (at most 32), and a light
@@ -2240,9 +2240,11 @@ tracking changes the columns of the next recording and the field list of a strea
 
 **Each calibration reads its own list,** fixed in its `declare()` (`require`,
 `can_use`), and uses each one the pipeline gives. An optional input can be disconnected in its card
-([18.3](#183-connections)); there are no other switches. **[open]** `oi.gaze.eye_model` has one,
-`use_glints` (off by default: the pupil-to-glint vector in place of the pupil). Should it go, so the
-eye model uses a glint whenever the pipeline gives one? [D83](../decisions/083-each-calibration-has-its-own-signals.md)
+([18.3](#183-connections)); there are no other switches. [D83](../decisions/083-each-calibration-has-its-own-signals.md)
+So `oi.gaze.eye_model` has three modes, and the pipeline says which: **the pupil alone** (its glints input
+unconnected), **the pupil and the glints** (the pupil-to-glint vector), **the pupil, the glints and P4** (P1 and P4,
+[8.8.2](#882-p4-in-the-eye-model); P4 needs the glints, the P1). Removing the glints step, or disconnecting its
+input, is how a profile goes back a mode. [D602](../decisions/602-the-eye-models-mode-is-the-pipelines-no-use-glints-no-use-p4.md)
 
 **The eye model knows its signals, each with its role,** and its fit does what it can with those
 there; nothing to configure. The roles are the plan [D84](../decisions/084-eye-model-roles-are-the-plan.md); the last column is what it reads:
@@ -2251,12 +2253,12 @@ there; nothing to configure. The roles are the plan [D84](../decisions/084-eye-m
 |---|---|---|
 | Pupil center (required) | the eye's rotation: the pupil turns on a sphere around the globe's center | yes |
 | Pupil ellipse | the pupil's axis from its shape: the rotation without the globe's place; over many frames, the globe's center | no |
-| Glints, with the lights (8.9) | the cornea's center in 3D: follows the camera moving against the eye | to place the globe by hand; the pupil-to-glint vector (`use_glints`); the eye's center for the slip (`oi.head.slip`, 8.12) |
+| Glints, with the lights (8.9) | the cornea's center in 3D: follows the camera moving against the eye | to place the globe by hand; the pupil-to-glint vector; the eye's center for the slip (`oi.head.slip`, 8.12) |
 | Iris size or ellipse | the eye's distance (the pixel size at the eye); its shape, the axis | the size, for the pixel size (8.13) |
 | Eye corners (webcam) | where the eye is in the head | no |
 | Torsion | the third angle of the eye's orientation | yes |
 
-The eye model can read P4 too ([8.8.2](#882-p4-in-the-eye-model)): `use_p4`, the P1 and P4 pair.
+The eye model can read P4 too ([8.8.2](#882-p4-in-the-eye-model)): the P1 and P4 pair, when both are connected.
 
 **A regression stacks all its inputs** in one vector (each point's x and y, a vector's numbers) and
 regresses gaze on it. It learns their combination itself: given the pupil and a glint it finds
@@ -2287,8 +2289,8 @@ points in an eye image:** `oi.gaze.regression` with a glint (`invariance`, 3 mm 
 `webcam.gaze.embedding` does not follow the rule, its inputs not being points in an image. With the pupil
 alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-shift.md), [D90](../decisions/090-a-common-shift-is-a-fit-rule.md)
 
-**With `use_p4` the eye model reads P1 and P4 as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
-moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `oi.gaze.eye_model` with `use_p4`, the 3D eye model with P4
+**With P1 and P4 in the pipeline the eye model reads them as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
+moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `oi.gaze.eye_model` with both connected, the 3D eye model with P4
 (8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
 R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
 fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
@@ -2537,7 +2539,7 @@ the image (part 5).
   when the rig doesn't give its sensor's size), for each of the frames before. The steady center is
   the median over `pipeline.head.slip.window` (2 s, slow by design: a head sensor, not the slip
   box, measures fast head movements) of at most 200 of them, evenly spread: one frame's center
-  wobbles a little as the eye turns. A step that gives `oi/eye/center` itself (`oi.eye.center`, from P1 and P4, which the eye model with `use_p4` keeps as `center_seen_px`) is read in place of
+  wobbles a little as the eye turns. A step that gives `oi/eye/center` itself (`oi.eye.center`, from P1 and P4, which the eye model with P1 and P4 in its pipeline keeps as `center_seen_px`) is read in place of
   q when the profile has one. [D293](../decisions/293-one-box-for-the-slip-the.md)
 - **k and the map from the rig** (`slip_geometry`, `slip.hpp`): the eye's shape (the eye
   model's, else the default's) where the head model has this eye (else a typical head's), moved
@@ -2577,7 +2579,7 @@ the image (part 5).
   [D172](../decisions/172-track-slip-first-then-follow-head.md)
 - **The app's status bar** says *Head moved N mm* (*Cameras slipped N mm* with the cameras on the
   head), amber beyond the range.
-- The center from P1 and P4 is `oi.eye.center` (P4-SPEC), kept as `center_seen_px` by the eye model with `use_p4`; the
+- The center from P1 and P4 is `oi.eye.center` (P4-SPEC), kept as `center_seen_px` by the eye model with P1 and P4 in its pipeline; the
   slip estimator reads it when the profile has that step. A variant of the estimator, so a rig with P4
   has one box too, waits for the glint work to land.
 - *Not built:* a center seen for a model placed by hand, so the slip follows a placement by hand;
@@ -4618,7 +4620,7 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   realistic and simple synthetic eyes and the *Demo video* (torsion on). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
   `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
-  it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's `use_p4` are the core's:
+  it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's reading of it are the core's:
   DPI is the kind of rig, not the core's ([D599](../decisions/599-the-dpi-profiles-are-the-dpi-plugins.md)). Each folder's README says why their settings are what they are. [D132](../decisions/132-profiles-live-in-their-plugins.md)
 - **`profile.list` names the plugin that brings each** (`plugin`), and the start screen groups them
   by it, under the plugin's title ([UI-SPEC 4](UI-SPEC.md#4-setup)).
@@ -4628,7 +4630,7 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
 P4, the fourth Purkinje image, is the core's, not a plugin's: Ryan Ressmeyer's dual Purkinje method,
 re-implemented from a reading of his GPL-3.0 plugin for OpenIris, credited (him, his paper and his
 repository) in [P4-SPEC](P4-SPEC.md). Its stages (`oi.p4.blob`, `oi.eye.center`) are in the core's stage registry,
-its outputs are `oi/p4…`, its gaze is the 3D eye model's `use_p4` option ([8.8.2](#882-p4-in-the-eye-model)), and the
+its outputs are `oi/p4…`, its gaze is the 3D eye model's, when P1 and P4 are in the pipeline ([8.8.2](#882-p4-in-the-eye-model)), and the
 profiles that use it keep "DPI" in their names: the two synthetic rigs (the core's) and the real one (the
 Teledyne cameras', the Spinnaker plugin's). It builds on what any component builds on: the pupil and glint thresholds
 (`declare_pupil_threshold()`, `declare_glint_threshold()`), the synthetic eyes' P4 (`source.cameras.synthetic.p4`) and the
@@ -5360,7 +5362,7 @@ and the core's two gaze calibrations, `oi.gaze.eye_model` and `oi.gaze.regressio
   inputs by ID, so each one a stable procedure lists is looked up, among the component's own inputs
   and the outputs registered, and one that is no output is refused.
 - **The marks are each calibration's own.** The eye model's calibration marks itself and its
-  procedures, with `use_p4` on or off (P4 is an optional input). The regression's are set by its own class (`GazePupil`, through
+  procedures, with P4 in the pipeline or not (P4 is an optional input). The regression's are set by its own class (`GazePupil`, through
   `declare_promise`), not by the base class it shares with SaccadeJS's (`webcam.gaze.embedding`).
   Every plugin's calibration, and each of its procedures, is changing.
 - **The regression gives both eyes' outputs through the code it shares with the eye model's

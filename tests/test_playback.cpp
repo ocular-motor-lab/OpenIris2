@@ -112,6 +112,8 @@ std::vector<Json> read_jsonl(const fs::path& file) {
 std::string record_session(const fs::path& data) {
   Tracker t;
   test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
+  // The pupil alone: the model it records is the pupil's, so it still gives gaze when a reprocessing takes the glints away.
+  t.commands().invoke("pipeline.connect", {{"step", "oi.gaze.eye_model"}, {"input", "oi/glints"}, {"from", nullptr}});
   t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
   t.settings().set("calibration.gaze.eye_model.settle", 0.1);

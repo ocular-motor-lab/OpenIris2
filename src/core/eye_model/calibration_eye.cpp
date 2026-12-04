@@ -89,18 +89,33 @@ class EyeModelCalibration : public Calibration {
  public:
   EyeModelCalibration() = default;
 
-  [[nodiscard]] std::vector<std::string> signal_points(const SettingsSnapshot& settings) const override {
-    if (settings.get(use_p4_)) return {"P4 − P1", "P1", "P4", "pupil"};
-    if (settings.get(use_glints_)) return {"pupil − glint", "pupil", "glint"};
+  /// What it fits on and gives gaze from (PLUGINS-SPEC 8.10): the pipeline says, by what is connected to its inputs; no setting.
+  /// The pupil alone; the pupil and the glints (the pupil-to-glint vector); the pupil, P1 and P4 (P1 is the glints' center, P4 needs it).
+  enum class Mode { Pupil, PupilGlint, PupilGlintP4 };
+  [[nodiscard]] Mode mode_of(const SampleLayout& layout) const {
+    if (!layout.input_entry(glints_.producer(), glints_.input())) return Mode::Pupil;
+    return layout.input_entry(p4_.producer(), p4_.input()) ? Mode::PupilGlintP4 : Mode::PupilGlint;
+  }
+  /// The mode of a run's frames (their layout is the pipeline's); the pupil alone when there are none.
+  [[nodiscard]] Mode mode_of(const std::vector<TaggedSample>& samples) const {
+    return samples.empty() || !samples.front().sample ? Mode::Pupil : mode_of(samples.front().sample->layout());
+  }
+
+  [[nodiscard]] std::vector<std::string> signal_points(const SettingsSnapshot&, const SampleLayout& layout) const override {
+    switch (mode_of(layout)) {
+      case Mode::PupilGlintP4: return {"P4 − P1", "P1", "P4", "pupil"};
+      case Mode::PupilGlint: return {"pupil − glint", "pupil", "glint"};
+      case Mode::Pupil: break;
+    }
     return {"pupil"};
   }
 
-  void read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot& settings,
-                          std::vector<double>& xy) const override {
+  void read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot&, std::vector<double>& xy) const override {
     double px = kNaN, py = kNaN, gx = kNaN, gy = kNaN;
     bool tracked = false;
     if (!pupil_and_glint(s, center_, glints_, eye, px, py, gx, gy, tracked)) px = py = kNaN;
-    if (settings.get(use_p4_)) {
+    const Mode mode = mode_of(s.layout());
+    if (mode == Mode::PupilGlintP4) {
       eye_p4::Seen seen;
       xy.assign(6, kNaN);
       if (tracked && read_seen(s, eye, seen)) xy = {seen.p4.x - seen.p1.x, seen.p4.y - seen.p1.y, seen.p1.x, seen.p1.y, seen.p4.x, seen.p4.y};
@@ -108,7 +123,7 @@ class EyeModelCalibration : public Calibration {
       xy.push_back(py);
       return;
     }
-    if (settings.get(use_glints_)) {
+    if (mode == Mode::PupilGlint) {
       xy = {px - gx, py - gy, px, py, gx, gy};
       return;
     }
@@ -136,8 +151,9 @@ class EyeModelCalibration : public Calibration {
                "the eye; the eye turned as Listing's law says, and by its measured torsion), and the camera as the "
                "model has it (the rig's pose and lens, a by-hand zero's turn, the lens's center when the rig doesn't "
                "give the sensor's size); the lights. The pupil through the camera's pinhole, exactly; back, the "
-               "camera's ray meets the pupil's sphere. With use_glints the pupil-to-glint vector: the first glint is "
-               "the nearest light's reflection on the cornea, and gaze is solved each frame (Newton's method). Each "
+               "camera's ray meets the pupil's sphere. With glints in the pipeline, the pupil-to-glint vector: the first glint is "
+               "the nearest light's reflection on the cornea, and gaze is solved each frame (Newton's method); with P1 and P4 "
+               "both, the pupil, P1 and P4 in one fit, and gaze from P1 and P4. Each "
                "frame the camera where the head step and the slip put it (GlobeOf), the eye where it was. Fits: "
                "maximum a posteriori (fit_with_priors) on the pupil at each target and the first glint where it shows; "
                "not the iris: the camera's calibration and the rig give the scale. Each parameter with a prior "
@@ -167,15 +183,6 @@ class EyeModelCalibration : public Calibration {
                "angles aren't, where a head step doesn't measure the head this frame, or where the line doesn't reach the "
                "screen's plane.");
     Settings& s = d.settings();
-    use_glints_ =Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
-                                             "Use the pupil-to-glint vector instead of the pupil: follows the camera "
-                                             "moving relative to the head (a headset slipping).")};
-    use_p4_ = Param<bool>{s.declare_bool(
-        d.prefix() + "use_p4", false,
-        "Gaze from P1 and P4 (the reflections of the light on the front of the cornea and on the back of the lens) instead of the pupil: a grid fits them "
-        "in the same fit as the pupil (P1 as the glint; P4 as the image the cornea and the lens make of the light, its lens as far as the population's widths "
-        "let the data move it), and gaze is the model run backwards on P1 and P4 as two measurements (the lights are not collimated, so a shift of the eye moves them by different amounts), with the eye's shift across its camera's view solved too. "
-        "The pupil still places the globe. Where P4 isn't seen (beyond about ±10°, behind the iris) there is no gaze. Needs oi.p4.blob and the glints.")};
     second_stage_ = Param<std::string>{s.declare_choice(
         d.prefix() + "second_stage", "off", {"off", "linear", "quadratic"},
         "After a grid: off, and gaze is the model's own, its error at the targets with it. Linear or quadratic (quadratic has the crossed term "
@@ -203,8 +210,8 @@ class EyeModelCalibration : public Calibration {
     settle_ = grid.settle;
     collect_ = grid.collect;
     center_ = d.require<out::PupilCenter>("Per eye.");
-    glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector. With use_p4: P1.");
-    p4_ = d.can_use<out::P4>("With use_p4: the fourth Purkinje image, with P1 (oi/glints).");
+    glints_ = d.can_use<out::Glints>("Used when connected: the pupil-to-glint vector; with P4 also, P1.");
+    p4_ = d.can_use<out::P4>("Used when connected, with the glints: the fourth Purkinje image, with P1 (oi/glints).");
     torsion_ = d.can_use<out::TorsionAngle>(
         "The third angle of the eye's orientation, when measured: the camera's, turned into the head's here.");
     iris_ = d.can_use<out::IrisSize>("By hand: the iris's width in the image, the pixel size to start from.");
@@ -264,24 +271,24 @@ class EyeModelCalibration : public Calibration {
                  "Drift correction",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
-                  {"oi/glints", "With use_glints, or use_p4.", false},
-                  {"oi/p4", "With use_p4.", false}},
+                  {"oi/glints", "The pupil-to-glint vector, or P1 with P4.", false},
+                  {"oi/p4", "With the glints: P4 and P1 as two measurements.", false}},
                  {{"oi/eye/model", "Where each eye is in the image; the rest kept, or typical values."},
                   {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"grid",
                  "Start calibration",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
-                  {"oi/glints", "With use_glints, or use_p4.", false},
-                  {"oi/p4", "With use_p4.", false}},
+                  {"oi/glints", "The pupil-to-glint vector, or P1 with P4.", false},
+                  {"oi/p4", "With the glints: P4 and P1 as two measurements.", false}},
                  {{"oi/eye/model", "The eye's geometry, fitted."},
                   {"oi/head/model", "Where each eye is in the head, and where the head was."}}});
     procedures.push_back({"by_hand",
                  "Calibrate by hand",
                  "The eye model placed by hand on the frame shown: no targets.",
                  {{"oi/pupil/center", "On the frame."},
-                  {"oi/glints", "Where the cornea starts; with use_p4, P1.", false},
-                  {"oi/p4", "With use_p4.", false},
+                  {"oi/glints", "Where the cornea starts; with P4, P1.", false},
+                  {"oi/p4", "With the glints: P4.", false},
                   {"oi/iris/size", "The pixel size to start from.", false},
                   {"oi/eyelids/landmarks", "Where the eye's corners start.", false}},
                  {{"oi/eye/model", "The eye model, as placed."},
@@ -1310,7 +1317,7 @@ class EyeModelCalibration : public Calibration {
   std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e, double mm_per_px, bool with_p4, bool* varied = nullptr) const {
     struct Frame {
       double x = 0, y = 0, gx = kNaN, gy = kNaN, d = kNaN;
-      eye_p4::Seen seen;  // P1 and P4 on the frame (with use_p4); NaN: not seen
+      eye_p4::Seen seen;  // P1 and P4 on the frame (with P1 and P4 in the pipeline); NaN: not seen
     };
     std::map<int, std::vector<Frame>> per_target;
     std::map<int, const TaggedSample*> where;
@@ -1394,8 +1401,9 @@ class EyeModelCalibration : public Calibration {
   FitResult fit_one_point(const std::vector<TaggedSample>& samples, const Models& models, const SettingsSnapshot& s,
                           const Pose& head) {
     FitResult result;
-    const bool glints = s.get(use_glints_);
-    const bool with_p4 = s.get(use_p4_);
+    const Mode mode = mode_of(samples);
+    const bool with_p4 = mode == Mode::PupilGlintP4;
+    const bool glints = mode == Mode::PupilGlint;  // the pupil-to-glint vector is the input; with P4, P1 and P4 are measured as the pupil is
     const auto current = models.get(eye_model_);
     const auto placed_at = models.get(head_model_);  // where it last found the eyes
     const auto rig = s.rig_ptr();
@@ -1605,8 +1613,9 @@ class EyeModelCalibration : public Calibration {
     FitResult result;
     const auto current = models.get(eye_model_);
     const auto placed_at = models.get(head_model_);  // where it last found the eyes
-    const bool glints = s.get(use_glints_);
-    const bool with_p4 = s.get(use_p4_);
+    const Mode mode = mode_of(samples);
+    const bool with_p4 = mode == Mode::PupilGlintP4;
+    const bool glints = mode == Mode::PupilGlint;  // the pupil-to-glint vector is the input; with P4, P1 and P4 are measured as the pupil is
     const auto rig = s.rig_ptr();
     Model eye;
     eye.id = eye_model_.id();
@@ -1804,7 +1813,6 @@ class EyeModelCalibration : public Calibration {
   Param<int> repeats_;  // how many times the whole grid is shown
   std::string amplitude_path_, aspect_path_, repeats_path_;
   std::string targets_path_;  // how many targets Start calibration shows
-  Param<bool> use_glints_, use_p4_;
   Param<std::string> targets_, aspect_;
   In<out::PupilCenter> center_;
   In<out::Glints> glints_;
@@ -2790,7 +2798,7 @@ class EyeModelCalibration : public Calibration {
       const std::vector<Vec3> placed_lights = lights_for(*rig, e, view, head, placed_eye.camera);
       m.values[eye] = eye_values(placed_eye, placed_lights, Point{0.0, 0.0}, false, Json::array(), Json::object(), corners);
       // With P4 (P4-SPEC 9): its zero from the frame, gazing where the pupil says.
-      if (s.get(use_p4_)) {
+      if (mode_of(frame.sample->layout()) == Mode::PupilGlintP4) {
         eye_p4::Seen seen;
         Vec3 now_axis;
         if (pupil_seen && eye_pupil_axis(placed_eye, x, y, now_axis) && read_seen(*frame.sample, e, seen)) {

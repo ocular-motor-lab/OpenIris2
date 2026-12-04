@@ -132,10 +132,10 @@ TEST_CASE("following the head: the head's move from each eye's, and back") {
 TEST_CASE("following the head: gaze stays right when the head moves after calibration, on rendered eyes", "[rendered]") {
   struct Case {
     const char* setup;
-    bool glints;
   };
-  for (const Case c : {Case{"goggles", false}, Case{"goggles", true}, Case{"desk", false}}) {
-    INFO(c.setup << (c.glints ? ", pupil-to-glint vector" : ", pupil"));
+  // The glints are in the pipeline, so gaze is the pupil-to-glint vector (PLUGINS-SPEC 8.10), and the slip step has the eyes' centers from them.
+  for (const Case c : {Case{"goggles"}, Case{"desk"}}) {
+    INFO(c.setup << ", pupil-to-glint vector");
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     RenderedEyeParams where;  // the setup's: where its cameras show the eyes
@@ -148,7 +148,6 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // goggles, with no sensor, have none.
     if (std::string(c.setup) == "desk") (void)t.add_step("oi.head.fixed");
     REQUIRE(t.plugin_problems().empty());
-    set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
     set(t, "calibration.gaze.eye_model.collect", 0.3);
     set(t, "pipeline.head.slip.window", 1.0);  // the steady center over 1 s (2 by default): waited for below
@@ -228,11 +227,11 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     HeadMove truth;
     REQUIRE(head_move_from_eyes(at, true_moves, 0.0, truth));
     const double left = median(followed.left), up = median(followed.up), roll = median(followed.roll);
-    WARN(c.setup << (c.glints ? ", vector" : ", pupil") << ": head moved left " << left << ", up " << up << " mm, roll "
+    WARN(c.setup << ", vector: head moved left " << left << ", up " << up << " mm, roll "
                  << roll << "° (truth " << truth.left_mm << ", " << truth.up_mm << ", " << truth.roll_deg
                  << "); still at calibration " << median(still.left) << ", " << median(still.up) << ", "
                  << median(still.roll));
-    WARN(c.setup << (c.glints ? ", vector" : ", pupil") << ": gaze error median / 95th: before the move "
+    WARN(c.setup << ", vector: gaze error median / 95th: before the move "
                  << median(still.error) << " / " << percentile(still.error, 0.95) << "°, after it followed "
                  << median(followed.error) << " / " << percentile(followed.error, 0.95) << "°, not followed "
                  << median(not_followed.error) << " / " << percentile(not_followed.error, 0.95) << "°");

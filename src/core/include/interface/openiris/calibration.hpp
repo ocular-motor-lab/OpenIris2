@@ -395,14 +395,16 @@ class Calibration : public Component {
   /// What it fits on, as points in each eye's image (px), for people to watch while it calibrates
   /// and after (UI-SPEC 12: beside the targets, calibration.signal and calibration.points): their
   /// names, the first the one it fits on (the eye model with glints: "pupil − glint", then "pupil"
-  /// and "glint"; with P4: "P4 − P1", then "P1" and "P4"). The default: the pupil's center.
-  [[nodiscard]] virtual std::vector<std::string> signal_points(const SettingsSnapshot& settings) const {
+  /// and "glint"; with P1 and P4 in the pipeline: "P4 − P1", then "P1" and "P4"). `layout` is the
+  /// pipeline's: what each step's inputs are connected to. The default: the pupil's center.
+  [[nodiscard]] virtual std::vector<std::string> signal_points(const SettingsSnapshot& settings, const SampleLayout& layout) const {
     (void)settings;
+    (void)layout;
     return {"pupil"};
   }
   /// Those points on a sample for eye `eye` (0 left, 1 right), in the order signal_points() gives
-  /// with the same settings: two numbers each in `xy`, NaN where it isn't seen. Off the live thread.
-  /// The default: the pupil's center.
+  /// with the same settings and the sample's layout: two numbers each in `xy`, NaN where it isn't seen.
+  /// Off the live thread. The default: the pupil's center.
   virtual void read_signal_points(const SampleBlock& s, int eye, const SettingsSnapshot& settings,
                                   std::vector<double>& xy) const;
 };

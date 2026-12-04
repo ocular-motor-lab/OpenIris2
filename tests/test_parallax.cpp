@@ -198,6 +198,8 @@ TEST_CASE("the rig's camera: where an eye shows in its image, and back to where 
 TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' distance, from the eye models", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  // The pupil alone: the glints step is in the profile, but this test measures the pupil mode (its vergence to 0.1°, PLUGINS-SPEC 8.10).
+  t.commands().invoke("pipeline.connect", {{"step", "oi.gaze.eye_model"}, {"input", "oi/glints"}, {"from", nullptr}});
   // The subject's head 2 mm to the left and 1.5 mm low of where the rig expects it, rolled 3° (right
   // ear down), the eyes 3 mm closer together than the rig says.
   set(t, "source.cameras.rendered.head_y", -2.0);  // left is -y
@@ -522,6 +524,8 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
 TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its truth at 40 and 60 cm", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  // The pupil alone: the glints step is in the profile, but this test measures the pupil mode (its vergence to 0.1°, PLUGINS-SPEC 8.10).
+  t.commands().invoke("pipeline.connect", {{"step", "oi.gaze.eye_model"}, {"input", "oi/glints"}, {"from", nullptr}});
   set(t, "calibration.gaze.eye_model.settle", 0.4);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   set(t, "rig.screen.distance", 600.0);
