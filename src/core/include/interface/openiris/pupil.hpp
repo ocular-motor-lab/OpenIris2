@@ -27,6 +27,12 @@ struct PupilParams {
   /// tolerances within which it counts as the edge, not as something over the pupil, and the
   /// divisor of how near a glint it's taken for its halo (refine_pupil).
   double edge_tolerance = 1.0;
+  /// What a known scale and a known globe add to the first pass (approximate_pupil, D604); NaN: none, the picture's shares and no place. The
+  /// widest pupil's diameter, px (the pupil steps: the subject's kind of eye's, in mm at the eye); and where the globe's center shows with how far
+  /// the pupil's center may be from it, px.
+  double widest = kNaN;
+  Point globe{kNaN, kNaN};
+  double reach = kNaN;
   /// The smallest area accepted, px²: a circle of min_radius.
   [[nodiscard]] double min_area() const { return kPi * min_radius * min_radius; }
 };
@@ -58,7 +64,9 @@ Rect eye_region(const EyeImage& image);
 /// 1.3 times as bright as it and the region's edge does not cut it off (D594, D603). When none is, the status is NoPupil: a closed lid, a
 /// headset's rim or a patch of shade is not made into a pupil, and the frame says so.
 /// It reads the threshold, `min_radius`, `blur` and `coarse_step`; its other sizes are shares of the picture, none the rig's or the eye
-/// model's (its step gives `min_radius` from the subject's kind of eye, D595).
+/// model's (its step gives `min_radius` from the subject's kind of eye, D595). Where a scale says (D604) it also reads `widest`, the widest
+/// pupil's diameter (narrower than half the picture's width: the picture's share stays the limit where `widest` is NaN or wider), and, with a
+/// calibrated globe, `globe` and `reach`: a blob whose center is farther from `globe` than `reach` is not taken. Each NaN is none.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
 /// What find_pupil found, or why not.

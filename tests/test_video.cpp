@@ -225,9 +225,9 @@ TEST_CASE("sample videos: a built-in profile uses them") {
 
 TEST_CASE("sample videos: the first pass finds no pupil in the left eye while the blink has it shut, and finds it either side (D603)") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
-  // The sample videos' one blink at 100 Hz: the left eye is shut in frames 3823 to 3829 (frames counted from 0). Before D603 the first
-  // pass took the lid's shade or the lashes for the pupil in every one of them. The right eye's blink, frames 3824 to 3828, is not
-  // asserted: its lid's shade still passes in one of the five (the shade of a closing lid is a dark blob with a bright ring).
+  // The sample videos' one blink at 100 Hz: the left eye is shut in frames 3823 to 3829, the right in 3824 to 3828 (frames counted from 0).
+  // Before D603 the first pass took the lid's shade or the lashes for the pupil in every one of them (the right eye's: four of five). Of
+  // the right eye's five, D603 alone left one, a sliver 19 px across: under the smallest pupil the scale at the eye allows (D604, 21 px).
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
@@ -238,13 +238,15 @@ TEST_CASE("sample videos: the first pass finds no pupil in the left eye while th
     t.commands().invoke("playback.seek", {{"position", position}});
     REQUIRE(wait_for([&] {
       auto s = t.latest_sample();
-      return s && s->info.source_position == position && s->view_info(Eye::Left)->tracked;
+      return s && s->info.source_position == position && s->view_info(Eye::Left)->tracked && s->view_info(Eye::Right)->tracked;
     }, 10.0));
     return t.latest_sample();
   };
   for (std::int64_t position = 3823; position <= 3829; ++position) {
     INFO("frame " << position);
-    CHECK_FALSE(at(position)->read<out::PupilApproxCenter>(Eye::Left).good());
+    const auto s = at(position);
+    CHECK_FALSE(s->read<out::PupilApproxCenter>(Eye::Left).good());
+    if (position >= 3824 && position <= 3828) CHECK_FALSE(s->read<out::PupilApproxCenter>(Eye::Right).good());
   }
   for (const std::int64_t position : {3700, 3810, 3820, 3832, 3850, 3900}) {
     INFO("frame " << position);
@@ -252,5 +254,34 @@ TEST_CASE("sample videos: the first pass finds no pupil in the left eye while th
     CHECK(s->read<out::PupilApproxCenter>(Eye::Left).good());
     CHECK(s->read<out::PupilCenter>(Eye::Left).good());
   }
+  t.stop();
+}
+
+TEST_CASE("sample videos: the smallest pupil the first pass takes follows how far the rig lets the head go in depth, the scale being measured (D604)") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  // The demo profile's eyes have a measured scale (an eye model calibrated on them, the iris as measured), so the smallest pupil is the
+  // population's, by the pixel size at the eye, off by the iris's spread and by the depth the rig allows (rig.head_tolerance.x), three
+  // widths of it. The right eye's frame 3829 has a lid half over the pupil: 22.6 px across. At the default 10 mm of depth (about a fifth of
+  // the camera's distance) the smallest is 20.8 px across, and it is taken; with the depth held (0) the smallest is 30 px, and it is not.
+  Tracker t;
+  REQUIRE(t.load_profile("Demo video").empty());
+  t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
+  t.start();
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 5; }, 10.0));
+  t.commands().invoke("playback.pause");
+  auto at = [&](std::int64_t position) {
+    t.commands().invoke("playback.seek", {{"position", position}});
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->info.source_position == position && s->view_info(Eye::Left)->tracked && s->view_info(Eye::Right)->tracked;
+    }, 10.0));
+    return t.latest_sample();
+  };
+  CHECK(at(3829)->read<out::PupilApproxCenter>(Eye::Right).good());
+  CHECK(at(3822)->read<out::PupilApproxCenter>(Eye::Right).good());  // 43 px: a pupil either way
+  t.settings().set("rig.head_tolerance.x", 0.0);
+  at(3700);
+  CHECK_FALSE(at(3829)->read<out::PupilApproxCenter>(Eye::Right).good());
+  CHECK(at(3822)->read<out::PupilApproxCenter>(Eye::Right).good());
   t.stop();
 }

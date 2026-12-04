@@ -56,6 +56,10 @@ double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head) {
   return scale_at_eye(v, globe, head, in_view);
 }
 
+double eye_scale(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlobeInView*& in_view) {
+  return scale_at_eye(v, globe, head, in_view);
+}
+
 GlintSearch search_near(ViewContext& v, GlobeOf& globe, const GlobeInputs& head, const GlintSearchParams& params, Point pupil, Point predicted) {
   GlintSearch out;
   const std::string& mode = v.settings.get(params.mode);

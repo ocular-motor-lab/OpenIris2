@@ -306,6 +306,55 @@ TEST_CASE("the first pass does not take a dark blob the picture's edge cuts off,
   REQUIRE(approximate_pupil(whole.image(), PupilParams{}).good());
 }
 
+TEST_CASE("the first pass takes no pupil wider than a known scale says, and none beyond where a known globe lets it be (D604)") {
+  // Two pupils on a bright face, each in its own iris: a big one (30 px radius) at (100, 120), the darker, so it wins by contrast; a small one
+  // (15 px) at (240, 120). Without a scale or a globe the big one is taken (the picture's shares: 3 % to half its width, 10 to 160 px across).
+  auto picture = []() {
+    return Drawn(320, 240, [](int x, int y) {
+      if (std::hypot(x - 100.0, y - 120.0) < 30) return 10.0;
+      if (std::hypot(x - 100.0, y - 120.0) < 65) return 100.0;
+      if (std::hypot(x - 240.0, y - 120.0) < 15) return 30.0;
+      if (std::hypot(x - 240.0, y - 120.0) < 40) return 100.0;
+      return 150.0;
+    });
+  };
+  const Drawn both = picture();
+  PupilParams plain;
+  const PupilMeasure none = approximate_pupil(both.image(), plain);
+  REQUIRE(none.good());
+  REQUIRE(std::hypot(none.cx - 100, none.cy - 120) < 1.5);
+
+  // A scale that puts the widest pupil at 50 px across: the big one (60 across) is not a pupil, the small one (30) is.
+  PupilParams narrow = plain;
+  narrow.widest = 50;
+  const PupilMeasure small = approximate_pupil(both.image(), narrow);
+  REQUIRE(small.good());
+  REQUIRE(std::hypot(small.cx - 240, small.cy - 120) < 1.5);
+  // The widest does not widen what the picture's width allows: 50 % of 320 is 160 px across.
+  PupilParams wide = plain;
+  wide.widest = 500;
+  REQUIRE(std::hypot(approximate_pupil(both.image(), wide).cx - 100, approximate_pupil(both.image(), wide).cy - 120) < 1.5);
+
+  // A globe at (240, 120) with a reach of 60 px: the pupil at (100, 120) is 140 px from it, beyond where a pupil can be.
+  PupilParams placed = plain;
+  placed.globe = {240, 120};
+  placed.reach = 60;
+  const PupilMeasure near = approximate_pupil(both.image(), placed);
+  REQUIRE(near.good());
+  REQUIRE(std::hypot(near.cx - 240, near.cy - 120) < 1.5);
+  // Where nothing is within the reach, there is no pupil: not the nearest one, not the best of what is there.
+  placed.globe = {240, 20};
+  placed.reach = 60;
+  REQUIRE(approximate_pupil(both.image(), placed).status == Status::NoPupil);
+  // A globe without a reach, or a reach without a globe, narrows nothing.
+  PupilParams half = plain;
+  half.globe = {240, 20};
+  REQUIRE(approximate_pupil(both.image(), half).good());
+  half = plain;
+  half.reach = 10;
+  REQUIRE(std::hypot(approximate_pupil(both.image(), half).cx - 100, approximate_pupil(both.image(), half).cy - 120) < 1.5);
+}
+
 TEST_CASE("an eye region restricts the search and uses full-sensor coordinates") {
   SyntheticParams p;
   p.noise = 0;

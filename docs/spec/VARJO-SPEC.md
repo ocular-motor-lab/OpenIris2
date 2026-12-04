@@ -242,6 +242,10 @@ An XR-4, Varjo Base 4.16, Varjo's SDK 4.14, Windows 11, Visual Studio 2022:
     (before D603: 30 and 74), for only a piece of the pupil is under 30. At 34 it finds it in all of the
     left and all but 10 of the right, at 42 and up in all. The profile keeps 30 until the PI chooses
     ([D603](../decisions/603-the-quick-first-pass-says-no-pupil-where-nothing-is-darker-than-its-ring-or-the-edge-cuts-it.md)).
+    The profile gives no camera numbers yet (Q6), so the first pass runs on the picture's shares alone:
+    the pupil's sizes in mm and the globe's reach apply once the cameras are typed in, fitted to a
+    board or by the iris, and an eye model is calibrated
+    ([D604](../decisions/604-the-quick-first-pass-uses-the-pupils-sizes-in-mm-where-the-scale-is-known-and-the-globe-where-it-is-calibrated.md)).
 
 ## 10. The head and Varjo's gaze from the source
 
