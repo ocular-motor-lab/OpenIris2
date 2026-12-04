@@ -156,6 +156,9 @@ class FrameSource : public Component {
   /// delay. The source latches on its own (on the camera's thread, every second or so); this only reads the newest. Called from
   /// the engine's sync thread; must not block. Default: none (the engine fits the frames' earliest arrivals instead).
   [[nodiscard]] virtual std::optional<ClockLatch> clock_latch(int camera) const { return std::nullopt; }
+  /// Optional (a file): the number of the frame set at `position` (0 to frame_count() - 1), as its samples' `frame_number` has it and the
+  /// events' frame numbers refer to it (SPEC 9.5); increasing with the position. Default: the position (a plain video's frame index from 0).
+  [[nodiscard]] virtual std::uint64_t frame_set_at(std::int64_t position) const { return static_cast<std::uint64_t>(std::max<std::int64_t>(position, 0)); }
   /// Optional: camera `camera`'s losses as its driver counts them, to say why frame numbers jumped (the engine's `frames` log
   /// entries). Called from any thread, about once a second and from status; must not block. Default: none (can't say).
   [[nodiscard]] virtual std::optional<CameraLossCounts> camera_loss_counts(int camera) const { return std::nullopt; }

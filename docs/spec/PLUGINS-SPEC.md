@@ -561,7 +561,8 @@ A calibration is a procedure that runs now and then, not on every frame:
 1. **Collect.** For a period, samples are **tagged** with what is known about them: "looking at
    the target at (+10°, 0°)", "straight ahead", or, placed by hand, what was placed
    ([8.8.1](#881-the-eye-model-placed-by-hand)); on a file whose targets aren't known, each
-   fixation's target typed in afterwards ([8.8.3](#883-n-targets-on-a-files-fixations)). They're saved with the calibration,
+   fixation's target typed in afterwards, or read from a targets file or the file's own `oi/target`
+   ([8.8.3](#883-n-targets-on-a-file)). They're saved with the calibration,
    recording or not, so it can be fitted again offline ([8.7](#87-the-calibration-record)).
 2. **Fit.** Off the live thread, **fit steps** turn tagged samples into models: a **reference**
    (zero), averaging a stretch where the truth is zero (the head at rest, the torsion reference
@@ -603,9 +604,10 @@ eye movements*. The core has one path for every run. [D243](../decisions/243-cal
   (`outlasts_tracking`: a file that ended, *From eye movements* finishing on what it has).
 - **The library's runs** (`calibration_runs.cpp`): at targets (settle, collect, each sample
   tagged); on a file, the next frame (1 target), one target over a stretch
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), a grid on the subject's
-  fixations ([8.8.3](#883-n-targets-on-a-files-fixations)), and teaching over the whole file (every
-  n-th frame, 12,000 at most).
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), a grid on the targets a
+  file gives (a targets file, or its own `oi/target`) or else on the subject's fixations
+  ([8.8.3](#883-n-targets-on-a-file)), and teaching over the whole file (every n-th
+  frame, 12,000 at most).
 - **A procedure's switch** (`ProcedureInfo::option`): a bool setting shown with the procedure, and
   a model without which it's on whatever the setting says; the eye model's 1 target has one
   ([8.5.1](#851-torsion-from-the-iris-pattern)).
@@ -1647,7 +1649,7 @@ target and the drift check are the same thing. [D73](../decisions/073-every-cali
   network, which has no average eye, keeps *Drift correction*, with `needs_model`. A regression a
   reference tracker can teach adds `reference` ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
   the 3D eye model `by_hand` (8.8.1) and `movements` (8.8.4, refined as the frames come). On a file,
-  *Start calibration* runs on the subject's fixations, the targets typed in (8.8.3). [D275](../decisions/275-one-target-has-two-names-by-state.md)
+  *Start calibration* asks where the targets were: the file's own, a targets file, or the subject's fixations with the targets typed in (8.8.3). [D275](../decisions/275-one-target-has-two-names-by-state.md)
 - **A procedure that needs a model in effect says so** (`needs_model`, `needs`, `ready` in
   `calibration.list`); `calibration.start` refuses it, and Calibrate greys its *Run* with the
   reason. Only the webcam network's one target has one.
@@ -1789,16 +1791,59 @@ target, the grid, the globe, the head and the slip, and its second stage, the re
 `oi/eye/model` (P4's values under each eye's `p4`; each eye's `glint_offset_px` is kept whoever reads the glints). Gaze is the model run backwards on P1 and P4 as two measurements, weighted as the fit weights them, solved with the eye's shift across its camera's view (the lights
 are not collimated, so a shift moves them by different amounts), as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's). P4 is the only such signal: there is no hook for others (one implementation, [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)).
 
-#### 8.8.3 N targets on a file's fixations
+#### 8.8.3 N targets on a file
 
-A second kind of manual calibration, for recordings and videos of a calibration paradigm whose
-targets the file doesn't say: a clinic's nine positions of gaze, a grid another program showed. It
-clusters the data recorded during the paradigm into fixations, and the person enters their positions
-in degrees; then it fits as usual. [D194](../decisions/194-n-targets-on-a-files-fixations.md)
+For recordings and videos of a calibration paradigm: a clinic's nine positions of gaze, a grid
+another program showed, another system's sessions. The targets the subject looked at are known
+(a targets file the stimulus wrote, or the file's own `oi/target`) or they are not (the person
+types in each fixation's position); the fit is the grid's in every case.
+[D604](../decisions/604-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md),
+[D194](../decisions/194-n-targets-on-a-files-fixations.md)
 
-**On a file, *Start calibration* runs on the subject's fixations** ([D194](../decisions/194-n-targets-on-a-files-fixations.md)), in every gaze
-calibration with a grid; live, nothing changes. (*N targets* on a file that gives its targets stays
-SPEC 16.9's draft.)
+**On a file, *Start calibration* of every gaze calibration with a grid asks where the targets were**,
+unless the file says; live, nothing changes. *Calibration, one target*, the by-hand placement and
+the reference tracker's teaching ask nothing.
+
+- **The file gives them** (`calibration.list`'s `file_gives_targets`: a step gives `oi/target`, as
+  OMLab Mobile's demos do): nothing is asked, and the run is the one below.
+- **Otherwise the person chooses:** *Load targets file…* (the run below, on the file chosen) or
+  *I don't have it* (the subject's fixations, as follows).
+- **A command is told, not asked:** `calibration.start {component, procedure, "targets_file": path}`.
+  With neither it behaves as the fixations' run. A path beats the file's `oi/target`; it is refused
+  for a procedure of one target, for `calibration.target_eyes` monocular (a file's targets are seen
+  by both eyes or one), and from a caller on another computer (the path is read on the engine's:
+  playback and reprocessing are local only).
+
+**On the targets the file gives:** the whole file run through as fast as possible, nothing recorded
+(as the reference tracker's run, OMLAB-SPEC 5.1), each frame's target read from the targets file or
+the frame's own `oi/target`. A target shown from one frame to the next that has another (or none)
+is a **visit**; each visit that kept a frame is a target of the run, in order of appearance, and
+its frames are those from its first plus the settle time (`settle`, counted in the file's time,
+whatever pace the frames are processed at) to its last. **The k-th visit to a place is the next
+pass at it** (`target_pass`), so the estimate on left-out targets leaves a pass out when there are
+passes (8.8.6). A visit with no frame past the settle is not a target, and the event says so; a file
+that leaves too few targets is refused by the fit, and the models stay as they were. The run ends
+with the last row when it shows no target, else with the file, and the app plays the file again
+paused where it was. Every n-th frame of a file over 12,000 is kept. A target that moves is not a
+grid: each position would be a target; the file is for steps.
+
+**The targets file** (`targets_file.hpp`, [file-formats.md](../file-formats.md)): tab-separated,
+the header `frame_number`, `h`, `v`; a row holds until the next; empty `h` and `v`: no target from
+that frame; none before the first row. `frame_number` is the frame set's number as a recording's
+samples have it (`FrameSource::frame_set_at`: a recording's `_frames.tsv` `set`, found as an event's
+frame is; a plain video's frame index from 0); a row on a set the recorder dropped takes the next
+recorded. `h`, `v` are Fick degrees, h to the subject's right and v up. Refused, naming the line: a
+frame that is not a whole number, `h` without `v`, a value that is no number or is beyond 90°, rows
+not in increasing order, no row that gives a target, a row after the file's last frame.
+
+**The run** (8.7) is a grid's, and `targets_file` says the rows (`{"name", "rows": [[frame_number,
+h, v], …]}`; `{"output": "oi/target"}` when the file's own gave them), so fitting again works from
+the record alone. The models' `by` ends with "on a targets file" or "on the file's own targets".
+
+**On the subject's fixations** (*I don't have it*, [D194](../decisions/194-n-targets-on-a-files-fixations.md)),
+a grid runs on a stretch of the file whose targets the file doesn't say: the data recorded during
+the paradigm is clustered into fixations, and the person enters their positions in degrees; then it
+fits as usual.
 
 1. **A stretch of the file** (`calibration.start {component, procedure, "window": [first, last]}`, the
    file's frames; by default from the frame shown, a minute's worth): run through as fast as

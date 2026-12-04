@@ -674,10 +674,15 @@ class App {
         const oi::Json result = cal.value("result", oi::Json());
         const bool ok = result.is_object() && result.value("ok", false);
         const bool stretch = result.is_object() && result.contains("window");
+        // A grid on the targets the file gave: a targets file's name, or the file's own oi/target.
+        const bool on_targets = result.is_object() && result.contains("targets_file");
         std::string on = "the reference tracker";
         if (stretch) {
           on = "frames " + std::to_string(result["window"][0].get<std::int64_t>()) + " to " +
                std::to_string(result["window"][1].get<std::int64_t>());
+        } else if (on_targets) {
+          on = result["targets_file"].contains("name") ? "the targets of " + result["targets_file"].value("name", std::string())
+                                                       : "the file's own targets";
         }
         notify(std::string(ok ? "Calibrated on " + on + ": " : "Not calibrated: ") +
                    (result.is_object() ? result.value("message", std::string()) : std::string()) +
@@ -686,7 +691,12 @@ class App {
         if (stretch && run("tracking.start")) {
           run("playback.pause");
           run("playback.seek", {{"position", result["window"][0].get<std::int64_t>()}});
+        } else if (on_targets && calibrate_resume_ >= 0 && run("tracking.start")) {
+          // The file again, paused where it was when the calibration started.
+          run("playback.pause");
+          run("playback.seek", {{"position", calibrate_resume_}});
         }
+        calibrate_resume_ = -1;
       } else {
         notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
         if (resume_at_ >= 0) {
@@ -7184,6 +7194,63 @@ class App {
     return cx;
   }
 
+  /// The grid whose Start asked where the file's targets were, until it is answered (PLUGINS-SPEC 8.8.3).
+  struct TargetsAsk {
+    std::string component, procedure;
+  };
+  TargetsAsk targets_ask_;
+  std::string targets_dir_;  // where the last targets file was chosen, to start there again
+
+  /// calibration.start for `procedure` of `component`; on a file's grid, with `targets_file` when the person named one (none: the file's own
+  /// `oi/target`, or its fixations). When the run goes through the whole file (`through_file`), the frame shown is where the file is
+  /// shown again when it is done.
+  void start_calibration(const std::string& component, const std::string& procedure, bool through_file, const std::string& targets_file = "") {
+    oi::Json params = {{"component", component}, {"procedure", procedure}};
+    if (!targets_file.empty()) params["targets_file"] = targets_file;
+    const std::int64_t at = stats_.position;
+    targets_ask_ = {};
+    if (run("calibration.start", params) && through_file) calibrate_resume_ = at;
+  }
+
+  /// The question a grid on a file asks (PLUGINS-SPEC 8.8.3), on the tabs' row in place of the buttons, as placing by hand does: where
+  /// were its targets? A targets file, or no answer, and the fixations.
+  void draw_targets_ask(const std::string& component, const std::string& procedure) {
+    const float y = ImGui::GetCursorPosY();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Where were this file's targets?");
+    ImGui::SameLine(0, 16);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("load_targets", Icon::Folder, "Load targets file…", Tone::Primary, kHaveFileDialog && local(), 0, 150)) {
+      const std::string chosen = choose_path(false, targets_dir_, {"tsv"});
+      if (!chosen.empty()) {
+        targets_dir_ = fs::path(chosen).parent_path().string();
+        start_calibration(component, procedure, true, chosen);
+        return;
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", kHaveFileDialog && local()
+                            ? "A tab-separated file with the columns frame_number, h and v: from each frame_number, the target at h, v (Fick "
+                              "degrees, h to the subject's right, v up); empty h and v: no target from there. Each target is collected from "
+                              "when it appeared plus the settle time to when it moved, and the fit is the live one."
+                            : "This build has no file dialog: pass targets_file to calibration.start.");
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("no_targets", Icon::None, "I don't have it", Tone::Neutral, true, 0, 110)) {
+      start_calibration(component, procedure, false);
+      return;
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the frame shown, a minute of the file at most (pause where the calibration starts): it runs through as fast as "
+                  "possible, finds where the subject held their gaze, and groups those fixations by target. Then type in where each "
+                  "target was (the grid's are suggested), discard what isn't one, and fit.");
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("cancel_targets", Icon::None, "Cancel", Tone::Neutral, true, 0, 80)) targets_ask_ = {};
+  }
+
   /// The parts of a procedure's drawing: its button (or progress and Stop), what is wrong with it, its settings, its last result.
   enum : int { kCalButton = 1, kCalNotes = 2, kCalSettings = 4, kCalResult = 8 };
 
@@ -7207,8 +7274,10 @@ class App {
       const std::string pid = proc["id"];
       ImGui::PushID((pname + "/" + pid).c_str());
       const std::size_t n = proc["targets"].size();
-      // On a file, targets aren't shown: more than one, the subject's fixations (PLUGINS-SPEC 8.8.3).
-      const bool on_fixations = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
+      // On a file, targets aren't shown: a grid runs on the targets the file gives (its own, or a targets file the person loads), or on the
+      // subject's fixations when there are none (PLUGINS-SPEC 8.8.3).
+      const bool on_grid_file = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
+      const bool file_gives = cx.list.value("file_gives_targets", false);
       // What it makes, and what it needs that nothing tracks.
       std::vector<std::string> missing;
       std::string makes;
@@ -7230,9 +7299,11 @@ class App {
       const bool refines = proc.value("refines", false);  // no targets: refined as the frames come (PLUGINS-SPEC 8.8.4)
       // What it does and makes: a hover hint on its button, not lines on the page.
       std::string explain;
-      if (on_fixations) {
-        explain = "On this file: the subject's fixations in a stretch of it, grouped by target, each target's angles typed in (the " +
-                  std::to_string(n) + " targets' suggested), then fitted as live.";
+      if (on_grid_file) {
+        explain = file_gives ? "On this file: the targets it gives, each collected from when it appeared plus the settle time, then fitted as live."
+                             : "On this file: the targets it showed, from a targets file (frame_number, h, v: where each target was), each collected from when "
+                               "it appeared plus the settle time, then fitted as live; or, without that file, the subject's fixations in a stretch of "
+                               "it, grouped by target, each target's angles typed in (the " + std::to_string(n) + " targets' suggested).";
       } else {
         explain = proc.value("description", "") + (n > 1 ? " " + std::to_string(n) + " targets, the center again last." : "");
       }
@@ -7247,6 +7318,9 @@ class App {
         } else if (by_hand) {
           std::snprintf(label, sizeof label, "Placing by hand on frame %llu",
                         static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
+        } else if (status.contains("targets_file")) {
+          // The whole file, on the targets it gives (PLUGINS-SPEC 8.8.3): how many have been seen so far.
+          std::snprintf(label, sizeof label, "On the file's targets · %d seen", status.value("targets", 0));
         } else if (status.contains("window")) {
           // Through a stretch of the file: on fixations (PLUGINS-SPEC 8.8.3), or one target (SPEC 16.9).
           const std::string phase = status.value("phase", "");
@@ -7282,18 +7356,23 @@ class App {
         // On a file every procedure runs: the reference tracker; one target, taking the next frame
         // (SPEC 16.9); more, on the subject's fixations (PLUGINS-SPEC 8.8.3).
         const bool can = !active && missing.empty() && ready && client_->available("calibration.start");
-        const std::string label = proc.value("name", pid) + (on_fixations ? ", on fixations" : "");
+        // A grid on a file asks where its targets were (the "…"), unless the file says.
+        const bool asks = on_grid_file && !file_gives;
+        const std::string label = proc.value("name", pid) + (asks ? "…" : "");
         if (ui::icon_button("run", Icon::Play, label.c_str(), can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
-          run("calibration.start", {{"component", pname}, {"procedure", pid}});
+          if (asks) {
+            targets_ask_ = {pname, pid};
+          } else {
+            start_calibration(pname, pid, on_grid_file && file_gives);
+          }
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
           const std::string tip = std::string(active             ? "Another procedure is running."
                             : !client_->available("calibration.start") ? "Not while recording: a recording's calibration doesn't change."
-                            : on_fixations && missing.empty() && ready
-                                ? "From the frame shown, a minute of the file at most (pause where the calibration starts): "
-                                  "it runs through as fast as possible, finds where the subject held their gaze, and groups "
-                                  "those fixations by target. Then type in where each target was (the grid's are "
-                                  "suggested), discard what isn't one, and fit. Then Reprocess on the playback bar uses it."
+                            : on_grid_file && missing.empty() && ready
+                                ? (file_gives ? "The file gives where its targets were: it runs through as fast as possible, collects at each from "
+                                                "when it appeared plus the settle time, and fits. Then Reprocess on the playback bar uses it."
+                                              : "Asks where the file's targets were: a targets file, or without one the subject's fixations.")
                             : !missing.empty() ? missing_text.c_str()
                             : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                             : by_hand        ? (proc.value("description", std::string()) +
@@ -7468,6 +7547,15 @@ class App {
       draw_placing_actions(cx.status);
       return;
     }
+    // A grid asked where the file's targets were: the question, in place of the buttons, until it is answered or the file or the run changes.
+    if (!targets_ask_.component.empty()) {
+      if (cx.active || !cx.on_file) {
+        targets_ask_ = {};
+      } else {
+        draw_targets_ask(targets_ask_.component, targets_ask_.procedure);
+        return;
+      }
+    }
     if (cx.active) {
       for (const auto& p : cx.list["calibrations"]) {
         for (const auto& proc : p["procedures"]) {
@@ -7607,8 +7695,9 @@ class App {
     if (on_file) {
       ImGui::PushTextWrapPos(0);
       ui::caption("On a video or recording no target is shown: one target takes the next frame as the subject looking at "
-                  "the center; procedures with more targets run on the subject's fixations, in a stretch of the file from "
-                  "the frame shown, each target's angles typed in.");
+                  "the center; procedures with more targets ask where the file's targets were, unless it gives its own: a "
+                  "targets file (frame_number, h, v), or the subject's fixations in a stretch of the file from the frame "
+                  "shown, each target's angles typed in.");
       bool taught = false;
       for (const auto& p : list["calibrations"]) {
         for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
@@ -16852,6 +16941,10 @@ class App {
                       static_cast<long long>(stats_.position + 1), static_cast<long long>(w[0].get<std::int64_t>() + 1),
                       static_cast<long long>(w[1].get<std::int64_t>() + 1));
         progress = cal.value("progress", 0.0f);
+      } else if (cal.contains("targets_file")) {
+        // The whole file, on the targets it gives (PLUGINS-SPEC 8.8.3).
+        std::snprintf(label, sizeof label, "Calibrating on the file's targets: frame %lld of %lld", static_cast<long long>(stats_.position + 1),
+                      static_cast<long long>(last + 1));
       } else {
         std::snprintf(label, sizeof label, "%s %lld of %lld frames",
                       stats_.teaching       ? "Calibrating on the reference tracker:"
@@ -17570,6 +17663,7 @@ class App {
   std::string last_source_;
   std::string last_playback_;  // what played in place of the cameras when last drawn
   std::int64_t resume_at_ = -1;  // reprocessing from the playback bar: where to pause when it's done
+  std::int64_t calibrate_resume_ = -1;  // a grid calibrated through the whole file: where the file was, to pause there when it's done
   // Reprocess, asked first (draw_reprocess_dialog).
   bool reprocess_ask_ = false;
   bool reprocess_dialog_open_ = false;

@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdio>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <variant>
 
@@ -15,6 +17,7 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/past.hpp"
+#include "openiris/targets_file.hpp"
 
 namespace oi {
 
@@ -887,15 +890,183 @@ class FixationsRun : public CalibrationRun {
   std::optional<RunCollected> typed_;
 };
 
+// ---- N targets on a file that gives them: a targets file, or its own oi/target (SPEC 16.9, PLUGINS-SPEC 8.8.3) ----
+
+/// Every frame kept up to this many; a longer file keeps every stride-th of them.
+constexpr std::int64_t kTargetFrames = 12000;
+
+/// Two targets at one place: the same position to the precision a targets file or the calibration record keeps it (calibration_estimate's
+/// place_key, 1e-5 deg).
+bool same_place(const Target& a, const Target& b) { return std::abs(a.h - b.h) < 1e-5 && std::abs(a.v - b.v) < 1e-5; }
+
+/// A file whose targets are known: the whole file run through as fast as possible, each frame's target read from the targets file
+/// (the rows by the frame sets' numbers, placed on the file's positions) or from the frame's own `oi/target`. A target shown from one frame to the next that has
+/// another (or none) is a visit; each visit is a target of the run, in order (a place visited again is another target at the same place, in
+/// the next pass, as a live grid's repeats are), and its frames are those from its first plus the settle time (the calibration's
+/// setting, in the file's time) to its last. The grid's fit is the same as live: only where the targets come from changes.
+class FileTargetsRun : public CalibrationRun {
+ public:
+  FileTargetsRun(const ProcedureInfo& info, std::optional<TargetsFile> file, RunControl& core)
+      : core_(core), file_(std::move(file)), mode_(eyes_mode(core)), eyes_(target_eyes(mode_)), settle_(info.settle_seconds) {
+    // Seen by both eyes or by one (PLUGINS-SPEC 20.4), as the next frame of a file is.
+    if (mode_ == "monocular") throw CommandError("on a video or recording the targets are seen by both eyes or by one: choose binocular, or one eye only");
+    total_ = core_.file_frames();
+    if (total_ <= 0) throw CommandError("the file has no frames");
+    if (file_) {
+      std::vector<std::uint64_t> sets(static_cast<std::size_t>(total_));
+      for (std::int64_t i = 0; i < total_; ++i) sets[static_cast<std::size_t>(i)] = core_.file_frame_set(i);
+      try {
+        placed_ = file_->by_position(sets);
+      } catch (const std::exception& e) {
+        throw CommandError(e.what());
+      }
+    }
+    stride_ = std::max<std::int64_t>(1, (total_ + kTargetFrames - 1) / kTargetFrames);
+    samples_.reserve(static_cast<std::size_t>(std::min(total_ / stride_ + 1, kTargetFrames + 1)));
+    core_.play_file(0, total_ - 1);
+  }
+
+  void frame(const RunFrame& f) override {
+    bool stop = false;
+    {
+      std::lock_guard lock(mutex_);
+      if (done_) return;
+      const SampleInfo& info = f.sample->info;
+      const std::int64_t pos = info.source_position;
+      const std::optional<Target> at = target_at(*f.sample);
+      if (!at) {
+        current_ = -1;
+      } else {
+        if (current_ < 0 || !same_place(visits_[static_cast<std::size_t>(current_)].at, *at)) {
+          visits_.push_back({*at, info.time});
+          current_ = static_cast<int>(visits_.size()) - 1;
+        }
+        Visit& v = visits_[static_cast<std::size_t>(current_)];
+        // The settle counts in the file's own time: the subject's, whatever the pace the frames are processed at.
+        if (std::isfinite(info.time) && std::isfinite(v.t0) && info.time - v.t0 >= settle_ && (pos < 0 || pos % stride_ == 0)) {
+          samples_.push_back({current_, v.at, std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*f.sample)), Json(), {}, nullptr, eyes_});
+          ++v.kept;
+          last_frame_ = core_.file_frame_set(pos);
+        }
+      }
+      position_ = pos;
+      // The targets end with the last row when it shows none; else with the file.
+      stop = placed_ && pos >= static_cast<std::int64_t>(placed_->rows.back().frame_number) && !placed_->rows.back().at;
+      if (stop || (pos >= 0 && pos + 1 >= total_)) done_ = true;
+    }
+    if (stop) core_.stop_file();
+  }
+  void ended() override {
+    std::lock_guard lock(mutex_);
+    done_ = true;
+  }
+  [[nodiscard]] Json status() const override {
+    std::lock_guard lock(mutex_);
+    const auto n = static_cast<int>(visits_.size());
+    return {{"targets_file", identity()},
+            {"target", std::max(0, n - 1)},
+            {"targets", n},
+            {"phase", "collecting"},
+            {"progress", total_ <= 0 ? 0.0 : std::clamp(static_cast<double>(position_ + 1) / static_cast<double>(total_), 0.0, 1.0)}};
+  }
+  [[nodiscard]] std::optional<RunCollected> collected() override {
+    std::lock_guard lock(mutex_);
+    if (!done_ || taken_) return std::nullopt;
+    taken_ = true;
+    // The visits that kept a frame, in order; a visit all within the settle (or with no time to count it by) is not a target, and said.
+    RunCollected c;
+    std::vector<int> index(visits_.size(), -1);
+    std::string left_out;
+    for (std::size_t k = 0; k < visits_.size(); ++k) {
+      const Visit& v = visits_[k];
+      if (v.kept == 0) {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%s(%.2f, %.2f)", left_out.empty() ? "" : ", ", v.at.h, v.at.v);
+        left_out += buf;
+        continue;
+      }
+      int visits_here = 0;  // earlier visits kept at this place: this one is the next pass
+      for (std::size_t j = 0; j < k; ++j) visits_here += index[j] >= 0 && same_place(visits_[j].at, v.at) ? 1 : 0;
+      index[k] = static_cast<int>(c.targets.size());
+      c.targets.push_back(v.at);
+      c.target_eyes.push_back(eyes_);
+      c.target_pass.push_back(visits_here);
+    }
+    for (auto& s : samples_) {
+      s.pass = c.target_pass[static_cast<std::size_t>(index[static_cast<std::size_t>(s.target)])];
+      s.target = index[static_cast<std::size_t>(s.target)];
+    }
+    c.samples = std::move(samples_);
+    c.eyes = mode_;
+    c.settle_seconds = settle_;
+    c.frame_number = last_frame_;
+    c.targets_file = file_ ? file_->to_json() : Json{{"output", out::Target::kId}};
+    std::string said = std::to_string(c.targets.size()) + " targets, " + std::to_string(c.samples.size()) + " frames";
+    if (!left_out.empty()) {
+      char settle[32];
+      std::snprintf(settle, sizeof settle, "%g", settle_);
+      said += std::string("; not targets, no frame after the settle of ") + settle + " s: " + left_out;
+    }
+    core_.event("targets of the file: " + said, last_frame_);
+    return c;
+  }
+
+ private:
+  /// One look at a target: where, and the time of the first frame it was shown on.
+  struct Visit {
+    Target at;
+    double t0 = kNaN;
+    std::size_t kept = 0;
+  };
+
+  /// What identifies the targets' source, without the rows: for the status and the result.
+  [[nodiscard]] Json identity() const { return file_ ? Json{{"name", file_->name}} : Json{{"output", out::Target::kId}}; }
+
+  /// The target on this frame, or none.
+  [[nodiscard]] std::optional<Target> target_at(const SampleBlock& s) const {
+    if (placed_) return s.info.source_position < 0 ? std::nullopt : placed_->at(static_cast<std::uint64_t>(s.info.source_position));
+    const auto t = s.read<out::Target>();
+    if (t.good() && std::isfinite(t->h) && std::isfinite(t->v)) return Target{t->h, t->v};
+    return std::nullopt;
+  }
+
+  RunControl& core_;
+  const std::optional<TargetsFile> file_;  // none: each frame's own oi/target
+  std::optional<TargetsFile> placed_;      // its rows on the file's positions
+  const std::string mode_;                  // calibration.target_eyes
+  const TargetEyes eyes_;                   // the eyes that saw the targets
+  const double settle_;
+  mutable std::mutex mutex_;
+  std::int64_t total_ = 0, stride_ = 1, position_ = -1;
+  std::vector<Visit> visits_;
+  int current_ = -1;  // the visit the last frame was in, -1: no target on it
+  bool done_ = false, taken_ = false;
+  std::vector<TaggedSample> samples_;  // each tagged with its visit's index until collected() numbers the targets
+  std::uint64_t last_frame_ = 0;
+};
+
 }  // namespace
 
 std::unique_ptr<CalibrationRun> library_run(Calibration& calibration, const ProcedureInfo& info, const Json& options, RunControl& core,
                                           bool cameras_at_center) {
   if (!info.reference.empty()) return std::make_unique<TeachRun>(info, core);
   if (core.on_file()) {
-    // A recorded subject looked at targets whose timing the file doesn't have: the targets typed in
-    // on the subject's fixations (PLUGINS-SPEC 8.8.3).
-    if (info.targets.size() > 1) return std::make_unique<FixationsRun>(calibration, info, options.value("window", Json()), core);
+    // A grid: the targets the file gives (a targets file named in the options, or its own oi/target), else the targets of a recorded
+    // subject whose timing the file doesn't have, typed in on the subject's fixations (PLUGINS-SPEC 8.8.3).
+    const Json named = options.value("targets_file", Json());
+    if (!named.is_null()) {
+      if (info.targets.size() < 2) throw CommandError("\"" + info.name + "\" has one target: targets_file is for a grid");
+      if (!named.is_string() || named.get<std::string>().empty()) throw CommandError("targets_file: the path of a targets file");
+      try {
+        return std::make_unique<FileTargetsRun>(info, read_targets_file(named.get<std::string>()), core);
+      } catch (const std::runtime_error& e) {
+        throw CommandError(e.what());
+      }
+    }
+    if (info.targets.size() > 1) {
+      if (core.produced(out::Target::kId)) return std::make_unique<FileTargetsRun>(info, std::nullopt, core);
+      return std::make_unique<FixationsRun>(calibration, info, options.value("window", Json()), core);
+    }
     // One target over a stretch of the file: the subject looks at it throughout (SPEC 16.9); else
     // the next frame is the one.
     if (options.contains("window")) return std::make_unique<StretchRun>(info, options["window"], core, cameras_at_center);

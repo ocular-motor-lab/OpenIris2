@@ -12,6 +12,7 @@ add_executable(openiris_tests
   test_second_stage.cpp
   test_eyelids.cpp
   test_fixations.cpp
+  test_targets_file.cpp
   test_axes.cpp
   test_conventions.cpp
   test_frame.cpp

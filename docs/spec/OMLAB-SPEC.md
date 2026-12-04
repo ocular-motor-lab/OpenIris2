@@ -2,7 +2,8 @@
 
 **Status:** the import (sections 2 to 4) and ARKit as the teacher ([5.1](#51-arkit-as-the-teacher))
 are built, with the draft's answers to questions 2 to 4 and 6 to 8 for now; their implementation is
-described at the end of section 5. Not built: calibrating on the demos' targets (5.2). The
+described at the end of section 5. Calibrating on the demos' targets (5.2) is the core's, built
+and tried on a synthetic source that gives `oi/target`, not yet on a demo recording. The
 questions left are in [section 6](#6-questions), to be asked one at a time.
 [D469](../decisions/469-omlab-recordings-import-by-a-plugin.md)
 
@@ -166,10 +167,12 @@ demo's targets serve where there are some (5.2).
 
 - The **Saccades demo is a grid** in all but name: both eyes on a cross of known targets, 3 s each,
   each one twice.
-- On a file that gives `oi/target`, *Calibrate, N targets* runs while the file plays
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)): no target is shown;
-  it collects at each target the file had, from when it appeared plus the settle time, and fits when
-  the targets end (or when stopped). The error on left-out targets as now.
+- On a file that gives `oi/target`, *Start calibration* of a grid runs through the file
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar),
+  [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)) and asks nothing: no target is shown;
+  it collects at each target the file had, from when it appeared plus the settle time to when it
+  moved, and fits at the file's end or the last target's. A place visited again is the next pass.
+  The error on left-out targets as now.
 - Then **Reprocess** with that calibration, from the playback bar (SPEC 16.9).
 
 ### 5.3 Checking the teacher

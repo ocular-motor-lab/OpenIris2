@@ -494,6 +494,40 @@ for k = 1:v.NumFrames
 end
 ```
 
+## A targets file: `*.tsv`
+
+Where the target was on a recording's or a video's frames, written by whatever showed it (a stimulus
+program, a converter of another system's sessions): the answer to *Where were this file's targets?*
+when a grid is calibrated on a file (`calibration.start {…, "targets_file": path}`,
+[PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)). Plain text, tab-separated, a header
+and one row where the target changes:
+
+```
+frame_number	h	v
+4	3.513109	0.000000
+759
+780	-2.337210	2.335267
+1538
+```
+
+| Column | |
+|---|---|
+| `frame_number` | the frame set's number, as the `frame_number` of the recording's `_samples.tsv` (and of the events); a video with no numbers of its own: the frame's index from 0. A row on a set that was dropped holds from the next recorded one. Whole numbers, increasing down the file |
+| `h`, `v` | where the target is, in degrees: Fick angles from the point between the eyes, `h` to the subject's right and `v` up, as the calibration's `targets`. Both empty: no target from that frame. Both or neither |
+
+A row holds until the next row; before the first row there is no target. A file that has `frame_number`, `h` and `v`
+in its header may have other columns (ignored), a byte order mark, CRLF line ends and blank lines. It is for targets that step: each
+position held (at least the settle time and a frame) is a target, in order of appearance, and a place visited again is the next pass at
+it; a target that glides would make every position one. Refused, with the line named and a message for people: a
+`frame_number` that is not a whole number, `h` without `v`, a value that is not a number or is beyond 90°, rows not in increasing
+order, no row that gives a target, or a row after the file's last frame (not this recording's).
+
+```python
+import pandas as pd
+t = pd.read_csv("session-targets.tsv", sep="\t")      # the target on frame f: the last row at or before it
+on = t.set_index("frame_number")[["h", "v"]].reindex(range(0, 10000), method="ffill")
+```
+
 ## The calibration record: `*.json`
 
 The calibration in effect, saved on request (`calibration.save`, *Save the calibration…*) and kept with
@@ -529,7 +563,8 @@ A run:
 | `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.target_eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
 | `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`rig.screen.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
 | `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
-| `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
+| `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
+| `targets_file` | on the targets a file gave ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)): `{"name": "x-targets.tsv", "rows": [[frame_number, h, v], …]}` the rows of the [targets file](#a-targets-file-tsv) as read (`h` and `v` `null`: no target from that frame), so the run is fitted again from the record alone; or `{"output": "oi/target"}` when the file's own samples gave the targets (its frames carry them). `null` otherwise. The models' `by` ends with "on a targets file" or "on the file's own targets". Added with the version still 9: a stable format only grows |
 | `images` | the frame's images, when a frame placed by hand was the zero: each `camera`, `roi` ([x, y, width, height] on the sensor's image as turned and flipped) and `png` (8-bit gray, base64); `[]` otherwise |
 | `settings` | `{path: value}`: the calibration's settings (`calibration.<component>.*`), the display's, the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) and the subject's |
 | `models_before` | the models in effect when it started (one target's base): what its fit read |

@@ -42,7 +42,15 @@ struct CalibrationRunInfo {
   /// On a file's fixations (PLUGINS-SPEC 8.8.3): where they were found and how, and each cluster with
   /// the target typed in for it; null otherwise.
   nlohmann::json fixations;
+  /// On a file that gave its targets (PLUGINS-SPEC 8.8.3): the targets file loaded ({"name", "rows": [[frame_number, h, v], …]}) or the file's
+  /// own `oi/target` ({"output": "oi/target"}); null otherwise.
+  nlohmann::json targets_file;
 };
+
+/// How a run's targets were known when it ran on a file whose frames showed none, as the end of its models' `by` says it: ", on fixations"
+/// (typed in on the subject's fixations), ", on a targets file", ", on the file's own targets" (its `oi/target`); empty when the targets
+/// were shown live. From the run's `fixations` and `targets_file` (null when it has none).
+[[nodiscard]] std::string targets_known_by(const nlohmann::json& fixations, const nlohmann::json& targets_file);
 
 /// One camera's image of a frame held for a procedure placed by hand: its luminance, and where it
 /// sits on the sensor.
@@ -90,7 +98,7 @@ std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& 
 struct Refit {
   std::string component, procedure;
   std::string eyes = "binocular";
-  bool on_fixations = false;  ///< Its targets were typed in on a file's fixations.
+  std::string targets_by;  ///< How its targets were known on a file (targets_known_by); empty: shown live.
   FitResult result;
   ErrorEstimate estimate;  ///< The error on frames it was not fitted on (calibration_estimate.hpp), of the models it gives.
   std::size_t samples = 0;

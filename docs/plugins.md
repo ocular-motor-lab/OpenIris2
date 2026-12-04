@@ -623,12 +623,15 @@ model of the eye; it works on any measure, and the app names it after its input:
 (its *Calibrate by hand*, [`oi.gaze.eye_model`](#oigazeeye_model)), for videos with no calibration and
 eyes that can't look at targets: an alternative to the grid.
 
-**On a recording of a calibration whose targets it doesn't have** (a clinic's nine positions of
-gaze, a grid another program showed): on a video or recording, *Start calibration* runs on the
-subject's fixations. It runs a stretch of the file (a minute at most), finds where the subject held
-their gaze, groups those fixations by target, and suggests each target from the grid; you check or
-type in each one's angles, discard what isn't a target, and it fits as the grid does
-([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)).
+**On a recording or video of a calibration** (a clinic's nine positions of gaze, a grid another
+program showed): on a video or recording, *Start calibration* of a grid asks where the targets were.
+If the file gives its own (`oi/target`) it asks nothing. *Load targets file…* takes a file the
+stimulus wrote (tab-separated, `frame_number`, `h`, `v`: from each frame the target is at h, v
+degrees, empty for none) and collects at each target from its appearance plus the settle time.
+*I don't have it* runs a stretch of the file (a minute at most), finds where the subject held their
+gaze, groups those fixations by target, and suggests each target from the grid; you check or type
+in each one's angles and discard what isn't a target. Both fit as the grid does
+([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)).
 
 **Two buttons, the same in every gaze calibration on targets** (not `sam.gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
 

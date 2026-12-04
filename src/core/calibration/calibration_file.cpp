@@ -129,7 +129,7 @@ std::string frames_text(const Json& f) {
 /// A run's keys in the order the file writes them (its frames last).
 constexpr const char* kRunOrder[] = {"component", "procedure", "name",    "time",     "participant", "ok",       "message",
                                      "from",      "eyes",      "targets", "target_eyes", "target_pass", "eye_targets", "settle", "collect",
-                                     "placed",    "fixations", "images",  "settings", "models_before", "inputs"};
+                                     "placed",    "fixations", "targets_file", "images",  "settings", "models_before", "inputs"};
 
 std::string run_text(const RunRecord& r) {
   std::string out = "    {\n      \"id\": " + Json(r.id).dump();
@@ -225,6 +225,12 @@ std::string gray_png_base64(int width, int height, const std::uint8_t* pixels) {
 
 }  // namespace
 
+std::string targets_known_by(const Json& fixations, const Json& targets_file) {
+  if (!fixations.is_null()) return ", on fixations";
+  if (targets_file.is_object()) return targets_file.contains("rows") ? ", on a targets file" : ", on the file's own targets";
+  return {};
+}
+
 RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
                           const std::vector<const OutputDef*>& inputs, const std::vector<HeldImage>* images) {
   // Only the inputs the profile provided: a "can use" input it didn't is no input of this fit.
@@ -296,6 +302,8 @@ RunRecord make_run_record(const CalibrationRunInfo& run, const FitResult& result
               // On a file's fixations (PLUGINS-SPEC 8.8.3): the window, how they were found, and each
               // cluster's target as typed in (the frames are the kept clusters', by target).
               {"fixations", run.fixations},
+              // On a file that gave its targets (PLUGINS-SPEC 8.8.3): the targets file's rows, or that the file's own oi/target was read.
+              {"targets_file", run.targets_file},
               {"images", pictures},
               {"settings", run.settings},
               {"models_before", before},
@@ -663,7 +671,7 @@ Refit refit_calibration(const RunRecord& run, const Json& overrides) {
   out.procedure = procedure;
   const Json mode = head.value("eyes", Json());
   out.eyes = mode.is_string() ? mode.get<std::string>() : "binocular";
-  out.on_fixations = !head.value("fixations", Json()).is_null();  // the targets were typed in on fixations: still so
+  out.targets_by = targets_known_by(head.value("fixations", Json()), head.value("targets_file", Json()));  // known on a file: still so
   out.samples = samples.size();
   return out;
 }

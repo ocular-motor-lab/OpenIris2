@@ -1690,6 +1690,9 @@ class RecordingSource : public FrameSource {
   }
 
   [[nodiscard]] std::int64_t frame_count() const override { return count_; }
+  [[nodiscard]] std::uint64_t frame_set_at(std::int64_t pos) const override {
+    return sets_.empty() ? 0 : sets_[static_cast<std::size_t>(std::clamp<std::int64_t>(pos, 0, static_cast<std::int64_t>(sets_.size()) - 1))];
+  }
   [[nodiscard]] std::int64_t position() const override { return position_.load(); }
   void seek(std::int64_t pos) override {
     play_->seek(std::clamp<std::int64_t>(pos, 0, std::max<std::int64_t>(0, count_ - 1)));
