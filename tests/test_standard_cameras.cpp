@@ -109,3 +109,35 @@ TEST_CASE("standard cameras: the IR profiles load, each with the cameras it name
     CHECK(source->cameras()[0].role == FrameRole::Eye);
   }
 }
+
+TEST_CASE("standard cameras: a face profile (infrared off) runs the webcam's pipeline on the system's frames, in color", "[camera]") {
+  namespace fs = std::filesystem;
+  if (list_standard_cameras().empty()) SKIP("this computer lists no camera");
+  const fs::path folder = fs::temp_directory_path() / ("openiris2-test-standard-face-" + std::to_string(std::rand()));
+  fs::create_directories(folder);
+  std::ofstream(folder / "face.json") << R"({"openiris2_profile": 6, "name": "Standard face test", "source": {"type": "oi.cameras.standard"},
+    "pipeline": {"frameset": ["webcam.face.mediapipe", "oi.head.sensor", "webcam.eyes.mediapipe"], "eye": ["webcam.iris.mediapipe"]},
+    "calibration": ["oi.gaze.regression"],
+    "settings": {"rig.cameras": 1, "rig.camera0.sees": "face", "rig.camera0.focal_px": 2000.0, "rig.camera0.x": 600.0, "rig.camera0.yaw": 180.0,
+                 "rig.camera0.fixed_to": "world", "source.cameras.standard.infrared": false, "source.cameras.standard.camera0.size.width": 1280,
+                 "source.cameras.standard.camera0.size.height": 720}})";
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  const auto problems = t.load_profile("Standard face test");
+  INFO(problems.size() << " problem(s) loading it");
+  REQUIRE(problems.empty());
+  REQUIRE(t.source()->cameras().size() == 1);
+  CHECK(t.source()->cameras()[0].role == FrameRole::Face);
+  CHECK(t.source()->cameras()[0].color);
+  try {
+    t.commands().invoke("tracking.start");
+  } catch (const std::exception& e) {
+    fs::remove_all(folder);
+    SKIP(std::string("the camera can't be used here: ") + e.what());
+  }
+  const double start = now();
+  while (t.stats().live_processed < 20 && now() - start < 20) sleep_until(now() + 0.05);
+  t.commands().invoke("tracking.stop");
+  CHECK(t.stats().live_processed >= 20);
+  fs::remove_all(folder);
+}
