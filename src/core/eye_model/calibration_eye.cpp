@@ -264,7 +264,7 @@ class EyeModelCalibration : public Calibration {
     // other globe line; the iris's edge (the limbus), the arc the globe hides dotted. No center (the PI: "not
     // useful").
     d.overlay({.kind = OverlayMark::Kind::Eye, .output = out::EyeOrientation::kId, .field = "quaternion",
-               .color = 0x38BDF8FFu, .model = out::EyeModel::kId, .follow = d.prefix() + "follow_head", .step = 15.0});
+               .color = 0xFFFFFFFFu, .model = out::EyeModel::kId, .follow = d.prefix() + "follow_head", .step = 15.0});
     both_.declare(d, true);
     std::vector<DeclaredProcedure> procedures;
     procedures.push_back({"one_point",

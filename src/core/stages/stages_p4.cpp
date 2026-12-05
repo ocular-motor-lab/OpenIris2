@@ -291,6 +291,7 @@ class P4Stage : public Stage {
     // The pixels left out are shaded: beyond the pupil shrunk by the edge margin, and P1's disk.
     t.preview = Preview::zoom("oi/p4", "oi/p4/predicted", "oi/p4", "level", 0.75)
                     .smoothed_by(d.prefix() + "blur")
+                    .marking(0xFF5FD7FFu)
                     .leaving_out("oi/pupil/ellipse", d.prefix() + "edge_margin", "oi/glints", d.prefix() + "p1_exclusion");
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     blur_ = declare_blur(s, d.prefix());

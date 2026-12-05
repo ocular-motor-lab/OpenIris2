@@ -410,6 +410,7 @@ nlohmann::json to_json(const Preview& p) {
       if (!p.keep_output.empty()) j["zoom"]["keep"] = {{"output", p.keep_output}, {"shrink", p.keep_shrink}};
       if (!p.drop_center.empty()) j["zoom"]["drop"] = {{"center", p.drop_center}, {"radius", p.drop_radius}};
       if (!p.fallback.empty()) j["zoom"]["fallback"] = p.fallback;
+      if (p.mark != 0) j["zoom"]["mark"] = p.mark;
       if (!p.blur.empty()) j["blur"] = p.blur;
       break;
     case Preview::Kind::None: break;
@@ -454,6 +455,7 @@ Preview preview_from_json(const nlohmann::json& j) {
     p.kind = Preview::Kind::Zoom;
     p.window_mm = z.value("window_mm", 0.0);
     p.fallback = z.value("fallback", std::string());
+    p.mark = z.value("mark", 0u);
     if (z.contains("level") && z["level"].is_object()) {
       p.level_output = z["level"].value("output", std::string());
       p.level_field = z["level"].value("field", std::string());

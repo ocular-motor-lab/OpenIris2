@@ -138,17 +138,13 @@ list) and **Remove this step**, and that its settings are kept and saved with th
 
 - **Closed,** it shows the profile in use ("Default setup (synthetic eyes)" with none): the last
   one used, loaded again at start ("loading…" while it loads).
-- **Open:** a search field, then the ones used most, one click each: the loaded profile first
-  ("loaded"), then the ones started most on this computer, four rows at most, each with its count
-  ("12 starts"). A start counts when tracking starts with it; loading one to look at it doesn't.
-  The counts are in the app's preferences (`profile_starts`), beside the last profile. Then, in
-  bold so it's seen that it opens, **All
-  profiles (N)**, which opens in place, the list staying open: every profile, grouped by who brings
+- **Open:** a search field, then one list: every profile, grouped by who brings
   them: *This recording*, *Yours*, *Demo* (the core's: the basic synthetic eyes at 1000 Hz, the rendered eyes with one camera for both eyes, one camera per eye and one camera on one eye, and *Torsion video*),
   then each plugin's under its title (*Varjo headsets*,
   *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
-  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
-  list is all of them at once. Typing in the search field shows every match, grouped. A profile of
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). The profile in use (the last one
+  used) is marked, and the list opens scrolled to it. No "used most" rows and no count: the list is
+  the same each time. Typing in the search field shows every match, grouped. A profile of
   yours the app can no longer read (a format that's gone) isn't listed. Settings · Profiles
   groups them the same way ([13.1](#131-the-tabs)).
 - **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type with the rig it gives when
@@ -215,7 +211,7 @@ from; *Active profile* is the profile in use and four views of it: the graphical
 
 - **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
   ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each, by
-  who brings it (the start screen's list has the few used most; this one lists each once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
+  who brings it (each listed once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
   how many times it was started, what it needs that is off, **What it holds** (a few lines read from the profile's content with `profile.read`, whichever profile it is, without loading it: the cameras, with what each sees, the lights, and the display; the eye model with its globe radius; the camera type and the steps of the pipeline, calibration and analysis by title; no thumbnails), and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
   Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
   list does; a double click on the row is the same)

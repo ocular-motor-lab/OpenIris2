@@ -81,6 +81,8 @@ struct Preview {
   /// Zoom: the pixels the step leaves out of its search are shaded: those outside the ellipse the output `keep_output` gives (its ellipse field: the pupil's), shrunk
   /// by the setting `keep_shrink` (px), and those within the setting `drop_radius` (px) of the point output `drop_center` (its first point: P1). Each is optional.
   std::string keep_output, keep_shrink, drop_center, drop_radius;
+  /// Zoom: a cross in this color (0xRRGGBBAA; 0: none) at the place `center` names, when the step has found one (not at the fallback).
+  std::uint32_t mark = 0;
   double window_mm = 0;
   std::uint32_t color = 0;  ///< 0xRRGGBBAA.
 
@@ -104,6 +106,12 @@ struct Preview {
     p.keep_shrink = std::move(keep_shrink);
     p.drop_center = std::move(drop_center);
     p.drop_radius = std::move(drop_radius);
+    return p;
+  }
+  /// A zoom with a cross at the place found, in the color the image's own mark of it has.
+  [[nodiscard]] Preview marking(std::uint32_t rgba) const {
+    Preview p = *this;
+    p.mark = rgba;
     return p;
   }
   /// The same tint (a zoom's too), on the image smoothed by the radius `setting` gives.
