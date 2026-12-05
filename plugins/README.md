@@ -6,7 +6,7 @@ tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` o
 stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
 needs it. Which are on is chosen per computer, in Settings, Plugins
 ([PLUGINS-SPEC 21](../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)); at first only
-`omlab`, `spinnaker` and `webcam` are. The
+`eyelink`, `omlab`, `spinnaker` and `webcam` are. The
 design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
 reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
 itself: `openiris2 --describe`.
@@ -14,6 +14,7 @@ itself: `openiris2 --describe`.
 | Plugin | Gives | Needs |
 |---|---|---|
 | [`events`](events/README.md) | `events.saccades.velocity` and `events.blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
+| [`eyelink`](eyelink/README.md) | the file readers `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses`: the eye images of an EyeLink 3 or an EyeLink Glasses, saved as folders of JPEGs, played in place of the cameras and reprocessed, on the device's own times | OpenCV (imgcodecs) |
 | [`omlab`](omlab/README.md) | the file reader `omlab.cameras`: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/eye/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/face/blend_shapes`, `omlab/gaze/look_at`) given with each frame | OpenCV's `videoio` module |
 | [`sam`](sam/README.md) | `sam.iris.segment` (eye stage) and `sam.gaze.iris` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |
 | [`smoothing`](smoothing/README.md) | `smoothing.gaze.smooth` (eye step): each eye's gaze averaged over the samples just before and after each one, zero phase, a few ms late; the first step that reads ahead, with its own output (`smoothing/gaze`) | nothing beyond the core |
