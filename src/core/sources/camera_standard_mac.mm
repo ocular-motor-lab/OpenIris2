@@ -114,7 +114,8 @@ class MacCapture : public Capture {
     [output_ setSampleBufferDelegate:sink_ queue:queue_];
     if (![session_ canAddOutput:output_]) throw std::runtime_error("camera \"" + name_ + "\" can't give frames to a capture session");
     [session_ addOutput:output_];
-    // The format is set once the camera is in the session (the session's own preset would otherwise pick another).
+    // The format is set once the camera is in the session, and the camera stays locked until the session runs: otherwise the session's own preset
+    // puts its format back (what ffmpeg's avfoundation does too).
     if (![device lockForConfiguration:&error]) {
       throw std::runtime_error("can't configure camera \"" + name_ + "\": " + text_of(error.localizedDescription));
     }
@@ -128,12 +129,23 @@ class MacCapture : public Capture {
     const CMTime duration = CMTimeMake(1000, static_cast<int32_t>(std::lround(rate_ * 1000)));
     device.activeVideoMinFrameDuration = duration;
     device.activeVideoMaxFrameDuration = duration;
-    [device unlockForConfiguration];
     const CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(best.formatDescription);
     width_ = d.width;
     height_ = d.height;
 
     [session_ startRunning];
+    [device unlockForConfiguration];
+    // What the camera really sends is known from its first frame: the size the frames have is the one reported, whatever was set.
+    std::unique_lock lock(mutex_);
+    if (!cv_.wait_for(lock, std::chrono::seconds(5), [&] { return !queue_frames_.empty(); })) {
+      lock.unlock();
+      [session_ stopRunning];
+      [output_ setSampleBufferDelegate:nil queue:nil];
+      sink_.owner = nullptr;
+      throw std::runtime_error("camera \"" + name_ + "\" sent no frame in 5 s (another program may be using it)");
+    }
+    width_ = queue_frames_.front().width;
+    height_ = queue_frames_.front().height;
   }
 
   ~MacCapture() override {
