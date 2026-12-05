@@ -263,7 +263,7 @@ reflections in the pupil or on its edge don't move it.
 
 **For developers:** from the first pass, the centroid of the pixels darker than the threshold
 within its size, a bit more; rays from there at N angles to where each leaves the pupil (crosses
-the threshold), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
+the threshold and stays across it, not a speckle of noise), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
 that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the

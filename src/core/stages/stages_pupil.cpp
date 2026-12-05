@@ -141,6 +141,10 @@ double fast_atan2(double y, double x) {
 
 constexpr int kReflection = 32;  // px across: the largest reflection in the pupil counted as pupil
 
+// How far past a crossing of the threshold the levels must still be across it for it to be the edge, px: a speckle of noise is a pixel's reach
+// (bilinear reads spread it over one pixel each side), a pupil's edge rises through the threshold and on, over two or three.
+constexpr double kSpeckle = 1.5;
+
 // How far from a glint-bright pixel a crossing counts as its halo, px: `base` and the smoothing's
 // reach, over the edge tolerance (pipeline.pupil.centroid.edge_tolerance: the more, the nearer a glint an
 // edge point is kept; a ring of LEDs puts glints all around the pupil's edge, the Varjo's).
@@ -236,6 +240,14 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
         if (!glint_ahead) glint_ahead = glint_near(g, cx + r * dx, cy + r * dy, halo_around, p);
         if (glint_ahead) {
           if (!pass_glint(r, v)) break;  // a glint on the edge: unseen
+          prev_r = r;
+          prev_v = v;
+          continue;
+        }
+        // Noise in the pupil (its level near the threshold) crosses it for a pixel or two: the edge is where the levels stay across it. A little
+        // farther out they are back below it: a speckle, not the edge, and the ray goes on (#119). Where they can't be read the crossing stands.
+        double beyond = 0;
+        if (sample_level(g, cx + (r + kSpeckle) * dx, cy + (r + kSpeckle) * dy, beyond) && beyond < p.threshold) {
           prev_r = r;
           prev_v = v;
           continue;
@@ -343,10 +355,7 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
   double sum_in = 0, n_in = 0;
   std::array<double, kMaxRadialAngles> iris{};
   auto level_at = [&](double r, double ux, double uy, double& v) {
-    const int x = round_int(m.cx + r * ux), y = round_int(m.cy + r * uy);
-    if (!region.contains(x, y)) return false;
-    v = g.raw(x, y);
-    return v < p.glint_level;
+    return sample_raw(g, m.cx + r * ux, m.cy + r * uy, v) && v < p.glint_level;  // between pixels (#120)
   };
   for (int i = 0; i < n; ++i) {
     const double ux = ray_directions(n)[2 * i], uy = ray_directions(n)[2 * i + 1];
@@ -1664,7 +1673,7 @@ class PupilCentroidStage : public Stage {
                "reflection hides it. For infrared eye trackers, those that track the fourth Purkinje image (P4) included: reflections in "
                "the pupil or on its edge don't move it.",
                "From the first pass: the centroid of the pixels darker than the threshold within its size, a bit "
-               "more; rays from there at N angles to where each leaves the pupil (crosses the threshold), out to "
+               "more; rays from there at N angles to where each leaves the pupil (crosses the threshold and stays across it, not a speckle of noise), out to "
                "twice the iris's radius at most (the subject's iris width over the pixel size: the eye model's, else "
                "the rig's, which may be off). Each ray's edge is then where its levels cross halfway between the pupil's and the iris's "
                "past it, on that ray: where the iris is darker on one side, its edge is still found, and the "

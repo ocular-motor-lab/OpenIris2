@@ -700,7 +700,11 @@ distorts it, and in patients it can be irregular. So:
 - **Position:** the **area centroid** of the pupil region, defined for any shape.
 - **Size:** the **area**, in px² of the original image (a step that measures a resampled image gives the
   area in the original's pixels). Only the area is recorded: the diameter of a circle with the same area is
-  arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
+  arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye. It is the area of the region the
+  picture shows dark: its edge is where the levels are halfway between the pupil's and the iris's just beyond it, so a
+  dark rim at the pupil's edge (the pupillary ruff) counts as pupil. On the rendered eyes, whose iris has one 1 to 3 px
+  wide, the radius reads 0.3 to 0.5 px more than the hole's; with a flat iris the difference is under 0.02 px
+  ([D613](../decisions/613-the-pupils-size-is-the-dark-regions-its-levels-are-read-between-pixels-and-noise-is-not-an-edge.md)).
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
   `pipeline.pupil.centroid.angles`, 4 to 128), in px.
   - The origin is where the rays start, stored with the radii: the centroid of the pixels darker than
