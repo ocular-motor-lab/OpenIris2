@@ -950,7 +950,7 @@ Calibration targets a program shows follow the run's events
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2:
-  `dpi` (dual Purkinje imaging profiles), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
+  `dpi` (dual Purkinje imaging profiles), `events` (saccades and blinks), `eyelink` (EyeLink eye images), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
   (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze).
   [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
@@ -1464,7 +1464,10 @@ All are local only. The status says what is open: `playback` (`kind`, the ID of 
 
 ### 16.8 Files a plugin reads
 
-The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)).
+The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the `eyelink` plugin's two
+are for the eye images of an EyeLink 3 and of an EyeLink Glasses saved as folders of JPEGs (`eyelink.cameras.eyelink3`,
+`eyelink.cameras.glasses`, [D612](../decisions/612-the-eyelink-plugin-reads-eye-images-saved-as-folders-of-jpegs.md)): one camera
+that sees both eyes, the device's own times and numbers, the rig the pictures say (the EyeLink 3's arrive mirrored).
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: its family and method, from which the

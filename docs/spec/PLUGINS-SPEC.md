@@ -3785,6 +3785,7 @@ plugins, each in its folder of `plugins/` with a README:
 | `spinnaker` | the source `spinnaker.cameras` (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
 | `varjo` | the source `varjo.cameras` (headsets, and a simulated one) | Varjo's SDK for a headset (Windows) |
 | `omlab` | the file reader `omlab.cameras` (OMLab Mobile's recordings) | |
+| `eyelink` | the file readers `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses` (EyeLink eye images, folders of JPEGs) | OpenCV's imgcodecs |
 
 A plugin's folder also holds its tests, its profiles ([22.4](#224-profiles-from-plugins)) and its
 own output definitions (`outputs/`, [18.10](#1810-output-definitions-load-with-their-module); the
@@ -4405,7 +4406,7 @@ advanced. [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
 Everything else is a shipped plugin: on at first, `events` (saccades and blinks), `webcam`
 (MediaPipe's face, eye regions and iris; with ONNX Runtime, SaccadeJS and `webcam.gaze.embedding`),
-`spinnaker` (Teledyne cameras, built only with the SDK) and `omlab` (OMLab Mobile's recordings);
+`spinnaker` (Teledyne cameras, built only with the SDK), `omlab` (OMLab Mobile's recordings) and `eyelink` (EyeLink eye images);
 off, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.iris`) and `smoothing`. The Profiles list starts
 with the core's twelve built-in profiles, the webcam plugin's two and the Teledyne cameras' five. [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 
@@ -5220,6 +5221,7 @@ splits into streams is open there, and the names do not depend on it).
 | Teledyne cameras (the `spinnaker` plugin) | `spinnaker.cameras` | `source.spinnaker.cameras.*` |
 | A Varjo headset (the `varjo` plugin) | `varjo.cameras` | `source.varjo.cameras.*` |
 | An OMLab Mobile recording (the `omlab` plugin): a file reader, and the source it opens | `omlab.cameras` | none |
+| An EyeLink 3's or an EyeLink Glasses' eye images (the `eyelink` plugin): a file reader each, and the source it opens | `eyelink.cameras.eyelink3`, `eyelink.cameras.glasses` | `frame_rate`, only for a folder with no times |
 
 - **Registered like any component:** with its family and its method in `SourceRegistry`, the core's
   (`register_builtin_sources`) and a plugin's alike, the engine composing the ID
