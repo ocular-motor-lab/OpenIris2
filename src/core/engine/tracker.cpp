@@ -30,6 +30,7 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -7242,6 +7243,26 @@ Json Tracker::profile_content() const {
 std::vector<std::string> Tracker::unsaved_changes() const {
   const Json now = profile_content();
   Json base;
+  // A profile holds nothing of a camera or a light the rig doesn't have: the settings declare every slot (kMaxCameras cameras, kMaxLights lights),
+  // and saving all of them said nothing. Every other value is kept, the defaults too: a default can change, and the profile keeps what it was.
+  {
+    const auto count_of = [&](const char* path, std::int64_t fallback) {
+      const auto it = values.find(path);
+      return it != values.end() && it->is_number() ? it->get<std::int64_t>() : fallback;
+    };
+    const std::int64_t cameras = count_of(kRigCameras, 2), lights = count_of(kRigLights, 0);
+    const auto slot_of = [](const std::string& key, const std::string& prefix) -> std::int64_t {  // "rig.camera3.x" -> 3; -1: not one
+      if (key.rfind(prefix, 0) != 0) return -1;
+      std::size_t end = prefix.size();
+      while (end < key.size() && std::isdigit(static_cast<unsigned char>(key[end]))) ++end;
+      return end == prefix.size() || end >= key.size() || key[end] != '.' ? -1 : std::stoll(key.substr(prefix.size(), end - prefix.size()));
+    };
+    for (auto it = values.begin(); it != values.end();) {
+      const std::int64_t camera = slot_of(it.key(), "rig.camera"), light = slot_of(it.key(), "rig.light");
+      if ((camera >= cameras && camera >= 0) || light > lights) it = values.erase(it);
+      else ++it;
+    }
+  }
   {
     std::lock_guard lock(profile_mutex_);
     base = profile_baseline_;

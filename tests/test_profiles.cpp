@@ -686,3 +686,20 @@ TEST_CASE("profile.read gives another profile's content without loading it; the 
   CHECK_THROWS_AS(t.commands().invoke("profile.read", {{"name", "No such profile"}}), CommandError);
   remove_folder(folder);
 }
+
+TEST_CASE("a saved profile holds the cameras and lights the rig has, and no others' slots") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());  // two cameras, two lights
+  const Json settings = t.export_profile()["settings"];
+  CHECK(settings.contains("rig.camera0.x"));
+  CHECK(settings.contains("rig.camera1.x"));
+  CHECK(settings.contains("rig.light1.x"));
+  CHECK(settings.contains("rig.light2.x"));
+  for (const auto& [key, value] : settings.items()) {
+    INFO(key);
+    CHECK(key.rfind("rig.camera2.", 0) != 0);
+    CHECK(key.rfind("rig.light3.", 0) != 0);
+  }
+  // Every other value is kept, defaults too: a default can change, and the profile keeps what it was.
+  CHECK(settings.contains("engine.pool_seconds"));
+}
