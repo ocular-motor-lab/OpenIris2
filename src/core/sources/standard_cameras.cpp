@@ -97,7 +97,7 @@ class StandardCamerasSource : public FrameSource {
   void open() override {
     std::lock_guard lock(mutex_);
     if (!captures_.empty()) return;
-    const bool color = !infrared();
+    const bool color = want_color_ && !infrared();  // color only when a step uses it, as the engine said before opening
     const double rate = rate_setting();
     std::vector<std::unique_ptr<standard_camera::Capture>> made;
     for (int c = 0; c < planned(); ++c) {
@@ -111,6 +111,7 @@ class StandardCamerasSource : public FrameSource {
     }
     numbers_.fill(0);
   }
+  void set_color(bool color) override { want_color_ = color; }
   void close() override {
     std::lock_guard lock(mutex_);
     for (auto& c : captures_) c->interrupt();
@@ -193,6 +194,7 @@ class StandardCamerasSource : public FrameSource {
   std::vector<bool> open_;
   std::array<Opened, kMostCameras> opened_{};
   std::array<std::uint64_t, kMostCameras> numbers_{};
+  bool want_color_ = false;  // said by the engine before open()
   std::atomic<bool> stopping_{false};
 };
 
