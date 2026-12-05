@@ -1,17 +1,16 @@
 // P4 in the eye model (docs/spec/P4-SPEC.md 9, PLUGINS-SPEC 8.5.3; eye_p4.hpp): the model of the fourth Purkinje image the eye model's joint fit and its
 // gaze use when P1 and P4 are in the pipeline (the eye model's glints and P4 inputs both connected).
 //
-// A grid is one fit (the eye model's: the eye, its cornea and the camera shown against the pupil at each target), and P1 and P4 are in it: P1 is the glint, the
-// cornea's reflection of the rig's light (the eye model's own, with the cornea's center and radius free within the population's widths); P4 is the image of the
-// light the cornea and the lens make together, a point on the pupil's axis A4 from the eye's rotation center (A4 = P4's depth from the center less what its
-// image does for the light's angle: the paraxial optics, `purkinje_of`, of the fitted cornea and the lens), shown through the camera, and its zero (a constant
-// in the image: the light's angle). The lens's depth, thickness and back radius are parameters with the population's widths (the front radius and the indices
-// are the population's): one light's P1 and P4 determine the cornea's center and one mix of the rest (the identifiability note of 2026-12-02), so a lens the
-// population holds stays the population's and the data move the others as far as they say, each reported with how much of it the data gave (`from_data`).
+// A grid is one fit (the eye model's: the eye, its cornea and the camera shown against the pupil at each target), and P1 and P4 are in it, both reflections of the
+// rig's light traced through the eye's surfaces (`eye_purkinje`, the ray tracer the renderer draws with): P1 off the cornea's front, P4 off the lens's back, seen
+// back through the lens and the cornea, from where the light and the camera really are and wherever the head has put the eye. Nothing in P4 is fitted for the head's
+// move or the light's angle: the optics give them. The lens's thickness and back radius are parameters with the population's widths (the front radius and the
+// indices are the population's, and the iris's plane, the lens's front, is where the cornea shows the pupil): a lens the population holds stays the population's
+// and the data move the others as far as they say, each reported with how much of it the data gave (`from_data`).
 //
 // Gaze is the model run backwards on every frame: the line of sight, and the eye's shift against where it was placed, that make the fitted eye show P1 and P4
 // as seen, each weighted as the fit weights it (the lights are not collimated, so a shift moves P1 and P4 by different amounts: the model has those). One target
-// and placing by hand set P4's zero only.
+// and placing by hand set nothing: the model says where P4 shows, and what it leaves at the target is said.
 #include "openiris/eye_p4.hpp"
 
 #include <algorithm>
@@ -19,6 +18,7 @@
 #include <cstdio>
 #include <limits>
 
+#include "openiris/eye_purkinje.hpp"
 #include "openiris/glint_pattern.hpp"
 #include "openiris/p4.hpp"
 #include "openiris/stats.hpp"
@@ -27,28 +27,47 @@ namespace oi::eye_p4 {
 
 namespace {
 
-/// P4's gain A4 (mm) in an eye of cornea `shape` with a lens of `depth`, `thickness` and `back` radius (mm) and the rest the population's: the distance
-/// from the eye's rotation center of the point P4 turns as, and the sphere P4 − P1 turns on (`radius`). False when the lens gives no P4.
-bool turn_of(const EyePopulation& population, const EyeShape& shape, double depth, double thickness, double back, double& a4, double& radius) {
-  const Purkinje p = purkinje_of({.cornea_radius_mm = shape.cornea_radius_mm,
-                                  .cornea_offset_mm = shape.cornea_offset_mm,
-                                  .lens_depth_mm = depth,
-                                  .lens_thickness_mm = thickness,
-                                  .lens_front_radius_mm = population.mm(population.optics.lens_front_radius),
-                                  .lens_back_radius_mm = back,
-                                  .lens_index = population.optics.lens_index.mean},
-                                 shape.pupil_distance_mm);
-  if (!p.valid()) return false;
-  radius = p.turn_radius_mm;
-  a4 = radius + shape.cornea_offset_mm;
+/// The lens the fit's `parameters` (as `parameters()` gave them) say: the population's front radius and indices, the fitted thickness and back radius.
+EyeLens lens_of(const EyePopulation& population, const std::vector<double>& parameters) {
+  EyeLens lens = EyeLens::of(population);
+  lens.thickness_mm = parameters[0];
+  lens.back_radius_mm = parameters[1];
+  return lens;
+}
+
+Json lens_json(const EyeLens& lens) {
+  return {{"thickness", lens.thickness_mm}, {"front_radius", lens.front_radius_mm}, {"back_radius", lens.back_radius_mm},
+          {"index", lens.index}, {"cortex_index", lens.cortex_index}};
+}
+
+bool lens_from_json(const Json& j, EyeLens& lens) {
+  if (!j.is_object()) return false;
+  for (const char* key : {"thickness", "front_radius", "back_radius", "index", "cortex_index"}) {
+    if (!j.contains(key) || !j[key].is_number()) return false;
+  }
+  lens = {.thickness_mm = j["thickness"].get<double>(),
+          .front_radius_mm = j["front_radius"].get<double>(),
+          .back_radius_mm = j["back_radius"].get<double>(),
+          .index = j["index"].get<double>(),
+          .cortex_index = j["cortex_index"].get<double>()};
   return true;
 }
 
-/// P4 in the image when the pupil's axis is `axis`: the point A4 along it from the rotation center, through the camera, and the zero.
-bool p4_at(const Eye3D& eye, const Vec3& axis, double a4, Point zero, Point& p4) {
-  double x = 0, y = 0;
-  if (!eye.camera.project(eye_on_axis(eye, axis, a4), x, y)) return false;
-  p4 = {x + zero.x, y + zero.y};
+/// P4 as the eye shows it when the pupil's axis is `axis`: the center of the lights' images (a light's image is what the optics give for that light; with
+/// several, the centroid of what the P4 step finds is not one of them, so their mean is the model's, as P1's is), through the camera. False when no light's
+/// image reaches the camera.
+bool p4_at(const Eye3D& eye, const std::vector<Vec3>& lights, const EyeSurfaces& surfaces, const Vec3& axis, Point& p4) {
+  double sx = 0, sy = 0;
+  int n = 0;
+  for (const Vec3& light : lights) {
+    double x = 0, y = 0;
+    if (!eye_purkinje(eye, surfaces, axis, light, 3, x, y, true)) continue;
+    sx += x;
+    sy += y;
+    ++n;
+  }
+  if (n == 0) return false;
+  p4 = {sx / n, sy / n};
   return true;
 }
 
@@ -69,126 +88,139 @@ bool p1_at(const Placed& se, const Vec3& axis, Point& p1) {
   return true;
 }
 
-Point point_of(const Json& j) { return {j.at(0).get<double>(), j.at(1).get<double>()}; }
+struct Left {
+  double rms1 = 0, largest1 = 0, rms4 = 0, largest4 = 0;
+  std::vector<Point> unreached;  ///< (h, v), deg
+};
+
+/// "; the model shows no P1 or P4 at (h, v), …" for the targets left out, or nothing.
+std::string unreached_note(const Left& left) {
+  std::string note;
+  for (std::size_t i = 0; i < left.unreached.size(); ++i) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%s(%.1f°, %.1f°)", i == 0 ? "; the model shows no P1 or P4 at " : ", ", left.unreached[i].x, left.unreached[i].y);
+    note += buf;
+  }
+  return note;
+}
+
+Json unreached_json(const Left& left) {
+  Json j = Json::array();
+  for (const Point& u : left.unreached) j.push_back({{"h", u.x}, {"v", u.y}});
+  return j;
+}
+
+/// What the model leaves of P1 and P4 at the targets (px, rms over the targets' coordinates, and the largest), with the eye's `surfaces`. A target at which the
+/// model shows no P1 or no P4 (the light's image does not reach the camera at that gaze, with the eye and the rig as they are) is left out and listed in
+/// `unreached`, as the fit leaves out what it cannot explain; false when fewer than `at_least` of the others have P1 and P4 (`message` says so).
+bool leave(const Placed& se, const EyeSurfaces& surfaces, const std::vector<Target>& targets, std::size_t at_least, Left& out, std::string& message) {
+  double ss1 = 0, ss4 = 0;
+  std::size_t n = 0;
+  out = {};
+  for (const Target& t : targets) {
+    if (!t.seen.good()) continue;
+    Eye3D moved = se.eye;  // where the head's wander had it at this target
+    moved.rest_center = se.eye.rest_center + t.shift;
+    const Vec3 axis = pupil_axis_of(moved, fick_direction(t.h, t.v), 0.0);
+    Point p1, p4;
+    if (!p1_at(Placed{moved, se.lights, se.glint_offset}, axis, p1) || !p4_at(moved, se.lights, surfaces, axis, p4)) {
+      out.unreached.push_back({t.h, t.v});
+      continue;
+    }
+    const double e1x = t.seen.p1.x - p1.x, e1y = t.seen.p1.y - p1.y, e4x = t.seen.p4.x - p4.x, e4y = t.seen.p4.y - p4.y;
+    ss1 += e1x * e1x + e1y * e1y;
+    ss4 += e4x * e4x + e4y * e4y;
+    out.largest1 = std::max(out.largest1, std::max(std::abs(e1x), std::abs(e1y)));
+    out.largest4 = std::max(out.largest4, std::max(std::abs(e4x), std::abs(e4y)));
+    ++n;
+  }
+  if (n < at_least || n == 0) {
+    message = "too few targets with P1 and P4 that the model shows" + unreached_note(out);
+    return false;
+  }
+  out.rms1 = std::sqrt(ss1 / (2.0 * static_cast<double>(n)));
+  out.rms4 = std::sqrt(ss4 / (2.0 * static_cast<double>(n)));
+  return true;
+}
 
 }  // namespace
 
 std::vector<PriorParameter> parameters(const EyePopulation& population) {
-  constexpr double kInf = std::numeric_limits<double>::infinity();
   auto lens = [&](const char* name, const PopulationValue& v) {
     return PriorParameter{.name = name, .value = population.mm(v), .mean = population.mm(v), .width = population.sd_mm(v), .step = 1e-3, .lo = 1e-3};
   };
-  return {lens("lens_depth", population.optics.lens_depth), lens("lens_thickness", population.optics.lens_thickness),
-          lens("lens_back_radius", population.optics.lens_back_radius),
-          PriorParameter{.name = "p4_zero_x", .value = 0.0, .mean = 0.0, .width = kInf, .step = 1e-2},
-          PriorParameter{.name = "p4_zero_y", .value = 0.0, .mean = 0.0, .width = kInf, .step = 1e-2}};
+  return {lens("lens_thickness", population.optics.lens_thickness), lens("lens_back_radius", population.optics.lens_back_radius)};
 }
 
-bool shown(const EyePopulation& population, const Eye3D& eye, const Vec3& axis, const std::vector<double>& parameters, Point& p4) {
-  double a4 = 0, radius = 0;
-  return parameters.size() >= 5 && turn_of(population, eye.shape, parameters[0], parameters[1], parameters[2], a4, radius) &&
-         p4_at(eye, axis, a4, {parameters[3], parameters[4]}, p4);
+bool shown(const EyePopulation& population, const Eye3D& eye, const std::vector<Vec3>& lights, const Vec3& axis, const std::vector<double>& parameters,
+           Point& p4) {
+  EyeSurfaces surfaces;
+  return parameters.size() >= 2 && EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, parameters), surfaces) &&
+         p4_at(eye, lights, surfaces, axis, p4);
 }
 
 bool settle(const EyePopulation& population, const Placed& se, const std::vector<double>& parameters, const std::vector<Target>& targets, Json& values,
             std::string& message) {
   const Eye3D& eye = se.eye;
-  double a4 = 0, radius = 0;
-  if (parameters.size() < 5 || !turn_of(population, eye.shape, parameters[0], parameters[1], parameters[2], a4, radius)) {
+  EyeSurfaces surfaces;
+  if (parameters.size() < 2 || !EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, parameters), surfaces)) {
     message = "the fitted lens gives no P4";
     return false;
   }
-  const Point zero{parameters[3], parameters[4]};
-  // What the model leaves at the targets: P1 and P4 as seen against as shown (px).
-  double ss1 = 0, ss4 = 0, largest1 = 0, largest4 = 0;
-  std::size_t n = 0;
-  for (const Target& t : targets) {
-    if (!t.seen.good()) continue;
-    const Vec3 axis = pupil_axis_of(eye, fick_direction(t.h, t.v), 0.0);
-    Point p1, p4;
-    if (!p1_at(se, axis, p1) || !p4_at(eye, axis, a4, zero, p4)) {
-      message = "a target is out of the model's reach";
-      return false;
-    }
-    const double e1x = t.seen.p1.x - p1.x, e1y = t.seen.p1.y - p1.y, e4x = t.seen.p4.x - p4.x, e4y = t.seen.p4.y - p4.y;
-    ss1 += e1x * e1x + e1y * e1y;
-    ss4 += e4x * e4x + e4y * e4y;
-    largest1 = std::max(largest1, std::max(std::abs(e1x), std::abs(e1y)));
-    largest4 = std::max(largest4, std::max(std::abs(e4x), std::abs(e4y)));
-    ++n;
-  }
-  if (n < 5) {
-    message = "too few targets with P1 and P4";
-    return false;
-  }
-  const double rms1 = std::sqrt(ss1 / (2.0 * static_cast<double>(n))), rms4 = std::sqrt(ss4 / (2.0 * static_cast<double>(n)));
-  // The population's own, to show an eye that differs from it.
-  const Purkinje typical = population.purkinje();
-  const double a1_population = population.mm(population.cornea_offset), a4_population = typical.turn_radius_mm + a1_population;
+  Left left;
+  if (!leave(se, surfaces, targets, 5, left, message)) return false;
+  const EyeLens lens = lens_of(population, parameters), typical = EyeLens::of(population);
   values = Json::object();
-  values["a4_mm"] = a4;
-  values["p4_zero_px"] = {zero.x, zero.y};
-  values["turn_mm"] = {{"p1", eye.shape.cornea_offset_mm}, {"p4", a4}};
-  values["population_turn_mm"] = {{"p1", a1_population}, {"p4", a4_population}};
-  values["lens_mm"] = {{"depth", parameters[0]}, {"thickness", parameters[1]}, {"back_radius", parameters[2]}};
-  values["residual_px"] = {{"p1", rms1}, {"p1_max", largest1}, {"p4", rms4}, {"p4_max", largest4}};
+  values["lens_mm"] = lens_json(lens);
+  values["population_lens_mm"] = lens_json(typical);
+  values["residual_px"] = {{"p1", left.rms1}, {"p1_max", left.largest1}, {"p4", left.rms4}, {"p4_max", left.largest4}};
+  if (!left.unreached.empty()) values["unreached"] = unreached_json(left);
   char buf[260];
   std::snprintf(buf, sizeof buf,
-                "P1 turns on %.2f mm and P4 on %.2f (the %s eye's: %.2f and %.2f), so P4 − P1's sphere is %.2f mm; at the targets the model leaves P1 %.2f px rms "
-                "(%.2f at most) and P4 %.2f px rms (%.2f at most)",
-                eye.shape.cornea_offset_mm, a4, population.name.c_str(), a1_population, a4_population, radius, rms1, largest1, rms4, largest4);
-  message = buf;
+                "P4 is the lens's back surface's image: the lens %.2f mm thick, its back radius %.2f mm (the %s eye's: %.2f and %.2f); at the targets the model leaves "
+                "P1 %.2f px rms (%.2f at most) and P4 %.2f px rms (%.2f at most)",
+                lens.thickness_mm, lens.back_radius_mm, population.name.c_str(), typical.thickness_mm, typical.back_radius_mm, left.rms1, left.largest1, left.rms4,
+                left.largest4);
+  message = buf + unreached_note(left);
   return true;
 }
 
 bool place(const std::vector<Target>& targets, const Placed& se, const EyePopulation& population, const Json& previous, Json& values, std::string& message) {
-  const Eye3D& eye = se.eye;
   if (targets.empty()) {
     message = "no P1 and P4 at the target";
     return false;
   }
-  values = previous.is_object() ? previous : Json::object();
-  // Before a grid, the subject's kind of eye's P4: from its cornea and lens.
-  double a4 = 0;
-  if (values.contains("a4_mm")) {
-    a4 = values["a4_mm"].get<double>();
-  } else {
-    double radius = 0;
-    if (!turn_of(population, eye.shape, population.mm(population.optics.lens_depth), population.mm(population.optics.lens_thickness),
-                 population.mm(population.optics.lens_back_radius), a4, radius)) {
-      message = "the " + population.name + " eye's lens gives no P4";
-      return false;
-    }
-  }
-  // What the target shows of P4 − P1 beyond what the eye shows: the zero (the head moves both alike, so it is their difference).
-  std::vector<double> zx, zy;
-  for (const Target& t : targets) {
-    if (!t.seen.good()) continue;
-    const Vec3 axis = pupil_axis_of(eye, fick_direction(t.h, t.v), 0.0);
-    Point p1, p4;
-    if (!p1_at(se, axis, p1) || !p4_at(eye, axis, a4, {0.0, 0.0}, p4)) {
-      message = "the target is out of the model's reach";
-      return false;
-    }
-    zx.push_back((t.seen.p4.x - t.seen.p1.x) - (p4.x - p1.x));
-    zy.push_back((t.seen.p4.y - t.seen.p1.y) - (p4.y - p1.y));
-  }
-  if (zx.empty()) {
-    message = "no P1 and P4 at the target";
+  // The lens of the eye model in effect, else the population's: before a grid, the subject's kind of eye's P4. A target sets nothing: what the model leaves of
+  // P4 there is said, not taken up.
+  EyeLens lens = EyeLens::of(population);
+  if (previous.is_object() && previous.contains("lens_mm")) (void)lens_from_json(previous["lens_mm"], lens);
+  EyeSurfaces surfaces;
+  if (!EyeSurfaces::from_eye(se.eye.shape, se.eye.iris_mm, lens, surfaces)) {
+    message = "the " + population.name + " eye's lens gives no P4";
     return false;
   }
-  values["a4_mm"] = a4;
-  values["p4_zero_px"] = {median(zx), median(zy)};
+  Left left;
+  if (!leave(se, surfaces, targets, 1, left, message)) return false;
+  values = previous.is_object() ? previous : Json::object();
+  values["lens_mm"] = lens_json(lens);
+  values["residual_px"] = {{"p1", left.rms1}, {"p1_max", left.largest1}, {"p4", left.rms4}, {"p4_max", left.largest4}};
+  if (!left.unreached.empty()) values["unreached"] = unreached_json(left);
+  char buf[200];
+  std::snprintf(buf, sizeof buf, "at the target the model leaves P1 %.2f px off and P4 %.2f px", left.rms1, left.rms4);
+  message = buf + unreached_note(left);
   return true;
 }
 
 bool gaze(const Seen& seen, const Placed& se, const Json& values, Solved& out) {
-  if (!seen.good() || !values.contains("a4_mm") || !values.contains("p4_zero_px")) return false;
-  const double a4 = values["a4_mm"].get<double>();
-  const Point zero = point_of(values["p4_zero_px"]);
+  EyeLens lens;
+  EyeSurfaces surfaces;
+  if (!seen.good() || !values.contains("lens_mm") || !lens_from_json(values["lens_mm"], lens) ||
+      !EyeSurfaces::from_eye(se.eye.shape, se.eye.iris_mm, lens, surfaces)) {
+    return false;
+  }
   const Vec3 right = se.eye.camera.right(), down = se.eye.camera.down();
   constexpr double kInf = std::numeric_limits<double>::infinity();
-  const double sigma1 = kNoisePx, sigma4 = spread_px();
+  const double sigma = kNoisePx;
   // The line of sight (deg) and the eye's shift across its camera's view (mm); from straight ahead, where it was placed.
   std::vector<PriorParameter> parameters = {
       {.name = "h", .value = 0.0, .mean = 0.0, .width = kInf, .step = 1e-2},
@@ -200,8 +232,8 @@ bool gaze(const Seen& seen, const Placed& se, const Json& values, Solved& out) {
     moved.rest_center = se.eye.rest_center + x[2] * right + x[3] * down;
     const Vec3 axis = pupil_axis_of(moved, fick_direction(x[0], x[1]), 0.0);
     Point p1, p4;
-    if (!p1_at(Placed{moved, se.lights, se.glint_offset}, axis, p1) || !p4_at(moved, axis, a4, zero, p4)) return false;
-    r = {(seen.p1.x - p1.x) / sigma1, (seen.p1.y - p1.y) / sigma1, (seen.p4.x - p4.x) / sigma4, (seen.p4.y - p4.y) / sigma4};
+    if (!p1_at(Placed{moved, se.lights, se.glint_offset}, axis, p1) || !p4_at(moved, se.lights, surfaces, axis, p4)) return false;
+    r = {(seen.p1.x - p1.x) / sigma, (seen.p1.y - p1.y) / sigma, (seen.p4.x - p4.x) / sigma, (seen.p4.y - p4.y) / sigma};
     return true;
   };
   if (!fit_with_priors(parameters, residuals, 30)) return false;

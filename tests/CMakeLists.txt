@@ -57,6 +57,7 @@ add_executable(openiris_tests
   test_regression.cpp
   test_rendered_eye.cpp
   test_eye_surfaces.cpp
+  test_eye_purkinje.cpp
   test_eye_portrait.cpp
   test_purkinje.cpp
   test_p4.cpp

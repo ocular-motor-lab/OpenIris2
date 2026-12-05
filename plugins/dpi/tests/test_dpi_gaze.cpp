@@ -47,6 +47,8 @@ TEST_CASE("oi.gaze.eye_model: P1 and P4 on the synthetic eyes with P4", "[slow]"
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by oi.gaze.eye_model
   REQUIRE(t.plugin_problems().empty());
+  // The synthetic subject's head does not move between targets: the rig says so (a tolerance of 0 holds a dimension, so the grid's wander of the head, PLUGINS-SPEC 8.5.3, has nothing to tell).
+  for (const char* dimension : {"y", "z", "roll"}) set(t, std::string("rig.head_tolerance.") + dimension, 0.0);
   set(t, "calibration.gaze.eye_model.settle", 0.3);
   set(t, "calibration.gaze.eye_model.collect", 0.3);
   t.commands().invoke("tracking.start");
@@ -63,12 +65,9 @@ TEST_CASE("oi.gaze.eye_model: P1 and P4 on the synthetic eyes with P4", "[slow]"
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("p4"));
     const Json& p4 = model->values[eye]["p4"];
-    CHECK(p4["a4_mm"].get<double>() > 0);
-    CHECK(p4["turn_mm"]["p4"].get<double>() == p4["a4_mm"].get<double>());
-    CHECK(p4["turn_mm"]["p1"].get<double>() > 0);  // the eye model's own cornea center
-    CHECK(p4.contains("p4_zero_px"));
-    CHECK(p4.contains("lens_mm"));
-    CHECK(p4.contains("population_turn_mm"));  // the population's, next to the eye's
+    CHECK(p4["lens_mm"]["thickness"].get<double>() > 0);
+    CHECK(p4["lens_mm"]["back_radius"].get<double>() > 0);
+    CHECK(p4.contains("population_lens_mm"));  // the population's, next to the eye's
     CHECK(p4.contains("residual_px"));         // what P1 and P4 leave at the targets, visible
   }
   {

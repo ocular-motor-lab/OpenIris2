@@ -2,9 +2,9 @@
 // are in the pipeline (the eye model's glints and P4 inputs both connected). The model itself, apart from the calibration that gathers the frames and keeps the model (calibration_eye.cpp) and the fit
 // that moves its parameters (eye_model_fit.cpp).
 //
-// P1, the cornea's reflection of the light, is the glint the eye model already fits (its cornea's center and radius, the rig's lights); P4 is the image the
-// cornea and the lens make of the light together: a point on the pupil's axis A4 from the eye's rotation center (the paraxial optics of the fitted cornea and
-// the lens, `purkinje_of`), through the camera, and a zero (a constant in the image: the light's angle). Gaze is the model run backwards on a frame: P1 and P4
+// P1, the cornea's reflection of the light, and P4, the lens's back surface's reflection seen back out through the lens and the cornea, are the same kind of
+// thing: the rig's light traced through the eye's surfaces and seen by the camera where they really are (`eye_purkinje`, the ray tracer the renderer draws with),
+// so a head's move, a camera's place and a light's distance show in both as the optics make them. Gaze is the model run backwards on a frame: P1 and P4
 // are two measurements, each weighted as the fit weights it, and the lights are not collimated, so a shift of the eye moves them by different amounts, as the
 // model has it. The eye's shift across its camera's view is solved with the line of sight (four numbers from four).
 #pragma once
@@ -34,6 +34,8 @@ struct Seen {
 struct Target {
   double h = 0.0, v = 0.0;
   Seen seen;
+  int target = -1;                          ///< as the run numbered it
+  Vec3 shift{.x = 0.0, .y = 0.0, .z = 0.0};  ///< where the head's wander had the eye at this target against where it is placed (the head's frame, mm; the fit's)
 };
 
 /// The eye as P4's model sees it: the eye (in the head's frame, through its camera), where the lights are (the same frame), and what the glints seen are off
@@ -44,28 +46,26 @@ struct Placed {
   Point glint_offset{0.0, 0.0};
 };
 
-/// How well P4 is measured, px: what a target is measured to (the weight of its residuals in the fit, and of the glint's) and what the paraxial optics leave
-/// of P4's aberration (0.16 px rms off the ray tracer's truth at ±8°). `spread_px` is the two together.
-constexpr double kNoisePx = 0.1, kAberrationPx = 0.16;
-[[nodiscard]] inline double spread_px() { return std::hypot(kNoisePx, kAberrationPx); }
+/// How well P1 and P4 are measured, px: what a target is measured to (the weight of its residuals in the fit, and of the glint's).
+constexpr double kNoisePx = 0.1;
 
-/// P4's parameters in a grid's joint fit, for a subject of `population`: the lens's depth, thickness and back radius, each with the prior the population gives it
-/// (the front radius and the indices are the population's), and P4's zero (px, no prior). One light's P1 and P4 determine the cornea's center and one mix of the
-/// rest, so a lens the population holds stays the population's and the data move the others as far as they say.
+/// P4's parameters in a grid's joint fit, for a subject of `population`: the lens's thickness and back radius, each with the prior the population gives it (the
+/// front radius and the indices are the population's; the iris's plane, the lens's front, is where the cornea shows the pupil the fit has). One light's P1 and P4
+/// determine the cornea's center and one mix of the rest, so a lens the population holds stays the population's and the data move the others as far as they say.
 [[nodiscard]] std::vector<PriorParameter> parameters(const EyePopulation& population);
 
-/// Where P4 shows with the fit's eye when the pupil's axis is `axis` and the parameters are `parameters` (as `parameters()` gave them, fitted): false when the
-/// lens gives no P4 or the camera doesn't see the point (the fit steps back).
-bool shown(const EyePopulation& population, const Eye3D& eye, const Vec3& axis, const std::vector<double>& parameters, Point& p4);
+/// Where P4 shows with the fit's eye when the pupil's axis is `axis`, the light(s) at `lights` (the eye's frame) and the parameters are `parameters` (as
+/// `parameters()` gave them, fitted): false when the lens gives no P4 or the camera doesn't see it (the fit steps back).
+bool shown(const EyePopulation& population, const Eye3D& eye, const std::vector<Vec3>& lights, const Vec3& axis, const std::vector<double>& parameters, Point& p4);
 
 /// P4's part of the eye's model after a grid's joint fit, written to `values` (kept under the eye's `p4`): from the fitted eye and its fitted `parameters`,
 /// and what each target showed, so what the model leaves at the targets is said. False: not fitted (`message` says why).
 bool settle(const EyePopulation& population, const Placed& eye, const std::vector<double>& parameters, const std::vector<Target>& targets, Json& values,
             std::string& message);
 
-/// P4's part of the eye's model with one target or by hand: its zero, re-placed from what the targets showed (by hand: one, the frame placed on, its direction from
-/// the pupil) with the eye as the model has it. `previous`: its values in the eye model in effect (null when none: an average eye, `population`'s kind of eye,
-/// whose cornea and lens P4 starts from). False: not placed (`message` says why).
+/// P4's part of the eye's model with one target or by hand (by hand: one, the frame placed on, its direction from the pupil): the lens of the eye model in effect
+/// (`previous`: its values; null when none: an average eye, `population`'s kind of eye) and what the model leaves of P1 and P4 at the targets, said and not taken up:
+/// a target sets nothing in P4. False: not placed (`message` says why).
 bool place(const std::vector<Target>& targets, const Placed& eye, const EyePopulation& population, const Json& previous, Json& values, std::string& message);
 
 /// How wide the prior on the eye's shift is, mm across its camera's view (a normal prior of the fit's kind: the data move it as far as they are sure of). Wide,
@@ -82,7 +82,7 @@ struct Solved {
 };
 
 /// Gaze from P1 and P4 on a frame with the model's `values`, the eye as placed on this frame: the line of sight and the eye's shift from there that make the model
-/// show P1 and P4 as seen, weighted as the fit weights them (`kNoisePx`, `spread_px`). False: not measured.
+/// show P1 and P4 as seen, weighted as the fit weights them (`kNoisePx`). False: not measured.
 bool gaze(const Seen& seen, const Placed& eye, const Json& values, Solved& out);
 
 /// Where P1 and P4 put the eye's center in the image, for an eye of shape `shape` (the one the fit gives), as oi.eye.center does (which the slip estimator uses

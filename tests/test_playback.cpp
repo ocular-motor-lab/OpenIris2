@@ -1499,6 +1499,7 @@ Looks record_looks(const fs::path& data, const std::vector<Target>& sequence) {
   {
     Tracker t;
     test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
+    test::hold_head_still(t.settings());  // the synthetic subject's head does not move between targets: the recording's rig says so
     t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
     const double distance = target_distance(*t.settings().snapshot());
@@ -1596,6 +1597,7 @@ TEST_CASE("N targets on a recording from a targets file: each collected where th
   {
     Tracker t;
     test::use_rig_of_source(t);
+    test::hold_head_still(t.settings());  // the synthetic subject's head does not move between targets, as the recording's rig says too
     t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
     t.settings().set("calibration.gaze.eye_model.settle", 0.25);
     t.settings().set("calibration.gaze.eye_model.collect", 0.45);

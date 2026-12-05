@@ -12,6 +12,17 @@
 
 namespace oi {
 
+/// The lens as the surfaces' tracing needs it (the same numbers the population's `optics` gives, as a lens and not as fractions of a scale): the front
+/// surface lies on the iris's plane, the back vertex `thickness_mm` behind it, the radii positive (the back surface's center on the cornea's side of its
+/// vertex), and the two indices. The surfaces need not close into a lens: rays through the pupil only need both radii above the largest pupil's.
+struct EyeLens {
+  double thickness_mm = 3.6, front_radius_mm = 10.2, back_radius_mm = 6.0;
+  double index = 1.42;         ///< The uniform lens's, the one that gives it the real power: the refraction.
+  double cortex_index = 1.386;  ///< At the surfaces, where P3 and P4 reflect: lower than the lens's.
+  /// A population's lens.
+  [[nodiscard]] static EyeLens of(const EyePopulation& population);
+};
+
 struct EyeSurfaces {
   double r1 = 7.8, c1 = 5.7;     ///< Anterior cornea: its radius and its center's distance from B.
   double r2 = 6.5, c2 = 6.45;    ///< Posterior cornea.
@@ -35,6 +46,13 @@ struct EyeSurfaces {
   /// everything else Le Grand's, scaled by `s` = the globe's radius over Le Grand's. The `le-grand` population gives the defaults back within a
   /// few hundredths of a millimeter.
   [[nodiscard]] static EyeSurfaces from_population(const EyePopulation& population);
+
+  /// The globe an eye model has: the cornea's center and radius and the pupil's distance (the entrance pupil, `shape`) with the iris `iris_mm` wide, and a
+  /// `lens`. The iris's plane, which is also the lens's front, is where the cornea shows the entrance pupil (`real_pupil_distance_mm`: the cornea's
+  /// refraction of the iris, so the shape's one number for the pupil is the iris's depth too); the globe's sphere is the one through the limbus's ring; the
+  /// rest as `from_population` has it (Le Grand's, scaled with the globe). False when there is no such eye: the iris wider than the cornea's sphere, a lens
+  /// with no thickness, radius or index above one.
+  [[nodiscard]] static bool from_eye(const EyeShape& shape, double iris_mm, const EyeLens& lens, EyeSurfaces& out);
 };
 
 }  // namespace oi

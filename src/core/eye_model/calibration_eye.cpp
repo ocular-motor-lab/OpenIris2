@@ -1145,6 +1145,7 @@ class EyeModelCalibration : public Calibration {
                                : turned_into(where[k]->eyes[static_cast<std::size_t>(e)], head);
       o.h = own.h;
       o.v = own.v;
+      o.target = k;
       std::vector<double> p1x, p1y, p4x, p4y;
       for (const auto& f : frames) {
         p1x.push_back(f.p1.x);
@@ -1294,6 +1295,7 @@ class EyeModelCalibration : public Calibration {
     for (auto& m : result.models) {
       if (m.id != head_model_.id() || !m.values.contains("head") || fit.priors.empty()) continue;
       m.values["head"]["priors"] = fit.priors;
+      if (!fit.wander.empty()) m.values["head"]["wander"] = fit.wander;  // said, not hidden: how far the head moved between targets
       // The calibration's posterior is what a correction's prior is: kept with the head the calibration found.
       if (m.values.contains("at_calibration") && !m.values["at_calibration"].contains("priors")) m.values["at_calibration"]["priors"] = fit.priors;
     }
@@ -1709,6 +1711,9 @@ class EyeModelCalibration : public Calibration {
       const eye_p4::Placed placed_p4{end.eye, st.lights, end.glint_offset};
       if (with_p4) {
         p4_seen = p4_targets(samples, e, &here, distance, head);
+        for (eye_p4::Target& t : p4_seen) {  // where each target's wander had the eye, so what the model leaves there is its own
+          if (t.target >= 0 && static_cast<std::size_t>(t.target) < end.shifts.size()) t.shift = end.shifts[static_cast<std::size_t>(t.target)];
+        }
         std::string message;
         const bool settled = eye_p4::settle(population_of(s), placed_p4, end.p4_values, p4_seen, p4_values, message);
         if (!message.empty()) note(std::string(eye_key(e)) + ": " + message);

@@ -81,11 +81,17 @@ struct FitEnd {
   Json rejected = Json::array();  // what the fit left out as an outlier: which input, at which target, how far (px) from the model's
   Point glint_offset{0.0, 0.0};  // px: what the glints seen are off where the light taken puts them
   std::vector<double> p4_values;  // P4's parameters as fitted, in the order eye_p4::parameters gave them (their reports are in `priors`)
+  /// With the head's wander (`HeadFit::wander`): how far each target's displacement had this eye from where the head's pose puts it (the head's frame, mm),
+  /// by target (the run's numbering); empty when the head did not wander.
+  std::vector<Vec3> shifts;
 };
 
 /// What a joint fit of the eyes seen says of the head (PLUGINS-SPEC 8.5.3): each of its parameters' value, prior and spread.
 struct HeadFit {
   Json priors = Json::object();
+  /// The head's wander between targets, when the fit let it (each target its own displacement, shared by the eyes, the rig's tolerance for the width of its
+  /// prior): how many targets, and for y and z (mm) and roll (deg) the displacements' rms and the tolerance.
+  Json wander = Json::object();
   double eye_distance_mm = kNaN;  // the eyes' distance as fitted, both eyes seen
 };
 

@@ -626,15 +626,17 @@ TEST_CASE("P1 and P4 on a frame: the line of sight and the eye's shift, from two
     double x = 0, y = 0;
     if (!eye_glint(moved, axis, lights[0], x, y, false)) return false;
     out.p1 = {x, y};
-    return eye_p4::shown(*human, moved, axis, values, out.p4);
+    return eye_p4::shown(*human, moved, lights, axis, values, out.p4);
   };
-  // The model's values as one target at the center sets them: the zero from what P1 and P4 show there.
+  // The model's values with one target at the center: the lens of the eye, and nothing taken up from the target (P1 and P4 there are the model's own: nothing is left).
   eye_p4::Seen center;
   REQUIRE(seen_for(0.0, 0.0, 0.0, 0.0, center));
   eye_p4::Json model;
   std::string message;
   const eye_p4::Placed placed{eye, lights, {0.0, 0.0}};
   REQUIRE(eye_p4::place({eye_p4::Target{0.0, 0.0, center}}, placed, *human, eye_p4::Json(nullptr), model, message));
+  CHECK(model["residual_px"]["p4"].get<double>() < 1e-6);
+  CHECK(model["residual_px"]["p1"].get<double>() < 1e-6);
   struct Case {
     double h, v, a, b;
   };

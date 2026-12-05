@@ -299,9 +299,12 @@ TEST_CASE("P4 on rendered eyes: before a grid, one target and an average eye (PL
   for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("p4"));
-    // P4 on the average lens's turn from the cornea's center the model has, the population's.
-    const double a1 = model->values[eye]["cornea_offset_mm"].get<double>();
-    CHECK(std::abs(model->values[eye]["p4"]["a4_mm"].get<double>() - (le_grand().turn_radius_mm + a1)) < 1e-9);
+    // P4 off the average lens, the population's, traced through the cornea the model has.
+    const EyePopulation& le = *EyePopulations::instance().find("le-grand");
+    const Json& lens = model->values[eye]["p4"]["lens_mm"];
+    CHECK(std::abs(lens["thickness"].get<double>() - le.mm(le.optics.lens_thickness)) < 1e-9);
+    CHECK(std::abs(lens["back_radius"].get<double>() - le.mm(le.optics.lens_back_radius)) < 1e-9);
+    CHECK(std::abs(lens["front_radius"].get<double>() - le.mm(le.optics.lens_front_radius)) < 1e-9);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
     REQUIRE(look_at(t, h, v));
@@ -828,7 +831,8 @@ TEST_CASE("P4 on rendered eyes, experiment: after a grid, the head drifts (no sl
   set(t, "source.cameras.rendered.head_z", 1.0);
   const auto after = error_at(3, -2);
   t.commands().invoke("tracking.stop");
-  WARN("after a grid (P1 turns on " << p4_values["turn_mm"]["p1"].get<double>() << " mm, P4 on " << p4_values["a4_mm"].get<double>() << " mm): gaze error at (3, -2) before the drift "
+  WARN("after a grid (the lens " << p4_values["lens_mm"]["thickness"].get<double>() << " mm thick, its back radius " << p4_values["lens_mm"]["back_radius"].get<double>()
+                                 << " mm): gaze error at (3, -2) before the drift "
                                     << before[0] << "° / " << before[1] << "° (left / right), after 1.5 mm left and 1 mm down " << after[0] << "° / " << after[1] << "°");
 }
 

@@ -1352,6 +1352,10 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   fit reports the head (`head.priors` in the head model: each dimension it moved and the eyes' distance in mm, with the prior's width, the
   spread after and the data's share) and each eye its own parts in mm. Checked on the rendered eyes with the head 2 mm left and 1.5 mm low,
   rolled 3° and the eyes 3 mm closer: the eyes' places within 0.15 mm and the roll within 0.04°.
+- **The head's wander between targets** (`fit_eyes`; [D614](../decisions/614-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)): with the glint in every eye and more than one target, each target has its own displacement of the head
+  (y and z in mm, roll in deg), shared by the eyes, with the rig's tolerance (`rig.head_tolerance.y`, `.z`, `.roll`) for the width of its prior. It is told from the eye's turn by what the head does not touch (where the pupil is against
+  the glint, and P4 against it), so it is a result and not an error taken into the eye; the head model's `wander` says how many targets and each dimension's rms beside its tolerance, and the eyes' `residual_px` is measured with it. With the wander
+  the eye keeps its scale and kappa as parameters; the shape's fractions, the reach and P4's lens are the population's. Without the glint (the pupil alone) or with one target there is none.
 - **Not built.** The readers' default eye before a calibration (`GlobeOf`), `usual_eye_places` (63 mm) and the cameras' default eye still use the
   constants (Le Grand's, equal to the `le-grand` entry). The rendered eye's geometry is Le Grand's constants, not drawn from a population (only ρ is
   a parameter): a population drawing it (the species' plugin) is. A fit's starting eyes' distance is the population's, not the head model in
@@ -1449,7 +1453,7 @@ apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvat
 vertex 5.9 mm from B). **The eye model with P4 reads it**, and the renderer reads `lens_depth` for its iris
 plane; the renderer draws the entry's lens ([D496](../decisions/496-the-renderer-draws-the-populations-lens.md): its depth, thickness, radii and indices; not a decentered or tilted one). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
-**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the two numbers P4 needs (P4 − P1 turns on a sphere as the eye turns, and moves
+**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the first-order picture, which `oi.eye.center` and the optics tool (`openiris2-p4-optics`) use; the eye model's fit and its gaze trace the eye's surfaces instead ([8.8.2](#882-p4-in-the-eye-model), [D614](../decisions/614-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)). The two numbers it needs (P4 − P1 turns on a sphere as the eye turns, and moves
 *k* times P1's offset from the cornea's center, the other way, as the light moves) follow from the eye's optics. A distant light's P1 is a convex mirror's
 image, the anterior cornea's: half its radius behind the apex, and as the light's direction turns from the pupil's axis by α it moves across the axis by
 (r₁/2) α. Its P4 is the lens's posterior surface as a concave mirror, seen back out through the lens and the cornea (a paraxial trace, 2 × 2 matrices through
@@ -1782,14 +1786,13 @@ placement measured against the truth; the globe found from ellipses over many fr
 #### 8.8.2 P4 in the eye model
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. With P1 and P4 both in the pipeline it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
-P1 is the glint the eye model already has, P4 a point on the pupil's axis at A4 from the rotation center
-(the paraxial optics of the fitted cornea and the lens, with the lens's depth, thickness and back radius within the population's widths, and a zero of its own). P4's part of the model
+P1 is the glint the eye model already has (the cornea's sphere reflecting the light), P4 the reflection at the lens's back surface seen back out through the lens and the cornea: both the rig's light traced through the eye's surfaces and seen by the camera where it is (`eye_purkinje`, `eye_trace`, the ray tracer the renderer draws with), with the lens's thickness and back radius within the population's widths and nothing else of P4 to fit (no turn radius, no zero). P4's part of the model
 is `oi::eye_p4` (`eye_p4.cpp`): the parameters it adds to the grid's joint fit (each with a prior), where P4 shows with the fit's eye when the pupil's axis is where the fit has it, with its spread, its part of the model after the fit
 (`settle`: what it came to and what it leaves at the targets, kept under each eye's `p4`), its fit with one target and by hand, gaze from it, and where it puts the eye's center (`center_seen_px`). So P4 is in the fit with
 the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
 target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. It is the same component, `oi.gaze.eye_model`, with its settings and one more, and gives
 `oi/eye/model` (P4's values under each eye's `p4`; each eye's `glint_offset_px` is kept whoever reads the glints). Gaze is the model run backwards on P1 and P4 as two measurements, weighted as the fit weights them, solved with the eye's shift across its camera's view (the lights
-are not collimated, so a shift moves them by different amounts), as it was seen (before a grid, the subject's kind of eye's lens, from its cornea and lens, 8.5.4: R 6.4 mm in Le Grand's). P4 is the only such signal: there is no hook for others (one implementation, [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)).
+are not collimated, so a shift moves them by different amounts), as it was seen (before a grid, the population's lens, 8.5.4). P4 is the only such signal: there is no hook for others (one implementation, [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)).
 
 #### 8.8.3 N targets on a file
 
@@ -2340,10 +2343,7 @@ alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-s
 
 **With P1 and P4 in the pipeline the eye model reads them as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
 moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `oi.gaze.eye_model` with both connected, the 3D eye model with P4
-(8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (a point on the pupil's axis at A4 = R + c₁ from the rotation center,
-R from the paraxial optics of the fitted cornea and the lens, with a zero), then the second stage's regression of what is left. There is no weight of P1 to fit: with one light P1 and u are nearly collinear, so a weight
-fitted beside R only trades one for the other (R 6.1 mm and 1.08 instead of 6.5 and 1, which read a 1.5 mm head drift as 0.9° to 1° instead of 0.4°); one target
-sets the zero (before a grid, with the subject's eye's R from its cornea and lens, 8.5.4).
+(8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (the lens's back surface's reflection of the light, traced through the eye's surfaces), then the second stage's regression of what is left. There is no weight of P1 to fit: the head moves both images, and the traced optics move them as the head's move and the light's place make them; with the head's wander (8.5.3) a head that moved between targets is not read as gaze. A target sets nothing in P4.
 [D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md)
 
 ### 8.11 Frames and references
