@@ -606,16 +606,17 @@ Spread grainy_spread(int blur, double threshold) {
 
 }  // namespace
 
-TEST_CASE("smoothing lets a threshold near a grainy pupil's level find its whole edge") {
-  // The pupil is at 22, the iris at 36. Just above the pupil's level, noise lifts pupil pixels
-  // over the threshold and the rays stop inside the pupil; smoothed, they reach the edge.
+TEST_CASE("a threshold near a grainy pupil's level: the rays reach the edge, and smoothing makes the center steadier") {
+  // The pupil is at 22, the iris at 36. Just above the pupil's level, noise lifts pupil pixels over the threshold: a ray stopped on the first of them
+  // stopped inside the pupil (quality under 0.6, #119); a crossing is the edge only where the levels stay across it, so the rays reach it. Smoothed, the
+  // center is still much steadier.
   const Spread raw = grainy_spread(0, 24);
   const Spread smooth = grainy_spread(4, 24);
   INFO("raw: jitter " << raw.jitter << " px, error " << raw.error << " px, quality " << raw.quality);
   INFO("blur 4: jitter " << smooth.jitter << " px, error " << smooth.error << " px, quality " << smooth.quality);
-  CHECK(raw.quality < 0.6);
+  CHECK(raw.quality > 0.9);
   CHECK(smooth.quality > 0.95);
-  CHECK(smooth.jitter < 0.6 * raw.jitter);
+  CHECK(smooth.jitter < 0.4 * raw.jitter);
   CHECK(smooth.error < 0.05);
 }
 
