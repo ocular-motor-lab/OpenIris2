@@ -22,7 +22,7 @@ marked **per eye** have a value for each eye; those that draw a preview on the e
 the Eyes tab, and every setting of what's in use is in Settings · Tracking.
 
 **On at first** are the core, `webcam` (MediaPipe's components and SaccadeJS's), `events`,
-`spinnaker` and `omlab`; `sam`, `smoothing` and `varjo` are off until turned on in
+`spinnaker`, `omlab` and `eyelink`; `sam`, `smoothing` and `varjo` are off until turned on in
 Settings · Plugins, and their components aren't offered until then
 ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 
@@ -71,6 +71,8 @@ frame goes through them, then its profiles.
 | [`events.blinks.status`](#eventsblinksstatus) | analysis | pupil status | blink events |
 | **OMLab Mobile recordings** ([`omlab`](../plugins/omlab/README.md)) · on at first | | | |
 | [`omlab.cameras`](#sources) | source (a file reader) | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
+| **EyeLink eye images** ([`eyelink`](../plugins/eyelink/README.md)) · on at first | | | |
+| [`eyelink.cameras.eyelink3`](#sources), [`eyelink.cameras.glasses`](#sources) | source (file readers) | a folder of an EyeLink 3's or an EyeLink Glasses' eye images (JPEGs) | one camera that sees both eyes, each frame on the device's clock and numbered by the device's own number |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
 | [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
 | [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/head/skin`) |
@@ -1026,6 +1028,7 @@ plays a person's files is opened with a `playback.` command instead.
 | Recorded session | `oi.cameras.recording`, opened with `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
 | Standard cameras | `oi.cameras.standard` | the cameras the system reaches without a driver (UVC), one per rig camera, through its own camera API (macOS now), on the `capture` clock; `infrared` says eyes or a face | — |
 | OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `omlab.cameras`, a file reader and the source it opens: `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
+| EyeLink 3 or EyeLink Glasses eye images, from the [eyelink](../plugins/eyelink/README.md) plugin | `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses`, file readers and the sources they open: `playback.open` (local only) with the image folder (JPEGs; the EyeLink 3's with its `index.csv`) | one camera with the whole picture in gray, the EyeLink 3's mirrored back by the rig the file sets, each frame on the device's clock (the times of `index.csv`, or of the Glasses' file names) and numbered by the device's own number; a folder with no times plays at the frame rate stated in the source's settings | seekable, hardware timestamps (not for a folder with no times) |
 | Webcam | `oi.cameras.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `spinnaker.cameras` (`source.devices` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.cameras.*` | movable ROI, exposure control, hardware timestamps |
 | Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `varjo.cameras` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.cameras.gaze`); or a simulated headset anywhere (`source.varjo.cameras.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.cameras.*` | hardware timestamps |
