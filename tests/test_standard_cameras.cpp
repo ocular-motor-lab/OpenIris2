@@ -90,3 +90,22 @@ TEST_CASE("standard cameras: a profile names the source, and its rig (cameras, w
   CHECK(source->eye_mapping()[1].camera == 1);
   fs::remove_all(folder);
 }
+
+TEST_CASE("standard cameras: the IR profiles load, each with the cameras it names", "[camera]") {
+  struct Rig {
+    const char* name;
+    std::size_t cameras;
+  };
+  for (const Rig& rig : {Rig{"Standard IR cameras, one camera per eye", 2}, Rig{"Standard IR cameras, one camera for both eyes", 1},
+                         Rig{"Standard IR cameras, one camera on one eye", 1}}) {
+    CAPTURE(rig.name);
+    Tracker t;
+    REQUIRE(t.load_profile(rig.name).empty());
+    REQUIRE(t.plugin_problems().empty());
+    auto* source = t.source();
+    REQUIRE(source);
+    CHECK(source->id() == "oi.cameras.standard");
+    CHECK(source->cameras().size() == rig.cameras);
+    CHECK(source->cameras()[0].role == FrameRole::Eye);
+  }
+}

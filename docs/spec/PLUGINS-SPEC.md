@@ -4619,7 +4619,7 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
 - **The core keeps only the demo's profiles** (`src/core/profiles/`, the *Demo* group): the basic synthetic eyes at 1000 Hz and the realistic synthetic eyes with one camera
   for both eyes, one camera per eye and one camera on one eye (monocular), and the *Torsion video* (the sample videos, torsion on). The others that use only the core (the noisy fast basic eyes, three and five cameras and the simple five
   cameras) are the `experimental` plugin's, which brings only profiles
-  ([D609](../decisions/609-the-cores-profiles-are-the-demo-group-the-rest-are-the-experimental-plugins.md)). A
+  ([D609](../decisions/609-the-cores-profiles-are-the-demo-group-the-rest-are-the-experimental-plugins.md)); and the *Standard IR cameras* profiles (one camera per eye, for both eyes, on one eye) on the core's `oi.cameras.standard` are the `standard_cameras` plugin's, on from the start ([D611](../decisions/611-the-standard-ir-profiles-are-a-profile-only-plugin-on-from-the-start.md)). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
   `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
   it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's reading of it are the core's:

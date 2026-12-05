@@ -26,7 +26,7 @@ constexpr int kMostCameras = 8;
 
 class StandardCamerasSource : public FrameSource {
  public:
-  explicit StandardCamerasSource(int cameras) : want_(cameras > 0 ? std::clamp(cameras, 1, kMostCameras) : 1) {}
+  explicit StandardCamerasSource(int cameras) : want_(cameras > 0 ? std::clamp(cameras, 1, kMostCameras) : 2) {}
   ~StandardCamerasSource() override { close(); }
 
   void declare_settings(Settings& settings) override {

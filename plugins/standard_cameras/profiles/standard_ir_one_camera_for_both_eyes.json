@@ -1,0 +1,36 @@
+{
+  "openiris2_profile": 6,
+  "name": "Standard IR cameras, one camera for both eyes",
+  "description": "One infrared camera seeing both eyes, as a remote tracker does (55 cm away, 15\u00b0 below), each eye tracked in its half of the image. Infrared cameras of any make that the system reaches without a driver (UVC): which camera each is, its size and its rate are the source's settings, and the camera's own exposure is used. The rig is an assumed one (typical lens and distance, no lights), so pupil and torsion are good and gaze in degrees is approximate until a calibration fixes it; use Auto threshold for the pupil.",
+  "source": {
+    "type": "oi.cameras.standard"
+  },
+  "pipeline": {
+    "eye": [
+      "oi.pupil_approx.blob",
+      "oi.pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "oi.gaze.eye_model"
+  ],
+  "settings": {
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.fixed_to": "world",
+    "rig.camera0.focal_px": 5454.545454545455,
+    "rig.camera0.mirror": false,
+    "rig.camera0.pitch": 15.285621925922376,
+    "rig.camera0.sees": "both eyes",
+    "rig.camera0.sensor_height": 720,
+    "rig.camera0.sensor_width": 1280,
+    "rig.camera0.x": 531.2592044589876,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 142.35047480638642,
+    "rig.cameras": 1,
+    "rig.lights": 0,
+    "source.cameras.standard.camera0.size.height": 720,
+    "source.cameras.standard.camera0.size.width": 1280,
+    "source.cameras.standard.frame_rate": 30.0,
+    "source.cameras.standard.infrared": true
+  }
+}
