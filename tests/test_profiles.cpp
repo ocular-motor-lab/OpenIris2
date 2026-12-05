@@ -701,5 +701,5 @@ TEST_CASE("a saved profile holds the cameras and lights the rig has, and no othe
     CHECK(key.rfind("rig.light3.", 0) != 0);
   }
   // Every other value is kept, defaults too: a default can change, and the profile keeps what it was.
-  CHECK(settings.contains("engine.pool_seconds"));
+  CHECK(settings.contains("analysis.events.blinks.status.max_duration"));
 }
