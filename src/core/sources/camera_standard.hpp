@@ -1,5 +1,5 @@
 // Standard cameras (D610, issue 152): the cameras an operating system reaches without a vendor's driver (UVC and the like), through its own
-// camera API: AVFoundation on macOS. The source that uses this (standard_cameras.cpp) is the same on every system; this is the part that isn't.
+// camera API: AVFoundation on macOS, Media Foundation on Windows. The source that uses this (standard_cameras.cpp) is the same on every system; this is the part that isn't.
 // A system with no backend yet lists no camera and says why when one is opened.
 #pragma once
 
@@ -42,7 +42,8 @@ struct Grabbed {
 class Capture {
  public:
   virtual ~Capture() = default;
-  /// Waits up to `timeout` seconds for the next frame; false when none came (or the camera was closed).
+  /// Waits up to `timeout` seconds for the next frame; false when none came (or the camera was closed). Throws std::runtime_error, saying why,
+  /// once the system said the camera failed (Windows: another program took it, it was disconnected).
   virtual bool next(Grabbed& out, double timeout) = 0;
   /// Wakes a `next` that waits, and makes later ones return false.
   virtual void interrupt() = 0;
