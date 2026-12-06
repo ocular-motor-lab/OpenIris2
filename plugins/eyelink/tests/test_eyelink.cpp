@@ -40,9 +40,9 @@ fs::path temp_folder(const std::string& name) {
 }
 
 // Picture k, as a JPEG: gray (one channel) or color (three, all equal).
-void write_picture(const fs::path& path, int k, bool color, int width = kWidth) {
-  cv::Mat m(kHeight, width, CV_8UC1, cv::Scalar(70));
-  m(cv::Rect(width / 2, 0, width - width / 2, kHeight)).setTo(190);
+void write_picture(const fs::path& path, int k, bool color, int width = kWidth, int height = kHeight) {
+  cv::Mat m(height, width, CV_8UC1, cv::Scalar(70));
+  m(cv::Rect(width / 2, 0, width - width / 2, height)).setTo(190);
   m(cv::Rect(8, 8, 8, 8)).setTo(20 + 12 * k);
   cv::Mat out = m;
   if (color) {
@@ -549,4 +549,87 @@ TEST_CASE("eyelink: a folder with no times starts only with a frame rate stated,
   const std::string text((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
   CHECK(text.find("no frame times") != std::string::npos);
   t.commands().invoke("playback.close");
+}
+
+TEST_CASE("eyelink: its profiles are the plugin's, on the standard cameras, with the device's own picture size and the same scale at the eye") {
+  load_plugins();
+  const Cleanup c{temp_folder("eyelink-profiles")};
+  const fs::path data = c.path / "sessions";
+  fs::create_directories(data);
+  struct Profile {
+    const char* name;
+    Device device;
+    int width, height;
+    double rate;  // the device's own rate, Hz
+  };
+  for (const Profile& p : {Profile{"EyeLink 3", Device::EyeLink3, 1024, 384, 500.0}, Profile{"EyeLink Glasses", Device::Glasses, 640, 240, 250.0}}) {
+    INFO(p.name);
+    Tracker t;
+    REQUIRE(t.settings().set("recording.folder", data.string()).empty());
+    REQUIRE(t.load_profile(p.name).empty());
+    REQUIRE(t.plugin_problems().empty());
+    // Listed under the plugin that brings it, and no plugin's component is in it: a profile can't name a file reader, so the
+    // source is the cameras that stand in for the file (the standard ones, as the Standard IR profiles).
+    bool listed = false;
+    for (const auto& listing : t.commands().invoke("profile.list")) {
+      if (listing["name"] == p.name) {
+        listed = true;
+        CHECK(listing.value("plugin", "") == "eyelink");
+      }
+    }
+    CHECK(listed);
+    REQUIRE(t.source());
+    CHECK(t.source()->id() == "oi.cameras.standard");
+    const auto get = [&](const char* path) { return t.commands().invoke("settings.get", {{"path", path}}); };
+    // The rig's sensor is the device's picture; its rate the device's; one camera that sees both eyes.
+    CHECK(get("rig.camera0.sensor_width") == p.width);
+    CHECK(get("rig.camera0.sensor_height") == p.height);
+    CHECK(get("source.cameras.standard.camera0.size.width") == p.width);
+    CHECK(get("source.cameras.standard.camera0.size.height") == p.height);
+    CHECK_THAT(get("source.cameras.standard.frame_rate").get<double>(), WithinAbs(p.rate, 1e-9));
+    CHECK(get("rig.cameras") == 1);
+    CHECK(get("rig.camera0.sees") == "both eyes");
+    CHECK(get("rig.camera0.mirror") == (p.device == Device::EyeLink3));  // the device's, as its reader sets it on opening a folder (below)
+    CHECK(get("rig.lights") == 0);
+    // The scale at the eye, from the camera's distance and its lens, is the one the README states (0.094 mm per pixel, the iris's
+    // 11.7 mm over its 125 px in the examples): the same for both devices, whatever the distance.
+    const double x = get("rig.camera0.x").get<double>(), y = get("rig.camera0.y").get<double>(), z = get("rig.camera0.z").get<double>();
+    const double mm_per_pixel = std::sqrt(x * x + y * y + z * z) / get("rig.camera0.focal_px").get<double>();
+    CHECK_THAT(mm_per_pixel, WithinAbs(0.094, 0.001));
+
+    // A folder of pictures at the device's size, opened with the profile in use: the file's rig (mirror) comes, the profile's lens stays,
+    // and the pictures are the sensor's size. Processing it runs the profile's own steps.
+    const fs::path folder = c.path / (std::string("pictures_") + device_info(p.device).method);
+    fs::create_directories(folder);
+    std::string index = "File Name, Time (ms)\n";
+    for (int k = 0; k < 6; ++k) {
+      if (p.device == Device::EyeLink3) {
+        write_picture(folder / (std::to_string(k) + ".jpg"), k, true, p.width, p.height);
+        index += std::to_string(k) + ".jpg, " + std::to_string(2 * k) + "\n";
+      } else {
+        const std::int64_t us = 4000 * k;
+        write_picture(folder / ("sync_" + std::to_string(k) + "_" + std::to_string(us) + "_" + std::to_string(k) + "_" + std::to_string(us) + ".jpg"),
+                      k, false, p.width, p.height);
+      }
+    }
+    if (p.device == Device::EyeLink3) write_text(folder / "index.csv", index);
+    const Json focal = get("rig.camera0.focal_px");
+    t.commands().invoke("playback.open", {{"path", folder.string()}});
+    REQUIRE(t.source());
+    CHECK(t.source()->cameras()[0].width == p.width);
+    CHECK(t.source()->cameras()[0].height == p.height);
+    CHECK(get("rig.camera0.sensor_width") == p.width);  // the profile's, the same as the pictures
+    CHECK(get("rig.camera0.focal_px") == focal);        // the files hold no lens: the profile's stays
+    CHECK(get("rig.camera0.mirror") == (p.device == Device::EyeLink3));  // what the file says: the profile's agrees
+    CHECK(t.current_profile() == p.name);
+    const std::string name = std::string("again_") + device_info(p.device).method;
+    const std::string out = t.commands().invoke("processing.run", {{"name", name}}).at("folder").get<std::string>();
+    REQUIRE(t.wait_until_finished(60.0));
+    t.commands().invoke("tracking.stop");
+    const Table samples = read_table(fs::path(out) / (name + "_samples.tsv"));
+    CHECK(samples.rows.size() == 6);
+    t.commands().invoke("playback.close");
+    CHECK(get("rig.camera0.mirror") == (p.device == Device::EyeLink3));  // the profile's own again
+    CHECK(get("rig.camera0.focal_px") == focal);
+  }
 }

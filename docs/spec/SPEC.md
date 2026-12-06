@@ -1471,7 +1471,9 @@ All are local only. The status says what is open: `playback` (`kind`, the ID of 
 The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the `eyelink` plugin's two
 are for the eye images of an EyeLink 3 and of an EyeLink Glasses saved as folders of JPEGs (`eyelink.cameras.eyelink3`,
 `eyelink.cameras.glasses`, [D612](../decisions/612-the-eyelink-plugin-reads-eye-images-saved-as-folders-of-jpegs.md)): one camera
-that sees both eyes, the device's own times and numbers, the rig the pictures say (the EyeLink 3's arrive mirrored).
+that sees both eyes, the device's own times and numbers, the rig the pictures say (the EyeLink 3's arrive mirrored). Its two profiles to process them with
+([D615](../decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)) are on the standard cameras that
+stand in for the file, since a profile cannot name a reader.
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: its family and method, from which the
