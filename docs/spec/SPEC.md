@@ -288,7 +288,7 @@ The live path is fed from a **short line of the newest frame sets**, never one t
 wait: a live path that is late (a thread that wakes a few ms after the next frame) finds the sets it
 missed and processes them in order, each late by the time it waited (the latency shows how late) and
 with its own time. It skips, the oldest first, only when it has fallen behind by more than
-`engine.live_lag` (20 ms by default, up to 0.25 s; the line holds the newest set and as many older
+`engine.live_lag` (200 ms by default, up to 0.25 s; the line holds the newest set and as many older
 ones as fit in the lag at the cameras' rate, at most a quarter of the pool). With a lag of 0 the line
 is one set, the newest: no late sample, the least delay, for gaze-contingent work. Offline, the line
 is 8 sets and waits for room: no set is skipped. [D616](../decisions/616-the-live-path-is-fed-from-a-short-line-of-the-newest-sets-engine-live-lag.md)

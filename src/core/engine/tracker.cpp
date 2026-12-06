@@ -177,7 +177,7 @@ Tracker::Tracker() {
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            Live::Idle);
-  settings_.declare_double("engine.live_lag", 0.02, 0.0, 0.25, "s",
+  settings_.declare_double("engine.live_lag", 0.2, 0.0, 0.25, "s",
                            "How far behind the cameras the live path may fall before it skips frames. A hiccup shorter than this "
                            "costs late samples (the latency shows it), not missing ones; 0: only the newest frame, the least delay "
                            "(gaze-contingent work). Offline processing never skips.",
