@@ -2694,6 +2694,10 @@ class App {
     if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
       start_tracking();
     }
+    // Start is off with the engine's reason when the profile can only play files and none is open (D617).
+    if (const std::string why = start_refused_text(); !why.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", why.c_str());
+    }
     // The other two ways to begin (SPEC 16): play a recording or videos in place of the cameras,
     // or process one into a new session. Local only.
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
@@ -2733,9 +2737,6 @@ class App {
     const std::string text = lower(p.name) + "\n" + lower(p.description);
     std::stringstream words(lower(query));
     for (std::string w; words >> w;) {
-    if (const std::string why = start_refused_text(); !why.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("%s", why.c_str());
-    }
       if (text.find(w) == std::string::npos) return false;
     }
     return true;

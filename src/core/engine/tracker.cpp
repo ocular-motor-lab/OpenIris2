@@ -4069,6 +4069,8 @@ Json Tracker::step_timing(double seconds) const {
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
   std::lock_guard lifecycle(lifecycle_mutex_);
+  // A video-only profile has no live camera: only a file plays (PLUGINS-SPEC 22.5, D617). Refused before anything opens.
+  if (const std::string why = start_refused(); !why.empty()) throw CommandError(why);
   sync_mounting();  // how the cameras are mounted, before anything reads the frames' sizes
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
@@ -4095,8 +4097,6 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       replay_ = playback_ ? playback_->session : nullptr;
     }
     replay_next_event_ = 0;
-  // A video-only profile has no live camera: only a file plays (PLUGINS-SPEC 22.5, D617).
-  if (const std::string why = start_refused(); !why.empty()) throw CommandError(why);
     replay_started_ = false;
     if (replay_ && replay_->replays_models && !calibrated_on_file_.load()) {
       models_.replace(replay_->initial);
@@ -6998,6 +6998,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
     current_description_ = profile.value("description", std::string());
+    video_only_ = profile.value("video_only", false);  // the profile's own: loading another leaves it (D617)
     profile_settings_ = values;
     monitor_panels_ = panels_default;
     monitor_panels_chosen_ = true;
@@ -7024,7 +7025,6 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     } else if (spec.value("type", "") == "oi.cameras.samples") {
       const auto videos = find_sample_videos();
       if (!videos.empty()) base = fs::path(videos.front()).parent_path();
-    video_only_ = profile.value("video_only", false);
     } else if (spec.contains("files") && spec["files"].is_array() && !spec["files"].empty()) {
       base = fs::path(spec["files"][0].get<std::string>()).parent_path();
     }
@@ -7234,6 +7234,17 @@ std::string Tracker::current_profile() const {
   return current_profile_;
 }
 
+bool Tracker::video_only() const {
+  std::lock_guard lock(profile_mutex_);
+  return video_only_;
+}
+
+std::string Tracker::start_refused() const {
+  std::lock_guard lock(profile_mutex_);
+  if (video_only_ && !playback_) return std::string(kVideoOnlyReason);  // with a file open, Play, Process and Start work
+  return {};
+}
+
 Json Tracker::profile_content() const {
   Json values = settings_.to_json();
   for (auto it = values.begin(); it != values.end();) {
@@ -7255,17 +7266,6 @@ Json Tracker::profile_content() const {
       return end == prefix.size() || end >= key.size() || key[end] != '.' ? -1 : std::stoll(key.substr(prefix.size(), end - prefix.size()));
     };
     for (auto it = values.begin(); it != values.end();) {
-bool Tracker::video_only() const {
-  std::lock_guard lock(profile_mutex_);
-  return video_only_;
-}
-
-std::string Tracker::start_refused() const {
-  std::lock_guard lock(profile_mutex_);
-  if (video_only_ && !playback_) return std::string(kVideoOnlyReason);
-  return {};
-}
-
       const std::int64_t camera = slot_of(it.key(), "rig.camera"), light = slot_of(it.key(), "rig.light");
       if ((camera >= cameras && camera >= 0) || light > lights) it = values.erase(it);
       else ++it;
@@ -7283,15 +7283,17 @@ std::string Tracker::start_refused() const {
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
-  return {{"description", current_description_},
-          {"source", source_spec_},
-          {"pipeline", pipeline_config_},
-          {"analysis", analysis_config_},
-          {"calibration", calibration_config_},
-          {"record", {{"outputs", record_outputs_}}},
-          {"settings", values},
-          {"monitor", monitor_axes_.empty() ? Json{{"panels", monitor_panels_}}
-                                            : Json{{"panels", monitor_panels_}, {"axes", monitor_axes_}}}};
+  Json content = {{"description", current_description_},
+                  {"source", source_spec_},
+                  {"pipeline", pipeline_config_},
+                  {"analysis", analysis_config_},
+                  {"calibration", calibration_config_},
+                  {"record", {{"outputs", record_outputs_}}},
+                  {"settings", values},
+                  {"monitor", monitor_axes_.empty() ? Json{{"panels", monitor_panels_}}
+                                                    : Json{{"panels", monitor_panels_}, {"axes", monitor_axes_}}}};
+  if (video_only_) content["video_only"] = true;  // saved and exported with the profile: a copy is video-only too (D617)
+  return content;
 }
 
 std::vector<std::string> Tracker::unsaved_changes() const {
@@ -7318,8 +7320,6 @@ std::vector<std::string> Tracker::unsaved_changes() const {
   }
   return out;
 }
-  if (video_only_) content["video_only"] = true;
-  return content;
 
 Json Tracker::center_rois() {
   int count = 0;
@@ -8036,6 +8036,7 @@ void Tracker::register_commands() {
                      Json entry = {{"name", p.name}, {"description", p.description}, {"built_in", p.built_in},
                                    {"needs", std::move(needs)}};
                      if (!p.plugin.empty()) entry["plugin"] = p.plugin;
+                     if (p.video_only) entry["video_only"] = true;
                      out.push_back(std::move(entry));
                    }
                    return out;
@@ -8069,7 +8070,6 @@ void Tracker::register_commands() {
   commands_.add({"profile.read",
                  "A profile's content as its file holds it, without loading it: {\"name\": ...} gives {\"profile\": {...}}. The one in "
                  "use is as profile.export gives it; another is the built-in one's, the recording's own, or the user's file.",
-                     if (p.video_only) entry["video_only"] = true;
                  StateSet::all(), [this](const Json& p) { return Json{{"profile", read_profile(p.at("name").get<std::string>())}}; }});
   commands_.add({"profile.import",
                  "Add a profile read from a file to yours: {\"profile\": its content, \"name\": the name to keep it under (optional), "
@@ -8354,6 +8354,7 @@ void Tracker::register_commands() {
                                {"monitor_panels", monitor_panels()},
                                {"values", profile_values()},
                                {"description", current_description()},
+                               {"video_only", video_only()},
                                {"start_refused", start_refused()}};
                  }});
   commands_.add({"monitor.panels",
@@ -8383,7 +8384,6 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"samples.layout",
                  "How samples are laid out (ENGINE-SPEC 5.9): {\"layout\": {views, producers, entries, generation}}, "
-                               {"video_only", video_only()},
                  "null while the steps don't fit together. A client lays its samples out the same way to read full "
                  "samples (remote.subscribe images with sample: full).",
                  StateSet::all(), [this](const Json&) {
