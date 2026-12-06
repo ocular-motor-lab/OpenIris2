@@ -191,7 +191,8 @@ count as dark. One erosion (a cell stays if its eight neighbors are dark too) cu
 three cells thick (eyelashes, mascara, the lid's crease); each dark region's blob, around its widest
 dark disc (the cell farthest from any brighter one, by a chamfer distance), is grown back by that
 cell. The pupil is, of the blobs a pupil's size and shape (a diameter from 3 % to half of the
-picture's width; the moments' major axis at most three times the minor, ElSe's limit; thick enough
+picture's width, a round blob down to half of that and of the smallest pupil below, D618; the
+moments' major axis at most three times the minor, ElSe's limit; thick enough
 to survive the erosion, which a speck of mascara or a lash's tip is not), the one most
 darker than the ring of cells around it (within two cells), all around: the ring's mean level less
 the blob's (its cells darker than the threshold), times the share of the ring that is not dark
@@ -208,7 +209,8 @@ piece of it dark, finds no pupil in the frames where that piece is small: set it
 (Auto, in the Eyes view, writes one). The sizes are shares of the picture's width
 (D583) where the camera is not known (typed in, fitted to a board or by the iris): the step needs no
 scale and no iris. Where it is, the subject's kind of eye's pupil sizes in mm at the eye apply too
-(D606): no pupil smaller than its smallest or wider than its largest, as the cornea shows them, the
+(D606): no pupil smaller than its smallest (a round blob may be smaller, down to half of it, by how
+round it is: all of it from an elongation of 1.4, D618) or wider than its largest, as the cornea shows them, the
 scale being off by 2 for a camera typed in or fitted to a board (a typed number may be a default or an
 exact one, and the subject's distance is not known), and by three widths of the iris's spread and of
 the depth the rig allows (`rig.head_tolerance.x`) where it was measured at the eye (the camera

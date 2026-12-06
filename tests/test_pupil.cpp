@@ -355,6 +355,40 @@ TEST_CASE("the first pass takes no pupil wider than a known scale says, and none
   REQUIRE(std::hypot(approximate_pupil(both.image(), half).cx - 100, approximate_pupil(both.image(), half).cy - 120) < 1.5);
 }
 
+TEST_CASE("the first pass takes a round blob smaller than the smallest pupil, not an elongated one of the same area (D618)") {
+  // A dark ellipse on a lighter iris on skin, `a` px of semi-axis across and `b` up. The smallest pupil is 16 px in radius; a perfect disc may
+  // be half of that (8), a blob 1.4 times as long as wide or more needs it whole, in between linearly.
+  auto picture = [](double a, double b) {
+    return Drawn(320, 240, [=](int x, int y) {
+      const double dx = x - 160.0, dy = y - 120.0;
+      if (dx * dx / (a * a) + dy * dy / (b * b) < 1.0) return 30.0;
+      return std::hypot(dx, dy) < 60 ? 100.0 : 150.0;
+    });
+  };
+  PupilParams p;
+  p.min_radius = 16;
+  p.coarse_step = 2;
+  // A disc of radius 12 (area of 452 px², under the smallest pupil's 804): taken, for it is round.
+  const Drawn disc = picture(12, 12);
+  const PupilMeasure round = approximate_pupil(disc.image(), p);
+  REQUIRE(round.good());
+  REQUIRE(std::hypot(round.cx - 160, round.cy - 120) < 1.5);
+  // The same area, 1.6 times as long as wide (a = 15.2, b = 9.5): not taken, it is no disc.
+  const Drawn bar = picture(12 * std::sqrt(1.6), 12 / std::sqrt(1.6));
+  REQUIRE(approximate_pupil(bar.image(), p).status == Status::NoPupil);
+  // The same shape taller than the smallest pupil: taken. Shape alone turns away no pupil of a pupil's size (its limit is 3 to 1, D594).
+  const Drawn big_bar = picture(18 * std::sqrt(1.6), 18 / std::sqrt(1.6));
+  REQUIRE(approximate_pupil(big_bar.image(), p).good());
+  // A disc under half of the smallest pupil (radius 6): not taken, round or not.
+  const Drawn speck = picture(6, 6);
+  REQUIRE(approximate_pupil(speck.image(), p).status == Status::NoPupil);
+  // Between (elongation 1.2: the blob needs 12 of the 16): of an area of radius 13.5 taken, of 10.5 not.
+  const Drawn near = picture(13.5 * std::sqrt(1.2), 13.5 / std::sqrt(1.2));
+  REQUIRE(approximate_pupil(near.image(), p).good());
+  const Drawn below = picture(10.5 * std::sqrt(1.2), 10.5 / std::sqrt(1.2));
+  REQUIRE(approximate_pupil(below.image(), p).status == Status::NoPupil);
+}
+
 TEST_CASE("an eye region restricts the search and uses full-sensor coordinates") {
   SyntheticParams p;
   p.noise = 0;

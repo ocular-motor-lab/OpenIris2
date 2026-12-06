@@ -939,12 +939,27 @@ constexpr double kPassWidest = 0.5;      // the widest: half the picture's width
 constexpr double kPassLongest = 3.0;     // its moments' major axis over their minor, at most (ElSe's limit, Fuhl 2016): a disc is 1, half a disc under a lid 1.9
 constexpr double kPassDarker = 1.3;      // the ring's mean level over the blob's, at least (find_pupil's kFindRange: a pupil is more than 1.3 times darker than the iris): shade and a lash's shadow are not
 
+// The smallest pupil is for a blob that is not round; a round one may be smaller (D618). Both are mine, not measured: the first from the pupil
+// of the EyeLink 3 example (a blob 18 to 20 px across, elongation 1.0 to 1.4, 1.14 at the median) under a limit of 22 px, the second from the
+// closing eyes of the sample videos (blobs 19 px across, elongation 1.4 to 1.5): a disc is half as wide as the smallest pupil at the least, and
+// the blob needs all of it by an elongation of kPassRoundEnough, in between by the elongation, linearly.
+constexpr double kPassRoundShare = 0.5;    // how small a perfectly round blob may be, over the smallest pupil
+constexpr double kPassRoundEnough = 1.4;   // the elongation from which a blob needs the smallest pupil whole
+
+// The smallest radius (px) a blob of this elongation (its moments' major axis over its minor) may have: the smallest pupil, `p.min_radius`, for
+// a blob at least kPassRoundEnough long, `p.round_share` of it for a disc.
+double smallest_radius(const PupilParams& p, double elongation) {
+  const double t = std::clamp((elongation - 1.0) / (kPassRoundEnough - 1.0), 0.0, 1.0);
+  return p.min_radius * (p.round_share + (1.0 - p.round_share) * t);
+}
+
 // Whether a blob of this diameter (px) and elongation is a pupil's size and shape, in a picture `width` px wide, the widest pupil `p.widest`
-// where a scale says (D606). (And it survived the erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's
-// tip, is no pupil.)
+// where a scale says (D606), the smallest as `smallest_radius` says for its shape (D618; `min_radius` holds the picture's 3 % share where that
+// is more). (And it survived the erosion, which blob_from_seed knows: a speck under three cells across, of mascara or a lash's tip, is no
+// pupil.)
 bool pupil_like(double diameter, double elongation, int width, const PupilParams& p) {
   const double widest = std::isfinite(p.widest) ? std::min(kPassWidest * width, p.widest) : kPassWidest * width;
-  return diameter >= kPassNarrowest * width && diameter <= widest && elongation <= kPassLongest;
+  return diameter >= 2.0 * smallest_radius(p, elongation) && diameter <= widest && elongation <= kPassLongest;
 }
 
 // The first pass's blob around cell `seed` of the dark cells of `g` (their distances to a bright cell in g.depth, g.mark clear there), found at
@@ -1011,7 +1026,14 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
     }
   }
   const double area = n * step * step;
-  if (area < p.min_area()) {
+  // The moments' axes: each cell a unit square, so a twelfth more along each.
+  const double mx = sx / n, my = sy / n;
+  const double vx = sxx / n - mx * mx + 1.0 / 12, vy = syy / n - my * my + 1.0 / 12, vxy = sxy / n - mx * my;
+  const double mean = 0.5 * (vx + vy), spread = std::sqrt(0.25 * (vx - vy) * (vx - vy) + vxy * vxy);
+  const double elongation = std::sqrt((mean + spread) / (mean - spread));
+  // The smallest pupil by the blob's shape (D618): a round one may be smaller than one that is not.
+  const double smallest = smallest_radius(p, elongation);
+  if (area < kPi * smallest * smallest) {
     m.status = Status::NoPupil;
     return m;
   }
@@ -1020,11 +1042,7 @@ PupilMeasure blob_from_seed(CoarseGrid& g, int seed, const Rect& region, int ste
     // blob keeps a cell from the border, so the grown one reaches the first or last cell of a row or column from the second.
     shape->reach = (depth[seed] / 3.0 - 0.5) * step;
     shape->at_edge = x0 <= 2 || y0 <= 2 || x1 >= w - 3 || y1 >= g.h - 3;
-    // The moments' axes: each cell a unit square, so a twelfth more along each.
-    const double mx = sx / n, my = sy / n;
-    const double vx = sxx / n - mx * mx + 1.0 / 12, vy = syy / n - my * my + 1.0 / 12, vxy = sxy / n - mx * my;
-    const double mean = 0.5 * (vx + vy), spread = std::sqrt(0.25 * (vx - vy) * (vx - vy) + vxy * vxy);
-    shape->elongation = std::sqrt((mean + spread) / (mean - spread));
+    shape->elongation = elongation;
     // The contrast, of a blob the quick first pass could take for a pupil. Its ring: the cells within two of it (a square of five around
     // each of its cells: along the rows, then the columns) that are not in it. The ring's mean level less the mean of its cells darker
     // than the threshold, times the share of the ring that is not dark: a pupil is darker than the iris all around it, a clump of lashes
@@ -1089,7 +1107,7 @@ void blobs_in_grid(CoarseGrid& g, const Rect& region, int step, const PupilParam
   g.stack.resize(static_cast<std::size_t>(cells));
   thread_local std::vector<int> region_cells;  // the cells of the region being walked (blob_from_seed uses g.stack)
   const int n8[8] = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
-  const double smallest = p.min_area() / (static_cast<double>(step) * step);  // cells
+  const double smallest = p.min_area() * p.round_share * p.round_share / (static_cast<double>(step) * step);  // cells: of a disc, the blob that may be the smallest
   for (int start = w + 1; start < cells - w - 1; ++start) {
     if (!g.dark[static_cast<std::size_t>(start)] || seen[static_cast<std::size_t>(start)]) continue;
     region_cells.clear();
@@ -1152,6 +1170,7 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
   // whose contrast is measured), the one most darker than its ring all around.
   PupilParams narrow = p;
   narrow.min_radius = std::max(p.min_radius, 0.5 * kPassNarrowest * region.width);
+  narrow.round_share = kPassRoundShare;
   thread_local std::vector<Blob> found;
   blobs_in_grid(g, region, step, narrow, found);
   const Blob* best = nullptr;
@@ -1607,7 +1626,8 @@ class PupilApproxStage : public Stage {
                "A blob detector on a coarse grid (its step setting) of the pixels darker than the pupil "
                "threshold, its reflections counted as dark, each blob after one erosion that cuts off what's thin "
                "(eyelashes, the lid's crease), grown back. Of the blobs a pupil's size and shape (3 % to half of the "
-               "picture's width across, no smaller than the smallest pupil and, where a scale is known, no wider than the "
+               "picture's width across, no smaller than the smallest pupil, which a round blob may undercut by up to half, "
+               "the less round the less, and where a scale is known, no wider than the "
                "largest, no more than three times as long as "
                "wide, thick enough to survive the erosion), the one most darker than the ring "
                "around it, all around: the ring's mean level less the blob's, times the share of the ring that is not "
