@@ -18,6 +18,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -47,7 +48,13 @@ struct ProfileInfo {
   /// The plugin that brings it (PLUGINS-SPEC 22.4), its group on the start screen (UI-SPEC 4).
   /// Empty: the core's own, or the user's.
   std::string plugin = {};
+  /// The profile can only play files: no live camera, so tracking.start is refused for it (PLUGINS-SPEC 22.5, D617).
+  bool video_only = false;
 };
+
+/// Why a video-only profile does not start live tracking; the engine's answer and what an interface shows.
+inline constexpr std::string_view kVideoOnlyReason =
+    "This profile can only play files (its pictures exist only as saved files): open a file to process it.";
 
 /// A profile a plugin brings (PLUGINS-SPEC 22.4): a file of its `profiles/` folder, which its build
 /// put in its module.

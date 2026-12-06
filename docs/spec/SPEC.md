@@ -1041,6 +1041,11 @@ analysis components and all their settings.
 - **A profile moves as one JSON file**: Export writes the profile in use to a file, Load adds one to yours
   (`profile.export`, `profile.import`); nothing is bundled, because a saved profile names no calibration
   file. [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
+- **A video-only profile** (`"video_only": true`, optional) has no live camera: its pictures exist only as files, so it
+  plays files and never starts live tracking. `tracking.start` is refused for it with the reason, while no file is open;
+  with a file open (Play, Process) it works as any profile. It is the profile's own declaration, not a plugin's or a source's:
+  any profile can say it, a copy keeps it, and loading another profile leaves it. The `eyelink` plugin's two profiles say it
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). [D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 

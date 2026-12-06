@@ -4679,6 +4679,12 @@ The decisions of this section are in the log: [D114](../decisions/114-dpi-ships-
 - **The SDK on Windows and Linux:** the import library (`openiris_core.lib`) and the DLLs in `bin`
   are written, not run; OpenIris 2 itself builds on Windows ([17.9](#179-untested)). Linux: not
   tried. The release's packages are made by hand on each platform
+- **A profile that can only play files says `"video_only": true`** ([SPEC 13.1](SPEC.md#131-profiles)): the `eyelink` plugin's
+  two do, because the EyeLink pictures exist only as saved folders of JPEGs and the standard cameras in them only stand in for the
+  file. `profile.list` gives `video_only` for it, `profile.status` gives `video_only` and `start_refused` (the reason `tracking.start`
+  would be refused now, empty when a file is open), and `tracking.start` is refused with that reason while no file is open. The
+  fact is in the profile, so a copy of one is video-only too and no plugin or source is special-cased
+  ([D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)).
   ([building](../building.md)).
 - **Apple's compilers across versions:** only one Xcode has been tried (17.4).
 - **The interface smaller:** `pipeline.hpp` and `settings.hpp` stop pulling in the eye model, the rig,

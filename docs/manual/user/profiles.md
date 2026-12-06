@@ -56,6 +56,9 @@ the cameras and lights are, which eye, then what tracks it.
 
 ## The profiles that come with the program
 
+A profile that can only play files (the EyeLink ones) has **Start** off, and hovering it says why; open a file with **Play** or
+**Process** instead. Your copy of such a profile can only play files too.
+
 They are listed under *Demo* on the start screen, and under the name of their plugin for the others. A profile that a plugin
 brings is hidden while that plugin is off; any profile that uses a plugin that is off says *(needs …)*, and choosing it offers to
 turn the plugin on.

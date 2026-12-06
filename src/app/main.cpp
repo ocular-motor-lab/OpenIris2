@@ -1584,7 +1584,9 @@ class App {
     return std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
   }
 
-  bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
+  bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty() && start_refused_text().empty(); }
+  /// Why the engine would refuse Start for the profile in use (a video-only profile with no file open), or empty (D617).
+  std::string start_refused_text() { return client_->query("profile.status")->value("start_refused", std::string()); }
   /// Why Start is off when a step's component isn't here: "eye_model.manual isn't available…".
   std::string missing_steps_text() {
     const auto missing = missing_steps();
@@ -2731,6 +2733,9 @@ class App {
     const std::string text = lower(p.name) + "\n" + lower(p.description);
     std::stringstream words(lower(query));
     for (std::string w; words >> w;) {
+    if (const std::string why = start_refused_text(); !why.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", why.c_str());
+    }
       if (text.find(w) == std::string::npos) return false;
     }
     return true;
@@ -3565,7 +3570,8 @@ class App {
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s\n\n%s",
-                    !running() ? "Starts tracking, then opens here: it needs the cameras live."
+                    !running() && !start_refused_text().empty() ? start_refused_text().c_str()
+                    : !running() ? "Starts tracking, then opens here: it needs the cameras live."
                     : active   ? "A calibration is running."
                     : open     ? "Already open, in place of the rig's view."
                                : "Every camera at once; its tool takes the place of the rig's view.",

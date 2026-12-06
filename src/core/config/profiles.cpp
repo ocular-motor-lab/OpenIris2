@@ -192,6 +192,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("adjust")) {
     problems.emplace_back("\"adjust\" is gone: the Adjust tab shows what the steps declare as subject parameters");
   }
+  if (p.contains("video_only") && !p["video_only"].is_boolean()) problems.emplace_back("\"video_only\" must be true or false");
   if (p.contains("monitor")) {
     const auto& m = p["monitor"];
     if (!m.is_object() || (m.contains("panels") && !string_list(m["panels"]))) {

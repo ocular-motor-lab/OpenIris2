@@ -538,6 +538,55 @@ TEST_CASE("settings are named after their component, with no old names") {
   remove_folder(dir);
 }
 
+TEST_CASE("a video-only profile is refused by tracking.start with the reason, stays so in its copies, and plays files (D617)") {
+  const fs::path folder = temp_folder("video_only");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  auto status = [&] { return t.commands().invoke("profile.status", Json::object()); };
+  auto listed_video_only = [&](const std::string& name) {
+    for (const auto& p : t.commands().invoke("profile.list", Json::object())) {
+      if (p["name"] == name) return p.value("video_only", false);
+    }
+    return false;
+  };
+
+  // An ordinary profile: nothing refuses Start, and nothing says video-only.
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  CHECK_FALSE(status().at("video_only").get<bool>());
+  CHECK(status().at("start_refused").get<std::string>().empty());
+
+  // The same profile declared video-only (any profile can say it; it is not tied to a plugin), imported as a user's profile.
+  Json declared = t.commands().invoke("profile.export", {}).at("profile");
+  declared["video_only"] = true;
+  REQUIRE(validate_profile(declared).empty());
+  t.commands().invoke("profile.import", {{"profile", declared}, {"name", "Files only"}});
+  CHECK(listed_video_only("Files only"));
+  CHECK_FALSE(listed_video_only("Basic synthetic eyes, 1000 Hz"));
+
+  REQUIRE(t.load_profile("Files only").empty());
+  CHECK(status().at("video_only").get<bool>());
+  CHECK(status().at("start_refused").get<std::string>() == std::string(kVideoOnlyReason));
+  CHECK(t.state() == State::Idle);
+  try {
+    t.commands().invoke("tracking.start", {{"pacing", "real_time"}});
+    FAIL("tracking.start should be refused");
+  } catch (const std::exception& e) {
+    CHECK(std::string(e.what()) == std::string(kVideoOnlyReason));
+  }
+  CHECK(t.state() == State::Idle);  // nothing was opened
+
+  // A copy keeps it; the saved file says it.
+  t.save_profile("Files only copy", "");
+  CHECK(listed_video_only("Files only copy"));
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
+  CHECK_FALSE(status().at("video_only").get<bool>());  // loading another profile leaves it
+  CHECK(status().at("start_refused").get<std::string>().empty());
+  t.load_profile("Files only copy");
+  CHECK(status().at("video_only").get<bool>());
+  CHECK(status().at("unsaved").empty());
+  remove_folder(folder);
+}
+
 TEST_CASE("a profile is exported as its content and imported on another computer (D581)") {
   const fs::path from = temp_folder("export_from"), to = temp_folder("export_to");
   nlohmann::json exported;

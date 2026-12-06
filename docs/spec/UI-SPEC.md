@@ -126,6 +126,11 @@ length and size on disk, or in red why it can't be read. Nothing is read while a
 the engine asks the files, never the window.
 [D607](../decisions/607-the-play-dialog-says-what-a-file-holds-before-it-plays.md)
 
+**A video-only profile** ([SPEC 13.1](SPEC.md#131-profiles); the EyeLink ones) has **Start** off while no file is open, and its
+tooltip says why (the engine's `start_refused`: "This profile can only play files … open a file to process it"); so are the
+calibration buttons that would start tracking first. **Play** and **Process** work as for any profile, and with a file open
+Start is as usual. [D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)
+
 **A profile with a step whose component isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
 loads all the same, so it can be changed: a red line under the source says it can't start and
 why ("eye_model.manual isn't available"), Start is off (its tooltip says the same), loading says

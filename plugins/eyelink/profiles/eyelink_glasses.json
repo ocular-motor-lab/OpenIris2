@@ -2,6 +2,7 @@
   "openiris2_profile": 6,
   "name": "EyeLink Glasses",
   "description": "Eye images of an EyeLink Glasses (250 Hz, 640 x 240, both eyes side by side), saved as a folder of JPEGs, processed again. Open the folder of pictures in the source's card (or drop it on the window) and process it. The pipeline is the quick pupil and the centroid, with the eye model for the calibration; no glints (they are lost when the eye looks up). The rig is an assumed one: the pictures are the camera's own size and the lens makes 0.094 mm per pixel at the eye (the iris is about 125 px wide in the examples, a typical 11.7 mm), with no lights, so the pupil and torsion are as good as the image, sizes in mm are typical and gaze in degrees is approximate until a calibration fixes it; use Auto threshold for the pupil. The files hold no lens, place or lights; they set only how many cameras there are, what they see and whether the pictures arrive mirrored. Assumed place: 40 mm in front of the eyes, level, fixed to the head: a guess, the files say nothing of it.",
+  "video_only": true,
   "source": {
     "type": "oi.cameras.standard"
   },

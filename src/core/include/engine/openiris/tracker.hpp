@@ -315,6 +315,10 @@ class Tracker {
   /// The description of the profile in use, as written now (profile.describe): saved with it.
   void describe_profile(const std::string& description);
   [[nodiscard]] std::string current_description() const;
+  /// The profile in use can only play files (its "video_only"), D617.
+  [[nodiscard]] bool video_only() const;
+  /// Why tracking.start is refused now (a video-only profile with no file open), or empty.
+  [[nodiscard]] std::string start_refused() const;
   [[nodiscard]] std::string current_profile() const;
   /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
   /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
@@ -914,6 +918,7 @@ class Tracker {
   std::mutex run_cameras_mutex_;
   std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
+  bool video_only_ = false;  // the profile in use says it can only play files; guarded by profile_mutex_
   std::string current_description_;  // the one in use: loaded with the profile, edited live, saved with it
   std::vector<std::string> monitor_panels_;
   bool monitor_panels_chosen_ = false;  ///< A profile or a client has set them; until then they follow what the steps produce.

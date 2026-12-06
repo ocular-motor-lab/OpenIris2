@@ -265,7 +265,9 @@ again. A rejected value is an error reply, shown as a notice, as now.
 
 - **`profile.status`:** `{"current": "…", "built_in": false, "unsaved": ["pipeline",
   "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["oi/eye/angles:h",
-  "oi/eye/angles:v"], "values": {…}}`. `adjust` lists the subject parameters the steps declare (profiles
+  "oi/eye/angles:v"], "values": {…}, "video_only": false, "start_refused": ""}`. `video_only` is the profile's declaration
+  that it only plays files; `start_refused` is why `tracking.start` is refused now (a video-only profile with no file open), or
+  empty ([D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)). `adjust` lists the subject parameters the steps declare (profiles
   don't add or hide any, UI-SPEC 8.3, [D374](../decisions/374-profiles-no-longer-choose-the-adjust.md)); `values` is what
   reset goes back to: the profile's values.
 - **`monitor.panels {panels, axes}`** sets the panels for the session (saved with the profile), as

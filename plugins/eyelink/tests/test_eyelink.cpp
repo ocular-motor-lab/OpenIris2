@@ -575,9 +575,13 @@ TEST_CASE("eyelink: its profiles are the plugin's, on the standard cameras, with
       if (listing["name"] == p.name) {
         listed = true;
         CHECK(listing.value("plugin", "") == "eyelink");
+        CHECK(listing.value("video_only", false));  // the pictures exist only as saved files: Start is refused (D617)
       }
     }
     CHECK(listed);
+    CHECK(t.commands().invoke("profile.status").at("video_only").get<bool>());
+    CHECK_THROWS_WITH(t.commands().invoke("tracking.start", {{"pacing", "real_time"}}), ContainsSubstring("can only play files"));
+    CHECK(t.state() == State::Idle);
     REQUIRE(t.source());
     CHECK(t.source()->id() == "oi.cameras.standard");
     const auto get = [&](const char* path) { return t.commands().invoke("settings.get", {{"path", path}}); };
