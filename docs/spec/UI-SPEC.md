@@ -700,8 +700,8 @@ radius and torsion reference for torsion, Purkinje image thresholds for P4, refe
 registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
 - **Independent per eye, always.** Each eye has its own controls and values. Two buttons beside the Overlays,
-  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match; *Edit data pipeline*
-  beside them opens Settings at the profile's Data pipeline.
+  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match. *Edit data pipeline*, at the top of
+  the Advanced drawer with a line saying it adds or removes processing steps, opens Settings at the profile's Data pipeline.
   [D302](../decisions/302-subject-parameters-are-independent-per-eye.md)
 - **Each control shows its effect while you use it:**
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);
@@ -1310,7 +1310,7 @@ other step; this tab runs them.
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the estimate of the error on frames it was not fitted on and the fit's own error, the drift one target found after a grid, or "an average eye,
   placed by one target"; **Estimated error**, open, under the model that carries it: how it was made, a row per target as shown from between the eyes (each eye's error there, *extrapolated* where it was scored by extrapolation), the rms and the largest, and with passes each pass's, a pass in which something moved standing out; or *Error not estimated:* and why; the same in the web client; for the 3D eye model with a second stage, its error on left-out targets beside the model's
-  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
+  own, and a warning when it was not applied or adds more than the limit: *the model is wrong here*, PLUGINS-SPEC 8.5.3; under the eye model, **Fitted parameters** (closed, its title saying how many are far from a typical eye): each eye's fitted values beside the typical eye's value and width, the prior the fit started from (*free* for one with none), and how many widths apart they are, 3 or more in yellow and 5 or more in red, to see a parameter the data bent far; **Second stage**, open, per eye whether it is applied (or why not) and a table of each target as that eye sees it, the model's error there, the stage's on the targets it was fitted on and on the one left out (amber where it did worse than the model alone), and what it adds, with the rms of each; the same in the web client); the reset arrow forgets it (its calibrated data stops). The width of the
   typical iris, the one assumed, is a constant of the typical eye, with no setting and no row
   ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)).
   Loading a profile starts uncalibrated, unless the profile names a calibration. The models

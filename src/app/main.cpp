@@ -6780,6 +6780,7 @@ class App {
     ImGui::PopItemFlag();
     if (ImGui::IsItemActivated()) client_->begin_edit(path);
     if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+    stepper_engaged_ = stepper_engaged_ || ImGui::IsItemHovered() || ImGui::IsItemActive();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
       ui::tooltip(dir < 0 ? "One step less (Shift: ten). Hold to repeat." : "One step more (Shift: ten). Hold to repeat.");
     }
@@ -6807,6 +6808,7 @@ class App {
     const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
     int steps = 0;
+    stepper_engaged_ = false;
     if (slider || typed) {
       // − and + at its ends, the same for a slider and a typed number.
       steps += stepper("\xE2\x88\x92", -1, d.path);  // −
@@ -6954,11 +6956,12 @@ class App {
     if (slider || typed) {
       ImGui::SameLine(0, 2);
       steps += stepper("+", 1, d.path);
+      engaged = engaged || stepper_engaged_;  // hovering the − or the + engages the setting, as its slider does
       if (control_pin_) {
         ImGui::SameLine(0, 4);
         control_pin_();
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       }
-      engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       if (steps != 0) {
         // One step is the last digit shown; within the range, if there is one.
         const bool ranged = d.min < d.max;
@@ -8887,7 +8890,7 @@ class App {
       ImGui::Spacing();
     } else if (iris) {
       ImGui::PushTextWrapPos(0);
-      ui::caption("Cameras approximated by the iris. Improve in Settings, Rig.");
+      ui::caption("Image scale from the iris's size, approximate. For an exact one, calibrate the cameras in Settings, Rig.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
@@ -11953,11 +11956,6 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("Give the %s eye the same subject parameters as the %s.", eye_name(to), eye_name(from));
       }
     }
-    // The steps these settings belong to: Settings at the profile's Data pipeline.
-    ImGui::SameLine(0, 8);
-    ImGui::SetCursorPosY(switch_y);
-    if (ui::icon_button("edit_pipeline", Icon::None, "Edit data pipeline", Tone::Neutral)) open_settings(static_cast<int>(Tab::Processing));
-    if (ImGui::IsItemHovered()) ui::tooltip("Open Settings at the profile's Data pipeline: the steps, and every setting of them.");
     // What is under the images, for the next frame. The eye panels are auto-sized children: they have the height of the last frame's content, so what is measured
     // here holds the images of the LAST frame (eyes_img_h_), not this one's: taking this frame's off would make the images' height a feedback with a period of six frames.
     if (eyes_img_h_ > 0) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - eyes_img_h_);
@@ -12210,6 +12208,13 @@ class App {
   /// step as the Settings view has them, without the subject parameters already under each eye. The drawer scrolls by itself, so the
   /// eyes stay in view.
   void draw_adjust_all() {
+    // The steps these settings belong to: Settings at the profile's Data pipeline.
+    if (ui::icon_button("edit_pipeline", Icon::None, "Edit data pipeline", Tone::Neutral)) open_settings(static_cast<int>(Tab::Processing));
+    if (ImGui::IsItemHovered()) ui::tooltip("Open Settings at the profile's Data pipeline: the steps, and every setting of them.");
+    ImGui::SameLine(0, 10);
+    ImGui::AlignTextToFramePadding();
+    ui::caption("%s", "Add or remove processing steps, and see every setting of them.");
+    ImGui::Spacing();
     std::map<std::string, std::string> lists;  // step ID → its list
     for (const auto& st : steps_in_use()) lists[st.id] = st.list;
     std::vector<AllBlock> blocks;
@@ -18020,6 +18025,7 @@ class App {
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
+  bool stepper_engaged_ = false;  // a − or + of the control being drawn is hovered or held
   std::string engaged_path_;  // the setting last hovered or in use in a row (a group's: the part), for previews
   std::set<ImGuiID> groups_drawn_;  // groups drawn this frame, by place (UI-SPEC 13.3)
   int groups_frame_ = -1;
