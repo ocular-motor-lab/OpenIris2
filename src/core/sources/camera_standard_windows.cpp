@@ -615,6 +615,14 @@ class WindowsCapture : public Capture {
     reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
     reader->SetStreamSelection(video, TRUE);
     if (convert) {
+      // The output names the format's size and rate too: with the subtype alone the reader takes any of the device's formats that gives it (the
+      // C920's NV12 at 640 x 480 for MJPEG at 1280 x 720).
+      ComPtr<IMFMediaType> native;
+      hr = reader->GetNativeMediaType(video, static_cast<DWORD>(MF_SOURCE_READER_CURRENT_TYPE_INDEX), &native);
+      if (FAILED(hr)) throw std::runtime_error("can't read camera \"" + name_ + "\"'s format: " + why(hr));
+      UINT32 w = 0, h = 0, num = 0, den = 0;
+      MFGetAttributeSize(native.Get(), MF_MT_FRAME_SIZE, &w, &h);
+      MFGetAttributeRatio(native.Get(), MF_MT_FRAME_RATE, &num, &den);
       const GUID wanted[] = {color ? MFVideoFormat_RGB32 : MFVideoFormat_NV12, color ? MFVideoFormat_RGB32 : MFVideoFormat_YUY2};
       hr = E_FAIL;
       for (const GUID& subtype : wanted) {
@@ -622,6 +630,8 @@ class WindowsCapture : public Capture {
         if (FAILED(MFCreateMediaType(&out))) continue;
         out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         out->SetGUID(MF_MT_SUBTYPE, subtype);
+        MFSetAttributeSize(out.Get(), MF_MT_FRAME_SIZE, w, h);
+        if (den > 0) MFSetAttributeRatio(out.Get(), MF_MT_FRAME_RATE, num, den);
         hr = reader->SetCurrentMediaType(video, nullptr, out.Get());
         if (SUCCEEDED(hr)) break;
       }
@@ -629,9 +639,11 @@ class WindowsCapture : public Capture {
         throw std::runtime_error("camera \"" + name_ + "\"'s frames can't be " + (color ? "converted to color" : "decoded") + ": " + why(hr));
       }
     }
-    // What the device was set to: its rate, read back.
+    // What the device was set to, as the reader has it: its rate, read back.
     ComPtr<IMFMediaType> current;
-    rate_ = SUCCEEDED(handler->GetCurrentMediaType(&current)) ? rate_of(current.Get(), MF_MT_FRAME_RATE) : 0;
+    rate_ = SUCCEEDED(reader->GetNativeMediaType(video, static_cast<DWORD>(MF_SOURCE_READER_CURRENT_TYPE_INDEX), &current))
+                ? rate_of(current.Get(), MF_MT_FRAME_RATE)
+                : 0;
     if (rate_ <= 0) rate_ = want;
     {
       std::lock_guard lock(shared_->mutex);
