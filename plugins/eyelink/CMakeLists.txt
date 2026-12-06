@@ -1,6 +1,6 @@
 # The eyelink plugin: EyeLink eye images saved as a folder of JPEGs (the EyeLink 3's with an index of
 # times, the EyeLink Glasses' with the times in the file names), played in place of the cameras and
-# reprocessed (SPEC 16.8). Reads the pictures with OpenCV's imgcodecs: without it, no plugin.
+# reprocessed (SPEC 16.8), and the two profiles to process them with (profiles/, D615). Reads the pictures with OpenCV's imgcodecs: without it, no plugin.
 set(_oi_eyelink_opencv "")
 if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
   if(TARGET opencv_imgcodecs)

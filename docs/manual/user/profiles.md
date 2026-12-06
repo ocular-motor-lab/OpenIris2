@@ -66,6 +66,7 @@ turn the plugin on.
 | Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye | Rigs of rendered eyes; the last is a monocular tracker |
 | Torsion video | Real eyes from the sample videos, with torsion and the lids |
 | *Standard cameras* (a plugin, on): Standard IR cameras, one camera per eye, one camera for both eyes, one camera on one eye | Infrared cameras of any make that need no driver (UVC); the rig is assumed, so gaze in degrees is approximate until calibrated |
+| *EyeLink eye images* (a plugin, on): EyeLink 3, EyeLink Glasses | To process the eye images of an EyeLink 3 or an EyeLink Glasses saved as folders of JPEGs: load the profile, then open the folder; the rig is assumed, so gaze in degrees is approximate until calibrated |
 | *OpenIris 2 experimental* (a plugin, off at first): Basic synthetic eyes, 250 Hz, noisy; Realistic synthetic eyes, three cameras per eye and five cameras; Simple synthetic eyes, five cameras, 500 Hz | Harder and larger rigs |
 | Blackfly cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
 | Webcam (MediaPipe), Webcam (SaccadeJS) | A webcam: face, eyes, iris, gaze on the screen |
