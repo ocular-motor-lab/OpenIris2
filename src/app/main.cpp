@@ -2792,9 +2792,16 @@ class App {
     const float list_w = three ? 240.0f : std::clamp(avail * 0.34f, 250.0f, 340.0f);
 
     ImGui::BeginChild("##list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    const float help_w = ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - help_w - 6);
     ImGui::InputTextWithHint("##search", "Search plugins", plugins_search_, sizeof plugins_search_);
     const std::string query = plugins_search_;
+    ImGui::SameLine(0, 6);
+    ImGui::PushStyleColor(ImGuiCol_Button, help_selected_ == "about" ? col::kAccent : col::kCard);
+    ImGui::PushStyleColor(ImGuiCol_Text, help_selected_ == "about" ? col::kPanel : col::kText);
+    if (ImGui::Button("?", ImVec2(help_w, help_w))) select_help("about");
+    ImGui::PopStyleColor(2);
+    if (ImGui::IsItemHovered()) ui::tooltip("%s", "About plugins and components: what they are, and the order frames go through them.");
     int on = 0, total = 0;
     for (const auto& m : modules) {
       if (m.value("status", "") == "skipped") continue;
@@ -2802,12 +2809,24 @@ class App {
       on += m.value("on", true) ? 1 : 0;
     }
     ui::caption("%d of %d on", on, total);
-    if (ImGui::Selectable("About plugins and components", help_selected_ == "about")) select_help("about");
-    if (ImGui::Selectable("Core", help_selected_ == "plugin:core" || on_group == "core")) select_help("plugin:core");
-    if (ImGui::IsItemHovered()) ui::tooltip("%s.", kCoreLine);
     for (int pass = 0; pass < 2; ++pass) {
       ui::group_header(pass == 0 ? "Shipped with OpenIris 2" : "Added on this computer", pass == 0);
       bool any = false, any_at_all = false;
+      if (pass == 0) {  // the core: part of what ships, always on
+        any_at_all = true;
+        oi::Json core = {{"title", "Core"}, {"name", "core"}, {"description", std::string(kCoreLine) + "."}};
+        if (plugin_matches(core, query)) {
+          any = true;
+          ImGui::PushID("core");
+          ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
+          ui::toggle("on", true, false);
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("%s", "Always on: the core can't be turned off.");
+          ImGui::SameLine(0, 10);
+          if (ImGui::Selectable("Core", help_selected_ == "plugin:core" || on_group == "core")) select_help("plugin:core");
+          if (ImGui::IsItemHovered()) ui::tooltip("%s.", kCoreLine);
+          ImGui::PopID();
+        }
+      }
       for (const auto& m : modules) {
         if (m.value("shipped", false) != (pass == 0) || m.value("status", "") == "skipped") continue;
         any_at_all = true;
@@ -14416,6 +14435,7 @@ class App {
       for (const auto& id : m->value("components", std::vector<std::string>{})) gives += (gives.empty() ? "" : ", ") + id;
       if (!gives.empty()) ImGui::TextColored(col::vec(col::kTextDim), "It gives %s.", gives.c_str());
       ImGui::PopTextWrapPos();
+      draw_group_profiles(g);
       return;
     }
     const auto components = components_of(g);
@@ -14468,16 +14488,17 @@ class App {
 
   /// The profiles a plugin brings (PLUGINS-SPEC 22.4), under its components: each a line that shows what it is on the right.
   void draw_group_profiles(const std::string& g) {
-    if (g.empty() || g == "core") return;
+    if (g.empty()) return;
     std::vector<const oi::ProfileInfo*> mine;
     const auto list = profiles();
     for (const auto& p : list) {
-      if (p.built_in && p.plugin == g) mine.push_back(&p);
+      if (p.built_in && p.plugin == (g == "core" ? std::string() : g)) mine.push_back(&p);
     }
     ImGui::Spacing();
     ui::card_title("Profiles");
     if (mine.empty()) {
-      ui::caption("%s", "None.");
+      const oi::Json* m = plugin_module(g);
+      ui::caption("%s", m != nullptr && !m->value("on", true) ? "Not listed while the plugin is off: the profiles it brings come with it when it loads." : "None.");
       return;
     }
     for (const oi::ProfileInfo* p : mine) {

@@ -443,8 +443,9 @@ with the eye calibration ready; closing Settings does the same.
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
 - **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in three columns
   ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
-  (240 px) a **search** and how many plugins are on, then
-  **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
+  (240 px) a **search** with a **?** beside it (**About plugins and components**) and how many plugins
+  are on, then the **Core** (first under *Shipped with OpenIris 2*, its switch on and disabled: it
+  can't be turned off) and every plugin found under *Shipped with OpenIris 2*
   and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
   the line, or the reason, on hover); what is open is marked, a component's plugin too. **In the
   middle**, once a plugin or one of its components is chosen, that plugin's **components** by kind in
