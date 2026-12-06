@@ -33,6 +33,10 @@ struct PupilParams {
   double widest = kNaN;
   Point globe{kNaN, kNaN};
   double reach = kNaN;
+  /// The first pass's smallest blob by its shape (D618): the share of `min_radius` a perfectly round blob may be as small as; the less round
+  /// it is the more of `min_radius` it needs, all of it from an elongation of 1.4 (approximate_pupil sets it). 1: `min_radius` for every blob,
+  /// as every other caller has it.
+  double round_share = 1.0;
   /// The smallest area accepted, px²: a circle of min_radius.
   [[nodiscard]] double min_area() const { return kPi * min_radius * min_radius; }
 };
@@ -59,7 +63,8 @@ Rect eye_region(const EyeImage& image);
 
 /// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one erosion (which cuts off eyelashes
 /// and the lid's crease), the centroid and area of a blob. Of the blobs a pupil's size and shape (a diameter from 3 % to half of the
-/// picture's width, its moments' axes within a ratio of 3, thick enough to survive the erosion), the one most darker than the ring of
+/// picture's width, no smaller than `min_radius` or, for a round blob, as small as half of it, D618; its moments' axes within a ratio of 3,
+/// thick enough to survive the erosion), the one most darker than the ring of
 /// cells around it, all around (the ring's mean level less its own, times the share of the ring that is not dark), if its ring is more than
 /// 1.3 times as bright as it and the region's edge does not cut it off (D594, D605). When none is, the status is NoPupil: a closed lid, a
 /// headset's rim or a patch of shade is not made into a pupil, and the frame says so.
