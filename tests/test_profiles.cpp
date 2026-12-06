@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/monitor.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
@@ -61,8 +62,13 @@ TEST_CASE("a profile that uses a plugin comes with it; the list says which (UI-S
     INFO(name << " from " << (brings.empty() ? std::string("the core") : brings));
     const auto used = plugins_used(p);
     // A plugin that gives no component (other_eyes: profiles of the core's own source, with a population it names) has nothing for its profiles to use.
+    // A file reader is nothing a profile can name (the file plays in place of the profile's cameras), so one that gives only readers (eyelink) is as
+    // one that gives none: its profiles are on the cameras that stand in for the file.
     bool gives = false;
-    for (const auto& m : plugin_modules_json()) gives = gives || (m.value("name", "") == brings && !m["components"].empty());
+    for (const auto& m : plugin_modules_json()) {
+      if (m.value("name", "") != brings) continue;
+      for (const auto& id : m["components"]) gives = gives || !FileReaderRegistry::instance().find(id.get<std::string>()).has_value();
+    }
     if (brings.empty()) {
       CHECK(used.empty());  // the core's own use none
     } else if (gives) {

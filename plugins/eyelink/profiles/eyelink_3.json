@@ -1,0 +1,36 @@
+{
+  "openiris2_profile": 6,
+  "name": "EyeLink 3",
+  "description": "Eye images of an EyeLink 3 (500 Hz, 1024 x 384, both eyes side by side), saved as a folder of JPEGs, processed again. Open the folder of pictures in the source's card (or drop it on the window) and process it. The pipeline is the quick pupil and the centroid, with the eye model for the calibration; no glints (they are lost when the eye looks up). The rig is an assumed one: the pictures are the camera's own size and the lens makes 0.094 mm per pixel at the eye (the iris is about 125 px wide in the examples, a typical 11.7 mm), with no lights, so the pupil and torsion are as good as the image, sizes in mm are typical and gaze in degrees is approximate until a calibration fixes it; use Auto threshold for the pupil. The files hold no lens, place or lights; they set only how many cameras there are, what they see and whether the pictures arrive mirrored. Assumed place: 750 mm in front of the eyes (the vendor's own head distance in the one recording is about 755 mm), 15\u00b0 below, fixed to the world.",
+  "source": {
+    "type": "oi.cameras.standard"
+  },
+  "pipeline": {
+    "eye": [
+      "oi.pupil_approx.blob",
+      "oi.pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "oi.gaze.eye_model"
+  ],
+  "settings": {
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.fixed_to": "world",
+    "rig.camera0.focal_px": 7979.0,
+    "rig.camera0.mirror": true,
+    "rig.camera0.pitch": 15.285621925922376,
+    "rig.camera0.sees": "both eyes",
+    "rig.camera0.sensor_height": 384,
+    "rig.camera0.sensor_width": 1024,
+    "rig.camera0.x": 724.4,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 194.1,
+    "rig.cameras": 1,
+    "rig.lights": 0,
+    "source.cameras.standard.camera0.size.height": 384,
+    "source.cameras.standard.camera0.size.width": 1024,
+    "source.cameras.standard.frame_rate": 500.0,
+    "source.cameras.standard.infrared": true
+  }
+}

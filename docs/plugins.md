@@ -73,6 +73,7 @@ frame goes through them, then its profiles.
 | [`omlab.cameras`](#sources) | source (a file reader) | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
 | **EyeLink eye images** ([`eyelink`](../plugins/eyelink/README.md)) · on at first | | | |
 | [`eyelink.cameras.eyelink3`](#sources), [`eyelink.cameras.glasses`](#sources) | source (file readers) | a folder of an EyeLink 3's or an EyeLink Glasses' eye images (JPEGs) | one camera that sees both eyes, each frame on the device's clock and numbered by the device's own number |
+| Profiles *EyeLink 3*, *EyeLink Glasses* | profiles ([D615](decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)) | the pipeline for such pictures, on the standard cameras that stand in for the file | the device's picture size and rate, one assumed scale at the eye, no lights |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
 | [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
 | [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/head/skin`) |
