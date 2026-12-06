@@ -272,7 +272,7 @@ systems), needed now that real cameras run.
 ```
                           ┌─► RECORDING path: every frame, big buffer, never blocked → raw video
 camera ─► frame pool ─────┤
-(hw timestamp)            └─► LIVE path: newest frame first, no queue → sample pushed at once
+(hw timestamp)            └─► LIVE path: the newest frames, a short line → sample pushed at once
                                     │
                                     └─► everything else reads the published sample asynchronously:
                                         data file, UI, traces, calibration, analysis, LSL
@@ -283,6 +283,15 @@ OFFLINE path (after a session, or for any video): re-process the recorded video 
 "No dropped frames" means: **every frame the camera delivers is recorded, and can be tracked
 offline.** The live path may skip frames under load. It should rarely need to, and it reports every
 skip.
+
+The live path is fed from a **short line of the newest frame sets**, never one that makes the cameras
+wait: a live path that is late (a thread that wakes a few ms after the next frame) finds the sets it
+missed and processes them in order, each late by the time it waited (the latency shows how late) and
+with its own time. It skips, the oldest first, only when it has fallen behind by more than
+`engine.live_lag` (200 ms by default, up to 0.25 s; the line holds the newest set and as many older
+ones as fit in the lag at the cameras' rate, at most a quarter of the pool). With a lag of 0 the line
+is one set, the newest: no late sample, the least delay, for gaze-contingent work. Offline, the line
+is 8 sets and waits for room: no set is skipped. [D616](../decisions/616-the-live-path-is-fed-from-a-short-line-of-the-newest-sets-engine-live-lag.md)
 
 ### 7.2 Frame pool
 
@@ -309,7 +318,7 @@ skip.
 |---|---|---|
 | One per camera | Get frames from the SDK into the pool | Highest |
 | Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
-| Live processing | Run the pipeline on the newest FrameSet, eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
+| Live processing | Run the pipeline on the oldest FrameSet of the live line ([7.1](#71-overview); the newest, with no lag allowed), eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
 | Recording | Write raw frames (compressed on a pool of threads), then samples, events and auxiliary data | High for the frames, normal for the data; never blocks the cameras |
 | Analysis | Analysis components and calibration procedures, from one queue | High |
 | Consumers | The UI and traces (reading the latest sample and fixed histories), remote clients (each with its own queue); LSL runs in a program of its own | Normal |
@@ -588,7 +597,7 @@ Each camera has a clock of its own, and the data's time is one the engine define
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
   `simulated` (a simulation's time from 0: the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame
   rate), `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam; it has no physical time, so it is
-  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md)). A played recording has the clock of the
+  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own: macOS's host time, Windows' sample time from Media Foundation, the performance counter; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md), [D614](../decisions/614-standard-cameras-on-windows-are-media-foundations-at-a-rate-the-camera-keeps.md)). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
 - **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a

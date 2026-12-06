@@ -1,10 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "openiris/frame.hpp"
@@ -92,6 +95,66 @@ TEST_CASE("queues and rings give frames back when items leave, and keep a fixed 
   REQUIRE(r.front() == 7);
   REQUIRE(r[1] == 8);
   REQUIRE(r.back() == 9);
+}
+
+TEST_CASE("the live mailbox keeps the newest values, oldest first, and drops the oldest when full") {
+  Mailbox<int> box(3);
+  CHECK_FALSE(box.put(1));
+  CHECK_FALSE(box.put(2));
+  CHECK_FALSE(box.put(3));
+  CHECK(box.put(4));  // full: 1 goes
+  CHECK(box.put(5));  // and 2
+  CHECK(box.take() == 3);
+  CHECK_FALSE(box.put(6));  // room again
+  CHECK(box.try_take() == 4);
+  CHECK(box.try_take() == 5);
+  CHECK(box.try_take() == 6);
+  CHECK_FALSE(box.try_take());
+  CHECK_FALSE(box.put(7));  // empty again, nothing was left behind
+  CHECK(box.take(0.001) == 7);
+}
+
+TEST_CASE("a mailbox of one is one slot: a newer value replaces the one waiting") {
+  Mailbox<int> box;  // the default
+  CHECK_FALSE(box.put(1));
+  CHECK(box.put(2));
+  CHECK(box.put(3));
+  CHECK(box.try_take() == 3);
+  CHECK_FALSE(box.try_take());
+}
+
+TEST_CASE("a mailbox waits for a value, wakes the reader that spins and the one that sleeps, and ends at close") {
+  for (const double spin : {0.0, 0.05}) {
+    Mailbox<int> box(2);
+    std::optional<int> got;
+    std::thread reader([&] { got = box.take(spin); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK_FALSE(box.put(9));
+    reader.join();
+    CHECK(got == 9);
+    std::optional<int> after = 1;
+    std::thread closed([&] { after = box.take(spin); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    box.close();
+    closed.join();
+    CHECK_FALSE(after);
+  }
+}
+
+TEST_CASE("a mailbox gives its frames back when it drops the oldest or is closed") {
+  FramePool pool(4, 4, 4);
+  Mailbox<FrameRef> box(2);
+  CHECK_FALSE(box.put(pool.acquire()));
+  CHECK_FALSE(box.put(pool.acquire()));
+  CHECK(pool.available() == 2);
+  CHECK(box.put(pool.acquire()));  // the oldest goes: its frame is back
+  CHECK(pool.available() == 2);
+  auto oldest = box.try_take();
+  REQUIRE(oldest);
+  oldest.reset();
+  CHECK(pool.available() == 3);  // the taken slot doesn't hold on to the frame
+  box.close();
+  CHECK(pool.available() == 4);
 }
 
 TEST_CASE("a pool's format sets what its frames hold: color takes 1.5 bytes a pixel") {

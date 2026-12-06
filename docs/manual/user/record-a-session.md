@@ -85,7 +85,7 @@ bar at the bottom shows how the run is going; it should look calm: green dots an
 | *Pipeline: x ms* | The time the tracking steps take | Nothing: informational |
 | *Lost: 0* | Frames that were never tracked or saved. Red while it still rises | Anything but 0: [when something goes wrong](when-something-is-wrong.md) |
 | *No frames for N s* (red) | A camera stopped sending | Check the cable and the camera. Tracking resumes by itself |
-| *Live: skipping N%* (amber) | The live tracking could not keep up and skipped frames. They are still *recorded* and can be tracked afterwards | Fine for a recording; not for gaze-contingent control |
+| *Live: skipping N%* (amber) | The live tracking fell behind by more than the *live lag* setting (`engine.live_lag`) and skipped frames. They are still *recorded* and can be tracked afterwards | Fine for a recording; not for gaze-contingent control. Close other programs; a longer live lag skips less and makes late samples instead |
 | *Recording falling behind*, *Videos not saved*, *Not recorded: N* | The disk cannot take the video as fast as it comes | Stop, and record to a faster disk |
 | *Disk: N min left* | Recording time left on the drive. Amber under 15 minutes, red under 3 | Free space, or record elsewhere |
 | *N remote clients* | Programs controlling this engine (a script, another computer) | Nothing |

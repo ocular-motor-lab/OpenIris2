@@ -177,6 +177,11 @@ Tracker::Tracker() {
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            Live::Idle);
+  settings_.declare_double("engine.live_lag", 0.2, 0.0, 0.25, "s",
+                           "How far behind the cameras the live path may fall before it skips frames. A hiccup shorter than this "
+                           "costs late samples (the latency shows it), not missing ones; 0: only the newest frame, the least delay "
+                           "(gaze-contingent work). Offline processing never skips.",
+                           Live::Idle);
   // Which camera shows each eye comes from what each camera sees (rig.camera<N>.sees, declared with
   // the source). Here: where each eye is in its camera's image. Dynamic: the regions are dragged in
   // the Cameras view while tracking (UI-SPEC 5.2).
@@ -3911,6 +3916,17 @@ void Tracker::fail(const std::string& message) {
   if (analysis_queue_) analysis_queue_->close();
 }
 
+std::size_t Tracker::live_depth(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) const {
+  // The newest frame set, and the older ones that fit in engine.live_lag at the cameras' rate: the oldest waits (depth - 1)
+  // periods. Their frames stay out of the pool while they wait: at most a quarter of it, so the cameras never run out.
+  double rate = 0;
+  for (const auto& c : cams) rate = std::max(rate, c.frame_rate);
+  const double lag = std::get<double>(snap.value(settings_.index_of("engine.live_lag")));
+  std::size_t depth = 1 + static_cast<std::size_t>(std::floor(lag * rate + 1e-9));
+  if (pool_ && !cams.empty()) depth = std::min(depth, std::max<std::size_t>(1, pool_->capacity() / (4 * cams.size())));
+  return depth;
+}
+
 void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) {
   {
     std::lock_guard lock(data_mutex_);  // samples of the old data (their layout is the old one's)
@@ -3921,7 +3937,7 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
     std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
     {
       std::lock_guard held(held_mutex_);  // sync puts a set under it: it never sees one half replaced
-      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>(live_depth(snap, cams));
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
     }
     // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
@@ -4281,11 +4297,13 @@ void Tracker::join_live_side() {
 void Tracker::pause_live_side() {
   pausing_ = true;  // so the ends of the live and analysis threads aren't the run's (source_ended_)
   {
-    // From here sync holds the sets it makes. The one the mailbox still has is older than all of those: it goes first.
+    // From here sync holds the sets it makes. The ones the mailbox still has are older than all of those: they go first.
     std::lock_guard lock(held_mutex_);
     holding_.store(true, std::memory_order_release);
     if (live_mailbox_) {
-      if (auto pending = live_mailbox_->try_take()) held_.insert(held_.begin(), std::move(*pending));
+      std::vector<FrameSet> pending;
+      while (auto set = live_mailbox_->try_take()) pending.push_back(std::move(*set));
+      held_.insert(held_.begin(), std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
     }
   }
   join_live_side();  // the live thread processes what's queued, then ends
@@ -5411,8 +5429,9 @@ void Tracker::sync_loop() {
           std::lock_guard lock(data_mutex_);
           latest_frames_.assign(set.frames.begin(), set.frames.begin() + n);
         }
-        // Live path: newest set (real time) or every set (offline); while the live side is made again, held for the next
-        // live thread (a rebuild never starts a push that waits for a thread that has stopped: it sets holding_ here first).
+        // Live path: the newest sets, as many as engine.live_lag allows (real time), or every set (offline); while the live
+        // side is made again, held for the next live thread (a rebuild never starts a push that waits for a thread that has
+        // stopped: it sets holding_ here first).
         {
           constexpr std::size_t kMaxHeld = 512;  // real time keeps the newest this many: a rebuild is milliseconds
           std::lock_guard held(held_mutex_);
