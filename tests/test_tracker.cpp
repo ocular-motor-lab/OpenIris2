@@ -2218,3 +2218,76 @@ TEST_CASE("what a camera sees changed while idle: the recording's columns and th
   CHECK_FALSE(has_eye(0));
   CHECK(has_eye(1));
 }
+
+namespace {
+
+// A hiccup of the live thread, on the left eye's 600th frame set (tests): 20 ms, ten periods at 500 Hz.
+std::atomic<int> stall_sets{0};
+class Stall : public Stage {
+ public:
+  void declare(Declarations& d) override {
+    d.describe("Stall (tests)", "For tests", "Sleeps once.", "Sleeps 20 ms on the 600th frame set.");
+    (void)d.require<out::ImageEye>("The eye's image.");
+  }
+  void process(ViewContext& v) override {
+    if (v.view == 0 && stall_sets.fetch_add(1) == 600) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+};
+
+struct Hiccup {
+  TrackerStats stats;
+  std::vector<std::uint64_t> sequences;  // of the samples, in the order they were made
+  double longest_wait = 0;               // s: the longest a frame set waited for the live thread
+};
+
+/// 500 Hz in real time, one hiccup of the live thread in the middle, `lag` s of lag allowed (engine.live_lag).
+Hiccup run_with_hiccup(double lag) {
+  static const bool registered = [] {
+    declare_test_family();
+    StageRegistry::instance().add({"test", "stall", "", [] { return std::make_unique<Stall>(); }});
+    return true;
+  }();
+  (void)registered;
+  stall_sets = 0;
+  Tracker t;
+  Watchdog dog(t, 60);
+  t.settings().set("source.cameras.synthetic.frame_rate", 500.0);
+  REQUIRE(t.settings().set("engine.live_lag", lag).empty());
+  t.add_step("oi.test.stall");
+  REQUIRE(t.plugin_problems().empty());
+  std::mutex mutex;
+  Hiccup out;
+  t.on_sample([&](const SampleRef& s) {
+    std::lock_guard lock(mutex);
+    out.sequences.push_back(s->info.sequence);
+    out.longest_wait = std::max(out.longest_wait, s->info.times.process_start - s->info.times.arrival);
+  });
+  t.start();
+  REQUIRE(wait_for([&] { return stall_sets.load() > 1100; }, 20.0));
+  t.stop();  // what waits in the line is processed first: the counts are whole after it
+  out.stats = t.stats();
+  std::lock_guard lock(mutex);
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a hiccup of the live thread costs late samples, not missing ones, within the lag allowed (engine.live_lag)", "[realtime]") {
+  // No lag allowed: one slot, the frame sets that came during the hiccup but the newest are skipped.
+  const Hiccup one_slot = run_with_hiccup(0.0);
+  INFO("skipped " << one_slot.stats.live_skipped);
+  CHECK(one_slot.stats.live_skipped >= 5);
+
+  // 100 ms allowed (51 sets at 500 Hz): they wait, in order, and the live thread catches up.
+  const Hiccup lagging = run_with_hiccup(0.1);
+  INFO("skipped " << lagging.stats.live_skipped << ", longest wait " << lagging.longest_wait);
+  CHECK(lagging.stats.live_skipped == 0);
+  CHECK(lagging.stats.live_processed == lagging.stats.framesets);
+  CHECK(lagging.longest_wait > 0.010);  // the late samples say how late they are
+  REQUIRE(lagging.sequences.size() > 1000);
+  for (std::size_t i = 1; i < lagging.sequences.size(); ++i) {
+    if (lagging.sequences[i] != lagging.sequences[i - 1] + 1) {
+      FAIL("a frame set is missing or out of order: " << lagging.sequences[i - 1] << " then " << lagging.sequences[i]);
+    }
+  }
+}

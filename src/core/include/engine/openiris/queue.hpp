@@ -232,61 +232,67 @@ class Ring {
   std::size_t count_ = 0;
 };
 
-/// A single slot holding the newest value. Used by the live path (spec 7.1): a newer FrameSet
-/// replaces one not yet taken, because processing a stale frame only adds latency.
+/// The newest values, oldest first, in a line of `capacity` that never makes the putting thread
+/// wait. Used by the live path (spec 7.1): a late reader finds the sets it missed, and when the
+/// line is full the oldest goes, because processing a set that old only adds latency. A capacity
+/// of 1 is one slot holding the newest value only.
 template <class T>
 class Mailbox {
  public:
-  /// Stores a value. Returns true if it replaced one that was never taken (a live skip).
+  explicit Mailbox(std::size_t capacity = 1) : items_(capacity) {}
+
+  /// Stores a value behind those waiting. Returns true if the oldest had to go to make room (a live skip).
   bool put(T value) {
-    bool replaced;
+    bool dropped;
     {
       std::lock_guard lock(mutex_);
-      replaced = item_.has_value();
-      item_ = std::move(value);
+      dropped = items_.size() == items_.capacity();
+      items_.push_back(std::move(value));
       ready_.store(true, std::memory_order_release);
     }
     cv_.notify_one();
-    return replaced;
+    return dropped;
   }
 
   /// Waits for a value, spinning up to `spin_seconds` before sleeping. Returns nothing once closed.
   std::optional<T> take(double spin_seconds = 0) {
     spin_while([&] { return !ready_.load(std::memory_order_acquire); }, spin_seconds);
     std::unique_lock lock(mutex_);
-    cv_.wait(lock, [&] { return closed_ || item_.has_value(); });
-    if (!item_) return std::nullopt;
-    std::optional<T> out = std::move(item_);
-    item_.reset();
-    ready_.store(false, std::memory_order_release);
-    return out;
+    cv_.wait(lock, [&] { return closed_ || !items_.empty(); });
+    if (items_.empty()) return std::nullopt;
+    return pop();
   }
 
-  /// The value waiting, if there is one; never waits.
+  /// The oldest value waiting, if there is one; never waits.
   std::optional<T> try_take() {
     std::lock_guard lock(mutex_);
-    if (!item_) return std::nullopt;
-    std::optional<T> out = std::move(item_);
-    item_.reset();
-    ready_.store(false, std::memory_order_release);
-    return out;
+    if (items_.empty()) return std::nullopt;
+    return pop();
   }
 
   void close() {
     {
       std::lock_guard lock(mutex_);
       closed_ = true;
-      item_.reset();
+      items_.clear();
       ready_.store(true, std::memory_order_release);  // releases spinners
     }
     cv_.notify_all();
   }
 
  private:
+  /// The oldest value, taken out (the lock is held, the line is not empty).
+  std::optional<T> pop() {
+    std::optional<T> out = std::move(items_.front());
+    items_.pop_front();
+    ready_.store(!items_.empty(), std::memory_order_release);
+    return out;
+  }
+
   std::mutex mutex_;
   std::condition_variable cv_;
   std::atomic<bool> ready_{false};
-  std::optional<T> item_;
+  Ring<T> items_;
   bool closed_ = false;
 };
 

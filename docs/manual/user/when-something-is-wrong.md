@@ -20,7 +20,7 @@ status bar is also in the log: ☰ menu, *Log…*.
 |---|---|---|
 | *No frames for N s* (red) | A camera stopped sending; tracking resumes when frames return | Cable, camera power, USB port |
 | *Lost: N* | Frames the program never received, tracked or saved. The cause is named: recording behind, the cameras, no free frame, unpaired | Red and rising: stop, fix the cause (a faster disk; fewer programs), and record again |
-| *Live: skipping N%* (amber) | Live tracking skipped frames to keep up; they were still recorded | The recording is whole, and the frames can be tracked afterwards |
+| *Live: skipping N%* (amber) | Live tracking fell behind by more than the *live lag* setting and skipped frames to catch up; they were still recorded | The recording is whole, and the frames can be tracked afterwards. Close other programs |
 | *Recording falling behind*, *Videos not saved*, *Not recorded: N* | The disk is slower than the cameras | Record to an internal SSD; a USB or network drive may not keep up |
 | *Latency 99.9%* amber or red | The slowest samples took longer than the target of 2 ms | Close other programs; for gaze-contingent work, ask whoever set up the profile |
 | A *Pupil not found* label on an eye | The tracker cannot find that pupil (a blink, a closed lid, a threshold that is wrong) | Ask the participant to open the eye; if it stays, the *Eyes* tab's *Pupil threshold* may need changing |
