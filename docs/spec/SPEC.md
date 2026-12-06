@@ -588,7 +588,7 @@ Each camera has a clock of its own, and the data's time is one the engine define
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
   `simulated` (a simulation's time from 0: the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame
   rate), `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam; it has no physical time, so it is
-  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md)). A played recording has the clock of the
+  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own: macOS's host time, Windows' sample time from Media Foundation, the performance counter; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md), [D614](../decisions/614-standard-cameras-on-windows-are-media-foundations-at-a-rate-the-camera-keeps.md)). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
 - **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a
