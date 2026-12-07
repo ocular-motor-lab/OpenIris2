@@ -1071,6 +1071,7 @@ class App {
     if (rig_preview_thread_.joinable()) rig_preview_thread_.join();
     if (play_look_thread_.joinable()) play_look_thread_.join();
     for (auto& t : play_look_.thumbs) t.texture.release();
+    for (auto& t : play_look_.stale) t.texture.release();
     if (eye_portrait_thread_.joinable()) eye_portrait_thread_.join();
     grid_close();                      // the cameras with the printed dot grid: a hold running, its images
     client_.reset();                   // waits for a command it's running
@@ -2033,6 +2034,8 @@ class App {
     const double now = ImGui::GetTime();
     std::lock_guard lock(play_look_mutex_);
     if (play_look_.fresh) {
+      for (auto& t : play_look_.stale) t.texture.release();
+      play_look_.stale.clear();
       for (auto& t : play_look_.thumbs) {
         if (t.width <= 0) continue;
         t.texture.rgba.resize(t.gray.size() * 4);
@@ -2091,7 +2094,8 @@ class App {
           result = nullptr;
         }
         std::lock_guard lock(play_look_mutex_);
-        for (auto& t : play_look_.thumbs) t.texture.release();
+        // Not released here: this thread has no OpenGL context (a texture is deleted where the window draws).
+        for (auto& t : play_look_.thumbs) play_look_.stale.push_back(std::move(t));
         play_look_.thumbs = std::move(thumbs);
         play_look_.result = std::move(result);
         play_look_.error = error;
@@ -17993,6 +17997,7 @@ class App {
     bool busy = false, fresh = false;
     oi::Json result;                 // the answer, its pixels moved to `thumbs`
     std::vector<PlayThumb> thumbs;   // a recording's: a frame per camera; videos: one per video
+    std::vector<PlayThumb> stale;    // replaced by the thread that asks: their textures go on the main thread (OpenGL's)
     std::string error;
   };
   std::mutex play_look_mutex_;
