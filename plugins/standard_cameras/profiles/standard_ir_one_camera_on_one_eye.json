@@ -1,0 +1,35 @@
+{
+  "openiris2_profile": 6,
+  "name": "Standard IR cameras, one camera on one eye",
+  "description": "One infrared camera on the right eye: a monocular tracker; the left eye is not tracked. Infrared cameras of any make that the system reaches without a driver (UVC): which camera each is, its size and its rate are the source's settings, and the camera's own exposure is used. The rig is an assumed one (typical lens and distance, no lights), so pupil and torsion are good and gaze in degrees is approximate until a calibration fixes it; use Auto threshold for the pupil.",
+  "source": {
+    "type": "oi.cameras.standard"
+  },
+  "pipeline": {
+    "eye": [
+      "oi.pupil_approx.blob",
+      "oi.pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "oi.gaze.eye_model"
+  ],
+  "settings": {
+    "rig.camera0.calibration": "typed",
+    "rig.camera0.focal_px": 1333.3333333333333,
+    "rig.camera0.pitch": 11.731003677229657,
+    "rig.camera0.sees": "right eye",
+    "rig.camera0.sensor_height": 480,
+    "rig.camera0.sensor_width": 640,
+    "rig.camera0.x": 68.93654271085457,
+    "rig.camera0.y": 31.5,
+    "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 12.155372436685123,
+    "rig.cameras": 1,
+    "rig.lights": 0,
+    "source.cameras.standard.camera0.size.height": 480,
+    "source.cameras.standard.camera0.size.width": 640,
+    "source.cameras.standard.frame_rate": 30.0,
+    "source.cameras.standard.infrared": true
+  }
+}

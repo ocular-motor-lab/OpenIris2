@@ -94,7 +94,7 @@ struct TrackerStats {
     [[nodiscard]] std::uint64_t total() const { return camera + recording_behind + no_free_frame + unpaired; }
   } frames_lost;
   std::uint64_t live_processed = 0;
-  std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
+  std::uint64_t live_skipped = 0;          ///< Dropped before the live path got to them: it fell behind by more than engine.live_lag.
   std::uint64_t analysis_dropped = 0;      ///< Samples the analysis steps missed (their queue was full).
   /// Samples the steps that read ahead missed (their queue was full): those samples never got their
   /// outputs, nor reached the consumers waiting for them (PLUGINS-SPEC 23.3).
@@ -315,6 +315,10 @@ class Tracker {
   /// The description of the profile in use, as written now (profile.describe): saved with it.
   void describe_profile(const std::string& description);
   [[nodiscard]] std::string current_description() const;
+  /// The profile in use can only play files (its "video_only"), D617.
+  [[nodiscard]] bool video_only() const;
+  /// Why tracking.start is refused now (a video-only profile with no file open), or empty.
+  [[nodiscard]] std::string start_refused() const;
   [[nodiscard]] std::string current_profile() const;
   /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
   /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
@@ -788,6 +792,8 @@ class Tracker {
   //  data:     the steps, the sample layout and pool, the queues after the ingest queue, the window of the past.
   // A change to the data while tracking (the steps, a camera's rotation) pauses the threads, makes the data again and
   // starts them: the cameras keep grabbing into the ingest queue, which holds what comes meanwhile.
+  /// How many frame sets the live path's mailbox holds: the newest and the older ones within engine.live_lag.
+  [[nodiscard]] std::size_t live_depth(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) const;
   /// Makes the data (everything after the ingest queue) and what the live threads need, from the steps as they are.
   void make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams);
   /// `with_sync`: the sync thread too (a start; a rebuild leaves it running). `replay_held`: the live thread begins with the
@@ -912,6 +918,7 @@ class Tracker {
   std::mutex run_cameras_mutex_;
   std::array<HeldSet, 4> run_cameras_;  // under run_cameras_mutex_; count 0: free
   std::string current_profile_;
+  bool video_only_ = false;  // the profile in use says it can only play files; guarded by profile_mutex_
   std::string current_description_;  // the one in use: loaded with the profile, edited live, saved with it
   std::vector<std::string> monitor_panels_;
   bool monitor_panels_chosen_ = false;  ///< A profile or a client has set them; until then they follow what the steps produce.
@@ -971,7 +978,7 @@ class Tracker {
   PastSamples past_;
   double past_period_ = 0.0;  // s: the nominal frame period, for samples without times
   std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
-  std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
+  std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time: the newest sets within engine.live_lag
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
   std::unique_ptr<BoundedQueue<SampleRef>> analysis_queue_;  // live → analysis: the same samples, shared
   // The steps that read ahead (PLUGINS-SPEC 23.3): the live path hands them each sample it

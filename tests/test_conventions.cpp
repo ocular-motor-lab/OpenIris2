@@ -349,8 +349,9 @@ TEST_CASE("a size at the eye is in millimeters: the smallest pupil is more pixel
     stage->process(v);
     return sample->read<out::PupilApproxCenter>(layout->view_of(Eye::Left)).good();
   };
-  // The finest camera that still takes the 20 px disk for a pupil: there, the smallest pupil (the subject's kind of eye's, as the cornea shows it,
-  // halved for a scale 2 times off, D595), in mm at the eye, is 20 px. On a coarser camera it is fewer pixels, on a finer one more, and the disk is too small.
+  // The finest camera that still takes the 20 px disk for a pupil: there, a disk being round, which may be half as wide as the smallest pupil (D618),
+  // half of the smallest pupil (the subject's kind of eye's, as the cornea shows it, halved for a scale 2 times off, D595), in mm at the eye, is 20 px.
+  // On a coarser camera it is fewer pixels, on a finer one more, and the disk is too small.
   double finest = 0, scale = kNaN;
   for (double focal = 200; focal < 50000; focal *= 1.02) {
     double mm_per_px = kNaN;
@@ -363,9 +364,10 @@ TEST_CASE("a size at the eye is in millimeters: the smallest pupil is more pixel
   const EyePopulation& human = EyePopulations::instance().human();
   const double smallest_mm = 0.5 * cornea_magnification(human.shape()) * human.mm(human.pupil_min) / 2.0;
   INFO("the finest camera that finds it: " << finest << " px focal length, " << scale << " mm a pixel; the smallest pupil " << smallest_mm
-                                           << " mm, " << smallest_mm / scale << " px");
-  CHECK(smallest_mm / scale > 17.0);
-  CHECK(smallest_mm / scale < 23.0);
+                                           << " mm, " << smallest_mm / scale << " px (a disk may be half)");
+  constexpr double kDiskShare = 0.5;  // how small a disk may be, over the smallest pupil (D618)
+  CHECK(kDiskShare * smallest_mm / scale > 17.0);
+  CHECK(kDiskShare * smallest_mm / scale < 23.0);
   double unused = kNaN;
   CHECK(found(finest / 4, unused));       // a coarser camera: a quarter as many pixels
   CHECK_FALSE(found(finest * 1.5, unused));  // a finer one: half as many again, more than the disk

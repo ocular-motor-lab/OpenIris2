@@ -1096,7 +1096,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
   }
 }
 
-TEST_CASE("a head that moves between targets: the grid tells each target's displacement from the eye's turn, and the eye it finds is the eye (PLUGINS-SPEC 8.5.3, D614)") {
+TEST_CASE("a head that moves between targets: the grid tells each target's displacement from the eye's turn, and the eye it finds is the eye (PLUGINS-SPEC 8.5.3, D620)") {
   // The typical eyes of the grid above, the pupil and the glint, but the head is somewhere else at each target: both eyes together, a
   // few tenths of a millimetre to the side and up, the cameras and lights where they were. What the head does not touch (where the pupil is
   // against the glint) is the eye's turn alone, so the displacements are the fit's to find and the eye is not the one that takes them up.
@@ -1504,8 +1504,9 @@ struct HandBench {
   std::shared_ptr<const SampleLayout> layout;
   ModelStore models;
 
-  /// The pupil alone: the glints in the samples are left unconnected (the pipeline's, PLUGINS-SPEC 8.10).
-  HandBench() {
+  /// `glints_connected`: the pipeline connects the glints to the eye model, which places the cornea at them (PLUGINS-SPEC 8.10); else the pupil alone,
+  /// the glints in the samples left unread.
+  explicit HandBench(bool glints_connected = false) {
     register_builtin_calibrations();
     model = CalibrationRegistry::instance().create("oi.gaze.eye_model");
     REQUIRE(model);
@@ -1520,7 +1521,7 @@ struct HandBench {
     ComponentDeclaration stage_declaration = stage.take(), model_declaration = m.take();
     SampleLayout::Connections connections(2);  // the stage reads nothing; each input of the eye model by the rule, but the glints'
     for (const DeclaredInput& in : model_declaration.inputs) {
-      connections[1].push_back(in.def == &out::Glints::def() ? SampleLayout::kUnconnected : SampleLayout::kAny);
+      connections[1].push_back(!glints_connected && in.def == &out::Glints::def() ? SampleLayout::kUnconnected : SampleLayout::kAny);
     }
     layout = SampleLayout::build({stage_declaration, model_declaration}, {Eye::Left, Eye::Right}, connections);
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
@@ -1662,7 +1663,7 @@ TEST_CASE("the eye model placed by hand: exact when the globe is put where it is
 }
 
 TEST_CASE("the eye model placed by hand: where placing starts") {
-  HandBench bench;
+  HandBench bench(true);  // the glints connected: the placement with glints starts the cornea at them
   const auto eyes = typical_eyes(bench);
   const auto frame_at = [&](double h, double v, bool glints) {
     const auto p = pupils_of(eyes, h, v);

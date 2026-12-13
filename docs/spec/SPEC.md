@@ -272,7 +272,7 @@ systems), needed now that real cameras run.
 ```
                           ┌─► RECORDING path: every frame, big buffer, never blocked → raw video
 camera ─► frame pool ─────┤
-(hw timestamp)            └─► LIVE path: newest frame first, no queue → sample pushed at once
+(hw timestamp)            └─► LIVE path: the newest frames, a short line → sample pushed at once
                                     │
                                     └─► everything else reads the published sample asynchronously:
                                         data file, UI, traces, calibration, analysis, LSL
@@ -283,6 +283,15 @@ OFFLINE path (after a session, or for any video): re-process the recorded video 
 "No dropped frames" means: **every frame the camera delivers is recorded, and can be tracked
 offline.** The live path may skip frames under load. It should rarely need to, and it reports every
 skip.
+
+The live path is fed from a **short line of the newest frame sets**, never one that makes the cameras
+wait: a live path that is late (a thread that wakes a few ms after the next frame) finds the sets it
+missed and processes them in order, each late by the time it waited (the latency shows how late) and
+with its own time. It skips, the oldest first, only when it has fallen behind by more than
+`engine.live_lag` (200 ms by default, up to 0.25 s; the line holds the newest set and as many older
+ones as fit in the lag at the cameras' rate, at most a quarter of the pool). With a lag of 0 the line
+is one set, the newest: no late sample, the least delay, for gaze-contingent work. Offline, the line
+is 8 sets and waits for room: no set is skipped. [D616](../decisions/616-the-live-path-is-fed-from-a-short-line-of-the-newest-sets-engine-live-lag.md)
 
 ### 7.2 Frame pool
 
@@ -309,7 +318,7 @@ skip.
 |---|---|---|
 | One per camera | Get frames from the SDK into the pool | Highest |
 | Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
-| Live processing | Run the pipeline on the newest FrameSet, eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
+| Live processing | Run the pipeline on the oldest FrameSet of the live line ([7.1](#71-overview); the newest, with no lag allowed), eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
 | Recording | Write raw frames (compressed on a pool of threads), then samples, events and auxiliary data | High for the frames, normal for the data; never blocks the cameras |
 | Analysis | Analysis components and calibration procedures, from one queue | High |
 | Consumers | The UI and traces (reading the latest sample and fixed histories), remote clients (each with its own queue); LSL runs in a program of its own | Normal |
@@ -588,11 +597,11 @@ Each camera has a clock of its own, and the data's time is one the engine define
   sidecar's `source.cameras[]` says which: `hardware` (the camera's own counter, free-running on its own epoch: a Teledyne camera's),
   `simulated` (a simulation's time from 0: the rendered and synthetic eyes), `file` (a frame's place in a video file over its frame
   rate), `arrival` (when the frame reached the program: a camera with no clock of its own, a webcam; it has no physical time, so it is
-  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's). A played recording has the clock of the
+  kept as it is, not zeroed), `arkit` (ARKit's: an OMLab Mobile recording), `varjo` (a headset's), `capture` (the system's capture clock: when a standard camera took the frame, on an epoch of its own: macOS's host time, Windows' sample time from Media Foundation, the performance counter; [D610](../decisions/610-standard-cameras-are-a-core-source-on-the-systems-own-camera-api.md), [D614](../decisions/614-standard-cameras-on-windows-are-media-foundations-at-a-rate-the-camera-keeps.md)). A played recording has the clock of the
   camera that was recorded. Every camera keeps its own raw `hw_timestamp` and the `host_time` its frame arrived at, per frame, in
   `_frames.tsv` and in the frame headers.
 - **Live cameras' clocks are mapped onto the computer's** ([D560](../decisions/560-the-set-time-is-on-the-computers-clock.md)): for a
-  live source whose cameras have `hardware` or `varjo` clocks, the engine fits each camera a line from its `hw_timestamp` to the
+  live source whose cameras have `hardware`, `varjo` or `capture` clocks, the engine fits each camera a line from its `hw_timestamp` to the
   engine's clock (`CameraClockMap`): on the camera's clock latches when its source gives them (`FrameSource::clock_latch`: the
   camera's clock read at a known moment of the computer's, free of the transfer delay; Teledyne cameras do, once a second), else on
   the earliest arrivals (the lower envelope over the last 30 s, which stays late by the frames' shortest transfer). A frame's mapped
@@ -700,7 +709,11 @@ distorts it, and in patients it can be irregular. So:
 - **Position:** the **area centroid** of the pupil region, defined for any shape.
 - **Size:** the **area**, in px² of the original image (a step that measures a resampled image gives the
   area in the original's pixels). Only the area is recorded: the diameter of a circle with the same area is
-  arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye.
+  arithmetic on it, 2·√(area/π), in mm through the rig's pixel size at the eye. It is the area of the region the
+  picture shows dark: its edge is where the levels are halfway between the pupil's and the iris's just beyond it, so a
+  dark rim at the pupil's edge (the pupillary ruff) counts as pupil. On the rendered eyes, whose iris has one 1 to 3 px
+  wide, the radius reads 0.3 to 0.5 px more than the hole's; with a flat iris the difference is under 0.02 px
+  ([D613](../decisions/613-the-pupils-size-is-the-dark-regions-its-levels-are-read-between-pixels-and-noise-is-not-an-edge.md)).
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
   `pipeline.pupil.centroid.angles`, 4 to 128), in px.
   - The origin is where the rays start, stored with the radii: the centroid of the pixels darker than
@@ -950,7 +963,7 @@ Calibration targets a program shows follow the run's events
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2:
-  `dpi` (dual Purkinje imaging profiles), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
+  `dpi` (dual Purkinje imaging profiles), `events` (saccades and blinks), `eyelink` (EyeLink eye images), `omlab` (OMLab Mobile's recordings), `other_eyes` (profiles of other species' eyes), `sam` (the iris in videos), `smoothing` (zero-phase smoothed gaze), `spinnaker` (Teledyne cameras), `varjo`
   (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze).
   [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
@@ -1022,12 +1035,17 @@ analysis components and all their settings.
   improve the built-in profiles without changing anyone's copy.
 - **A profile can load a calibration** with it (`"calibration_files"`: calibration records,
   loaded in order, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-the-calibration-record)). Otherwise loading
-  a profile starts uncalibrated. The *Demo video* profile loads the demo videos' eye models, then
+  a profile starts uncalibrated. The *Torsion video* profile loads the demo videos' eye models, then
   their torsion reference. Saving a profile doesn't write one: models belong to the subject.
   [D145](../decisions/145-saved-calibrations-match-the-steps-in-use.md), [D228](../decisions/228-torsion-only-with-an-eye-model.md)
 - **A profile moves as one JSON file**: Export writes the profile in use to a file, Load adds one to yours
   (`profile.export`, `profile.import`); nothing is bundled, because a saved profile names no calibration
   file. [D581](../decisions/581-profiles-export-to-one-json-file-and-load-from-one.md)
+- **A video-only profile** (`"video_only": true`, optional) has no live camera: its pictures exist only as files, so it
+  plays files and never starts live tracking. `tracking.start` is refused for it with the reason, while no file is open;
+  with a file open (Play, Process) it works as any profile. It is the profile's own declaration, not a plugin's or a source's:
+  any profile can say it, a copy keeps it, and loading another profile leaves it. The `eyelink` plugin's two profiles say it
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). [D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 
@@ -1463,7 +1481,12 @@ All are local only. The status says what is open: `playback` (`kind`, the ID of 
 
 ### 16.8 Files a plugin reads
 
-The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)).
+The first reader is the `omlab` plugin's, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the `eyelink` plugin's two
+are for the eye images of an EyeLink 3 and of an EyeLink Glasses saved as folders of JPEGs (`eyelink.cameras.eyelink3`,
+`eyelink.cameras.glasses`, [D612](../decisions/612-the-eyelink-plugin-reads-eye-images-saved-as-folders-of-jpegs.md)): one camera
+that sees both eyes, the device's own times and numbers, the rig the pictures say (the EyeLink 3's arrive mirrored). Its two profiles to process them with
+([D615](../decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)) are on the standard cameras that
+stand in for the file, since a profile cannot name a reader.
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: its family and method, from which the
@@ -1537,7 +1560,7 @@ there.
     possible (ten seconds of the file at most, 500 frames), each the subject looking at the target,
     every one kept with the images its component reads; the component fits them as live, the result
     says the window, and the file plays again paused where it starts. The torsion reference then
-    takes the best of them (PLUGINS-SPEC 8.5.1): the *Demo video* profile's, of frames 190 to 240,
+    takes the best of them (PLUGINS-SPEC 8.5.1): the *Torsion video* profile's, of frames 190 to 240,
     the steadiest look. Without a window, the next frame. *Not built:* choosing the stretch in the
     app (its progress shows there). [D488](../decisions/488-one-target-over-a-stretch-of-a-file.md)
   - **N targets on a file** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)): on

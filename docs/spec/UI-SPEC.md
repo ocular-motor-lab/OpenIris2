@@ -111,20 +111,25 @@ Shown only while idle. **Only the profile**: the start screen has the profiles w
 [SPEC 16](SPEC.md#16-offline-processing)). Settings is in the menu; Edit opens it on the profile.
 [D389](../decisions/389-the-start-screens-profiles-one-dropdown.md)
 
-**The Play dialog** (Play and Process open the same one, under their row, as wide as the row) says what
+**The Play dialog** (Play and Process open the same one: a dialog with a title bar and a close button, centered across the window near its top, 680 px wide, Esc or the X closing it; what doesn't fit its height scrolls) says what
 a file holds before it plays. *A recording*: the path, and under it, once the path stops changing, what
 the engine says of it (`playback.inspect`: nothing is parsed in the window): a frame of each camera
 (its middle frame) with the camera's name, what it sees and its size and rate; the kind of file (an
 OpenIris 2 recording or a plugin's); its length in frames and seconds; when it was recorded and by which
-version; the profile it was recorded with; what it holds (the videos alone, or samples, events with the
-number of marks, the calibration record); whether it was calibrated, and by which models; and whether it
-has steps of its own. **With its own steps and settings** is off, with a tooltip saying why, for a file
+version; the profile it was recorded with; what it holds (the videos alone, or samples and events with the
+number of marks); whether it was calibrated, and by which models, or that its calibration is empty; and whether
+it has steps of its own, or that they are empty. **With its own steps and settings** is off, with a tooltip saying why, for a file
 that has none (another program's recording). A recording that can't play (a version this build doesn't
 know, a missing video, a folder that isn't one) says why in red, with what is known of it, and
 **Play** is off. *Videos, one per camera*: each camera's row shows its video's first frame, size, rate,
 length and size on disk, or in red why it can't be read. Nothing is read while a path is being typed, and
 the engine asks the files, never the window.
 [D607](../decisions/607-the-play-dialog-says-what-a-file-holds-before-it-plays.md)
+
+**A video-only profile** ([SPEC 13.1](SPEC.md#131-profiles); the EyeLink ones) has **Start** off while no file is open, and its
+tooltip says why (the engine's `start_refused`: "This profile can only play files … open a file to process it"); so are the
+calibration buttons that would start tracking first. **Play** and **Process** work as for any profile, and with a file open
+Start is as usual. [D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)
 
 **A profile with a step whose component isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
 loads all the same, so it can be changed: a red line under the source says it can't start and
@@ -138,17 +143,13 @@ list) and **Remove this step**, and that its settings are kept and saved with th
 
 - **Closed,** it shows the profile in use ("Default setup (synthetic eyes)" with none): the last
   one used, loaded again at start ("loading…" while it loads).
-- **Open:** a search field, then the ones used most, one click each: the loaded profile first
-  ("loaded"), then the ones started most on this computer, four rows at most, each with its count
-  ("12 starts"). A start counts when tracking starts with it; loading one to look at it doesn't.
-  The counts are in the app's preferences (`profile_starts`), beside the last profile. Then, in
-  bold so it's seen that it opens, **All
-  profiles (N)**, which opens in place, the list staying open: every profile, grouped by who brings
-  them: *This recording*, *Yours*, *OpenIris 2* (the core's: the synthetic eyes, the synthetic DPI rigs, the demo
-  video, the latency test), then each plugin's under its title (*Varjo headsets*,
+- **Open:** a search field, then one list: every profile, grouped by who brings
+  them: *This recording*, *Yours*, *Demo* (the core's: the basic synthetic eyes at 1000 Hz, the rendered eyes with one camera for both eyes, one camera per eye and one camera on one eye, and *Torsion video*),
+  then each plugin's under its title (*Varjo headsets*,
   *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
-  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
-  list is all of them at once. Typing in the search field shows every match, grouped. A profile of
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). The profile in use (the last one
+  used) is marked, and the list opens scrolled to it. No "used most" rows and no count: the list is
+  the same each time. Typing in the search field shows every match, grouped. A profile of
   yours the app can no longer read (a format that's gone) isn't listed. Settings · Profiles
   groups them the same way ([13.1](#131-the-tabs)).
 - **New** beside it: a name and a camera type, then a profile of yours made from scratch: that camera type with the rig it gives when
@@ -215,7 +216,7 @@ from; *Active profile* is the profile in use and four views of it: the graphical
 
 - **Profiles** ([13.1](#131-the-tabs)): the library. The list and the page of the one selected, as the Plugins tab has them
   ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): on the left a **search** (every word, in the name or the description) and every profile, one line each, by
-  who brings it (the start screen's list has the few used most; this one lists each once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
+  who brings it (each listed once); on the right the selected profile's page: its name, who brings it, its description whole, its camera type (once it is in use; the summary below names the source for any),
   how many times it was started, what it needs that is off, **What it holds** (a few lines read from the profile's content with `profile.read`, whichever profile it is, without loading it: the cameras, with what each sees, the lights, and the display; the eye model with its globe radius; the camera type and the steps of the pipeline, calibration and analysis by title; no thumbnails), and the actions: **New**, **Copy**, **Export…**, **Load…** and, for yours, **Delete…**.
   Each row begins with a **radio button** that marks the profile in use; pressing it on another row loads that profile (what choosing in the start screen's
   list does; a double click on the row is the same)
@@ -447,8 +448,9 @@ with the eye calibration ready; closing Settings does the same.
     sinks come later, 13.4.) [D375](../decisions/375-settings-for-anyone-profiles-plugins-system.md)
 - **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)), in three columns
   ([D578](../decisions/578-plugin-help-is-the-plugins-tab-no-separate-window.md)): **on the left**
-  (240 px) a **search** and how many plugins are on, then
-  **About plugins and components**, **Core** and every plugin found under *Shipped with OpenIris 2*
+  (240 px) a **search** with a **?** beside it (**About plugins and components**) and how many plugins
+  are on, then the **Core** (first under *Shipped with OpenIris 2*, its switch on and disabled: it
+  can't be turned off) and every plugin found under *Shipped with OpenIris 2*
   and *Added on this computer*, one line each: its switch and its title (amber when it can't load;
   the line, or the reason, on hover); what is open is marked, a component's plugin too. **In the
   middle**, once a plugin or one of its components is chosen, that plugin's **components** by kind in
@@ -698,8 +700,8 @@ radius and torsion reference for torsion, Purkinje image thresholds for P4, refe
 registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
 - **Independent per eye, always.** Each eye has its own controls and values. Two buttons beside the Overlays,
-  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match; *Edit data pipeline*
-  beside them opens Settings at the profile's Data pipeline.
+  *Copy left to right* and *Copy right to left*, copy all of one eye's subject parameters when they should match. *Edit data pipeline*, at the top of
+  the Advanced drawer with a line saying it adds or removes processing steps, opens Settings at the profile's Data pipeline.
   [D302](../decisions/302-subject-parameters-are-independent-per-eye.md)
 - **Each control shows its effect while you use it:**
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);

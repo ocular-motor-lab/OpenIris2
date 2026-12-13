@@ -30,6 +30,7 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -175,6 +176,11 @@ Tracker::Tracker() {
   settings_.declare_double("engine.live_spin", 2.0, 0.0, 20.0, "ms",
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
+                           Live::Idle);
+  settings_.declare_double("engine.live_lag", 0.2, 0.0, 0.25, "s",
+                           "How far behind the cameras the live path may fall before it skips frames. A hiccup shorter than this "
+                           "costs late samples (the latency shows it), not missing ones; 0: only the newest frame, the least delay "
+                           "(gaze-contingent work). Offline processing never skips.",
                            Live::Idle);
   // Which camera shows each eye comes from what each camera sees (rig.camera<N>.sees, declared with
   // the source). Here: where each eye is in its camera's image. Dynamic: the regions are dragged in
@@ -3936,6 +3942,17 @@ void Tracker::fail(const std::string& message) {
   if (analysis_queue_) analysis_queue_->close();
 }
 
+std::size_t Tracker::live_depth(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) const {
+  // The newest frame set, and the older ones that fit in engine.live_lag at the cameras' rate: the oldest waits (depth - 1)
+  // periods. Their frames stay out of the pool while they wait: at most a quarter of it, so the cameras never run out.
+  double rate = 0;
+  for (const auto& c : cams) rate = std::max(rate, c.frame_rate);
+  const double lag = std::get<double>(snap.value(settings_.index_of("engine.live_lag")));
+  std::size_t depth = 1 + static_cast<std::size_t>(std::floor(lag * rate + 1e-9));
+  if (pool_ && !cams.empty()) depth = std::min(depth, std::max<std::size_t>(1, pool_->capacity() / (4 * cams.size())));
+  return depth;
+}
+
 void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<CameraInfo>& cams) {
   {
     std::lock_guard lock(data_mutex_);  // samples of the old data (their layout is the old one's)
@@ -3946,7 +3963,7 @@ void Tracker::make_live_side(const SettingsSnapshot& snap, const std::vector<Cam
     std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
     {
       std::lock_guard held(held_mutex_);  // sync puts a set under it: it never sees one half replaced
-      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>(live_depth(snap, cams));
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
     }
     // Samples for the analysis steps and calibration procedures: 1 s at 1000 Hz. The queue holds
@@ -4078,6 +4095,8 @@ Json Tracker::step_timing(double seconds) const {
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
   std::lock_guard lifecycle(lifecycle_mutex_);
+  // A video-only profile has no live camera: only a file plays (PLUGINS-SPEC 22.5, D617). Refused before anything opens.
+  if (const std::string why = start_refused(); !why.empty()) throw CommandError(why);
   sync_mounting();  // how the cameras are mounted, before anything reads the frames' sizes
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
@@ -4306,11 +4325,13 @@ void Tracker::join_live_side() {
 void Tracker::pause_live_side() {
   pausing_ = true;  // so the ends of the live and analysis threads aren't the run's (source_ended_)
   {
-    // From here sync holds the sets it makes. The one the mailbox still has is older than all of those: it goes first.
+    // From here sync holds the sets it makes. The ones the mailbox still has are older than all of those: they go first.
     std::lock_guard lock(held_mutex_);
     holding_.store(true, std::memory_order_release);
     if (live_mailbox_) {
-      if (auto pending = live_mailbox_->try_take()) held_.insert(held_.begin(), std::move(*pending));
+      std::vector<FrameSet> pending;
+      while (auto set = live_mailbox_->try_take()) pending.push_back(std::move(*set));
+      held_.insert(held_.begin(), std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
     }
   }
   join_live_side();  // the live thread processes what's queued, then ends
@@ -5177,7 +5198,7 @@ void Tracker::sync_loop() {
     std::shared_lock source_lock(source_mutex_);
     const bool live = source_ && !source_->capabilities().seekable && pacing_ == Pacing::RealTime;
     bool own_clocks = n > 0;
-    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo);
+    for (const auto& c : infos) own_clocks = own_clocks && (c.clock == CameraClock::Hardware || c.clock == CameraClock::Varjo || c.clock == CameraClock::Capture);
     map_clocks = live && own_clocks;
     by_number = n < 2 || !source_ || source_->cameras_triggered_together();
   }
@@ -5436,8 +5457,9 @@ void Tracker::sync_loop() {
           std::lock_guard lock(data_mutex_);
           latest_frames_.assign(set.frames.begin(), set.frames.begin() + n);
         }
-        // Live path: newest set (real time) or every set (offline); while the live side is made again, held for the next
-        // live thread (a rebuild never starts a push that waits for a thread that has stopped: it sets holding_ here first).
+        // Live path: the newest sets, as many as engine.live_lag allows (real time), or every set (offline); while the live
+        // side is made again, held for the next live thread (a rebuild never starts a push that waits for a thread that has
+        // stopped: it sets holding_ here first).
         {
           constexpr std::size_t kMaxHeld = 512;  // real time keeps the newest this many: a rebuild is milliseconds
           std::lock_guard held(held_mutex_);
@@ -6811,7 +6833,8 @@ std::vector<ProfileInfo> Tracker::profiles() const {
   // The profiles of an off plugin are not here at all: its module isn't loaded, or they were taken out with it.
   for (const auto& p : built_in_profiles()) {
     const std::string name = p["name"];
-    out.push_back({name, p.value("description", ""), true, {}, plugins_off_for(p), ProfileRegistry::instance().plugin_of(name)});
+    out.push_back({name, p.value("description", ""), true, {}, plugins_off_for(p), ProfileRegistry::instance().plugin_of(name),
+                   p.value("video_only", false)});
   }
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
@@ -6823,7 +6846,7 @@ std::vector<ProfileInfo> Tracker::profiles() const {
       std::ifstream in(entry.path());
       const Json j = Json::parse(in, nullptr, false);
       if (!j.is_object() || !validate_profile(j).empty()) continue;
-      user.push_back({j["name"], j.value("description", ""), false, entry.path(), plugins_off_for(j)});
+      user.push_back({j["name"], j.value("description", ""), false, entry.path(), plugins_off_for(j), {}, j.value("video_only", false)});
     }
     std::sort(user.begin(), user.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     out.insert(out.end(), user.begin(), user.end());
@@ -7001,6 +7024,7 @@ std::vector<std::string> Tracker::load_profile_content(const Json& profile, cons
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
     current_description_ = profile.value("description", std::string());
+    video_only_ = profile.value("video_only", false);  // the profile's own: loading another leaves it (D617)
     profile_settings_ = values;
     monitor_panels_ = panels_default;
     monitor_panels_chosen_ = true;
@@ -7236,11 +7260,42 @@ std::string Tracker::current_profile() const {
   return current_profile_;
 }
 
+bool Tracker::video_only() const {
+  std::lock_guard lock(profile_mutex_);
+  return video_only_;
+}
+
+std::string Tracker::start_refused() const {
+  std::lock_guard lock(profile_mutex_);
+  if (video_only_ && !playback_) return std::string(kVideoOnlyReason);  // with a file open, Play, Process and Start work
+  return {};
+}
+
 Json Tracker::profile_content() const {
   Json values = settings_.to_json();
   for (auto it = values.begin(); it != values.end();) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;
+  }
+  // A profile holds nothing of a camera or a light the rig doesn't have: the settings declare every slot (kMaxCameras cameras, kMaxLights lights),
+  // and saving all of them said nothing. Every other value is kept, the defaults too: a default can change, and the profile keeps what it was.
+  {
+    const auto count_of = [&](const char* path, std::int64_t fallback) {
+      const auto it = values.find(path);
+      return it != values.end() && it->is_number() ? it->get<std::int64_t>() : fallback;
+    };
+    const std::int64_t cameras = count_of(kRigCameras, 2), lights = count_of(kRigLights, 0);
+    const auto slot_of = [](const std::string& key, const std::string& prefix) -> std::int64_t {  // "rig.camera3.x" -> 3; -1: not one
+      if (key.rfind(prefix, 0) != 0) return -1;
+      std::size_t end = prefix.size();
+      while (end < key.size() && std::isdigit(static_cast<unsigned char>(key[end]))) ++end;
+      return end == prefix.size() || end >= key.size() || key[end] != '.' ? -1 : std::stoll(key.substr(prefix.size(), end - prefix.size()));
+    };
+    for (auto it = values.begin(); it != values.end();) {
+      const std::int64_t camera = slot_of(it.key(), "rig.camera"), light = slot_of(it.key(), "rig.light");
+      if ((camera >= cameras && camera >= 0) || light > lights) it = values.erase(it);
+      else ++it;
+    }
   }
   std::lock_guard lock(profile_mutex_);
   if (playback_) {
@@ -7254,15 +7309,17 @@ Json Tracker::profile_content() const {
     }
   }
   values.update(missing_values_);  // a missing step's, as the profile had them
-  return {{"description", current_description_},
-          {"source", source_spec_},
-          {"pipeline", pipeline_config_},
-          {"analysis", analysis_config_},
-          {"calibration", calibration_config_},
-          {"record", {{"outputs", record_outputs_}}},
-          {"settings", values},
-          {"monitor", monitor_axes_.empty() ? Json{{"panels", monitor_panels_}}
-                                            : Json{{"panels", monitor_panels_}, {"axes", monitor_axes_}}}};
+  Json content = {{"description", current_description_},
+                  {"source", source_spec_},
+                  {"pipeline", pipeline_config_},
+                  {"analysis", analysis_config_},
+                  {"calibration", calibration_config_},
+                  {"record", {{"outputs", record_outputs_}}},
+                  {"settings", values},
+                  {"monitor", monitor_axes_.empty() ? Json{{"panels", monitor_panels_}}
+                                                    : Json{{"panels", monitor_panels_}, {"axes", monitor_axes_}}}};
+  if (video_only_) content["video_only"] = true;  // saved and exported with the profile: a copy is video-only too (D617)
+  return content;
 }
 
 std::vector<std::string> Tracker::unsaved_changes() const {
@@ -8001,7 +8058,8 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"profile.list",
                  "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
-                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.",
+                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's, video_only: true when "
+                 "it can only play files, absent otherwise}.",
                  StateSet::all(), [this](const Json&) {
                    Json out = Json::array();
                    for (const auto& p : profiles()) {
@@ -8011,6 +8069,7 @@ void Tracker::register_commands() {
                      Json entry = {{"name", p.name}, {"description", p.description}, {"built_in", p.built_in},
                                    {"needs", std::move(needs)}};
                      if (!p.plugin.empty()) entry["plugin"] = p.plugin;
+                     if (p.video_only) entry["video_only"] = true;
                      out.push_back(std::move(entry));
                    }
                    return out;
@@ -8315,7 +8374,8 @@ void Tracker::register_commands() {
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
                  "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
-                 "sets: what reset goes back to), \"description\" (as written now)}.",
+                 "sets: what reset goes back to), \"description\" (as written now), \"video_only\" (the profile can only play "
+                 "files), \"start_refused\" (why tracking.start would be refused now, empty if it would not)}.",
                  StateSet::all(), [this](const Json&) {
                    const std::string current = current_profile();
                    bool built_in = current == kAsRecordedProfile;  // read-only, like the built-in ones
@@ -8326,7 +8386,9 @@ void Tracker::register_commands() {
                                {"adjust", adjust_parameters()},
                                {"monitor_panels", monitor_panels()},
                                {"values", profile_values()},
-                               {"description", current_description()}};
+                               {"description", current_description()},
+                               {"video_only", video_only()},
+                               {"start_refused", start_refused()}};
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile), "

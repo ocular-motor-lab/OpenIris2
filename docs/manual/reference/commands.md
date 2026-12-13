@@ -58,7 +58,7 @@ Delete a user profile: {"name": ...}.
 
 **Allowed while:** any state. **A query.**
 
-Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}.
+Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's, video_only: true when it can only play files, absent otherwise}.
 
 ## `profile.load`
 
@@ -82,7 +82,7 @@ Save the current setup as a user profile: {"name": ..., "description": optional,
 
 **Allowed while:** any state. **A query.**
 
-The profile in use: {"current", "built_in", "unsaved" (what changed since it was loaded or saved), "adjust" (the subject parameters of the Adjust tab), "monitor_panels", "values" (the settings it sets: what reset goes back to), "description" (as written now)}.
+The profile in use: {"current", "built_in", "unsaved" (what changed since it was loaded or saved), "adjust" (the subject parameters of the Adjust tab), "monitor_panels", "values" (the settings it sets: what reset goes back to), "description" (as written now), "video_only" (the profile can only play files), "start_refused" (why tracking.start would be refused now, empty if it would not)}.
 
 ## `recording.check`
 

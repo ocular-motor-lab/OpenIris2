@@ -1086,6 +1086,9 @@ class App {
     if (latency_thread_.joinable()) latency_thread_.join();
     if (devices_thread_.joinable()) devices_thread_.join();
     if (rig_preview_thread_.joinable()) rig_preview_thread_.join();
+    if (play_look_thread_.joinable()) play_look_thread_.join();
+    for (auto& t : play_look_.thumbs) t.texture.release();
+    for (auto& t : play_look_.stale) t.texture.release();
     if (eye_portrait_thread_.joinable()) eye_portrait_thread_.join();
     grid_close();                      // the cameras with the printed dot grid: a hold running, its images
     client_.reset();                   // waits for a command it's running
@@ -1103,8 +1106,6 @@ class App {
     bool error;
     double time;
   };
-    if (play_look_thread_.joinable()) play_look_thread_.join();
-    for (auto& t : play_look_.thumbs) t.texture.release();
   struct LatencyView {
     bool done = false;
     std::string error;
@@ -1623,7 +1624,9 @@ class App {
     return std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
   }
 
-  bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
+  bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty() && start_refused_text().empty(); }
+  /// Why the engine would refuse Start for the profile in use (a video-only profile with no file open), or empty (D617).
+  std::string start_refused_text() { return client_->query("profile.status")->value("start_refused", std::string()); }
   /// Why Start is off when a step's component isn't here: "eye_model.manual isn't available…".
   std::string missing_steps_text() {
     const auto missing = missing_steps();
@@ -1945,7 +1948,7 @@ class App {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
     if (engine_lost()) return;  // nothing to send the keys to
-    if (reprocess_dialog_open_) return;  // Enter or Space would act behind the dialog
+    if (reprocess_dialog_open_ || ImGui::IsPopupOpen("###play_files")) return;  // Enter or Space would act behind the dialog
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
     // Playback is local only, and reprocessing doesn't scroll (SPEC 16.5, 16.6).
@@ -1970,37 +1973,22 @@ class App {
 
   // ---- Top bar (UI-SPEC 7) ----
 
-  /// Play or Process (the top bar): a recording, or one video per camera, in place of the cameras.
-  /// Play or Process: a recording or videos. It opens under the row of buttons that open it (above,
-  /// when there's no room below), as wide as the row, so it doesn't jump or change width when the
-  /// choice changes what it holds.
-  void draw_play_files_popup(ImVec2 row_min, ImVec2 row_max) {
-    if (ImGui::IsPopupOpen("##play_files")) {
-      if (!play_popup_placed_) {
-        // Below the row when its tallest form fits there (a video per camera), else above.
-        const float line = ImGui::GetFrameHeightWithSpacing();
-        const float tallest = line * (6.0f + 7.0f * static_cast<float>(std::max<std::size_t>(1, camera_views_now().size()))) + 120.0f;
-        const ImGuiViewport* vp = ImGui::GetMainViewport();
-        const float below = vp->WorkPos.y + vp->WorkSize.y - row_max.y;
-        const float above = row_min.y - vp->WorkPos.y;
-        play_popup_above_ = below < tallest && above > below;
-        play_popup_placed_ = true;
-      }
-      // Pinned to the row every frame: it grows away from the buttons as what it holds changes.
-      // As wide as the row, or wider where it shows what a file holds (the frames beside the facts), centered on it.
-      const float width = std::max(row_max.x - row_min.x, 640.0f);
-      const float left = std::max(8.0f, (row_min.x + row_max.x) * 0.5f - width * 0.5f);
-      ImGui::SetNextWindowPos(play_popup_above_ ? ImVec2(left, row_min.y - 6) : ImVec2(left, row_max.y + 6),
-                              ImGuiCond_Always, play_popup_above_ ? ImVec2(0, 1) : ImVec2(0, 0));
-      ImGui::SetNextWindowSize(ImVec2(width, 0));
-      // Never taller than the room it grows into: what doesn't fit scrolls.
-      const ImGuiViewport* vp = ImGui::GetMainViewport();
-      const float room = play_popup_above_ ? row_min.y - vp->WorkPos.y - 12 : vp->WorkPos.y + vp->WorkSize.y - row_max.y - 12;
-      ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(120.0f, room)));
-    } else {
-      play_popup_placed_ = false;
+  /// Play or Process (the start screen): a recording, or one video per camera, in place of the cameras. A dialog with a title bar
+  /// and a close button, centered across the window, as wide as what it shows needs; what doesn't fit its height scrolls.
+  void draw_play_files_popup() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float top = vp->WorkPos.y + std::min(60.0f, vp->WorkSize.y * 0.08f);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, top), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(680.0f, vp->WorkSize.x - 40.0f), 0));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, std::max(200.0f, vp->WorkPos.y + vp->WorkSize.y - top - 20.0f)));
+    bool open = true;
+    const std::string title = std::string(play_process_ ? "Process a file" : "Play a file") + "###play_files";
+    if (!ImGui::BeginPopupModal(title.c_str(), &open, ImGuiWindowFlags_NoMove)) return;
+    if (!open || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+      return;
     }
-    if (!ImGui::BeginPopup("##play_files")) return;
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", play_process_ ? "Track every frame once, as fast as possible, into a new session."
                                     : "In place of the cameras: pause, scroll, and change settings on the frame shown.");
@@ -2017,6 +2005,11 @@ class App {
       ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
       browse_into("browse", true, recording_folder_, sizeof recording_folder_);
       ui::caption("The last recording is filled in for you.");
+      const std::string folder(recording_folder_);
+      const oi::Json look = look_at_play_file(folder.empty() ? oi::Json() : oi::Json{{"path", folder}});
+      const bool own_steps = !look.is_object() || !look.contains("recording") || look["recording"].value("own_steps", false);
+      if (!own_steps) as_recorded_ = false;
+      ImGui::BeginDisabled(!own_steps);
       ImGui::Checkbox("With its own steps and settings", &as_recorded_);
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -2029,6 +2022,14 @@ class App {
     } else {
       const auto views = camera_views_now();
       size_video_paths(views.size());
+      oi::Json request = oi::Json{{"files", oi::Json::array()}};
+      bool any = false;
+      for (const auto& v : video_paths_) {
+        request["files"].push_back(std::string(v.data()));
+        any = any || v[0] != 0;
+      }
+      const oi::Json look = look_at_play_file(any ? request : oi::Json());
+      bool problem = false;
       for (std::size_t c = 0; c < video_paths_.size(); ++c) {
         ImGui::PushID(static_cast<int>(c));
         const std::string& sees = views[c];
@@ -2039,6 +2040,7 @@ class App {
         ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
         browse_into("browse", false, video_paths_[c].data(), video_paths_[c].size(), kVideoTypes);
         if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
+        problem = draw_play_video_look(c, std::string(video_paths_[c].data()), look) || problem;
         ImGui::PopID();
       }
       ready = !files.empty() && files.size() == video_paths_.size() && !problem;
@@ -2059,64 +2061,11 @@ class App {
       }
       ImGui::CloseCurrentPopup();
     }
-      const std::string folder(recording_folder_);
-      const oi::Json look = look_at_play_file(folder.empty() ? oi::Json() : oi::Json{{"path", folder}});
-      const bool own_steps = !look.is_object() || !look.contains("recording") || look["recording"].value("own_steps", false);
-      if (!own_steps) as_recorded_ = false;
-      ImGui::BeginDisabled(!own_steps);
     ImGui::SameLine();
     if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost, true, 0, 90)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
 
-  /// `text` shortened at its end with "…" to fit `width` (whole UTF-8 characters).
-  static std::string fit_text(const std::string& text, float width) {
-    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
-    std::string t = text;
-      oi::Json request = oi::Json{{"files", oi::Json::array()}};
-      bool any = false;
-      for (const auto& v : video_paths_) {
-        request["files"].push_back(std::string(v.data()));
-        any = any || v[0] != 0;
-      }
-      const oi::Json look = look_at_play_file(any ? request : oi::Json());
-      bool problem = false;
-    while (!t.empty()) {
-      // One whole character off the end: its continuation bytes, then its first byte.
-      while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
-      if (!t.empty()) t.pop_back();
-      while (!t.empty() && t.back() == ' ') t.pop_back();
-      const std::string candidate = t + "…";
-      if (ImGui::CalcTextSize(candidate.c_str()).x <= width) return candidate;
-    }
-    return "…";
-  }
-        problem = draw_play_video_look(c, std::string(video_paths_[c].data()), look) || problem;
-
-  void draw_top_bar(float h) {
-    const float fh = ImGui::GetFrameHeight();
-    const float big = 36.0f;
-    const bool lost = engine_lost();
-    ImGui::BeginDisabled(lost);  // all but the menu: the engine isn't there to do any of it
-    ImGui::SetCursorPosY((h - 22.0f) * 0.5f);
-    {
-      const ImVec2 p = ImGui::GetCursorScreenPos();
-      ui::draw_logo(ImGui::GetWindowDrawList(), ImVec2(p.x + 15, p.y + 11), 30);  // the OpenIris logo
-      ImGui::Dummy(ImVec2(30, 22));
-    }
-    ImGui::SameLine(0, 10);
-    ImGui::SetCursorPosY((h - ImGui::GetFontSize() * 18.0f / 15.0f) * 0.5f);
-    ImGui::PushFont(ui::fonts().title);
-    ImGui::TextUnformatted("OpenIris 2");
-    ImGui::PopFont();
-
-    ImGui::SameLine(0, 18);
-    ImGui::SetCursorPosY((h - fh) * 0.5f);
-    const oi::State state = stats_.state;
-    ImU32 dot = col::kTextFaint;
-    const char* label = "Idle";
-    bool pulsing = false;
-    switch (state) {
   /// What the Play dialog knows of `request` (playback.inspect's, null for nothing chosen): the answer once it is back (null until
   /// then), asked for in the background a moment after the path stops changing. Called every frame the dialog is drawn.
   oi::Json look_at_play_file(const oi::Json& request) {
@@ -2124,6 +2073,8 @@ class App {
     const double now = ImGui::GetTime();
     std::lock_guard lock(play_look_mutex_);
     if (play_look_.fresh) {
+      for (auto& t : play_look_.stale) t.texture.release();
+      play_look_.stale.clear();
       for (auto& t : play_look_.thumbs) {
         if (t.width <= 0) continue;
         t.texture.rgba.resize(t.gray.size() * 4);
@@ -2182,7 +2133,8 @@ class App {
           result = nullptr;
         }
         std::lock_guard lock(play_look_mutex_);
-        for (auto& t : play_look_.thumbs) t.texture.release();
+        // Not released here: this thread has no OpenGL context (a texture is deleted where the window draws).
+        for (auto& t : play_look_.thumbs) play_look_.stale.push_back(std::move(t));
         play_look_.thumbs = std::move(thumbs);
         play_look_.result = std::move(result);
         play_look_.error = error;
@@ -2310,19 +2262,18 @@ class App {
       add("samples", "samples");
       const std::int64_t marks = rec.value("marks", std::int64_t{0});
       add("events", marks > 0 ? "events (" + std::to_string(marks) + (marks == 1 ? " mark)" : " marks)") : "events");
-      add("calibration", "calibration record");
       play_row("Holds", held.empty() ? "only the videos: no samples or events" : "the videos, " + held);
     }
     if (rec.contains("calibrated")) {
       std::string models;
       for (const auto& m : rec.value("models", oi::Json::array())) models += (models.empty() ? "" : ", ") + (m.get<std::string>().rfind("oi/", 0) == 0 ? m.get<std::string>().substr(3) : m.get<std::string>());
-      play_row("Calibration", rec["calibrated"].get<bool>() ? "calibrated (" + models + ")" : "not calibrated", rec["calibrated"].get<bool>() ? col::kText : col::kTextDim);
+      play_row("Calibration", rec["calibrated"].get<bool>() ? "calibrated (" + models + ")" : "empty: not calibrated", rec["calibrated"].get<bool>() ? col::kText : col::kTextDim);
     }
     if (rec.value("own_steps", false)) {
       const int steps = rec.value("steps", 0);
       play_row("Steps", std::to_string(steps) + (steps == 1 ? " step" : " steps") + " recorded: it can run with its own steps and settings");
     } else if (rec.contains("name") && !look.contains("problem")) {
-      play_row("Steps", "none recorded: it plays with this profile's steps", col::kTextDim);
+      play_row("Steps", "empty: it plays with this profile's steps", col::kTextDim);
     }
     ImGui::EndTable();
   }
@@ -2356,6 +2307,45 @@ class App {
     return false;
   }
 
+  /// `text` shortened at its end with "…" to fit `width` (whole UTF-8 characters).
+  static std::string fit_text(const std::string& text, float width) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+    std::string t = text;
+    while (!t.empty()) {
+      // One whole character off the end: its continuation bytes, then its first byte.
+      while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
+      if (!t.empty()) t.pop_back();
+      while (!t.empty() && t.back() == ' ') t.pop_back();
+      const std::string candidate = t + "…";
+      if (ImGui::CalcTextSize(candidate.c_str()).x <= width) return candidate;
+    }
+    return "…";
+  }
+
+  void draw_top_bar(float h) {
+    const float fh = ImGui::GetFrameHeight();
+    const float big = 36.0f;
+    const bool lost = engine_lost();
+    ImGui::BeginDisabled(lost);  // all but the menu: the engine isn't there to do any of it
+    ImGui::SetCursorPosY((h - 22.0f) * 0.5f);
+    {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ui::draw_logo(ImGui::GetWindowDrawList(), ImVec2(p.x + 15, p.y + 11), 30);  // the OpenIris logo
+      ImGui::Dummy(ImVec2(30, 22));
+    }
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY((h - ImGui::GetFontSize() * 18.0f / 15.0f) * 0.5f);
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("OpenIris 2");
+    ImGui::PopFont();
+
+    ImGui::SameLine(0, 18);
+    ImGui::SetCursorPosY((h - fh) * 0.5f);
+    const oi::State state = stats_.state;
+    ImU32 dot = col::kTextFaint;
+    const char* label = "Idle";
+    bool pulsing = false;
+    switch (state) {
       case oi::State::Idle: break;
       case oi::State::Starting: dot = col::kWarn; label = "Starting…"; break;
       case oi::State::Tracking: dot = col::kGood; label = stats_.paused ? "Paused" : "Tracking"; break;
@@ -2513,7 +2503,7 @@ class App {
     std::vector<const oi::ProfileInfo*> items;
   };
   std::vector<ProfileGroup> profile_groups(const std::vector<oi::ProfileInfo>& list) {
-    std::vector<ProfileGroup> groups = {{"This recording", {}}, {"Yours", {}}, {"OpenIris 2", {}}};
+    std::vector<ProfileGroup> groups = {{"This recording", {}}, {"Yours", {}}, {"Demo", {}}};
     std::map<std::string, ProfileGroup> by_plugin;  // by title: the order shown
     for (const auto& p : list) {
       if (&p == &list.front() && p.name == "As recorded") groups[0].items.push_back(&p);
@@ -2565,8 +2555,8 @@ class App {
     return out;
   }
 
-  /// The profile list (UI-SPEC 4): closed, the profile in use; open, a search, the ones used most
-  /// with their counts, then all of them by the plugin that brings them. The start screen's, and
+  /// The profile list (UI-SPEC 4): closed, the profile in use; open, a search, then all of them by the plugin that brings them,
+  /// the one in use marked. The start screen's, and
   /// Settings · Profile's. `smoke_open`: the one --profile-list opens.
   void draw_profile_picker(const char* id, const std::vector<oi::ProfileInfo>& list, const std::string& selected,
                            float width, bool smoke_open) {
@@ -2582,12 +2572,10 @@ class App {
     const std::string shown_name = selected.empty() ? std::string("Default setup (synthetic eyes)") : selected;
     ImGui::SetNextWindowSizeConstraints(ImVec2(std::max(width, 30 * ImGui::GetFontSize()), 0), ImVec2(FLT_MAX, FLT_MAX));  // the list wider than the closed box: names are long
     if (ImGui::BeginCombo(id, shown_name.c_str(), ImGuiComboFlags_HeightLargest)) {
-      const auto top = frequent_profiles(list, selected);
       // Search: by name or description, as you type (the field has the keys when the list opens).
       if (ImGui::IsWindowAppearing()) {
         profile_search_[0] = 0;
         ImGui::SetKeyboardFocusHere();
-        profile_list_all_ = false;
       }
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
@@ -2602,6 +2590,7 @@ class App {
         // What the profile is, is in the help on the pointer.
         const bool described = !p.description.empty();
         if (ImGui::Selectable("##profile", p.name == selected) && p.name != selected) choose_profile(p);
+        if (p.name == selected && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);  // opens at the one in use
         const ImVec2 r1 = ImGui::GetItemRectMax(), r0 = ImGui::GetItemRectMin();
         const float note_w = note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x + 12;
         std::string name = p.name;
@@ -2644,40 +2633,8 @@ class App {
         }
         return n;
       };
-      if (profile_search_[0] != 0) {
-        // Searching: every profile that matches, by group.
-        if (groups(2, true) == 0) ui::caption("No profile matches \"%s\".", profile_search_);
-      } else if (top.size() < 2) {
-        groups(2, true);  // nothing used most yet: just all of them
-      } else {
-        for (const auto& [p, note] : top) row(*p, note, 1);
-        // All of them, opened in place (the list stays open): set apart from the few above by a rule and some room.
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-        char all[64];
-        std::snprintf(all, sizeof all, "All profiles (%d)", static_cast<int>(list.size()));
-        if (ImGui::Selectable("##allprofiles", false, ImGuiSelectableFlags_NoAutoClosePopups,
-                              ImVec2(0, ImGui::GetTextLineHeight()))) {
-          profile_list_all_ = !profile_list_all_;
-        }
-        {
-          // In bold, so it's seen that it opens (the PI): the one font drawn twice, half a point apart.
-          const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
-          ImDrawList* dl = ImGui::GetWindowDrawList();
-          // Where a row's own text starts: its rectangle reaches half the spacing past it.
-          const ImVec2 t(r0.x + std::floor(ImGui::GetStyle().ItemSpacing.x * 0.5f),
-                         r0.y + std::floor(ImGui::GetStyle().ItemSpacing.y * 0.5f));
-          dl->AddText(t, col::kText, all);
-          dl->AddText(ImVec2(t.x + 0.5f, t.y), col::kText, all);
-          ui::draw_icon(ImGui::GetWindowDrawList(), profile_list_all_ ? Icon::Up : Icon::Down,
-                        ImVec2(r1.x - 12, (r0.y + r1.y) * 0.5f), 10, col::kTextDim);
-        }
-        if (profile_list_all_) {
-          ImGui::Spacing();
-          groups(2, false);
-        }
-      }
+      // One list, by the plugin that brings each profile; the one in use (the last one used) is marked and the list opens at it.
+      if (groups(2, true) == 0) ui::caption("No profile matches \"%s\".", profile_search_);
       ImGui::EndCombo();
     }
   }
@@ -2780,6 +2737,10 @@ class App {
     if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
       start_tracking();
     }
+    // Start is off with the engine's reason when the profile can only play files and none is open (D617).
+    if (const std::string why = start_refused_text(); !why.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", why.c_str());
+    }
     // The other two ways to begin (SPEC 16): play a recording or videos in place of the cameras,
     // or process one into a new session. Local only.
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
@@ -2787,9 +2748,8 @@ class App {
     if (ui::icon_button("playfiles", Icon::Folder, "Play", Tone::Neutral, files_ok, 34, half) || open_play_popup_) {
       play_process_ = false;
       open_play_popup_ = false;
-      ImGui::OpenPopup("##play_files");
+      ImGui::OpenPopup("###play_files");
     }
-    const ImVec2 row_min = ImGui::GetItemRectMin();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(local() ? "Play a recording, or videos in place of the cameras: pause, scroll, change settings"
                           : "Playback is only on the engine's computer");
@@ -2797,13 +2757,13 @@ class App {
     ImGui::SameLine();
     if (ui::icon_button("processfiles", Icon::StepForward, "Process", Tone::Neutral, files_ok, 34, half)) {
       play_process_ = true;
-      ImGui::OpenPopup("##play_files");
+      ImGui::OpenPopup("###play_files");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(local() ? "Track every frame of a recording or videos once, as fast as possible, into a new session"
                           : "Processing is only on the engine's computer");
     }
-    draw_play_files_popup(row_min, ImGui::GetItemRectMax());
+    draw_play_files_popup();
     ImGui::Spacing();
     ui::end_card();
     ImGui::EndChild();
@@ -2881,9 +2841,16 @@ class App {
     const float list_w = three ? 240.0f : std::clamp(avail * 0.34f, 250.0f, 340.0f);
 
     ImGui::BeginChild("##list", ImVec2(list_w, 0), ImGuiChildFlags_FrameStyle);
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    const float help_w = ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - help_w - 6);
     ImGui::InputTextWithHint("##search", "Search plugins", plugins_search_, sizeof plugins_search_);
     const std::string query = plugins_search_;
+    ImGui::SameLine(0, 6);
+    ImGui::PushStyleColor(ImGuiCol_Button, help_selected_ == "about" ? col::kAccent : col::kCard);
+    ImGui::PushStyleColor(ImGuiCol_Text, help_selected_ == "about" ? col::kPanel : col::kText);
+    if (ImGui::Button("?", ImVec2(help_w, help_w))) select_help("about");
+    ImGui::PopStyleColor(2);
+    if (ImGui::IsItemHovered()) ui::tooltip("%s", "About plugins and components: what they are, and the order frames go through them.");
     int on = 0, total = 0;
     for (const auto& m : modules) {
       if (m.value("status", "") == "skipped") continue;
@@ -2891,12 +2858,24 @@ class App {
       on += m.value("on", true) ? 1 : 0;
     }
     ui::caption("%d of %d on", on, total);
-    if (ImGui::Selectable("About plugins and components", help_selected_ == "about")) select_help("about");
-    if (ImGui::Selectable("Core", help_selected_ == "plugin:core" || on_group == "core")) select_help("plugin:core");
-    if (ImGui::IsItemHovered()) ui::tooltip("%s.", kCoreLine);
     for (int pass = 0; pass < 2; ++pass) {
       ui::group_header(pass == 0 ? "Shipped with OpenIris 2" : "Added on this computer", pass == 0);
       bool any = false, any_at_all = false;
+      if (pass == 0) {  // the core: part of what ships, always on
+        any_at_all = true;
+        oi::Json core = {{"title", "Core"}, {"name", "core"}, {"description", std::string(kCoreLine) + "."}};
+        if (plugin_matches(core, query)) {
+          any = true;
+          ImGui::PushID("core");
+          ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
+          ui::toggle("on", true, false);
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("%s", "Always on: the core can't be turned off.");
+          ImGui::SameLine(0, 10);
+          if (ImGui::Selectable("Core", help_selected_ == "plugin:core" || on_group == "core")) select_help("plugin:core");
+          if (ImGui::IsItemHovered()) ui::tooltip("%s.", kCoreLine);
+          ImGui::PopID();
+        }
+      }
       for (const auto& m : modules) {
         if (m.value("shipped", false) != (pass == 0) || m.value("status", "") == "skipped") continue;
         any_at_all = true;
@@ -2936,6 +2915,8 @@ class App {
       }
     } else if (help_selected_.rfind("kind:", 0) == 0) {
       if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
+    } else if (help_selected_.rfind("profile:", 0) == 0) {
+      draw_profile_help(help_selected_.substr(8));
     } else {
       for (const auto& p : component_catalog_) {
         if (p.value("id", "") == help_selected_) draw_component_help(p);
@@ -2949,6 +2930,12 @@ class App {
   std::string selected_group() {
     if (help_selected_.rfind("plugin:", 0) == 0) return help_selected_.substr(7);
     if (help_selected_ == "about" || help_selected_.rfind("kind:", 0) == 0) return {};
+    if (help_selected_.rfind("profile:", 0) == 0) {
+      for (const auto& p : profiles()) {
+        if (p.name == help_selected_.substr(8)) return p.plugin.empty() ? "core" : p.plugin;
+      }
+      return {};
+    }
     for (const auto& p : catalog()) {
       if (p.value("id", "") == help_selected_) return p.value("plugin", "core");
     }
@@ -3627,7 +3614,8 @@ class App {
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s\n\n%s",
-                    !running() ? "Starts tracking, then opens here: it needs the cameras live."
+                    !running() && !start_refused_text().empty() ? start_refused_text().c_str()
+                    : !running() ? "Starts tracking, then opens here: it needs the cameras live."
                     : active   ? "A calibration is running."
                     : open     ? "Already open, in place of the rig's view."
                                : "Every camera at once; its tool takes the place of the rig's view.",
@@ -6835,6 +6823,7 @@ class App {
     ImGui::PopItemFlag();
     if (ImGui::IsItemActivated()) client_->begin_edit(path);
     if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+    stepper_engaged_ = stepper_engaged_ || ImGui::IsItemHovered() || ImGui::IsItemActive();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
       ui::tooltip(dir < 0 ? "One step less (Shift: ten). Hold to repeat." : "One step more (Shift: ten). Hold to repeat.");
     }
@@ -6862,6 +6851,7 @@ class App {
     const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
     int steps = 0;
+    stepper_engaged_ = false;
     if (slider || typed) {
       // − and + at its ends, the same for a slider and a typed number.
       steps += stepper("\xE2\x88\x92", -1, d.path);  // −
@@ -7009,11 +6999,12 @@ class App {
     if (slider || typed) {
       ImGui::SameLine(0, 2);
       steps += stepper("+", 1, d.path);
+      engaged = engaged || stepper_engaged_;  // hovering the − or the + engages the setting, as its slider does
       if (control_pin_) {
         ImGui::SameLine(0, 4);
         control_pin_();
+        engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       }
-      engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
       if (steps != 0) {
         // One step is the last digit shown; within the range, if there is one.
         const bool ranged = d.min < d.max;
@@ -9106,7 +9097,7 @@ class App {
       ImGui::Spacing();
     } else if (iris) {
       ImGui::PushTextWrapPos(0);
-      ui::caption("Cameras approximated by the iris. Improve in Settings, Rig.");
+      ui::caption("Image scale from the iris's size, approximate. For an exact one, calibrate the cameras in Settings, Rig.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
     }
@@ -12199,11 +12190,6 @@ class App {
         if (ImGui::IsItemHovered()) ui::tooltip("Give the %s eye the same subject parameters as the %s.", eye_name(to), eye_name(from));
       }
     }
-    // The steps these settings belong to: Settings at the profile's Data pipeline.
-    ImGui::SameLine(0, 8);
-    ImGui::SetCursorPosY(switch_y);
-    if (ui::icon_button("edit_pipeline", Icon::None, "Edit data pipeline", Tone::Neutral)) open_settings(static_cast<int>(Tab::Processing));
-    if (ImGui::IsItemHovered()) ui::tooltip("Open Settings at the profile's Data pipeline: the steps, and every setting of them.");
     // What is under the images, for the next frame. The eye panels are auto-sized children: they have the height of the last frame's content, so what is measured
     // here holds the images of the LAST frame (eyes_img_h_), not this one's: taking this frame's off would make the images' height a feedback with a period of six frames.
     if (eyes_img_h_ > 0) eyes_chrome_h_ = std::max(0.0f, ImGui::GetCursorPosY() - eyes_top_y - eyes_img_h_);
@@ -12456,6 +12442,13 @@ class App {
   /// step as the Settings view has them, without the subject parameters already under each eye. The drawer scrolls by itself, so the
   /// eyes stay in view.
   void draw_adjust_all() {
+    // The steps these settings belong to: Settings at the profile's Data pipeline.
+    if (ui::icon_button("edit_pipeline", Icon::None, "Edit data pipeline", Tone::Neutral)) open_settings(static_cast<int>(Tab::Processing));
+    if (ImGui::IsItemHovered()) ui::tooltip("Open Settings at the profile's Data pipeline: the steps, and every setting of them.");
+    ImGui::SameLine(0, 10);
+    ImGui::AlignTextToFramePadding();
+    ui::caption("%s", "Add or remove processing steps, and see every setting of them.");
+    ImGui::Spacing();
     std::map<std::string, std::string> lists;  // step ID → its list
     for (const auto& st : steps_in_use()) lists[st.id] = st.list;
     std::vector<AllBlock> blocks;
@@ -14688,6 +14681,7 @@ class App {
       for (const auto& id : m->value("components", std::vector<std::string>{})) gives += (gives.empty() ? "" : ", ") + id;
       if (!gives.empty()) ImGui::TextColored(col::vec(col::kTextDim), "It gives %s.", gives.c_str());
       ImGui::PopTextWrapPos();
+      draw_group_profiles(g);
       return;
     }
     const auto components = components_of(g);
@@ -14718,6 +14712,50 @@ class App {
     }
     ImGui::Spacing();
     ui::dot_text(col::kGood, "%s", "in use in this profile");
+    draw_group_profiles(g);
+  }
+
+  /// A profile a plugin brings, on the right: its name, who brings it, what it is, and what it needs that is off.
+  void draw_profile_help(const std::string& name) {
+    for (const auto& p : profiles()) {
+      if (p.name != name) continue;
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::TextUnformatted(p.name.c_str());
+      ImGui::PopFont();
+      ImGui::TextColored(col::vec(col::kTextDim), "A profile from %s", p.plugin.empty() ? "Demo" : plugin_title(p.plugin).c_str());
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(p.description.empty() ? "No description." : p.description.c_str());
+      if (!p.needs.empty()) ImGui::TextColored(col::vec(col::kWarn), "Needs %s.", needs_text(p.needs).c_str());
+      ImGui::PopTextWrapPos();
+      return;
+    }
+  }
+
+  /// The profiles a plugin brings (PLUGINS-SPEC 22.4), under its components: each a line that shows what it is on the right.
+  void draw_group_profiles(const std::string& g) {
+    if (g.empty()) return;
+    std::vector<const oi::ProfileInfo*> mine;
+    const auto list = profiles();
+    for (const auto& p : list) {
+      if (p.built_in && p.plugin == (g == "core" ? std::string() : g)) mine.push_back(&p);
+    }
+    ImGui::Spacing();
+    ui::card_title("Profiles");
+    if (mine.empty()) {
+      const oi::Json* m = plugin_module(g);
+      ui::caption("%s", m != nullptr && !m->value("on", true) ? "Not listed while the plugin is off: the profiles it brings come with it when it loads." : "None.");
+      return;
+    }
+    for (const oi::ProfileInfo* p : mine) {
+      ImGui::PushID(p->name.c_str());
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(p->name.c_str(), help_selected_ == "profile:" + p->name, 0, ImVec2(ImGui::CalcTextSize(p->name.c_str()).x, 0))) {
+        select_help("profile:" + p->name);
+      }
+      ImGui::PopStyleColor();
+      ImGui::PopID();
+    }
   }
 
   /// The overview: plugins and components, the order frames go through the kinds of components,
@@ -15305,6 +15343,7 @@ class App {
     if (!sample || !(pv.window_mm > 0)) return;
     const double blur = pv.blur.empty() ? 0.0 : value(pv.blur);
     auto at = oi::read_point_of_view(*sample, pv.center, view);
+    const bool found = at.has_value();
     if (!at && !pv.fallback.empty()) at = oi::read_point_of_view(*sample, pv.fallback, view);
     if (!at) return;
     // The window's half side in pixels: its size at the eye, at the rig's scale for this camera (as a circle in mm).
@@ -15391,6 +15430,16 @@ class App {
     const ImVec2 q1(q0.x + size, q0.y + size);
     dl->AddImage(t.im(), q0, q1);
     dl->AddRect(q0, q1, color | IM_COL32_A_MASK, 0, 0, 1.5f);
+    // Where it was found: the cross the image has for it, at its place in the window (pixel centers at +0.5).
+    if (found && pv.mark != 0) {
+      const float k = size / static_cast<float>(side);
+      const ImVec2 c(q0.x + (static_cast<float>(at->x) - static_cast<float>(win.x) + 0.5f) * k, q0.y + (static_cast<float>(at->y) - static_cast<float>(win.y) + 0.5f) * k);
+      const ImU32 mark = IM_COL32((pv.mark >> 24) & 0xFF, (pv.mark >> 16) & 0xFF, (pv.mark >> 8) & 0xFF, pv.mark & 0xFF);
+      dl->PushClipRect(q0, q1, true);
+      dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), mark, 1.5f);
+      dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), mark, 1.5f);
+      dl->PopClipRect();
+    }
   }
 
   // ---- The Cameras tab (UI-SPEC 5.2) ----
@@ -17585,10 +17634,6 @@ class App {
                         "%.1f GB free; this recording writes %.0f MB/s. It stops by itself before the disk is full, "
                         "so its files close whole (recording.keep_free_mb).",
                         s.disk_free_bytes / 1e9, s.recording_bytes_per_second / 1e6);
-  /// Whether the playback bar under the tabs is the progress of the calibration running on the file (draw_playback): then the Calibrate row says
-  /// what it is doing and holds Stop, and draws no bar of its own.
-  [[nodiscard]] bool run_in_playback_bar() const { return (stats_.reprocessing || !local()) && stats_.teaching; }
-
           item(minutes < 3 ? col::kBad : minutes < 15 ? col::kWarn : col::kTextFaint, buf, disk_help);
         }
       }
@@ -17736,6 +17781,7 @@ class App {
           ImGui::TextUnformatted(value.c_str());
         };
         row("Build", build);
+        row("Built", std::string(oi::built_time()));
         row("Commit", commit.empty() ? std::string("unknown (built without git)") : commit);
         row("Runs on", platform_text());
         row("Plugins", plugins);
@@ -18175,12 +18221,28 @@ class App {
   oi::Json profile_starts_;         // starts per profile (preferences), read once
   bool was_running_ = false;        // to count a start once
   bool open_profile_list_ = false;  // the start screen's All profiles, opened (smoke runs)
-  bool profile_list_all_ = false;   // the start screen's list: every profile shown, not only the ones used most
   bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
   bool open_main_menu_ = false;     // the ☰ menu, opened (smoke runs)
   bool open_new_profile_ = false;   // the start screen's New profile, opened (smoke runs)
-  bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
-  bool play_popup_above_ = false;
+  /// What the Play dialog says of the file chosen (playback.inspect), asked for in the background when the path stops changing.
+  struct PlayThumb {
+    std::vector<std::uint8_t> gray;
+    int width = 0, height = 0;
+    Texture texture;
+  };
+  struct PlayLook {
+    std::string wanted;   // the request that should be shown, as text
+    std::string fetched;  // the request `result` is the answer to
+    double changed_at = 0;
+    bool busy = false, fresh = false;
+    oi::Json result;                 // the answer, its pixels moved to `thumbs`
+    std::vector<PlayThumb> thumbs;   // a recording's: a frame per camera; videos: one per video
+    std::vector<PlayThumb> stale;    // replaced by the thread that asks: their textures go on the main thread (OpenGL's)
+    std::string error;
+  };
+  std::mutex play_look_mutex_;
+  PlayLook play_look_;
+  std::thread play_look_thread_;
   int settings_tab_request_ = -1;
   oi::Json calibration_check_;           // a file the steps in use can't use: calibration.check's answer
   bool open_calibration_steps_ = false;  // the dialog that says why opens next frame
@@ -18208,6 +18270,7 @@ class App {
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
+  bool stepper_engaged_ = false;  // a − or + of the control being drawn is hovered or held
   std::string engaged_path_;  // the setting last hovered or in use in a row (a group's: the part), for previews
   std::set<ImGuiID> groups_drawn_;  // groups drawn this frame, by place (UI-SPEC 13.3)
   int groups_frame_ = -1;
@@ -18352,6 +18415,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profile-list with --smoke --idle: open the start screen's All profiles
 //   --play-popup  with --smoke --idle: open the start screen's Play
 //   --close-settings with --smoke --settings N --set …: close Settings after the changes
+//   --play-path P with --play-popup: the recording folder (or, with --play-videos, the videos) the dialog starts with
+//   --play-videos with --play-popup: open on "Videos, one per camera"
 //   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
 //   --frames DIR  with --smoke: save a picture of the window (frame_00000.ppm, …) into the existing folder DIR every
@@ -18388,6 +18453,8 @@ int main(int argc, char** argv) {
   bool new_profile = false;  // --new-profile
   bool profile_list = false;
   bool play_popup = false;
+  bool play_videos_first = false;
+  std::vector<std::string> play_paths;
   bool close_settings = false;
   bool main_menu = false;
   bool reprocess_dialog = false;
@@ -18421,24 +18488,6 @@ int main(int argc, char** argv) {
     else if (a == "--step" && i + 1 < argc) step = argv[++i];
     else if (a == "--search" && i + 1 < argc) search = argv[++i];
     else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
-  /// What the Play dialog says of the file chosen (playback.inspect), asked for in the background when the path stops changing.
-  struct PlayThumb {
-    std::vector<std::uint8_t> gray;
-    int width = 0, height = 0;
-    Texture texture;
-  };
-  struct PlayLook {
-    std::string wanted;   // the request that should be shown, as text
-    std::string fetched;  // the request `result` is the answer to
-    double changed_at = 0;
-    bool busy = false, fresh = false;
-    oi::Json result;                 // the answer, its pixels moved to `thumbs`
-    std::vector<PlayThumb> thumbs;   // a recording's: a frame per camera; videos: one per video
-    std::string error;
-  };
-  std::mutex play_look_mutex_;
-  PlayLook play_look_;
-  std::thread play_look_thread_;
     else if (a == "--run" && i + 2 < argc) {
       runs.emplace_back(argv[i + 1], argv[i + 2]);
       i += 2;
@@ -18454,6 +18503,8 @@ int main(int argc, char** argv) {
     else if (a == "--new-profile") new_profile = true;
     else if (a == "--profile-list") profile_list = true;
     else if (a == "--play-popup") play_popup = true;
+    else if (a == "--play-path" && i + 1 < argc) play_paths.emplace_back(argv[++i]);
+    else if (a == "--play-videos") play_videos_first = true;
     else if (a == "--close-settings") close_settings = true;
     else if (a == "--main-menu") main_menu = true;
     else if (a == "--reprocess-dialog") reprocess_dialog = true;
@@ -18610,8 +18661,6 @@ int main(int argc, char** argv) {
     if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
     ImGui::Render();
     int w = 0;
-//   --play-path P with --play-popup: the recording folder (or, with --play-videos, the videos) the dialog starts with
-//   --play-videos with --play-popup: open on "Videos, one per camera"
     int h = 0;
     glfwGetFramebufferSize(window, &w, &h);
     glViewport(0, 0, w, h);
@@ -18648,8 +18697,6 @@ int main(int argc, char** argv) {
         if (!started && t > 0.3 && app.ready()) {
           started = true;
           if (videos) app.command("source.set", {{"type", "oi.cameras.samples"}});
-  bool play_videos_first = false;
-  std::vector<std::string> play_paths;
           for (const auto& [name, params] : runs) {
             const oi::Json p = oi::Json::parse(params, nullptr, false);
             app.command(name, p.is_object() ? p : oi::Json::object());
@@ -18698,8 +18745,6 @@ int main(int argc, char** argv) {
       // whole core: while recording, that core goes to the recording (two cameras at 500 Hz on an
       // 8-core Xeon: 1.3 cores drawing at 60, 0.4 at 30).
       {
-    else if (a == "--play-path" && i + 1 < argc) play_paths.emplace_back(argv[++i]);
-    else if (a == "--play-videos") play_videos_first = true;
         static auto next_frame = std::chrono::steady_clock::now();
         const auto now_t = std::chrono::steady_clock::now();
         const auto period = std::chrono::microseconds(app.recording() ? 33333 : 8333);

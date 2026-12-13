@@ -50,6 +50,7 @@ add_executable(openiris_tests
   test_pupil.cpp
   test_pupil_shape.cpp
   test_pupil_shape_rendered.cpp
+  test_pupil_rendered.cpp
   test_profiles.cpp
   test_recording.cpp
   test_camera_report.cpp
@@ -70,6 +71,7 @@ add_executable(openiris_tests
   test_iris_limbus.cpp
   test_cameras.cpp
   test_camera_target.cpp
+  test_standard_cameras.cpp
   test_rig.cpp
   test_rig_cameras.cpp
   test_remote.cpp

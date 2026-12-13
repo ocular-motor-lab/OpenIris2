@@ -1,10 +1,12 @@
 // openiris2-bench: measures the performance targets (spec 6) with synthetic eyes.
 //
 //   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--video-format oivid|avi|mkv|mp4]
-//                   [--noise 2] [--width 320] [--height 240] [--profile NAME]
+//                   [--noise 2] [--width 320] [--height 240] [--profile NAME] [--live-lag S] [--waits]
 //
 // Prints frames, drops, live skips, latency percentiles (arrival → published) and the pupil
-// error against the synthetic ground truth. With --profile, that profile instead of the basic
+// error against the synthetic ground truth. With --waits, how many frame sets waited more than
+// 1, 2, 5... ms for the live thread (run it with a long --live-lag, so none is skipped: a line
+// of that many ms would have skipped about those). With --profile, that profile instead of the basic
 // synthetic eyes, as it is (its source, rate and steps; no pupil error).
 #include <algorithm>
 #include <cmath>
@@ -32,6 +34,8 @@ int main(int argc, char** argv) {
   std::string record;
   std::string video_format;
   std::string profile;
+  double live_lag = -1;  // s; negative: the setting's default
+  bool waits = false;
   for (int i = 1; i < argc; ++i) {
     auto next = [&]() -> const char* {
       if (i + 1 >= argc) {
@@ -48,10 +52,12 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--record")) record = next();
     else if (!std::strcmp(argv[i], "--video-format")) video_format = next();
     else if (!std::strcmp(argv[i], "--profile")) profile = next();
+    else if (!std::strcmp(argv[i], "--live-lag")) live_lag = std::atof(next());
+    else if (!std::strcmp(argv[i], "--waits")) waits = true;
     else {
       std::fprintf(stderr,
                    "usage: %s [--seconds S] [--rate HZ] [--noise SD] [--width W] [--height H] [--record FOLDER] "
-                   "[--video-format oivid|avi|mkv|mp4] [--profile NAME]\n",
+                   "[--video-format oivid|avi|mkv|mp4] [--profile NAME] [--live-lag S] [--waits]\n",
                    argv[0]);
       return 2;
     }
@@ -79,6 +85,7 @@ int main(int argc, char** argv) {
     for (const auto& problem : problems) std::fprintf(stderr, "%s\n", problem.c_str());
     if (!problems.empty()) return 1;
   }
+  if (live_lag >= 0) tracker.settings().set("engine.live_lag", live_lag);
   if (!record.empty()) tracker.settings().set("recording.folder", record);
   if (!video_format.empty()) tracker.settings().set("recording.video_format", video_format);
 
@@ -88,7 +95,10 @@ int main(int argc, char** argv) {
   double max_err = 0;
   std::size_t n_err = 0;
   std::size_t not_good = 0;
+  std::vector<double> waited;  // s each frame set waited for the live thread (on the live thread; read after the stop)
+  if (waits) waited.reserve(static_cast<std::size_t>(seconds * rate * 1.2) + 1000);
   tracker.on_sample([&](const oi::SampleRef& s) {
+    if (waits) waited.push_back(s->info.times.process_start - s->info.times.arrival);
     if (!profile.empty()) return;  // the truth is the basic synthetic eyes'
     std::lock_guard lock(m);
     for (oi::Eye e : oi::kEyes) {
@@ -158,6 +168,15 @@ int main(int argc, char** argv) {
     std::lock_guard lock(m);
     std::printf("pupil error         mean %.3f px, max %.3f px over %zu eye samples (%zu not good)\n",
                 n_err ? sum_err / static_cast<double>(n_err) : 0.0, max_err, n_err, not_good);
+  }
+  if (waits) {
+    std::printf("\nframe sets that waited for the live thread, of %zu processed:\n", waited.size());
+    for (const double ms : {1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0}) {
+      std::size_t n = 0;
+      for (const double w : waited) n += w > ms / 1000.0;
+      std::printf("  more than %3.0f ms  %7zu  (%.3f%%)\n", ms, n,
+                  waited.empty() ? 0.0 : 100.0 * static_cast<double>(n) / static_cast<double>(waited.size()));
+    }
   }
   const bool target = st.latency.p999 < 0.002;
   std::printf("\ntarget (< 2 ms at p99.9): %s\n", target ? "met" : "NOT met");

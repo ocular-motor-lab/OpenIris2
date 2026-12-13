@@ -65,7 +65,7 @@ TEST_CASE("oi.eyelids.edges on the sample videos: both lids found through the ey
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.use_source(told("oi.cameras.video", make_video_source(files, false)));  // played once, every frame
   t.add_step("oi.eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
@@ -168,7 +168,7 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view, on the sample vid
   }
   TimedEyelids::clear();
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.use_source(told("oi.cameras.video", make_video_source(files, false)));
   t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());
@@ -183,14 +183,14 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view, on the sample vid
 }
 
 
-// The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): the Demo video profile loads
+// The sample videos' eye models (PLUGINS-SPEC 24.10, decision 5): the Torsion video profile loads
 // them, fitted by the iris from the eyes' own movements (tests/test_iris_fit.cpp, [.sample-eye-models]).
 
 TEST_CASE("oi.eyelids.edges on the sample videos, on their eye models: the lids through the corners, in degrees", "[slow]") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());  // with the eye models
+  REQUIRE(t.load_profile("Torsion video").empty());  // with the eye models
   REQUIRE(t.models().get("oi/eye/model"));
   t.use_source(told("oi.cameras.video", make_video_source(files, false)));  // played once, every frame
   t.add_step("oi.eyelids.edges");
@@ -286,7 +286,7 @@ TEST_CASE("oi.eyelids.edges: what it costs per frame and view on the eye model, 
   }
   TimedEyelids::clear();
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.use_source(told("oi.cameras.video", make_video_source(files, false)));
   t.add_step("oi.test.timed_eyelids");
   REQUIRE(t.plugin_problems().empty());

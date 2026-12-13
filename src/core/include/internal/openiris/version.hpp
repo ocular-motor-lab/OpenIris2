@@ -13,6 +13,8 @@ namespace oi {
 [[nodiscard]] std::string_view git_commit();
 /// True if built with changes to tracked files that weren't committed.
 [[nodiscard]] bool built_dirty();
+/// When this build was made, local time "2026-12-05 11:03": it moves when the commit or the uncommitted changes do.
+[[nodiscard]] std::string_view built_time();
 /// The version with the build: "0.1.0+b427aaf", "0.1.0+b427aaf.dirty", or "0.1.0" without git.
 [[nodiscard]] inline std::string build_id() {
   std::string s(version());

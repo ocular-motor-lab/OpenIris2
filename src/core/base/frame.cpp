@@ -26,6 +26,7 @@ const char* to_string(CameraClock clock) {
     case CameraClock::Arrival: return "arrival";
     case CameraClock::ARKit: return "arkit";
     case CameraClock::Varjo: return "varjo";
+    case CameraClock::Capture: return "capture";
   }
   return "hardware";
 }
@@ -38,16 +39,17 @@ double camera_time_zero(CameraClock clock, double given, double first_raw) {
     case CameraClock::Arrival: return 0.0;
     case CameraClock::Hardware:
     case CameraClock::ARKit:
-    case CameraClock::Varjo: return first_raw;
+    case CameraClock::Varjo:
+    case CameraClock::Capture: return first_raw;
   }
   return first_raw;
 }
 
 CameraClock camera_clock_named(const std::string& name) {
-  for (CameraClock c : {CameraClock::Hardware, CameraClock::Simulated, CameraClock::File, CameraClock::Arrival, CameraClock::ARKit, CameraClock::Varjo}) {
+  for (CameraClock c : {CameraClock::Hardware, CameraClock::Simulated, CameraClock::File, CameraClock::Arrival, CameraClock::ARKit, CameraClock::Varjo, CameraClock::Capture}) {
     if (name == to_string(c)) return c;
   }
-  throw std::invalid_argument("\"" + name + "\" isn't a camera clock (hardware, simulated, file, arrival, arkit, varjo)");
+  throw std::invalid_argument("\"" + name + "\" isn't a camera clock (hardware, simulated, file, arrival, arkit, varjo, capture)");
 }
 
 const char* to_string(PixelFormat format) {

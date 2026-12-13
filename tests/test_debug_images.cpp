@@ -127,14 +127,14 @@ TEST_CASE("debug images: debug mode is this computer's, not a profile's") {
   CHECK(std::get<bool>(t.settings().snapshot()->value(at)) == true);
 }
 
-// On the demo videos with their calibration (the Demo video profile): oi.torsion.iris's images, made
+// On the demo videos with their calibration (the Torsion video profile): oi.torsion.iris's images, made
 // once looked at, only in debug mode.
 TEST_CASE("debug images: torsion's iris on the demo videos") {
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   if (!fs::exists(fs::path(files[0]).parent_path() / "JorgeOneTarget.json")) SKIP("needs the demo videos' calibration");
   Tracker t;
-  REQUIRE(t.load_profile("Demo video").empty());
+  REQUIRE(t.load_profile("Torsion video").empty());
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", true}});
   t.start(Pacing::RealTime);
   const int view = 0;

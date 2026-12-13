@@ -49,23 +49,28 @@ the cameras and lights are, which eye, then what tracks it.
 |---|---|---|
 | Basic synthetic eyes | 1 to 2 | Fast simple eyes with exact truth, for trying things |
 | Realistic synthetic eyes | 1 to 8 | Ray-traced eyes lit by the rig's lights |
-| Demo video | fixed by its files | The sample videos: real eyes, looping like live cameras |
+| Torsion video | fixed by its files | The sample videos: real eyes, looping like live cameras |
 | Webcam | 1 | MediaPipe and SaccadeJS profiles |
 | Teledyne cameras | 1 to 8 | Needs Teledyne's Spinnaker SDK on the computer |
 | Varjo headset | 2 | The plugin is off at first |
 
 ## The profiles that come with the program
 
-They are listed under *OpenIris 2* on the start screen, and under the name of their plugin for the others. A profile that a plugin
+A profile that can only play files (the EyeLink ones) has **Start** off, and hovering it says why; open a file with **Play** or
+**Process** instead. Your copy of such a profile can only play files too.
+
+They are listed under *Demo* on the start screen, and under the name of their plugin for the others. A profile that a plugin
 brings is hidden while that plugin is off; any profile that uses a plugin that is off says *(needs …)*, and choosing it offers to
 turn the plugin on.
 
 | Profile | For |
 |---|---|
-| Basic synthetic eyes, 1000 Hz; 250 Hz, noisy | Trying the program with no camera; the second is a harder case |
-| Demo video | Real eyes from the sample videos, with torsion and the lids |
-| Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye, three cameras per eye, five cameras | Rigs of rendered eyes |
-| Simple synthetic eyes, five cameras, 500 Hz | A fast five-camera rig |
+| Basic synthetic eyes, 1000 Hz | Trying the program with no camera |
+| Realistic synthetic eyes: one camera per eye, one camera for both eyes, one camera on one eye | Rigs of rendered eyes; the last is a monocular tracker |
+| Torsion video | Real eyes from the sample videos, with torsion and the lids |
+| *Standard cameras* (a plugin, on): Standard IR cameras, one camera per eye, one camera for both eyes, one camera on one eye | Infrared cameras of any make that need no driver (UVC); the rig is assumed, so gaze in degrees is approximate until calibrated |
+| *EyeLink eye images* (a plugin, on): EyeLink 3, EyeLink Glasses | To process the eye images of an EyeLink 3 or an EyeLink Glasses saved as folders of JPEGs: load the profile, then open the folder; the rig is assumed, so gaze in degrees is approximate until calibrated |
+| *OpenIris 2 experimental* (a plugin, off at first): Basic synthetic eyes, 250 Hz, noisy; Realistic synthetic eyes, three cameras per eye and five cameras; Simple synthetic eyes, five cameras, 500 Hz | Harder and larger rigs |
 | Blackfly cameras (Teledyne): one per eye, both eyes, one eye, five on a bar | Real cameras |
 | Webcam (MediaPipe), Webcam (SaccadeJS) | A webcam: face, eyes, iris, gaze on the screen |
 | Varjo, SAM, species (marmoset, cat, ferret, mouse, rat, macaque) | The plugins of those names, off at first |

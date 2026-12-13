@@ -22,7 +22,7 @@ marked **per eye** have a value for each eye; those that draw a preview on the e
 the Eyes tab, and every setting of what's in use is in Settings · Tracking.
 
 **On at first** are the core, `webcam` (MediaPipe's components and SaccadeJS's), `events`,
-`spinnaker` and `omlab`; `sam`, `smoothing` and `varjo` are off until turned on in
+`spinnaker`, `omlab` and `eyelink`; `sam`, `smoothing` and `varjo` are off until turned on in
 Settings · Plugins, and their components aren't offered until then
 ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 
@@ -71,6 +71,9 @@ frame goes through them, then its profiles.
 | [`events.blinks.status`](#eventsblinksstatus) | analysis | pupil status | blink events |
 | **OMLab Mobile recordings** ([`omlab`](../plugins/omlab/README.md)) · on at first | | | |
 | [`omlab.cameras`](#sources) | source (a file reader) | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
+| **EyeLink eye images** ([`eyelink`](../plugins/eyelink/README.md)) · on at first | | | |
+| [`eyelink.cameras.eyelink3`](#sources), [`eyelink.cameras.glasses`](#sources) | source (file readers) | a folder of an EyeLink 3's or an EyeLink Glasses' eye images (JPEGs) | one camera that sees both eyes, each frame on the device's clock and numbered by the device's own number |
+| Profiles *EyeLink 3*, *EyeLink Glasses* | profiles ([D615](decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)) | the pipeline for such pictures, on the standard cameras that stand in for the file | the device's picture size and rate, one assumed scale at the eye, no lights |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
 | [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
 | [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/head/skin`) |
@@ -188,7 +191,8 @@ count as dark. One erosion (a cell stays if its eight neighbors are dark too) cu
 three cells thick (eyelashes, mascara, the lid's crease); each dark region's blob, around its widest
 dark disc (the cell farthest from any brighter one, by a chamfer distance), is grown back by that
 cell. The pupil is, of the blobs a pupil's size and shape (a diameter from 3 % to half of the
-picture's width; the moments' major axis at most three times the minor, ElSe's limit; thick enough
+picture's width, a round blob down to half of that and of the smallest pupil below, D618; the
+moments' major axis at most three times the minor, ElSe's limit; thick enough
 to survive the erosion, which a speck of mascara or a lash's tip is not), the one most
 darker than the ring of cells around it (within two cells), all around: the ring's mean level less
 the blob's (its cells darker than the threshold), times the share of the ring that is not dark
@@ -205,7 +209,8 @@ piece of it dark, finds no pupil in the frames where that piece is small: set it
 (Auto, in the Eyes view, writes one). The sizes are shares of the picture's width
 (D583) where the camera is not known (typed in, fitted to a board or by the iris): the step needs no
 scale and no iris. Where it is, the subject's kind of eye's pupil sizes in mm at the eye apply too
-(D606): no pupil smaller than its smallest or wider than its largest, as the cornea shows them, the
+(D606): no pupil smaller than its smallest (a round blob may be smaller, down to half of it, by how
+round it is: all of it from an elongation of 1.4, D618) or wider than its largest, as the cornea shows them, the
 scale being off by 2 for a camera typed in or fitted to a board (a typed number may be a default or an
 exact one, and the subject's distance is not known), and by three widths of the iris's spread and of
 the depth the rig allows (`rig.head_tolerance.x`) where it was measured at the eye (the camera
@@ -263,7 +268,7 @@ reflections in the pupil or on its edge don't move it.
 
 **For developers:** from the first pass, the centroid of the pixels darker than the threshold
 within its size, a bit more; rays from there at N angles to where each leaves the pupil (crosses
-the threshold), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
+the threshold and stays across it, not a speckle of noise), out to twice the iris's radius at most. The largest pupil is the iris: the subject's iris
 width (the typical 11.7 mm, a constant) over the pixel size, the eye model's after a
 calibration, else the rig's at a typical head's eye; the rays look twice as far, for a pixel size
 that is off (a camera typed roughly, or the eye nearer or farther with no chinrest: 1.8 times on the
@@ -1023,11 +1028,13 @@ plays a person's files is opened with a `playback.` command instead.
 | Source | ID | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `oi.cameras.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.cameras.synthetic.p4`, for P4) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `oi.cameras.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.cameras.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.cameras.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) and the experimental plugin's | `oi.cameras.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.cameras.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.cameras.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `oi.cameras.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `oi.cameras.video`, opened with `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `oi.cameras.recording`, opened with `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
+| Standard cameras | `oi.cameras.standard` | the cameras the system reaches without a driver (UVC), one per rig camera, through its own camera API (AVFoundation on macOS, Media Foundation on Windows), on the `capture` clock; `infrared` says eyes or a face | — |
 | OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `omlab.cameras`, a file reader and the source it opens: `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
+| EyeLink 3 or EyeLink Glasses eye images, from the [eyelink](../plugins/eyelink/README.md) plugin | `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses`, file readers and the sources they open: `playback.open` (local only) with the image folder (JPEGs; the EyeLink 3's with its `index.csv`) | one camera with the whole picture in gray, the EyeLink 3's mirrored back by the rig the file sets, each frame on the device's clock (the times of `index.csv`, or of the Glasses' file names) and numbered by the device's own number; a folder with no times plays at the frame rate stated in the source's settings | seekable, hardware timestamps (not for a folder with no times) |
 | Webcam | `oi.cameras.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `spinnaker.cameras` (`source.devices` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.cameras.*` | movable ROI, exposure control, hardware timestamps |
 | Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `varjo.cameras` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.cameras.gaze`); or a simulated headset anywhere (`source.varjo.cameras.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.cameras.*` | hardware timestamps |

@@ -931,7 +931,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   (median, each frame's worse eye) against 0.42° with no torsion measured; with its torsion held
   while calibrated, 0.33° (the pupil-to-glint vector 0.08°, against 0.29°): tests/test_slip.cpp.
   Fitting kappa at the reference's torsion would remove it (open). Its model holds the crop and
-  the pattern, in the model. The *Demo video* profile loads the videos' eye models, then 1 target
+  the pattern, in the model. The *Torsion video* profile loads the videos' eye models, then 1 target
   (`JorgeEyeModels.json`, then `JorgeOneTarget.json`, made by the tests tagged `[.sample-eye-models]`
   and `[.demo-calibration]`): frames 190 to 240, the steadiest look, the subject looking at the
   center throughout (one target over a stretch of a file, [SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)),
@@ -1352,7 +1352,7 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   fit reports the head (`head.priors` in the head model: each dimension it moved and the eyes' distance in mm, with the prior's width, the
   spread after and the data's share) and each eye its own parts in mm. Checked on the rendered eyes with the head 2 mm left and 1.5 mm low,
   rolled 3° and the eyes 3 mm closer: the eyes' places within 0.15 mm and the roll within 0.04°.
-- **The head's wander between targets** (`fit_eyes`; [D614](../decisions/614-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)): with the glint in every eye and more than one target, each target has its own displacement of the head
+- **The head's wander between targets** (`fit_eyes`; [D620](../decisions/620-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)): with the glint in every eye and more than one target, each target has its own displacement of the head
   (y and z in mm, roll in deg), shared by the eyes, with the rig's tolerance (`rig.head_tolerance.y`, `.z`, `.roll`) for the width of its prior. It is told from the eye's turn by what the head does not touch (where the pupil is against
   the glint, and P4 against it), so it is a result and not an error taken into the eye; the head model's `wander` says how many targets and each dimension's rms beside its tolerance, and the eyes' `residual_px` is measured with it. With the wander
   the eye keeps its scale and kappa as parameters; the shape's fractions, the reach and P4's lens are the population's. Without the glint (the pupil alone) or with one target there is none.
@@ -1453,7 +1453,7 @@ apex's distance (`cornea_offset + cornea_radius`), the cornea's center of curvat
 vertex 5.9 mm from B). **The eye model with P4 reads it**, and the renderer reads `lens_depth` for its iris
 plane; the renderer draws the entry's lens ([D496](../decisions/496-the-renderer-draws-the-populations-lens.md): its depth, thickness, radii and indices; not a decentered or tilted one). [D273](../decisions/273-dpi-reads-the-populations-lens-p1.md)
 
-**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the first-order picture, which `oi.eye.center` and the optics tool (`openiris2-p4-optics`) use; the eye model's fit and its gaze trace the eye's surfaces instead ([8.8.2](#882-p4-in-the-eye-model), [D614](../decisions/614-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)). The two numbers it needs (P4 − P1 turns on a sphere as the eye turns, and moves
+**P1 and P4 from the cornea and the lens** (`EyePopulation::purkinje()`, `Purkinje`): the first-order picture, which `oi.eye.center` and the optics tool (`openiris2-p4-optics`) use; the eye model's fit and its gaze trace the eye's surfaces instead ([8.8.2](#882-p4-in-the-eye-model), [D620](../decisions/620-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)). The two numbers it needs (P4 − P1 turns on a sphere as the eye turns, and moves
 *k* times P1's offset from the cornea's center, the other way, as the light moves) follow from the eye's optics. A distant light's P1 is a convex mirror's
 image, the anterior cornea's: half its radius behind the apex, and as the light's direction turns from the pupil's axis by α it moves across the axis by
 (r₁/2) α. Its P4 is the lens's posterior surface as a concave mirror, seen back out through the lens and the cornea (a paraxial trace, 2 × 2 matrices through
@@ -3834,6 +3834,7 @@ plugins, each in its folder of `plugins/` with a README:
 | `spinnaker` | the source `spinnaker.cameras` (Teledyne cameras), `openiris2-spinnaker` | Spinnaker SDK |
 | `varjo` | the source `varjo.cameras` (headsets, and a simulated one) | Varjo's SDK for a headset (Windows) |
 | `omlab` | the file reader `omlab.cameras` (OMLab Mobile's recordings) | |
+| `eyelink` | the file readers `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses` (EyeLink eye images, folders of JPEGs) | OpenCV's imgcodecs |
 
 A plugin's folder also holds its tests, its profiles ([22.4](#224-profiles-from-plugins)) and its
 own output definitions (`outputs/`, [18.10](#1810-output-definitions-load-with-their-module); the
@@ -4454,7 +4455,7 @@ advanced. [D154](../decisions/154-rendered-eyes-in-the-core.md)
 
 Everything else is a shipped plugin: on at first, `events` (saccades and blinks), `webcam`
 (MediaPipe's face, eye regions and iris; with ONNX Runtime, SaccadeJS and `webcam.gaze.embedding`),
-`spinnaker` (Teledyne cameras, built only with the SDK) and `omlab` (OMLab Mobile's recordings);
+`spinnaker` (Teledyne cameras, built only with the SDK), `omlab` (OMLab Mobile's recordings) and `eyelink` (EyeLink eye images);
 off, `varjo`, `sam` (SAM 2.1's iris, `sam.gaze.iris`) and `smoothing`. The Profiles list starts
 with the core's twelve built-in profiles, the webcam plugin's two and the Teledyne cameras' five. [D101](../decisions/101-infrared-and-webcam-paths-at-first.md), [D105](../decisions/105-spinnaker-on-sam-and-smoothing-off.md)
 
@@ -4665,8 +4666,10 @@ and profiles) follows the marks of [what is promised](../interfaces.md) and star
   ([21.4](#214-where-an-off-plugin-goes)), and go and come back with the plugin
   ([21.3](#213-on-and-off)). Of two with the same name, the core's come first, then the plugins' in
   the order they load; a later one is left out, with a warning naming both.
-- **The core keeps only the profiles that use only the core** (`src/core/profiles/`): the basic,
-  realistic and simple synthetic eyes and the *Demo video* (torsion on). A
+- **The core keeps only the demo's profiles** (`src/core/profiles/`, the *Demo* group): the basic synthetic eyes at 1000 Hz and the realistic synthetic eyes with one camera
+  for both eyes, one camera per eye and one camera on one eye (monocular), and the *Torsion video* (the sample videos, torsion on). The others that use only the core (the noisy fast basic eyes, three and five cameras and the simple five
+  cameras) are the `experimental` plugin's, which brings only profiles
+  ([D609](../decisions/609-the-cores-profiles-are-the-demo-group-the-rest-are-the-experimental-plugins.md)); and the *Standard IR cameras* profiles (one camera per eye, for both eyes, on one eye) on the core's `oi.cameras.standard` are the `standard_cameras` plugin's, on from the start ([D611](../decisions/611-the-standard-ir-profiles-are-a-profile-only-plugin-on-from-the-start.md)); and the `eyelink` plugin's two, *EyeLink 3* and *EyeLink Glasses*, are on the same standard cameras, because a profile can't name a file reader (the file plays in place of the profile's cameras, [SPEC 16.8](SPEC.md#168-files-a-plugin-reads)): a plugin that gives only file readers is checked as one that gives no component ([D615](../decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)). A
   profile that uses a plugin comes with it: `webcam`'s two, `sam`'s two, `varjo`'s two,
   `spinnaker`'s four; one that uses two plugins comes with the one it's for. A test checks
   it. The DPI profiles (the two synthetic rigs and the binocular one) are the `dpi` plugin's, a plugin that brings only them, though P4 and the eye model's reading of it are the core's:
@@ -4725,6 +4728,12 @@ The decisions of this section are in the log: [D114](../decisions/114-dpi-ships-
 - **The SDK on Windows and Linux:** the import library (`openiris_core.lib`) and the DLLs in `bin`
   are written, not run; OpenIris 2 itself builds on Windows ([17.9](#179-untested)). Linux: not
   tried. The release's packages are made by hand on each platform
+- **A profile that can only play files says `"video_only": true`** ([SPEC 13.1](SPEC.md#131-profiles)): the `eyelink` plugin's
+  two do, because the EyeLink pictures exist only as saved folders of JPEGs and the standard cameras in them only stand in for the
+  file. `profile.list` gives `video_only` for it, `profile.status` gives `video_only` and `start_refused` (the reason `tracking.start`
+  would be refused now, empty when a file is open), and `tracking.start` is refused with that reason while no file is open. The
+  fact is in the profile, so a copy of one is video-only too and no plugin or source is special-cased
+  ([D617](../decisions/617-a-video-only-profile-plays-files-and-never-starts-live-tracking.md)).
   ([building](../building.md)).
 - **Apple's compilers across versions:** only one Xcode has been tried (17.4).
 - **The interface smaller:** `pipeline.hpp` and `settings.hpp` stop pulling in the eye model, the rig,
@@ -5267,6 +5276,7 @@ splits into streams is open there, and the names do not depend on it).
 | Teledyne cameras (the `spinnaker` plugin) | `spinnaker.cameras` | `source.spinnaker.cameras.*` |
 | A Varjo headset (the `varjo` plugin) | `varjo.cameras` | `source.varjo.cameras.*` |
 | An OMLab Mobile recording (the `omlab` plugin): a file reader, and the source it opens | `omlab.cameras` | none |
+| An EyeLink 3's or an EyeLink Glasses' eye images (the `eyelink` plugin): a file reader each, and the source it opens | `eyelink.cameras.eyelink3`, `eyelink.cameras.glasses` | `frame_rate`, only for a folder with no times |
 
 - **Registered like any component:** with its family and its method in `SourceRegistry`, the core's
   (`register_builtin_sources`) and a plugin's alike, the engine composing the ID

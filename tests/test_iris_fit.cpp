@@ -200,7 +200,7 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
   (void)IrisFrames::take();
   IrisFrames::measure(nullptr);
   Tracker t;
-  (void)t.load_profile("Demo video");
+  (void)t.load_profile("Torsion video");
   // No calibration in effect: the pupil step reads the eye model's pixel size (the largest pupil), so
   // the profile's calibration, made from these frames, would shape them.
   t.commands().invoke("models.reset", Json::object());
@@ -219,7 +219,7 @@ std::array<std::vector<Stored>, kEyeCount> demo_frames(const std::vector<std::st
 /// calibration is saved to `save_to` when it isn't empty.
 Json place_by_hand(Json placed, const std::string& save_to = "") {
   Tracker t;
-  (void)t.load_profile("Demo video");
+  (void)t.load_profile("Torsion video");
   t.commands().invoke("models.reset", Json::object());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.start(Pacing::RealTime);  // the profile's own source: the videos, looping, with their rig (0.07 mm a pixel)
@@ -322,7 +322,7 @@ Metrics torsion_with(const std::vector<std::string>& files, const std::array<std
   IrisFrames::measure(&m);
   {
     Tracker t;
-    (void)t.load_profile("Demo video");
+    (void)t.load_profile("Torsion video");
     t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
     t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid", "oi.test.iris_frames"}}});
     t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
@@ -1042,7 +1042,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
 }
 
 TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo videos", "[.iris-fit]") {
-  // Each camera as the Demo video's rig has it (50 mm in front of its eye, through a mirror: a guess
+  // Each camera as the Torsion video's rig has it (50 mm in front of its eye, through a mirror: a guess
   // for these goggles, whose cameras are above with mirrors), its focal length the rig's; the lens's
   // center unknown, taken at the image's center (an assumption: a turn of the camera absorbs it).
   // Each globe by its iris from its median pupil at the rig's distance, then the joint fit.
@@ -1053,7 +1053,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
   const auto frames = demo_frames(files);
   const auto refs = iris_reference_frames(frames);
   Tracker t;
-  (void)t.load_profile("Demo video");
+  (void)t.load_profile("Torsion video");
   const auto settings = t.settings().snapshot();
   JointInput in;
   std::array<Vec3, 2> place;
@@ -1108,14 +1108,14 @@ TEST_CASE("the distortion around the iris on the demo videos, against references
   // was in the reference, relative to the iris. If the reference frame's own pupil center is off,
   // every frame shows the same once-around term against it and another reference changes it; a
   // pupil off the iris's center alike in every frame doesn't show at all (the reference has it too).
-  // Each eye through the Demo video's eye models; references: the stored frames of the steady look
+  // Each eye through the Torsion video's eye models; references: the stored frames of the steady look
   // (190 to 240, every tenth) and eight spread over the recording; for each, the median of the terms over every
   // tenth frame from 250.
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   const auto frames = demo_frames(files);
   Tracker t;
-  (void)t.load_profile("Demo video");
+  (void)t.load_profile("Torsion video");
   const Json models = t.models().get("oi/eye/model")->values;
   std::ostringstream report;
   report << std::fixed << std::setprecision(2);
@@ -1226,7 +1226,7 @@ bool globe_seen(const Json& eye_values, double& x, double& y) {
 
 /// The demo videos playing as two live cameras, nothing calibrated, From eye movements started.
 void start_movements_on_demo(Tracker& t) {
-  (void)t.load_profile("Demo video");
+  (void)t.load_profile("Torsion video");
   t.commands().invoke("models.reset", Json::object());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.start(Pacing::RealTime);

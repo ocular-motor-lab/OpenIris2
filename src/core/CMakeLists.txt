@@ -121,6 +121,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   plugins/source_registry.cpp
   sources/synthetic.cpp
   base/thread_util.cpp
+  sources/standard_cameras.cpp
   engine/tracker.cpp
   sources/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
@@ -217,11 +218,17 @@ if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
 endif()
 
-if(APPLE AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
-  # The camera permission dialog (sources/camera_permission_mac.mm), the one Objective-C++ file. No project language is
+if(APPLE)
+  # The camera permission dialog and the standard cameras' backend (sources/camera_permission_mac.mm, camera_standard_mac.mm), the Objective-C++ files. No project language is
   # added (enabling OBJCXX makes GLFW's .m files build as C++): the file is a C++ one compiled as Objective-C++, only here;
   # the other platforms and the plugin SDK are untouched.
-  target_sources(openiris_core PRIVATE sources/camera_permission_mac.mm)
-  set_source_files_properties(sources/camera_permission_mac.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-  target_link_libraries(openiris_core PRIVATE "-framework AVFoundation" "-framework Foundation")
+  target_sources(openiris_core PRIVATE sources/camera_permission_mac.mm sources/camera_standard_mac.mm)
+  set_source_files_properties(sources/camera_permission_mac.mm sources/camera_standard_mac.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+  target_link_libraries(openiris_core PRIVATE "-framework AVFoundation" "-framework Foundation" "-framework CoreMedia" "-framework CoreVideo")
+elseif(WIN32)
+  # The standard cameras' backend on Windows: Media Foundation (sources/camera_standard_windows.cpp).
+  target_sources(openiris_core PRIVATE sources/camera_standard_windows.cpp)
+  target_link_libraries(openiris_core PRIVATE mf mfplat mfreadwrite mfuuid ole32)
+else()
+  target_sources(openiris_core PRIVATE sources/camera_standard_other.cpp)
 endif()

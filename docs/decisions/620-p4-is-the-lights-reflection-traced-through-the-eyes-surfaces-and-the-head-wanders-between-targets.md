@@ -1,4 +1,4 @@
-# D614: P4 is the light's reflection traced through the eye's surfaces, and the head wanders between targets
+# D620: P4 is the light's reflection traced through the eye's surfaces, and the head wanders between targets
 
 - **Date:** 2026-12-05
 - **Who:** the PI ("a true reflection off the lens, one model for rendering, predicting and fitting, no tricks"; a one-size eye and a head of its own per target, "simple and principled"; "don't make it more complicated, keep it simple"; "don't add the second stage")

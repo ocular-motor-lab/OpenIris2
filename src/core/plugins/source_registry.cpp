@@ -185,6 +185,19 @@ SourceInfo webcam_source() {
   return s;
 }
 
+SourceInfo standard_cameras_source() {
+  SourceInfo s;
+  s.family = "cameras";
+  s.method = "standard";
+  s.title = "Standard cameras";
+  s.summary = "Cameras that need no driver, by the system's camera API";
+  s.description = "The cameras of this computer that the system reaches without a vendor's driver (UVC and the like), one per camera of the rig, with "
+                  "the system's capture times. Which camera, its size and the rate are its settings; \"infrared\" says whether they see eyes or a face.";
+  s.max_cameras = 8;
+  s.create = [](const Json&, int cameras) { return make_standard_cameras_source(cameras); };
+  return s;
+}
+
 /// The latency test's (latency.hpp): a camera filming a simulated screen. Its tool makes it, with the simulation it runs, so
 /// it has no `create`: no profile names it and no command chooses it.
 SourceInfo latency_source() {
@@ -203,7 +216,7 @@ SourceInfo latency_source() {
 void register_builtin_sources() {
   static std::once_flag once;
   std::call_once(once, [] {
-    for (auto& source : {synthetic_source(), rendered_source(), samples_source(), video_source(), recording_source(), webcam_source(),
+    for (auto& source : {synthetic_source(), rendered_source(), samples_source(), video_source(), recording_source(), webcam_source(), standard_cameras_source(),
                          latency_source()}) {
       SourceRegistry::instance().add(source);
     }

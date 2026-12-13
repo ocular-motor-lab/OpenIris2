@@ -37,9 +37,10 @@ enum class CameraClock : std::uint8_t {
   Arrival,    ///< When the frame reached the program: a camera with no clock of its own (a webcam).
   ARKit,      ///< ARKit's (an OMLab Mobile recording's).
   Varjo,      ///< Varjo's (a headset's).
+  Capture,    ///< The operating system's capture clock: when a standard camera took the frame, on an epoch of its own, free of the transfer's delay (macOS's: host time).
 };
 
-const char* to_string(CameraClock clock);  ///< "hardware", "simulated", "file", "arrival", "arkit", "varjo"
+const char* to_string(CameraClock clock);  ///< "hardware", "simulated", "file", "arrival", "arkit", "varjo", "capture"
 /// The raw camera time that is time 0 for a camera (SPEC 9.5): `given` where its source knows it (a recording gives the recorded
 /// session's, so a replay has the same times), else 0 for the clocks that start at 0 or have no physical time (`simulated`, `file`:
 /// used as given; `arrival`: the engine's clock, not zeroed), else `first_raw`, the camera's time at the source's first set

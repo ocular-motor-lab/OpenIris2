@@ -216,7 +216,7 @@ TEST_CASE("a crash report has the version, the profile, the crash with its backt
   auto line = [](const std::string& time, const std::string& category, const std::string& message) {
     return nlohmann::json{{"time", time}, {"level", "info"}, {"category", category}, {"thread", "main"}, {"message", message}}.dump();
   };
-  std::ofstream(dir / "x.jsonl") << line("t1", "core", "profile loaded: Demo video") << "\n"
+  std::ofstream(dir / "x.jsonl") << line("t1", "core", "profile loaded: Torsion video") << "\n"
                                  << line("t2", "model", "model loaded: " + home + sep + "m.json") << "\n"
                                  << "\n*** CRASH: segmentation fault (SIGSEGV) in thread main\nBacktrace:\n0   OpenIris2   0x1 f + 4\n"
                                  << "1   " << home << sep << "lib.dll   0x2 g + 8\n"
@@ -224,7 +224,7 @@ TEST_CASE("a crash report has the version, the profile, the crash with its backt
                                  << "*** end of crash report\n";
   const std::string r = crash_report(dir / "x.jsonl");
   CHECK(r.find("version: ") != std::string::npos);
-  CHECK(r.find("profile: Demo video") != std::string::npos);
+  CHECK(r.find("profile: Torsion video") != std::string::npos);
   CHECK(r.find("*** CRASH: segmentation fault (SIGSEGV) in thread main") != std::string::npos);
   CHECK(r.find("0   OpenIris2   0x1 f + 4") != std::string::npos);
   CHECK(r.find("*** end of crash report") != std::string::npos);
