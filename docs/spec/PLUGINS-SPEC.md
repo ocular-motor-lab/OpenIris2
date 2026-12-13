@@ -841,7 +841,7 @@ the eye model, by its procedures (below). [D228](../decisions/228-torsion-only-w
   Through the eye model (fitted on the pupil, where the globe is now), the samples lie on the real
   iris's plane in the eye's own frame, the eye turned as Listing's law says for its pupil's axis
   (kappa fixed in it), seen through its cornea (`eye_optics.cpp`): one refracting surface, the
-  cornea's sphere with the keratometric index 1.3375, the pupil's axis where the camera's ray bent
+  cornea's front surface (a conic of vertex radius `rc`, `Q` −0.26, [D619](decisions/619-the-corneas-and-the-lenss-surfaces-are-conics-with-the-human-eyes-constants-none-of-them-fitted.md)) with the keratometric index 1.3375, the pupil's axis where the camera's ray bent
   by it meets the real pupil, and the real pupil's plane where the cornea shows it at the entrance
   pupil looking straight on (9.84 mm from the center for Le Grand's 10.4, magnified 1.13: no new
   number), where each ring shows worked out on a grid of radii and angles and interpolated between.
@@ -1081,9 +1081,9 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   the law of reflection (the rig's lights; none: a light at the camera), and gaze is the eye's
   orientation whose pupil and glint show the vector seen, solved each frame. The cornea is its
   sphere out to the limbus: a reflection whose normal is farther from the axis than the iris's edge
-  (`cornea_cap_rad`: the eye's shape and its iris's width, 48.6° for the default eye) is none.
+  (`cornea_cap_rad`: the cornea's normal where it is as wide as the iris, from the eye's shape and its iris's width, 44.5° for the default eye) is none.
   That limit is for tracking (gaze from the vector, the glint and P1 predictions); the fit predicts
-  the reflection on the cornea's sphere without it, and leaves a glint it can't explain to the
+  the reflection on the cornea without it, and leaves a glint it can't explain to the
   outlier rules below. [D281](../decisions/281-the-corneas-cap-is-for-tracking.md)
 
 ![The eye model: its parts and their numbers from above, and drawn over a rendered eye through the camera](../images/eye-model.svg)
@@ -1482,7 +1482,7 @@ and the pupil as the camera sees it (the cornea's image of the iris, the entranc
 `R` (the scale, in mm), `rc`, `W / 2` and `δ` (the *pupil's offset*), the last three each a fraction of it; **what follows:** the cornea's center
 `C1 = sqrt(R² − (W/2)²) − sqrt(rc² − (W/2)²)` (the ring of the iris's width is on the globe, and the cornea's sphere goes through it), the limbus's plane
 `x_l = C1 + sqrt(rc² − (W/2)²)` from `B`, the pupil's distance `s = x_l − δ` and the apex `C1 + rc`. Le Grand: `x_l` 10.86, `s` 10.40 (so `δ` 0.46), `R` 12.33 mm; the human: 9.80, 9.44
-(`δ` 0.36), 11.44 mm (the ORNL model's sclera radius is 11.5, `docs/references.md`). **`R` changes only when it is typed:** an
+(`δ` 0.36), 11.44 mm (the ORNL model's sclera radius is 11.5, `docs/references.md`). `rc` is the cornea's radius at its vertex; the cornea's asphericity is the human eye's, a constant (`Q` −0.26, the lens's −3.13 and −1.0, [D619](decisions/619-the-corneas-and-the-lenss-surfaces-are-conics-with-the-human-eyes-constants-none-of-them-fitted.md)), so the numbers above are the vertex sphere's. **`R` changes only when it is typed:** an
 edit of `R` in the Eye model tab scales the whole eye, `C1` too; an edit of another part leaves `R` where it is (the cornea's radius moves `C1` and the apex and leaves the
 limbus's plane and the pupil's distance; the iris's width moves `C1`, the limbus's plane and the pupil's distance, the ring moving on the globe). The pupil is one plane with the iris, not a number of
 its own: it follows the limbus's plane. What the model holds of a calibrated eye is three numbers
@@ -1786,7 +1786,7 @@ placement measured against the truth; the globe found from ellipses over many fr
 #### 8.8.2 P4 in the eye model
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. With P1 and P4 both in the pipeline it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
-P1 is the glint the eye model already has (the cornea's sphere reflecting the light), P4 the reflection at the lens's back surface seen back out through the lens and the cornea: both the rig's light traced through the eye's surfaces and seen by the camera where it is (`eye_purkinje`, `eye_trace`, the ray tracer the renderer draws with), with the lens's thickness and back radius within the population's widths and nothing else of P4 to fit (no turn radius, no zero). P4's part of the model
+P1 is the glint the eye model already has (the cornea reflecting the light), P4 the reflection at the lens's back surface seen back out through the lens and the cornea: both the rig's light traced through the eye's surfaces and seen by the camera where it is (`eye_purkinje`, `eye_trace`, the ray tracer the renderer draws with), with the lens's thickness and back radius within the population's widths and nothing else of P4 to fit (no turn radius, no zero). P4's part of the model
 is `oi::eye_p4` (`eye_p4.cpp`): the parameters it adds to the grid's joint fit (each with a prior), where P4 shows with the fit's eye when the pupil's axis is where the fit has it, with its spread, its part of the model after the fit
 (`settle`: what it came to and what it leaves at the targets, kept under each eye's `p4`), its fit with one target and by hand, gaze from it, and where it puts the eye's center (`center_seen_px`). So P4 is in the fit with
 the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
@@ -2343,7 +2343,7 @@ alone it has nothing to act on. [D88](../decisions/088-a-still-head-teaches-no-s
 
 **With P1 and P4 in the pipeline the eye model reads them as two points, one model:** the head moves both images alike, which isn't gaze, and the eye's turn
 moves them by different amounts (P1 as the cornea's center does, P4 as its own image does). In `oi.gaze.eye_model` with both connected, the 3D eye model with P4
-(8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea's sphere reflecting the light) and P4 (the lens's back surface's reflection of the light, traced through the eye's surfaces), then the second stage's regression of what is left. There is no weight of P1 to fit: the head moves both images, and the traced optics move them as the head's move and the light's place make them; with the head's wander (8.5.3) a head that moved between targets is not read as gaze. A target sets nothing in P4.
+(8.8.2, [P4-SPEC 9](P4-SPEC.md)): one joint fit of the pupil, P1 (the glint the eye model already has: the cornea reflecting the light) and P4 (the lens's back surface's reflection of the light, traced through the eye's surfaces), then the second stage's regression of what is left. There is no weight of P1 to fit: the head moves both images, and the traced optics move them as the head's move and the light's place make them; with the head's wander (8.5.3) a head that moved between targets is not read as gaze. A target sets nothing in P4.
 [D91](../decisions/091-dpi-reads-p1-and-p4-as-points.md), [D590](../decisions/590-p4-joins-the-eye-models-one-fit-the-second-stage-takes-what-is-left.md)
 
 ### 8.11 Frames and references

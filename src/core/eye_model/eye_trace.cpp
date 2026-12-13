@@ -7,10 +7,10 @@ namespace {
 /// From the anterior cornea's inside, out into the air.
 bool exit_anterior_cornea(const EyeSurfaces& g, Vec3& o, Vec3& d, double& w) {
   double t;
-  if (!far_root(o, d, g.c1, g.r1, t)) return false;
+  if (!nearest_root(o, d, g.anterior(), t)) return false;
   const Vec3 p = o + t * d;
-  if (p.x < g.limbus_x) return false;
-  const Vec3 n = (1.0 / g.r1) * (Vec3{.x = g.c1, .y = 0, .z = 0} - p);
+  if (p.y * p.y + p.z * p.z > g.limbus_r * g.limbus_r) return false;  // past the limbus's ring: the sclera
+  const Vec3 n = -1.0 * normal(g.anterior(), p);  // facing the ray, which leaves from inside
   Vec3 out;
   double R;
   if (!refract(d, n, kNCornea, out, R)) return false;
@@ -28,10 +28,10 @@ bool exit_aqueous(const EyeSurfaces& g, double pupil_r, Vec3& o, Vec3& d, double
   const Vec3 q = o + std::max(tp, 0.0) * d;
   if (q.y * q.y + q.z * q.z >= pupil_r * pupil_r) return false;  // the iris stops it
   double t;
-  if (!far_root(q, d, g.c2, g.r2, t)) return false;
+  if (!nearest_root(q, d, g.posterior(), t)) return false;
   const Vec3 p = q + t * d;
   if (p.x < g.iris_x) return false;
-  const Vec3 n = (1.0 / g.r2) * (Vec3{.x = g.c2, .y = 0, .z = 0} - p);
+  const Vec3 n = -1.0 * normal(g.posterior(), p);
   Vec3 out;
   double R;
   if (!refract(d, n, kNAqueous / kNCornea, out, R)) return false;
@@ -53,32 +53,40 @@ double fresnel(double ci, double n1, double n2) {
   return 0.5 * (rs * rs + rp * rp);
 }
 
-bool nearest_root(const Vec3& o, const Vec3& d, double cx, double r, double& t) {
-  const Vec3 oc{.x = o.x - cx, .y = o.y, .z = o.z};
-  const double b = dot(oc, d);
-  const double disc = b * b - (dot(oc, oc) - r * r);
+bool nearest_root(const Conic& s, double ox, double dx, double oo, double od, double dd, double& t) {
+  // F(o + t d) = A t² + 2 b t + c, F = rho² + (1 + q) w² - 2 R w, w = vertex - x.
+  const double k = 1.0 + s.q, w0 = s.vertex - ox;
+  const double A = dd + k * dx * dx;
+  const double b = od + dx * (s.radius - k * w0);
+  const double c = oo + w0 * (k * w0 - 2.0 * s.radius);
+  const double disc = b * b - A * c;
   if (disc < 0) return false;
-  const double s = std::sqrt(disc);
+  // The two roots, each by the formula that does not subtract nearly equal numbers (and one root only for A = 0, a paraboloid met along its axis).
+  const double q = -(b + std::copysign(std::sqrt(disc), b));
+  double t1, t2;
+  if (A == 0.0) {
+    if (b == 0.0) return false;
+    t1 = t2 = -0.5 * c / b;
+  } else if (q == 0.0) {
+    t1 = t2 = 0.0;
+  } else {
+    t1 = q / A;
+    t2 = c / q;
+  }
   constexpr double kEps = 1e-9;
-  if (-b - s > kEps) {
-    t = -b - s;
-    return true;
-  }
-  if (-b + s > kEps) {
-    t = -b + s;
-    return true;
-  }
-  return false;
+  t = std::numeric_limits<double>::infinity();
+  if (t1 > kEps) t = t1;
+  if (t2 > kEps && t2 < t) t = t2;
+  return std::isfinite(t);
 }
 
-bool far_root(const Vec3& o, const Vec3& d, double cx, double r, double& t) {
-  const Vec3 oc{.x = o.x - cx, .y = o.y, .z = o.z};
-  const double b = dot(oc, d);
-  const double disc = b * b - (dot(oc, oc) - r * r);
-  if (disc < 0) return false;
-  t = -b + std::sqrt(disc);
-  return t > 1e-9;
+bool nearest_root(const Vec3& o, const Vec3& d, const Conic& s, double& t) {
+  return nearest_root(s, o.x, d.x, o.y * o.y + o.z * o.z, o.y * d.y + o.z * d.z, d.y * d.y + d.z * d.z, t);
 }
+
+bool nearest_root(const Vec3& o, const Vec3& d, double cx, double r, double& t) { return nearest_root(o, d, Conic{.vertex = cx + r, .radius = r, .q = 0.0}, t); }
+
+Vec3 normal(const Conic& s, const Vec3& p) { return unit(Vec3{.x = s.slope(p.x), .y = p.y, .z = p.z}); }
 
 bool refract(const Vec3& d, const Vec3& n, double eta, Vec3& out, double& R) {
   const double ci = -dot(d, n);
@@ -99,7 +107,8 @@ Vec3 reflect(const Vec3& d, const Vec3& n) { return d - (2.0 * dot(d, n)) * n; }
 
 void trace(const EyeSurfaces& g, double pupil_r, const Vec3& o, const Vec3& d, Path& e, int last) {
   double t = 0;
-  const bool cornea = nearest_root(o, d, g.c1, g.r1, t) && o.x + t * d.x >= g.limbus_x;
+  // The cornea is the conic out to the limbus's ring, where it is as wide as the iris (the sphere's cap is the same: its ring is at the limbus's plane).
+  const bool cornea = nearest_root(o, d, g.anterior(), t) && (o.y + t * d.y) * (o.y + t * d.y) + (o.z + t * d.z) * (o.z + t * d.z) <= g.limbus_r * g.limbus_r;
   if (!cornea) {
     double ts;
     if (!nearest_root(o, d, 0.0, g.sclera_r, ts)) {
@@ -118,7 +127,7 @@ void trace(const EyeSurfaces& g, double pupil_r, const Vec3& o, const Vec3& d, P
     return;
   }
   e.p = o + t * d;
-  e.n = (1.0 / g.r1) * (e.p - Vec3{.x = g.c1, .y = 0, .z = 0});
+  e.n = normal(g.anterior(), e.p);
   Vec3 d1;
   double R1;
   (void)refract(d, e.n, 1.0 / kNCornea, d1, R1);
@@ -129,10 +138,10 @@ void trace(const EyeSurfaces& g, double pupil_r, const Vec3& o, const Vec3& d, P
   e.hit = Hit::Limbus;
   if (last < 1) return;
   double t2;
-  if (!nearest_root(e.p, d1, g.c2, g.r2, t2)) return;
+  if (!nearest_root(e.p, d1, g.posterior(), t2)) return;
   const Vec3 p2 = e.p + t2 * d1;
   if (p2.x < g.iris_x) return;
-  const Vec3 n2 = (1.0 / g.r2) * (p2 - Vec3{.x = g.c2, .y = 0, .z = 0});
+  const Vec3 n2 = normal(g.posterior(), p2);
   {  // P2: reflected at the posterior cornea, back out
     Vec3 o2 = p2, r = reflect(d1, n2);
     double w = (1.0 - R1);
@@ -165,9 +174,9 @@ void trace(const EyeSurfaces& g, double pupil_r, const Vec3& o, const Vec3& d, P
   e.hit = Hit::Pupil;
   if (last < 2) return;
   double t3;
-  if (!nearest_root(q, d2, g.c3, g.r3, t3)) return;
+  if (!nearest_root(q, d2, g.lens_front(), t3)) return;
   const Vec3 p3 = q + t3 * d2;
-  const Vec3 n3 = (1.0 / g.r3) * (p3 - Vec3{.x = g.c3, .y = 0, .z = 0});
+  const Vec3 n3 = normal(g.lens_front(), p3);
   Vec3 d3;
   double R3;
   const bool into_lens = refract(d2, n3, kNAqueous / g.n_lens, d3, R3);
@@ -184,17 +193,17 @@ void trace(const EyeSurfaces& g, double pupil_r, const Vec3& o, const Vec3& d, P
   }
   if (last < 3 || !into_lens) return;
   double t4;
-  if (!far_root(p3, d3, g.c4, g.r4, t4)) return;
+  if (!nearest_root(p3, d3, g.lens_back(), t4)) return;
   const Vec3 p4 = p3 + t4 * d3;
-  const Vec3 n4 = (1.0 / g.r4) * (Vec3{.x = g.c4, .y = 0, .z = 0} - p4);  // facing the lens, where the ray comes from
+  const Vec3 n4 = -1.0 * normal(g.lens_back(), p4);  // facing the lens, where the ray comes from
   {  // P4: reflected at the posterior lens, back through the lens and out
     const double R4 = fresnel(-dot(d3, n4), g.n_cortex, kNVitreous);
     const Vec3 r = reflect(d3, n4);
     double w = e.t_in * (1.0 - R3) * R4;
     double t5;
-    if (far_root(p4, r, g.c3, g.r3, t5)) {
+    if (nearest_root(p4, r, g.lens_front(), t5)) {
       Vec3 o5 = p4 + t5 * r;
-      const Vec3 n5 = (1.0 / g.r3) * (Vec3{.x = g.c3, .y = 0, .z = 0} - o5);
+      const Vec3 n5 = -1.0 * normal(g.lens_front(), o5);
       Vec3 d5;
       double R5;
       if (refract(r, n5, g.n_lens / kNAqueous, d5, R5)) {

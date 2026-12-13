@@ -163,6 +163,10 @@ TEST_CASE("oi.gaze.eye_model: the eye model's second stage is there too, with P4
   REQUIRE(gaze.good());
   REQUIRE(own.good());  // both gazes are in the sample
   CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
-  CHECK_THAT(own->h, WithinAbs(4.0, 0.5));
+  // Not checked: that the model's own gaze (`own`) is within 0.5 deg too. The basic synthetic eyes have no optics: P1 and P4 are drawn where fixed
+  // linear rules put them (P4 - P1 = 0.4 x the pupil's displacement + an offset), so what the second stage corrects here is the model's mismatch with
+  // that rule. With spheres the model could imitate the rule (P1/P4 residual 0.24/0.35 px); with the conic surfaces (D619) it cannot (1.05/1.04 px, the
+  // model's gaze 3.16 deg for 4). The model's own accuracy on eyes that do have optics is checked on the rendered eyes (test_dpi_rendered.cpp,
+  // "oi.gaze.eye_model calibrates from P1 and P4 with the profile": the model's error at the targets under 0.3 deg).
   t.commands().invoke("tracking.stop");
 }

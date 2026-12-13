@@ -3,8 +3,9 @@
 // camera sees them. The renderer draws with it, the eye model predicts with it, the fit and the gaze solve run it backwards: one model, so what is drawn, what
 // is predicted and what is fitted cannot differ.
 //
-// Everything here is in the optical frame: x along the eye's optic axis, the origin the eye's rest center B, millimeters. The surfaces are spheres about the
-// axis (rotation about it changes nothing), so the frame needs only the axis; `OpticalFrame` makes one from a point and an axis.
+// Everything here is in the optical frame: x along the eye's optic axis, the origin the eye's rest center B, millimeters. The surfaces are conics about the
+// axis (spheres and the eye's aspheric cornea and lens; rotation about the axis changes nothing), so the frame needs only the axis; `OpticalFrame` makes one
+// from a point and an axis.
 #pragma once
 
 #include <algorithm>
@@ -24,10 +25,16 @@ inline constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNVitreous = 1.33
 /// Unpolarized Fresnel reflectance at a surface between indices n1 (incoming side) and n2, for a ray making the angle whose cosine is ci with the normal.
 [[nodiscard]] double fresnel(double ci, double n1, double n2);
 
-/// The nearest positive root t of the ray o + t d (d unit) on the sphere of radius r about (cx, 0, 0).
+/// The nearest positive root t of the ray o + t d (d unit) on the conic `s`: the surface the ray meets first, from outside it or from inside. The ray is
+/// given by its parts along the axis (`ox`, `dx`) and across it (`oo` = |o across|², `od` = o across · d across, `dd` = |d across|²), so a caller that has the
+/// optical frame only as an axis in space needs no frame.
+[[nodiscard]] bool nearest_root(const Conic& s, double ox, double dx, double oo, double od, double dd, double& t);
+/// The same for the ray o + t d in the optical frame.
+[[nodiscard]] bool nearest_root(const Vec3& o, const Vec3& d, const Conic& s, double& t);
+/// The nearest positive root on the sphere of radius r about (cx, 0, 0).
 [[nodiscard]] bool nearest_root(const Vec3& o, const Vec3& d, double cx, double r, double& t);
-/// The far root: leaving a sphere from inside.
-[[nodiscard]] bool far_root(const Vec3& o, const Vec3& d, double cx, double r, double& t);
+/// The conic's unit normal at the point p on it, pointing out of the surface's convex side (toward +x at the vertex of a surface that bulges toward +x).
+[[nodiscard]] Vec3 normal(const Conic& s, const Vec3& p);
 /// Refraction of the unit direction d at a surface with unit normal n facing the incoming ray, eta = n_from / n_to. Gives the unpolarized Fresnel
 /// reflectance R. False: total internal reflection.
 [[nodiscard]] bool refract(const Vec3& d, const Vec3& n, double eta, Vec3& out, double& R);

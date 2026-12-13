@@ -187,7 +187,9 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
                         << " mm over ±20° × ±15°, no start on " << refused << " of " << tried << " frames");
     CHECK(straight * mm < 0.05);
     CHECK(worst * mm < 0.3);
-    CHECK(refused <= (lights == RenderedLights::Custom ? tried / 3 : 0));
+    // With the conic cornea (D619) its cap is 44.5° of the normal (48.6° for the sphere): the goggles' light and the one at the camera lose their glint on 1 of the 15
+    // frames, the corner of the range, and placing starts straight ahead there too.
+    CHECK(refused <= (lights == RenderedLights::Custom ? tried / 3 : 1));
    }
   }
 }
@@ -253,10 +255,11 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     REQUIRE(n >= 10);
     CHECK(beyond <= n / 10);
     // On the true eye, within the pupil's refraction (the pupil seen through the cornea, read as on
-    // its sphere); on the rig's, a reflection moves less than the cornea that makes it: within half
-    // the eye's misplacement.
+    // its sphere); on the rig's, a reflection moves less than the cornea that makes it: within 0.55 of
+    // the eye's misplacement (0.40 and 0.43 of it before the cornea and the lens were aspheric, 0.47 and 0.52
+    // after, D619: the reflection on a prolate cornea follows a displaced eye a little less).
     CHECK(worst_true * mm < 0.5);
-    CHECK(worst_rig * mm < 0.5 * norm(truth.rest_center - on_rig.rest_center));
+    CHECK(worst_rig * mm < 0.55 * norm(truth.rest_center - on_rig.rest_center));
   }
 }
 

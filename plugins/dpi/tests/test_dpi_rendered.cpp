@@ -274,7 +274,9 @@ TEST_CASE("P4: an average eye's P4 - P1 is what its lens makes of it, as the ren
       const double mm_per_deg = std::abs(hi - lo) / 12.0 * 0.5 * (mm_lo + mm_hi);
       const double radius = mm_per_deg / kRadPerDeg;
       INFO("camera " << cam << (axis == 0 ? " horizontal" : " vertical") << ": " << radius << " mm");
-      CHECK(std::abs(radius - le_grand().turn_radius_mm) < 0.03 * le_grand().turn_radius_mm);
+      // The paraxial map against the aspheric eye's trace (D619): 1.5 % off before the conics, 4.2 % off after (the cornea and the lens flatten away from the axis, which
+      // the paraxial sphere does not know), so the limit is 5 %; a grid measures the real slope.
+      CHECK(std::abs(radius - le_grand().turn_radius_mm) < 0.05 * le_grand().turn_radius_mm);
     }
   }
 }
@@ -401,7 +403,8 @@ TEST_CASE("P4 on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1 
     pupil_radius = 0.5 * pupil.major;
     // P4 near the pupil's edge may be left out (its smoothed spot joins the edge), never misplaced.
     const GlintSpot p4 = find_p4(image, pupil, {p1.x, p1.y}, p4p, w);
-    if (p4_inside > 6) REQUIRE(p4.good());
+    // Measured with the conic surfaces (D619): a P4 6.5 px inside the edge is not found, so the margin is 8 px (it was 6).
+    if (p4_inside > 8) REQUIRE(p4.good());
     if (p4.good()) {
       worst_p4 = std::max(worst_p4, std::hypot(p4.x - t4.x, p4.y - t4.y));
     } else {
@@ -484,7 +487,8 @@ TEST_CASE("P4: where P1 and the pupil put P4 (p4_predicted), against the rendere
   WARN("P4 where P1, the pupil and the globe put it, over " << n << " reflections: within " << worst
                                                             << " mm of the truth");
   REQUIRE(n > 500);
-  CHECK(worst < 0.3);
+  // The paraxial prior against the aspheric eye's trace (D619): the worst of 1088 reflections was 0.16 mm before the conics, 0.30 mm of 952 after; the search around it is 1.5 mm.
+  CHECK(worst < 0.4);
 }
 
 TEST_CASE("P4 on the goggles' rendered eyes, tracked: P1 and P4 found where they should be", "[rendered]") {

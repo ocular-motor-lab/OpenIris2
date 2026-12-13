@@ -307,8 +307,9 @@ inline bool eye_image_points(const Camera& camera, const EyeShape& shape, const 
          camera.project(eye_on_axis(eye, axis, shape.pupil_distance_mm), out.px, out.py) &&
          eye_glint(eye, axis, light, out.gx, out.gy);
 }
-/// The cornea's cap (rad, from its center): out to the limbus, where the iris's edge meets the
-/// cornea's sphere (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm).
+/// The cornea's cap (rad): the angle of the cornea's normal from the pupil's axis at the limbus, where the iris's edge meets the cornea
+/// (its conic, `kCorneaAsphericity`): the farthest a glint's normal can be from the axis and the glint still the cornea's (44.5° for an iris 11.7 mm
+/// wide on a cornea of 7.8 mm at its vertex; 48.6° for a sphere).
 [[nodiscard]] double cornea_cap_rad(const EyeShape& shape, double iris_mm);
 
 /// The cornea as one refracting surface, its sphere the shape's, its index the keratometric one
@@ -659,7 +660,7 @@ struct EyeInImage {
   double limbus_deg = 0.0;      ///< The limbus off the pupil's axis, from the globe's center.
   Vec3 cornea_center;           ///< The cornea's sphere's center, the camera's frame (mm).
   double cornea_radius = 0.0;   ///< mm
-  double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the cornea's center.
+  double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the center of the cornea's vertex sphere (the sphere the eye is drawn with).
   GridLens lens;
 };
 /// For the eye turned to `orientation` (the head's frame, as oi/eye/orientation: its line of

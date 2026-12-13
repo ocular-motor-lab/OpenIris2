@@ -292,7 +292,7 @@ bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& o
   out.limbus_deg = std::atan2(o.limbus_radius_mm, o.limbus_depth_mm) / kRadPerDeg;
   out.cornea_center = to_camera(eye_on_axis(eye, axis, eye.shape.cornea_offset_mm));
   out.cornea_radius = eye.shape.cornea_radius_mm;
-  out.cornea_cap_deg = cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg;
+  out.cornea_cap_deg = std::asin(o.limbus_radius_mm / eye.shape.cornea_radius_mm) / kRadPerDeg;  // the vertex sphere drawn out to the limbus's ring
   const Intrinsics& lens = eye.camera.lens;
   out.lens = {.fx = lens.f, .fy = lens.f, .cx = lens.cx, .cy = lens.cy};
   return true;

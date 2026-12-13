@@ -12,6 +12,7 @@
 #include "openiris/eye_population.hpp"
 #include "openiris/globe.hpp"
 #include "openiris/euler.hpp"
+#include "openiris/eye_surfaces.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/stats.hpp"
 
@@ -213,23 +214,37 @@ bool eye_pupil_axis(const Eye3D& eye, double x, double y, double diameter_mm, Ve
 }
 
 double cornea_cap_rad(const EyeShape& shape, double iris_mm) {
-  return std::asin(eye_outline(shape, iris_mm).limbus_radius_mm / shape.cornea_radius_mm);
+  // The angle of the cornea's normal from the axis where the cornea is as wide as the iris: the conic's, which for a sphere is asin(limbus_r / r).
+  const double lr = eye_outline(shape, iris_mm).limbus_radius_mm, r = shape.cornea_radius_mm, k = 1.0 + kCorneaAsphericity;
+  const double w = lr * lr / (r + std::sqrt(r * r - k * lr * lr));  // behind the apex there
+  return std::atan2(lr, r - k * w);
 }
 
 bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x, double& y, bool cap) {
-  const double kCap = cornea_cap_rad(eye.shape, eye.iris_mm);
+  const EyeOutline outline = eye_outline(eye.shape, eye.iris_mm);
   const Vec3 lens = eye.camera.position();
   const Vec3 cornea = eye_on_axis(eye, axis, eye.shape.cornea_offset_mm);
-  const double r = eye.shape.cornea_radius_mm;
+  const double r = eye.shape.cornea_radius_mm, apex = eye.shape.apex_mm(), k = 1.0 + kCorneaAsphericity;
+  // The cornea's point whose unit normal is n (the conic's: its normal across the axis is the point's offset, along it R - k w): out along n from the axis by
+  // mu, and w = (R - mu n_x) / k behind the apex.
+  auto point_with_normal = [&](const Vec3& n) {
+    const double nx = dot(n, axis);
+    const double mu = r / std::sqrt(nx * nx + k * (1.0 - nx * nx));
+    return eye_on_axis(eye, axis, apex - (r - mu * nx) / k) + mu * (n - nx * axis);
+  };
   // The law of reflection: the cornea's normal at the glint halves the directions to the light and to
   // the camera, from the glint. From the cornea's center first, then from where that puts the glint.
   Vec3 n = unit(unit(light - cornea) + unit(lens - cornea));
-  Vec3 glint = cornea + r * n;
+  Vec3 glint = point_with_normal(n);
   for (int i = 0; i < 5; ++i) {
     n = unit(unit(light - glint) + unit(lens - glint));
-    glint = cornea + r * n;
+    glint = point_with_normal(n);
   }
-  if (cap && !(dot(n, axis) >= std::cos(kCap))) return false;
+  if (cap) {  // past the limbus's ring: on the sclera
+    const Vec3 from_center = glint - eye_center_at(eye, axis);
+    const Vec3 across = from_center - dot(from_center, axis) * axis;
+    if (!(dot(across, across) <= outline.limbus_radius_mm * outline.limbus_radius_mm)) return false;
+  }
   return eye.camera.project(glint, x, y);
 }
 

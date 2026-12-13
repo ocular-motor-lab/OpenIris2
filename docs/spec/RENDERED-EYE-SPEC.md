@@ -66,7 +66,7 @@ the synthetic source), and each eye is rendered in its own frame:
 - **Optical frame** (O): also turns with the eye; its x axis is the eye's **optical axis**, the
   axis of the cornea, lens and pupil. It differs from E by kappa ([7](#7-eye-movements)):
   R_EO = Rz(−κh) · Ry(−κv) (the optical axis is kappa temporal of the line of sight). The optics are built along the x axis of O, which keeps every surface a
-  sphere or a plane centered on that axis.
+  conic of revolution about that axis (a sphere, an ellipsoid, a paraboloid, a hyperboloid) or a plane across it.
 
 ## 2. The eye
 
@@ -75,15 +75,21 @@ the synthetic source), and each eye is rendered in its own frame:
 pupil 10.4 mm in front of it). The **center of rotation is 13.5 mm behind the corneal apex**. In the
 optical frame (x along the optical axis, origin at the center of rotation):
 
-| Surface | Vertex x (mm) | Radius (mm) | Center x (mm) | Index after it |
-|---|---|---|---|---|
-| Anterior cornea | 13.50 | 7.8 | 5.70 | 1.3771 (cornea) |
-| Posterior cornea | 12.95 | 6.5 | 6.45 | 1.3374 (aqueous) |
-| Iris and pupil (a plane) | 9.90 | — | — | — |
-| Anterior lens | 9.90 | 10.2 | −0.30 | 1.42 (lens) |
-| Posterior lens | 5.90 | −6.0 | 11.90 | 1.336 (vitreous) |
+| Surface | Vertex x (mm) | Radius at the vertex (mm) | Center x of that sphere (mm) | Conic constant Q | Index after it |
+|---|---|---|---|---|---|
+| Anterior cornea | 13.50 | 7.8 | 5.70 | −0.26 | 1.3771 (cornea) |
+| Posterior cornea | 12.95 | 6.5 | 6.45 | 0 | 1.3374 (aqueous) |
+| Iris and pupil (a plane) | 9.90 | — | — | — | — |
+| Anterior lens | 9.90 | 10.2 | −0.30 | −3.13 | 1.42 (lens) |
+| Posterior lens | 5.90 | −6.0 | 11.90 | −1.0 | 1.336 (vitreous) |
 
-- **Cornea:** the cap of the anterior sphere out to the **limbus**, 5.85 mm from the axis (an iris
+**The surfaces are conics.** A surface of vertex `v` and radius `R` at it is, with `ρ` the distance from the axis and `w = v − x`, `ρ² + (1 + Q) w² − 2 R w = 0`: Q = 0 a sphere, between −1 and 0 a
+prolate ellipsoid (the cornea flattens away from its apex), −1 a paraboloid, below −1 a hyperboloid. The constants are the human eye's in Navarro's schematic eye (the cornea's −0.26, the lens's
+−3.13 and −1.0) and are **constants of the model, not fitted numbers**: every eye the model draws, predicts or fits has them (what a species' cornea and lens are is not known here), and
+they are `EyeSurfaces`' defaults (an eye of spheres, Le Grand's as it was drawn, sets them to 0). The radii and the numbers above are the vertices'; the limbus's plane, the sclera's sphere and the globe's radius are
+worked out with the vertex's sphere. The cornea ends where its conic is as wide as the iris (5.85 mm from the axis, the limbus's ring), which is 0.15 mm in front of the plane where the sclera's sphere meets the sphere's ring: a step that small. [D619](../decisions/619-the-corneas-and-the-lenss-surfaces-are-conics-with-the-human-eyes-constants-none-of-them-fitted.md)
+
+- **Cornea:** the cap of the anterior conic out to the **limbus**, 5.85 mm from the axis (an iris
   11.7 mm wide, white to white, the typical width by default), at x = 10.86 mm.
 - **Sclera:** a sphere of 12.335 mm around the center of rotation, the one that meets the cornea at
   the limbus. Diffuse and white in infrared, with a faint texture, and wet: it reflects the lights

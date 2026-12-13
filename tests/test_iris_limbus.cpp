@@ -85,7 +85,8 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
     // straight ahead and 15° down, the lashes), the others as before.
     CHECK(found >= 24);
     CHECK(close >= found - 1);
-    CHECK(median(sizes) < 0.003);
+    // 0.17 to 0.20 % in 2026-11 with the cornea a sphere; 0.30 and 0.31 % with its conic (D619), whose light bends the iris's edge a little differently from the truth's ellipse.
+    CHECK(median(sizes) < 0.0035);
   }
 }
 

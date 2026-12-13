@@ -352,8 +352,9 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
 }
 
 TEST_CASE("a glint beyond the cornea's cap: not predicted in tracking, predicted for a fit (the PI, 2026-11-25)") {
-  // The cap, out to the limbus (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm), is for tracking: a reflection beyond it is the sclera's, not the
-  // cornea's. A fit's model is still being fitted, so it can't tell: there the reflection is the cornea's sphere's, extended.
+  // The cap, out to the limbus (44.5° for an iris 11.7 mm wide on a cornea of 7.8 mm at its vertex and Q -0.26: the normal's angle where the cornea is as wide
+  // as the iris), is for tracking: a reflection beyond it is the sclera's, not the cornea's. A fit's model is still being fitted, so it can't tell: there the
+  // reflection is the cornea's, extended.
   Bench bench;
   CameraRig rig = camera_rig(*bench.settings.snapshot(), 0);
   rig.sensor_width = 320;
@@ -1006,7 +1007,9 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     subject.eyes[1].kappa_h = -5.6;
     subject.eyes[1].kappa_v = 0.4;
 
-    const auto r = bench.fit("grid", subject.look_at(bench, calibration_targets(9, 15, 1.0)));
+    // ±12° (not ±15°): the camera sees the eye from 21° below and a few degrees aside, so a target 15° up has the glint's normal 47° off the pupil's axis,
+    // past the aspheric cornea's edge (44.5° where the sphere's was 48.6°, D619): no glint there, as on a real eye.
+    const auto r = bench.fit("grid", subject.look_at(bench, calibration_targets(9, 12, 1.0)));
     INFO(r.message);
     REQUIRE(r.ok);
     const auto model = bench.models.get("oi/eye/model");
@@ -1960,7 +1963,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
     CHECK_THAT(drawn->globe_radius, WithinAbs(o.globe_radius_mm, 1e-12));
     CHECK_THAT(drawn->cornea_radius, WithinAbs(eye.shape.cornea_radius_mm, 1e-12));
     CHECK_THAT(drawn->limbus_deg, WithinAbs(std::atan2(o.limbus_radius_mm, o.limbus_depth_mm) / kRadPerDeg, 1e-12));
-    CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg, 1e-12));
+    CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(std::asin(o.limbus_radius_mm / eye.shape.cornea_radius_mm) / kRadPerDeg, 1e-12));
     const GridLens& lens = drawn->lens;
     CHECK_THAT(lens.fx, WithinAbs(eye.camera.lens.f, 1e-3));
     CHECK_THAT(lens.cx, WithinAbs(eye.camera.lens.cx, 1e-3));

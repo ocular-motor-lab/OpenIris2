@@ -8,6 +8,8 @@
 
 #include "openiris/euler.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/eye_surfaces.hpp"
+#include "openiris/eye_trace.hpp"
 #include "openiris/measures.hpp"
 
 namespace oi {
@@ -38,14 +40,18 @@ bool eye_ray_into_cornea(const Eye3D& eye, const Vec3& axis, double x, double y,
   if (!eye.camera.lens.known) return false;
   const Vec3 from = eye.camera.position();
   const Vec3 dir = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
-  const double r = eye.shape.cornea_radius_mm;
-  const Vec3 center = eye_on_axis(eye, axis, eye.shape.cornea_offset_mm);
-  const Vec3 oc = from - center;
-  const double b = dot(oc, dir), c = dot(oc, oc) - r * r, disc = b * b - c;
-  if (!(disc >= 0)) return false;
-  at = from + (-b - std::sqrt(disc)) * dir;
-  const Vec3 n = (at - center) / r;  // outward
-  if (!whole && !(dot(n, axis) >= std::cos(cornea_cap_rad(eye.shape, eye.iris_mm)))) return false;  // the sclera
+  // The cornea's front surface (a conic about the axis: its vertex the apex, its radius there the shape's), the ray met in the axis's frame.
+  const Conic cornea{.vertex = eye.shape.apex_mm(), .radius = eye.shape.cornea_radius_mm, .q = kCorneaAsphericity};
+  const Vec3 from_b = from - eye_center_at(eye, axis);
+  const double ox = dot(from_b, axis), dx = dot(dir, axis);
+  const Vec3 o_across = from_b - ox * axis, d_across = dir - dx * axis;
+  double t;
+  if (!eye_trace::nearest_root(cornea, ox, dx, dot(o_across, o_across), dot(o_across, d_across), dot(d_across, d_across), t)) return false;
+  at = from + t * dir;
+  const Vec3 across = o_across + t * d_across;
+  const Vec3 n = unit(cornea.slope(ox + t * dx) * axis + across);  // outward
+  const double limbus_r = eye_outline(eye.shape, eye.iris_mm).limbus_radius_mm;
+  if (!whole && !(dot(across, across) <= limbus_r * limbus_r)) return false;  // past the limbus's ring: the sclera
   // Snell's law, from air into the cornea.
   const double eta = 1.0 / kCorneaIndex, cosi = -dot(n, dir), k = 1.0 - eta * eta * (1.0 - cosi * cosi);
   if (!(k >= 0)) return false;

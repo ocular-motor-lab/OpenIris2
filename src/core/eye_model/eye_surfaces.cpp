@@ -6,10 +6,11 @@ namespace oi {
 
 namespace {
 
-/// The surfaces of a globe whose cornea is the sphere (`c1`, `r1`) cut at the limbus's ring of radius `limbus_r`, inside the sclera's sphere of radius
-/// `sclera_r`, with the entrance pupil at `entrance_x`, the iris (and the lens's front) in the plane `iris_x`, and the lens `lens` behind it. What none of
-/// those say (the posterior cornea, the lids, the face) is Le Grand's, scaled with the globe. The one place the surfaces' relations are written, for a
-/// population's eye and an eye model's alike.
+/// The surfaces of a globe whose cornea has the radius `r1` at its vertex (its center `c1` from B), the limbus's plane the one where the sphere (`c1`, `r1`) is as
+/// wide as the ring of radius `limbus_r`, inside the sclera's sphere of radius `sclera_r`, with the entrance pupil at `entrance_x`, the iris (and the lens's front)
+/// in the plane `iris_x`, and the lens `lens` behind it. The cornea and the lens have the human eye's conic constants. What none of those say (the posterior
+/// cornea, the lids, the face) is Le Grand's, scaled with the globe. The one place the surfaces' relations are written, for a population's eye and an eye
+/// model's alike.
 EyeSurfaces assemble(double c1, double r1, double limbus_r, double sclera_r, double entrance_x, double iris_x, const EyeLens& lens) {
   const EyeSurfaces le;  // Le Grand's: what an entry does not say
   EyeSurfaces g;

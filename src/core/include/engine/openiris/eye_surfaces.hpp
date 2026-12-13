@@ -12,6 +12,22 @@
 
 namespace oi {
 
+/// A surface of revolution about the optic axis (x) that is a conic, as lens design writes it: with `rho` the distance from the axis and `w = vertex - x` the
+/// distance behind the vertex (toward the eye's center), `rho² + (1 + q) w² - 2 R w = 0`. `radius` R is the radius at the vertex, positive when the surface
+/// bulges toward +x (a cornea: its center is R behind the vertex) and negative when it bulges toward -x (the lens's back); `q` is the conic constant: 0 a
+/// sphere, between -1 and 0 a prolate ellipsoid (it flattens away from its vertex, as the cornea does), -1 a paraboloid, below -1 a hyperboloid.
+struct Conic {
+  double vertex = 0, radius = 1, q = 0;
+  /// The x component of the (unnormalized) outward normal at axial position x; its other components are the point's y and z.
+  [[nodiscard]] double slope(double x) const { return radius - (1.0 + q) * (vertex - x); }
+};
+
+/// The conic constants of the human eye (Navarro's schematic eye, which the eye model has: the cornea's front surface a prolate ellipsoid, the lens's two
+/// surfaces hyperboloid and paraboloid). Constants of the model like its refractive indices, not fitted numbers: the head-free difference P4 - P1 cannot
+/// tell the cornea's asphericity from the lens's, so none of them is fitted (D619). Every eye the model draws, predicts or fits has them (what a species'
+/// cornea and lens are is not known here): they are `EyeSurfaces`' defaults, and an eye of spheres, as Le Grand drew it, sets them to 0.
+inline constexpr double kCorneaAsphericity = -0.26, kLensFrontAsphericity = -3.13, kLensBackAsphericity = -1.0;
+
 /// The lens as the surfaces' tracing needs it (the same numbers the population's `optics` gives, as a lens and not as fractions of a scale): the front
 /// surface lies on the iris's plane, the back vertex `thickness_mm` behind it, the radii positive (the back surface's center on the cornea's side of its
 /// vertex), and the two indices. The surfaces need not close into a lens: rays through the pupil only need both radii above the largest pupil's.
@@ -40,6 +56,13 @@ struct EyeSurfaces {
   double face_x = 6.0;           ///< The face around the eye, a plane.
   double orbit_h = 0.0, orbit_v = 0.0;  ///< The direction the orbit opens in the head (deg from straight ahead: temporal, up): the lids and the face are in its frame.
   double s = 1.0;                ///< What is not the species' is drawn at this scale: the globe's radius over Le Grand's (lids, lashes, face, lens).
+  double q1 = kCorneaAsphericity, q3 = kLensFrontAsphericity, q4 = kLensBackAsphericity;  ///< The conic constants of the anterior cornea and the lens's two surfaces (0: a sphere, as Le Grand drew them; the posterior cornea is a sphere).
+
+  /// The four surfaces the rays meet, as conics: the vertex of each and its radius there (the spheres' radii above, the lens's back with its sign: it bulges toward -x).
+  [[nodiscard]] Conic anterior() const { return {.vertex = c1 + r1, .radius = r1, .q = q1}; }
+  [[nodiscard]] Conic posterior() const { return {.vertex = c2 + r2, .radius = r2, .q = 0.0}; }
+  [[nodiscard]] Conic lens_front() const { return {.vertex = c3 + r3, .radius = r3, .q = q3}; }
+  [[nodiscard]] Conic lens_back() const { return {.vertex = c4 - r4, .radius = -r4, .q = q4}; }
 
   /// The globe an eye population describes (PLUGINS-SPEC 8.5.4, version 2): the cornea's center and radius, the limbus's width, the pupil's offset
   /// behind the limbus's plane and the iris's plane at `optics.lens_depth`, the lens from `optics` (its radii and thickness, its two indices);
