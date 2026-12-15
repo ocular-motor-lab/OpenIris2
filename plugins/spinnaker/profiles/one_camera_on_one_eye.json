@@ -20,10 +20,19 @@
     "events.blinks.status"
   ],
   "settings": {
+    "rig.camera0.pitch": 11.731003677229657,
     "rig.camera0.sees": "right eye",
-    "rig.camera0.y": -31.5,
+    "rig.camera0.x": 68.93654271085457,
+    "rig.camera0.y": 31.5,
     "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 12.155372436685123,
     "rig.cameras": 1,
+    "rig.light1.pitch": 31.5012,
+    "rig.light1.x": 35.5,
+    "rig.light1.y": 40.3,
+    "rig.light1.yaw": -160.679,
+    "rig.light1.z": 16.3,
+    "rig.lights": 1,
     "source.spinnaker.cameras.frame_rate": 500.0
   },
   "monitor": {

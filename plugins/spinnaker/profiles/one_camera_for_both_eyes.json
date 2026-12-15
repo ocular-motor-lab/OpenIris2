@@ -20,10 +20,20 @@
     "events.blinks.status"
   ],
   "settings": {
+    "rig.camera0.fixed_to": "world",
+    "rig.camera0.mirror": false,
+    "rig.camera0.pitch": 15.285621925922376,
     "rig.camera0.sees": "both eyes",
-    "rig.camera0.y": -31.5,
+    "rig.camera0.x": 531.2592044589876,
     "rig.camera0.yaw": 180.0,
+    "rig.camera0.z": 142.35047480638642,
     "rig.cameras": 1,
+    "rig.light1.pitch": 21.4041,
+    "rig.light1.x": 492.1,
+    "rig.light1.y": 51.7,
+    "rig.light1.yaw": -173.874,
+    "rig.light1.z": 189.9,
+    "rig.lights": 1,
     "source.spinnaker.cameras.frame_rate": 250.0
   },
   "monitor": {
