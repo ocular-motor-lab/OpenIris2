@@ -1,9 +1,0 @@
-# D199. Images and regions are inputs and outputs
-
-- **Date:** 2026-11-19
-- **Who:** the PI
-- **Spec:** [PLUGINS-SPEC 3.2](../spec/PLUGINS-SPEC.md#32-images)
-
-**Images and regions are inputs and outputs** ([3.2](../spec/PLUGINS-SPEC.md#32-images) (a)): the cameras' images the source's step's outputs, the eye regions and the eye images a face step's; steps require or can use them; `uses`, `gives`, `samples` and `targets` go. The Rig view's head (8.14 decision 7) dropped (the PI: "no need for head, coordinate system does that role well now"). Built.
-
-From PLUGINS-SPEC 3.2 ("As built (2026-11-19): (a)", part (a) of the three parts of [D186](186-images-between-steps.md)): the definitions' kinds `image` and `region` are types like the others (`out::Image`, `out::Color`, `out::FrameFace`, `out::Views`; `OutputKind`, no fields, never in the sample): `provide` gives an `ImageOut`, `require` and `can_use` an `ImageIn`. The core declares the cameras' images as the source's step's outputs (`camera_images()`: as each camera sees, `rig.camera<N>.sees`), so every source is a step; `source.describe` gives them as the cameras see now, before tracking starts declares them again. `eyes.mediapipe` provides `views` and `image`, `eyes.saccadejs` `views`; `face.mediapipe` and `eyes.saccadejs` require `frame/face`, `iris.mediapipe` `views`, the eye steps `image`, `iris.sam` can use `color`. `Declarations::uses` and `gives` went, with `samples` and `targets` (no definition: every sample has its times; the procedures' targets are their own). The checks read the inputs: the source keeps color when a step reads it, and a step that reads ahead can't read an image or a region. The Data pipeline's lines from the cameras' box follow the connections too (an eye image a face step cuts isn't the camera's). Eye steps still read their view's image from the context (`ViewContext::image`); reading an image through its handle came with part (b).

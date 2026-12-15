@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-24, draft. Follows the conventions, symbols, derivation formulas and reliability scale of
 [README.md](README.md) and the entry schema of
-[PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population). Every number below was
+PLUGINS-SPEC 8.5.4. Every number below was
 seen in a text that was read; **how each source was read is in section 7** (most of the cat optics literature
 of the 1960s and 70s is paywalled or scanned, and several rows rest on an abstract only: those are marked
 **C**). Where a source could not be reached, the page says **[open]** and does not fill the gap.

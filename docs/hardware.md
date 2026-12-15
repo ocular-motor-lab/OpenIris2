@@ -53,7 +53,7 @@ partner some camera lost is unpaired. With the cameras wired correctly, unpaired
 **Without the trigger.** `--free` (the setting `source.spinnaker.cameras.trigger` off) runs each camera on
 its own clock at the frame rate, the trigger wire unused. Their frames are then taken at different
 moments, up to half a period apart, and OpenIris pairs them by time, on each camera's clock mapped onto
-the computer's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)); the cameras' first frames
+the computer's (D560); the cameras' first frames
 and the faster camera's extra frame every few minutes (their crystals differ by a few ppm) go into no
 frame set, and are recorded all the same. For binocular work at high speed keep the trigger: the eyes are
 then seen at the same moment.
@@ -144,7 +144,7 @@ working.
 
 The `varjo` plugin tracks the eyes from a Varjo headset's own eye cameras. The source also gives the
 head's pose from the headset's tracking with each frame, and Varjo's own gaze
-([VARJO-SPEC](spec/VARJO-SPEC.md)). Not yet run on a headset: what to check first is in VARJO-SPEC 9.
+(VARJO-SPEC). Not yet run on a headset: what to check first is in VARJO-SPEC 9.
 
 - **Windows only:** Varjo Base installed and running, the headset connected. Varjo's own eye
   tracking calibrated in Varjo Base if you want its gaze beside OpenIris's (`varjo/eye`).

@@ -1,4 +1,4 @@
-# The varjo plugin: Varjo headsets (docs/spec/VARJO-SPEC.md). The headset's eye cameras as a source,
+# The varjo plugin: Varjo headsets (VARJO-SPEC). The headset's eye cameras as a source,
 # which also gives the head's pose that comes with each frame and Varjo's own gaze (VARJO-SPEC 10),
 # plus a simulated headset with known truth. Always built: the simulated headset needs nothing. Varjo's
 # Native SDK, for a real headset, is for Windows only (and isn't in this repository: it's Varjo's);

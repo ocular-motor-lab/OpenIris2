@@ -26,7 +26,7 @@ The folder's name leaves out what's empty: without a participant (`recording.par
 `<name>_<date-time>`, and the name is `session` unless one is given (`recording.session_name`, or
 the name `recording.start` is given). A folder that already exists gets `-2`, `-3`… The files inside
 are named with `<name>` alone. With `recording.raw_video` off, and in a session made by
-reprocessing ([SPEC 16.5](spec/SPEC.md#165-reprocessing)), there are no camera videos and
+reprocessing (SPEC 16.5), there are no camera videos and
 `_frames.tsv` has only its header.
 
 All binary values are little-endian (every supported platform is).
@@ -42,8 +42,8 @@ would break a reader (a column that means something else, a unit that changes, a
 **still open the older one**. The engine's readers (playback, reprocessing, `openiris2-process`, `openiris2-convert`) and the Python
 client's `read_sidecar(folder)` check it. The binary files keep their own versions: the calibration record's, shared memory's and
 `.oivid`'s. A recording from each release is kept in the program's tests (`tests/fixtures`), with a file of each other format, and every build
-opens it ([D567](decisions/567-the-fixtures-a-file-of-each-format-from-each-release-made-by-the-engine-opened-by-a-test-never-edited.md)).
-[D526](decisions/526-one-version-integer-for-the-recordings-text-files.md)
+opens it (D567).
+D526
 
 **What to rely on** (from the 0.2 freeze these only grow, and a reader ignores what it does not know):
 The sidecar's keys `openiris2_recording`, `software`, `session`, `started`, `finished`, `host_time_zero`, `time_zero`, `conventions`, `source`, `columns`,
@@ -59,8 +59,8 @@ event types, every `message` text, the number of decimals, and the columns of ou
 |---|---|
 | `openiris2_recording` | The version of the text files, once for all five: a whole number from 1 (above). A reader reads it first |
 | `software`, `plugins`, `model_files` | The build that made the recording, the plugin modules loaded, the learned models in use (below) |
-| `session`, `started`, `finished`, `host_time_zero`, `time_zero` | The session's name; the times it started and stopped, the time of day at `host_time` = 0 and at set time 0 (the source's first set), each with its UTC offset and milliseconds (`2026-11-27T14:32:07.250-08:00`): a sample's time of day is `time_zero` plus its `time`, a frame's arrival's is `host_time_zero` plus its `host_time` ([SPEC 9.5](spec/SPEC.md#95-clocks)). `time_zero` is null until the first set, and a recording played again keeps the recorded one. A recording cut short (a crash) has no `finished` |
-| `conventions` | Units, axes, signs and clocks ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |
+| `session`, `started`, `finished`, `host_time_zero`, `time_zero` | The session's name; the times it started and stopped, the time of day at `host_time` = 0 and at set time 0 (the source's first set), each with its UTC offset and milliseconds (`2026-11-27T14:32:07.250-08:00`): a sample's time of day is `time_zero` plus its `time`, a frame's arrival's is `host_time_zero` plus its `host_time` (SPEC 9.5). `time_zero` is null until the first set, and a recording played again keeps the recorded one. A recording cut short (a crash) has no `finished` |
+| `conventions` | Units, axes, signs and clocks (SPEC 9) |
 | `source` | Its `name`, `cameras` (each one's `index`, `name`, `role`, `width`, `height`, `frame_rate`, `rotation`, `mirror` and `clock`: below), `eyes`, `views` and `capabilities` |
 | `columns`, `column_names` | The samples file's columns, with each one's `units` and `signs`, and how they're named |
 | `settings` | Every setting's value when recording started |
@@ -68,26 +68,26 @@ event types, every `message` text, the number of decimals, and the columns of ou
 | `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
 | `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
 | `analysis` | The profile's analysis steps (its pipeline and calibration steps are in the calibration record) |
-| `calibration_record` | `file` and `sha256`: the session's calibration record, `<name>_calibration.json`, with the hash of its bytes: the models in effect when recording started, the runs behind them (frames and all) and the steps they work with ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record)). None changes while it records. A session whose record isn't the hashed one doesn't open |
+| `calibration_record` | `file` and `sha256`: the session's calibration record, `<name>_calibration.json`, with the hash of its bytes: the models in effect when recording started, the runs behind them (frames and all) and the steps they work with (PLUGINS-SPEC 8.7). None changes while it records. A session whose record isn't the hashed one doesn't open |
 | `derived_from` | Only for a session made while a file played: what it came from |
-| `lookaheads` | Only when a step reads ahead ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
+| `lookaheads` | Only when a step reads ahead (PLUGINS-SPEC 23.3): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
 | `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, `video_errors` when there were any, and `step_timing` (how long each step took, the mean over the whole recording, as `pipeline.timing` gives it: [remote.md](remote.md); changing) |
 
 Each camera of `source.cameras` says how its frames got to the pipeline and what its `hw_timestamp` is, and where its time starts. `rotation` (0, 90, 180 or
 270) is how far the frames were turned clockwise and `mirror` whether they were then flipped left to right (a camera behind a hot mirror),
-before anything saw them ([SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data)): every position in the files is in the frame as
+before anything saw them (SPEC 9.1): every position in the files is in the frame as
 turned and flipped, and undoing the flip and then the turn maps it to the sensor. A session made from a recording has 0 and `false`; the
 recording's sidecar has the camera's. `clock` is what `hw_timestamp` measures: `hardware` (the camera's own counter), `simulated`
 (a simulation's time), `file` (a video file's), `arrival` (when the frame reached the program), `arkit` (ARKit's) or `varjo` (the
-headset's; [SPEC 9.5](spec/SPEC.md#95-clocks)). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): an unmapped camera's frames' `time` is their `hw_timestamp` less it, and a recording from before D560, played again, reads it, so its sets have the same times. `clock_map` is how a live camera's clock was mapped onto the engine's ([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)), as it was when the recording stopped: `method` (`latch`, the camera's clock latches, or `arrivals`, the frames' earliest arrivals) and the line through `hw` (the camera's clock) and `host` (the engine's) at `rate` (engine seconds per camera second); null for a camera whose clock isn't mapped. `source.set_time_zero_host` is set time 0 on the engine's clock when the clocks are mapped (null otherwise): a frame's `time` is its mapped time less it.
+headset's; SPEC 9.5). `hw_timestamp_zero` is the camera's raw `hw_timestamp` at set time 0, the source's first set (0 for a `file`, `simulated` or `arrival` clock; null until the first set): an unmapped camera's frames' `time` is their `hw_timestamp` less it, and a recording from before D560, played again, reads it, so its sets have the same times. `clock_map` is how a live camera's clock was mapped onto the engine's (D560), as it was when the recording stopped: `method` (`latch`, the camera's clock latches, or `arrivals`, the frames' earliest arrivals) and the line through `hw` (the camera's clock) and `host` (the engine's) at `rate` (engine seconds per camera second); null for a camera whose clock isn't mapped. `source.set_time_zero_host` is set time 0 on the engine's clock when the clocks are mapped (null otherwise): a frame's `time` is its mapped time less it.
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
 changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf` or
 `0.1.0+b427aaf.dirty`. Next to it, `plugins` lists the plugin modules that were loaded
-([PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing)): each one's `name`,
+(PLUGINS-SPEC 17.7): each one's `name`,
 `version`, `file` and `built_with` (the core build it was built with), and `model_files` the
-learned models in use ([PLUGINS-SPEC 16.2](spec/PLUGINS-SPEC.md#162-model-files-are-data)).
+learned models in use (PLUGINS-SPEC 16.2).
 
 A step that reads ahead adds its outputs to a sample after the live path's; the samples file's row
 is written once they're there, so it has them all, with the sample's own time. Where the samples
@@ -95,15 +95,15 @@ stop before a step's window does (the first and last moments of a recording, a s
 there say `cut_short`.
 
 The sidecar's `analysis` is the profile's analysis steps, with their connections (the pipeline's and the calibration's are in the
-calibration record, [PLUGINS-SPEC 18.8](spec/PLUGINS-SPEC.md#188-files-names-and-commands)). `outputs`
+calibration record, PLUGINS-SPEC 18.8). `outputs`
 holds the definition of every recorded output: `id`, `name`, `scope`, `hash`, `fields` and where
 each field is (`size`, `offset`…), so the files read without the plugin modules that made them
-([PLUGINS-SPEC 18.10](spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
+(PLUGINS-SPEC 18.10).
 
 ## Samples: `_samples.tsv`
 
 Tab-separated text with a header row. Missing values are `NaN`. The columns come from the outputs
-the session's steps produce ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)):
+the session's steps produce (PLUGINS-SPEC 3.10):
 their names, units and descriptions are listed in the sidecar (`columns`, each with its `output`,
 `field` and `eye`), made from the same definitions as the file, so they always agree. A profile's
 record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
@@ -138,7 +138,7 @@ camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_vi
 | `oi/head/angles`, `h` (the head's yaw, in the world) | `head_angles_h` |
 
 **When several steps produce an output** (two glint finders,
-[PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)), the first
+PLUGINS-SPEC 18.6), the first
 step in the order they run keeps the plain names, so the traces, streams and scripts that look for
 them still find them. The others' columns end in `__` and their step's ID, every character but
 letters and digits made `_`: `left_glints_1_position_x` (oi.glints.blob) and
@@ -148,7 +148,7 @@ each column (`step`).
 - Timing, always: `frame_number` (the frame set's number, from 0 at the recording's first set: the rows of each camera's `_frames.tsv`
   whose `set` is it are its frames, and row *i* of a camera is frame *i* of its video; a set the live path skipped, or the recorder dropped, leaves a gap), `time` (the set's time, s from the source's first set:
   the mean of its frames' `time` in `_frames.tsv`, so for live cameras with clocks of their own on the computer's clock at their own
-  precision; the real time of the measurement, [SPEC 9.5](spec/SPEC.md#95-clocks)), `latency` (arrival to published, s). The
+  precision; the real time of the measurement, SPEC 9.5), `latency` (arrival to published, s). The
   cameras' own times, the frames' arrival and where a frame is in the file that plays are per frame, in `_frames.tsv`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `not_tracked` when the
   eye's camera had no frame;
@@ -158,7 +158,7 @@ each column (`step`).
   fraction of its edge seen; both eyes' angles together: 1, below 1 with a fallback model, a
   lost glint), then its fields, in the units of its definition.
 - **What a recording carries beside the values** is only what needs the frame's images or the live run
-  ([SPEC 10.7](spec/SPEC.md#107-status-and-quality)). Not columns: a list's count (the items that are not
+  (SPEC 10.7). Not columns: a list's count (the items that are not
   `NaN`), the slip's `what` and `range`, which gaze models were made how and whether a gaze is outside
   their targets. Lists (glints): with the lights known (`pipeline.glints.blob.search` is `model` and the rig has lights that reach the eye) a list
   has an item for each light that reaches the eye, however many, and item k is light k, so an eye's first column can be light 3 (a light whose eye is outside its
@@ -166,7 +166,7 @@ each column (`step`).
   an item with no glint is `NaN` ([`oi/glints`](outputs/oi/glints.json)). A glint's `size` is its area, px² of the sensor's frame. A label with named values would be text in
   lowercase snake_case (`no_pupil`: no spaces, commas, hyphens, capitals or brackets), empty when unknown;
   a label without names is its number. No output of the core has one now.
-- **How a gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)) is not a
+- **How a gaze was made** (PLUGINS-SPEC 8.8) is not a
   column: it is `basis` on the model in the calibration record, once (`fitted`, `taught`, `average`, `by_hand`,
   `by_the_iris`). Whether a gaze is outside its model's targets follows from h, v, the eye's
   `range_deg` in the record and 1°. An eye model's second stage is in the record too (`second_stage`
@@ -261,7 +261,7 @@ session's copy.
 
 ## What the pipeline found: `_events.tsv`
 
-A step that finds events (saccades, blinks) gives them as an output ([PLUGINS-SPEC 3.9](spec/PLUGINS-SPEC.md#39-events)),
+A step that finds events (saccades, blinks) gives them as an output (PLUGINS-SPEC 3.9),
 and they are not in the log: a recording keeps them in `_events.tsv`, one line each, for the event types
 the record list has (`record.outputs`: `*` for all, `saccade_*` for a family, one type by its name).
 Tab-separated, with a header:
@@ -288,13 +288,13 @@ the engine's clock: for debugging, never the time of the measurement), `roi_x`, 
 `gain_db`, `set`, `time`. Row i of a camera is frame i of its video. `set` is the frame set the frame belongs to: the samples' and events'
 `frame_number` (and the log's `frame`), counted from the recording's first set; empty for a frame in no set (cameras on their own
 clocks: the faster one's extra frame; or a frame whose partner was lost), which is in the video all the same
-([D560](decisions/560-the-set-time-is-on-the-computers-clock.md)). `time` is the frame's time from set time 0 (s): its camera's clock
+(D560). `time` is the frame's time from set time 0 (s): its camera's clock
 mapped onto the engine's less set time 0 for a live camera with a clock of its own (the sidecar's `clock_map`), else its
 `hw_timestamp` less its zero; a set's `time` in the samples is the mean of its frames'. It came later: a recording from before
 D560 has no `time` column, and is read without it (the format only grew, so its version is still 1). The frames of a set are the rows whose `set` is its
 number, from every camera; a row's place is not its set's number, because the recorder can drop a set (a gap in `set`, counted in the
 sidecar's `summary.frames_lost.not_recorded`). `roi_x`, `roi_y`, `width` and `height` are the frame's window on
-the sensor's image **as turned and flipped** (the frame the pipeline sees, [SPEC 9.1](spec/SPEC.md#91-image-coordinates-raw-data));
+the sensor's image **as turned and flipped** (the frame the pipeline sees, SPEC 9.1);
 a Teledyne camera's hardware ROI settings are in the sensor's own axes.
 
 **Lost frames.** `frame_number` is the camera's own count (with FLIR cameras, the frame ID the
@@ -378,7 +378,7 @@ each frame (68-byte header, then the pixels):
 To find a frame, read the 68-byte headers in order, skipping each frame's pixels. A last frame
 whose pixels are cut short is ignored.
 
-**Color isn't recorded yet.** A camera that gives color ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color))
+**Color isn't recorded yet.** A camera that gives color (SPEC 8.1)
 is recorded as its luminance, in the `.oivid` and in the standard videos alike: reprocessing such a
 session gives its steps no color.
 
@@ -499,7 +499,7 @@ end
 Where the target was on a recording's or a video's frames, written by whatever showed it (a stimulus
 program, a converter of another system's sessions): the answer to *Where were this file's targets?*
 when a grid is calibrated on a file (`calibration.start {…, "targets_file": path}`,
-[PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)). Plain text, tab-separated, a header
+PLUGINS-SPEC 8.8.3). Plain text, tab-separated, a header
 and one row where the target changes:
 
 ```
@@ -532,7 +532,7 @@ on = t.set_index("frame_number")[["h", "v"]].reindex(range(0, 10000), method="ff
 
 The calibration in effect, saved on request (`calibration.save`, *Save the calibration…*) and kept with
 every recording as `<name>_calibration.json`, named in the sidecar with its hash
-([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-the-calibration-record)): the models in effect, the runs
+(PLUGINS-SPEC 8.7): the models in effect, the runs
 behind them with the frames they were fitted on, and the steps they work with. Nothing else is a
 calibration file: a procedure's run writes none (it is kept in memory with its models), and what
 happens to models besides (loaded, reset) is in the log. It's one JSON object, a key per line, the
@@ -553,20 +553,20 @@ A run:
 | Key | |
 |---|---|
 | `id` | `P01_20261124-142233_oi.gaze.regression_grid`: the participant (when there is one), the date-time, the component and the procedure (`/`, `\`, `:` and spaces become `-`; one already in the store gets `_2`, `_3`…) |
-| `component`, `procedure`, `name` | `oi.gaze.regression`, `grid`, `Calibrate, 9 targets` (the calibration, [PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)) |
+| `component`, `procedure`, `name` | `oi.gaze.regression`, `grid`, `Calibrate, 9 targets` (the calibration, PLUGINS-SPEC 18.1) |
 | `time`, `participant` | local time it ended, `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the id of the run whose model it moved on from: one target on a calibration in effect (`null` otherwise); that run is in the record too |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees (Fick angles from the point between the eyes), and the seconds per target (`collect` at least a cycle of a varying background) |
-| `target_pass` | which pass of the grid each target is in, in the order of `targets` (`[0, 0, …, 1, 1, …]`: the grid shown `repeats` times, the center's extra look in the last pass; all 0 for one pass): what an error estimate leaves out together ([PLUGINS-SPEC 8.8.6](spec/PLUGINS-SPEC.md#886-the-grid-repeated-and-the-error-estimated-on-frames-it-was-not-fitted-on)); a run without it has one pass |
+| `target_pass` | which pass of the grid each target is in, in the order of `targets` (`[0, 0, …, 1, 1, …]`: the grid shown `repeats` times, the center's extra look in the last pass; all 0 for one pass): what an error estimate leaves out together (PLUGINS-SPEC 8.8.6); a run without it has one pass |
 | `background` | The luminance behind the targets (a fraction of the display's range: 0 black, 1 white): `variation` (`off`, `sweep`, `steps`), `level`, and while it varies `min`, `max`, `period_s`, `steps`; and `pupil`: per eye (`left`, `right`) the pupil's diameter the run covered in mm at the pupil (`n`, `min_mm`, `p5_mm`, `p95_mm`, `max_mm`, `range_mm`); `warning` when it varied and the pupil covered under 1 mm |
-| `eyes`, `target_eyes` | which eyes saw the targets ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)): the run's `calibration.target_eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
-| `eye_targets` | each eye's own direction to each target, as the fit used it ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: [PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) and the targets' distance (`rig.screen.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
-| `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
-| `fixations` | on a file's fixations ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
-| `targets_file` | on the targets a file gave ([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)): `{"name": "x-targets.tsv", "rows": [[frame_number, h, v], …]}` the rows of the [targets file](#a-targets-file-tsv) as read (`h` and `v` `null`: no target from that frame), so the run is fitted again from the record alone; or `{"output": "oi/target"}` when the file's own samples gave the targets (its frames carry them). `null` otherwise. The models' `by` ends with "on a targets file" or "on the file's own targets". Added with the version still 9: a stable format only grows |
+| `eyes`, `target_eyes` | which eyes saw the targets (PLUGINS-SPEC 20.4): the run's `calibration.target_eyes` (`binocular`, `monocular`, `left`, `right`), and each target's eyes (`both`, `left`, `right`) in the order of `targets` (monocular: each place twice, left then right). A refit fits each eye on the targets it saw; a run without them: both saw every target |
+| `eye_targets` | each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): `[[left h, left v, right h, right v], …]` in degrees, in the order of `targets`, from where the eyes are (the head model's, else a typical head's: PLUGINS-SPEC 8.14) and the targets' distance (`rig.screen.distance`); `null` for a target no frame was collected at. A refit works them out again from its settings |
+| `placed` | placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
+| `fixations` | on a file's fixations (PLUGINS-SPEC 8.8.3): `window` (the file's frames, first and last), `gaze_from` (`calibration`: the calibration's gaze; `pupil`: each eye's pupil through an average eye), `spread_deg`, `radius_deg` and `min_seconds` (how fixations were found and grouped), and `clusters`: each `found` (where the rough gaze was, [h, v] in degrees), `seconds` (held), and `target` (its index in `targets`, `null`: discarded). `null` otherwise |
+| `targets_file` | on the targets a file gave (PLUGINS-SPEC 8.8.3): `{"name": "x-targets.tsv", "rows": [[frame_number, h, v], …]}` the rows of the [targets file](#a-targets-file-tsv) as read (`h` and `v` `null`: no target from that frame), so the run is fitted again from the record alone; or `{"output": "oi/target"}` when the file's own samples gave the targets (its frames carry them). `null` otherwise. The models' `by` ends with "on a targets file" or "on the file's own targets". Added with the version still 9: a stable format only grows |
 | `images` | the frame's images, when a frame placed by hand was the zero: each `camera`, `roi` ([x, y, width, height] on the sensor's image as turned and flipped) and `png` (8-bit gray, base64); `[]` otherwise |
-| `settings` | `{path: value}`: the calibration's settings (`calibration.<component>.*`), the display's, the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) and the subject's |
+| `settings` | `{path: value}`: the calibration's settings (`calibration.<component>.*`), the display's, the rig it used (`rig.*`: each camera's lens and place, PLUGINS-SPEC 8.9) and the subject's |
 | `models_before` | the models in effect when it started (one target's base): what its fit read |
 | `inputs` | the outputs the frames hold, only the ones its calibration declares it reads: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |
 | `frames` | `views` (each view's eye), `cameras` (each view's camera), `columns`, and `rows`: one per collected frame |

@@ -5,7 +5,7 @@ web search): the ferret's optics are sparsely published and most of the entry is
 *not found in this search*, not *known not to exist*; the unread leads are listed at the end. Conventions,
 symbols (`L`, `Rc`, `a`, `D`, `W`, `κ`, `IED`, `ρ`) and the reliability scale are the
 [README](README.md)'s; the schema is
-[PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population).
+PLUGINS-SPEC 8.5.4.
 
 > **Version 2 (2026-11-24, later).** In this page `R` means half the axial length `L/2` (3.5 mm), the pages' working scale, and every fraction below is over it. The entry in `populations/species.json` (added 2026-11-24, later, on named stand-ins) has, by the same rules, the globe's radius for its scale, **R = 3.39 mm** (the sclera's sphere about B through the limbus), `pupil_offset` +0.35 mm in place of the pupil's distance, and every fraction over that R: [README, Version 2](README.md#version-2-the-scale-is-the-globes-radius-2026-11-24-later). The JSON blocks on this page are earlier versions; the measured millimetres do not change.
 

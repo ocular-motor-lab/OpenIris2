@@ -12,3 +12,6 @@ __pycache__/
 # SAM 2.1 exported for the sam plugin: about 155 MB, made with plugins/sam/export_onnx.py
 models/sam2/*.onnx
 site/
+
+# Internal design record: a private repository cloned here (see CONTRIBUTING.md)
+/docs/internal/

@@ -1,4 +1,4 @@
-// P4, the fourth Purkinje image (docs/spec/P4-SPEC.md), and P4 − P1 (P1 is oi.glints.blob's: the center of the glints' pattern): the stage that finds
+// P4, the fourth Purkinje image (P4-SPEC), and P4 − P1 (P1 is oi.glints.blob's: the center of the glints' pattern): the stage that finds
 // them (oi.p4.blob, in the pupil oi.pupil.centroid finds) and the eye's center from them (oi.eye.center).
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693);

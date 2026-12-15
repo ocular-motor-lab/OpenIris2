@@ -13,14 +13,14 @@ module ([models/mediapipe](../../models/mediapipe/README.md)).
   field of view scales the distance and the position by the same share (a camera of 60° reads about
   10 % too far, one of 70° about 9 % too near); the angles hardly change.
 - **`webcam.eyes.mediapipe`** (frame-set stage, *Eye regions*): gives each eye its image from the mesh,
-  its region as four corners ([PLUGINS-SPEC 4.1](../../docs/spec/PLUGINS-SPEC.md#41-views), 19.4).
+  its region as four corners (PLUGINS-SPEC 4.1, 19.4).
 - **`webcam.iris.mediapipe`** (eye stage): the iris and the eyelids in each eye's region; the
   iris center can stand in for the pupil's.
 
 **SaccadeJS's part:** gaze on the screen with the eye network of
 [SaccadeJS](https://saccade.jspsych.org) (de Leeuw et al.), run by ONNX Runtime
 ([models/saccadejs](../../models/saccadejs/README.md);
-[PLUGINS-SPEC 16](../../docs/spec/PLUGINS-SPEC.md#16-learned-models)).
+PLUGINS-SPEC 16).
 
 - **`webcam.eyes.saccadejs`** (frame-set stage): cuts a strip spanning both eyes from the face mesh of
   `webcam.face.mediapipe`, prepares it exactly as the network was trained, and gives 128 numbers that
@@ -31,7 +31,7 @@ module ([models/mediapipe](../../models/mediapipe/README.md)).
   (`oi/gaze/conjugate_screen_point`), fitted while they look at targets. It's the core's regression
   (`gaze_regression.hpp`), set up as SaccadeJS fits it. On an OMLab Mobile recording it can be
   fitted with no targets, to ARKit's gaze in each frame: *Calibrate on the reference tracker*
-  ([OMLAB-SPEC 5.1](../../docs/spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
+  (OMLAB-SPEC 5.1).
 
 Its profiles, *Webcam (MediaPipe)* and *Webcam (SaccadeJS)*, are in [profiles/](profiles/README.md).
 

@@ -63,7 +63,7 @@ used (a profile saved after another calibration keeps that one's settings too, w
 
 JSON-RPC, the notifications, UDP and shared memory are not files, so their fixture is what a release's engine *sent*: the requests of the
 scripts' API with the reply each got, the notifications, one UDP datagram, and the bytes of the shared-memory channel
-([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138), [D570](../../docs/decisions/570-the-live-channels-fixtures-what-a-release-sent-replayed-against-every-build-a-reply-only-grows.md)).
+([#138](https://github.com/ocular-motor-lab/OpenIris2/issues/138), D570).
 `scripts/channel_fixtures.py check` replays them against `openiris2-serve` of the build under test, on an engine of its own (its own home
 folder, ports and shared-memory name), and `ctest` runs it: `channels: a stable reply, notification, datagram and the shared memory keep what
 each release sent` (about 4 s, `quick`) and `channels: the replies of a calibration run keep what each release sent` (about 10 s, `full`).

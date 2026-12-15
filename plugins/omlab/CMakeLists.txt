@@ -1,4 +1,4 @@
-# The omlab plugin: OMLab Mobile's recordings (docs/spec/OMLAB-SPEC.md), played in place of the
+# The omlab plugin: OMLab Mobile's recordings (OMLAB-SPEC), played in place of the
 # cameras and reprocessed (SPEC 16.8), with ARKit's gaze, the demos' targets and ARKit's eye values
 # given with each frame. Reads the video with OpenCV's videoio: without it, no plugin.
 set(_oi_omlab_opencv "")

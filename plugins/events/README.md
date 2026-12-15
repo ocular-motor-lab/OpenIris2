@@ -1,6 +1,6 @@
 # events: saccades and blinks
 
-Two analysis steps on the samples ([PLUGINS-SPEC 7](../../docs/spec/PLUGINS-SPEC.md#7-analysis-components)),
+Two analysis steps on the samples (PLUGINS-SPEC 7),
 live, on their own thread, so they never delay tracking:
 
 - **`events.saccades.velocity`**: a saccade starts when the speed of both eyes together in the head (the conjugate angles: the
@@ -15,6 +15,6 @@ live, on their own thread, so they never delay tracking:
 Both run by default: a profile that names no analysis runs them (the latency test names none; the
 SaccadeJS profile names saccades only, having no pupil). On at first (it's the analysis
 every infrared profile uses), and can be turned off in Settings, Plugins, for a lab that uses its
-own ([PLUGINS-SPEC 21](../../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)). Needs nothing
+own (PLUGINS-SPEC 21). Needs nothing
 beyond the core. Settings and events: [docs/plugins.md](../../docs/plugins.md#eventssaccadesvelocity).
 Tests: `tests/test_events.cpp`, against the synthetic eyes' known saccades and scripted blinks.

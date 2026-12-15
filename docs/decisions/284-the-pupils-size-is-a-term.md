@@ -1,7 +1,0 @@
-# D284. The pupil's size is a term of the eye model
-
-- **Date:** 2026-11-25
-- **Who:** the PI
-- **Spec:** [PLUGINS-SPEC 8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)
-
-**The pupil's size is a term of the eye model** ([8.5.3](../spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens); the PI: *"I think the one decision is if the pupil term should become part of the eye model as it can be considered a subject constant from that paper. no?"*, then *"is a linear term enough according to the paper?"*, *"Yes, build it"*): `PupilSizeTerm` in the eye model, per eye: the pupil's center shifted in the iris's plane, in the eye's frame, by `(shift + slope · g)(d − reference)`, linear in the pupil's apparent diameter, with the gaze's angle off the camera's axis as the slope's interaction (six numbers, a ridge toward none, zero at the calibration's median size). Linear because the paper (Hooge et al. 2021, Fig. 11, about 3 to 4.5 mm of pupil) fits lines and tests no more; a quadratic only if held-out pupil sizes on real recordings earn it (the luminance sweep, 8.4, gives them a wider range). Fitted when the run covered at least 1 mm of pupil size (`kMinPupilRangeMm`), each target then three observations by pupil size sharing its weight; otherwise absent from the model. Gaze from the pupil (and the pupil of the pupil-to-glint vector) takes it off; DPI's P1/P4 gaze does not have it. The second stage (a visible regression on what the model leaves, both gazes kept) is the next piece and not built.

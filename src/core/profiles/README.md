@@ -32,7 +32,7 @@ DIR --video-format avi` for 10 s on a MacBook Pro (M2 Pro) whose disk writes 2.1
 
 ## Realistic synthetic eyes (`realistic_*`)
 
-The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md)), one profile per rig (the others are the experimental plugin's).
+The rendered eyes (RENDERED-EYE-SPEC), one profile per rig (the others are the experimental plugin's).
 
 Every camera draws every light of the rig, so the picture is lit by all of them: the pupil threshold is 40 in the profiles that do not set another (60, the step's default, lets the shaded lids join the pupil; choosing it from the picture is issue #77).
 

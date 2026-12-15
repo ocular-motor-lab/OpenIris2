@@ -47,7 +47,7 @@ of [OpenIris](https://github.com/ocular-motor-lab/OpenIris).
   with the plugin kit and loaded when the program starts.
 
 Most of it has been tested on simulated and ray-traced eyes with exact ground truth; real eyes and
-real setups are next. See the [roadmap](docs/roadmap.md) and the [release notes](docs/releases/0.2.md).
+real setups are next. See the [release notes](docs/releases/0.2.md).
 
 ## Install
 
@@ -107,7 +107,7 @@ The command line tools are in `build/bin/`: `openiris2-serve` (no window), `open
 | `models/` | learned models, each with its license |
 | `sample-videos/` | real eye videos with their calibration |
 | `tests/` | the core's tests; a plugin's tests are in its folder |
-| `docs/` | the documentation website's source, the specifications (`docs/spec/`) and the decisions |
+| `docs/` | the documentation website's source |
 
 ## Contributing
 

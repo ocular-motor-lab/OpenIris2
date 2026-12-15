@@ -26,12 +26,12 @@ sam2 1.x (GitHub, November 2026) and opset 17:
 | `sam2.1_hiera_small.decoder.onnx` | `07f6fa2733456afec2e544e23d5017bddea86ba25aafefbd720a36356b92764b` |
 
 Another export may give other bytes (and SHA-256s) with the same numbers; every recording notes the
-SHA-256 of the files that made it ([PLUGINS-SPEC 16.2](../../docs/spec/PLUGINS-SPEC.md#162-model-files-are-data)).
+SHA-256 of the files that made it (PLUGINS-SPEC 16.2).
 
 ## Where OpenIris 2 looks for them
 
 In the `sam2` folder of the first models folder that has them, through the one lookup every plugin
-uses ([PLUGINS-SPEC 17.6](../../docs/spec/PLUGINS-SPEC.md#176-models-next-to-the-program-or-the-plugin)):
+uses (PLUGINS-SPEC 17.6):
 `$OPENIRIS_MODELS`, the copy installed with the program, `models` next to each plugins folder,
 `./models`, then this folder of the source tree. Or set the stage's `encoder_file` and
 `decoder_file`.

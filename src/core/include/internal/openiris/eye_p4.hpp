@@ -1,4 +1,4 @@
-// P4 in the eye model (docs/spec/P4-SPEC.md 9, PLUGINS-SPEC 8.5.3): what the eye model's fit and its gaze do with the fourth Purkinje image when P1 and P4
+// P4 in the eye model (P4-SPEC 9, PLUGINS-SPEC 8.5.3): what the eye model's fit and its gaze do with the fourth Purkinje image when P1 and P4
 // are in the pipeline (the eye model's glints and P4 inputs both connected). The model itself, apart from the calibration that gathers the frames and keeps the model (calibration_eye.cpp) and the fit
 // that moves its parameters (eye_model_fit.cpp).
 //

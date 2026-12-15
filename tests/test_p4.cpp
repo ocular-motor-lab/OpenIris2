@@ -1,4 +1,4 @@
-// P4 (docs/spec/P4-SPEC.md): the P4 stages on synthetic eye images with known
+// P4 (P4-SPEC): the P4 stages on synthetic eye images with known
 // pupil, P1 and P4 positions. No real images of P4 are available yet (P4-SPEC 8).
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

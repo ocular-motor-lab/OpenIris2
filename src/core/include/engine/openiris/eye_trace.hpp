@@ -1,4 +1,4 @@
-// The eye's surfaces traced, in one place (docs/spec/RENDERED-EYE-SPEC.md 2 and 9, docs/spec/P4-SPEC.md): a ray through the eye's surfaces (`EyeSurfaces`: the anterior and
+// The eye's surfaces traced, in one place (RENDERED-EYE-SPEC 2 and 9, P4-SPEC): a ray through the eye's surfaces (`EyeSurfaces`: the anterior and
 // posterior cornea, the iris's plane, the lens's front and back), refracted and reflected as the law says, and the Purkinje images P1 to P4 of a light as a
 // camera sees them. The renderer draws with it, the eye model predicts with it, the fit and the gaze solve run it backwards: one model, so what is drawn, what
 // is predicted and what is fitted cannot differ.

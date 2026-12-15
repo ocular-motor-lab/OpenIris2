@@ -1,4 +1,4 @@
-// The omlab plugin (docs/spec/OMLAB-SPEC.md): OMLab Mobile's recordings played in place of the
+// The omlab plugin (OMLAB-SPEC): OMLab Mobile's recordings played in place of the
 // cameras (SPEC 16.8). An OMLab Mobile folder holds ARKit's data, one row per frame, its messages,
 // its metadata and the front camera's video; this reads them (omlab_files.cpp), and plays the video
 // as a seekable source that gives the app's data with each frame (omlab_source.cpp). Exposed here

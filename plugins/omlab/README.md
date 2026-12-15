@@ -3,13 +3,13 @@
 Plays a recording made by [OMLab Mobile](https://github.com/ocular-motor-lab/OcularMotorLabMobile)
 (the lab's iPhone and iPad app: ARKit face tracking at 60 Hz) in place of the cameras, to process
 it again with any profile with one camera, such as *Webcam (SaccadeJS)*
-([OMLAB-SPEC](../../docs/spec/OMLAB-SPEC.md), [SPEC 16.8](../../docs/spec/SPEC.md#168-files-a-plugin-reads)).
+(OMLAB-SPEC, SPEC 16.8).
 
 Open the recording's folder (as the app makes it, or unzipped from its export) in the source's
 card, *A recording*, or drop it on the window; play, pause and scroll it, or **Reprocess** it into
 a new session. From a terminal: `openiris2-process FOLDER --profile "Webcam (SaccadeJS)"`.
 
-**No targets? ARKit teaches the calibration** ([OMLAB-SPEC 5.1](../../docs/spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)):
+**No targets? ARKit teaches the calibration** (OMLAB-SPEC 5.1):
 with the recording open, Calibrate, *Calibrate on the reference tracker* plays the whole file once,
 as fast as possible, and fits SaccadeJS's numbers to ARKit's gaze frame by frame (leaving out frames
 with the head turned away and fast eye movements); then **Reprocess**. Gaze is labelled `taught`:

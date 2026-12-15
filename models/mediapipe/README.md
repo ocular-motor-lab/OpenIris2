@@ -29,6 +29,6 @@ the outputs were checked against ONNX Runtime.
 ## Where OpenIris 2 looks for them
 
 In the `mediapipe` folder of the first models folder that has them, through the one lookup every
-plugin uses ([PLUGINS-SPEC 17.6](../../docs/spec/PLUGINS-SPEC.md#176-models-next-to-the-program-or-the-plugin)):
+plugin uses (PLUGINS-SPEC 17.6):
 `$OPENIRIS_MODELS`, the copy installed with the program, `models` next to each plugins folder,
 `./models`, then this folder of the source tree.

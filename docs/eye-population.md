@@ -1,8 +1,8 @@
 # The human eye population: the numbers and where they come from
 
-The 3D eye model ([PLUGINS-SPEC 8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)) is
+The 3D eye model (PLUGINS-SPEC 8.5.3) is
 fitted with priors: for every parameter a mean and a width. A named **eye population**
-([8.5.4](spec/PLUGINS-SPEC.md#854-the-eye-population)) holds those numbers for one kind of eye,
+(8.5.4) holds those numbers for one kind of eye,
 expressed as one scale (the eyeball's radius `R`) and fractions of it. This page is the reference for the **adult
 human** population: each number, the studies behind it, how reliable it is, and how it becomes the entry.
 
@@ -28,7 +28,7 @@ and `berkeley-myopic` are the human's with the optics of the Berkeley eye models
 that draws eyes says which, and the setting follows it. Plugins add more (`EyePopulations::instance().add`).
 
 Fractions are in units of the **scale**, measured **from the eye's rest center `B`**, the center the vertical turns are about
-(the model's `rest_center`, [8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)). A width is
+(the model's `rest_center`, 8.5.3). A width is
 a standard deviation: of the scale, relative to its mean; of the fractions, in units of the scale; of the reach ratio, absolute.
 
 **`R` is the globe's radius: the sclera's sphere about `B`, without the cornea** (the PI, 2026-11-24: *"R should be the radius of the globe, the
@@ -87,7 +87,7 @@ Three things to know about it:
 
 ## 2. The centres of rotation: horizontal and vertical
 
-The model turns the eye about two axes at different depths ([8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens),
+The model turns the eye about two axes at different depths (8.5.3,
 "The eye's two centers"). The depth of each behind the corneal apex, from the studies that measured both:
 
 | Study | n | Horizontal (mm) | Vertical (mm) | Difference | Read |
@@ -222,7 +222,7 @@ The model turns the eye about two axes at different depths ([8.5.3](spec/PLUGINS
   of the pupil's excursion against the angle, up against aside, in a video tracker would settle it; none was found.
   The fit of `ρ` on real recordings is the test.
 - **Covariance.** The fractions measured from `B` share the pivot's depth. A full covariance for the entry is possible
-  ([8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)); not used yet.
+  (8.5.3); not used yet.
 - **Kappa in degrees, per component.** Not in the open literature that was reachable.
 - **Entrance pupil depth.** A model output (3.04–3.05); its population spread is **calc**.
 - **Axial length by age, sex and refraction** move `R` by 0.5 mm or more (men 0.4–0.8 mm longer than women; myopes

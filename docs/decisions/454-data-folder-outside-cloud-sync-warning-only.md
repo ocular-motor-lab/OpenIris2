@@ -1,9 +1,0 @@
-# D454. The data folder is ~/OpenIris2, away from cloud sync; a synced recordings folder gets a warning only
-
-- **Date:** 2026-11-10
-- **Who:** Claude, with the PI
-- **Spec:** [SPEC 19.1](../spec/SPEC.md#191-log)
-
-On 2026-11-10 (commit 18d9e59) the default data folder (recordings, profiles, logs) became `~/OpenIris2` (`%USERPROFILE%\OpenIris2` on Windows), not `~/Documents/OpenIris2`, which iCloud Drive syncs on many Macs (OneDrive on many PCs): recordings are large, and a synced folder uploads them and may remove them from the disk until opened. A computer whose `~/Documents/OpenIris2` already held sessions or profiles keeps using it, nothing is moved (the spec marks this *to remove*, a compatibility with an older OpenIris 2, against principle 12, [D63](063-no-backward-compatibility.md)). One function gives the default (`default_data_folder()`, app_folders.hpp), used by the log too, and `cloud_sync_of()` names the service syncing a folder (macOS: the File Provider domain attribute, which names iCloud Drive, Dropbox, Google Drive, OneDrive; Windows: `$OneDrive`). The app also began to remember the recordings and profiles folders chosen on its computer, which it had forgotten at every start.
-
-A synced recordings folder was first reported once in the log and beside the recordings folder in the app, with a button to record in `~/OpenIris2` instead (new recordings only). The PI, on 2026-11-11 (commit 30e6ce1): *"the icloud sync warning is weird, it has an option to put the data somewhere else ... warning is enough"*. So it is a warning only, the folder is the person's to choose; the button and `engine.describe`'s `folders.recommended`, which only the button read, went. A recordings folder on a USB drive gets the same warning. Related: [D390](390-open-recordings-folder-in-the-menu.md).
