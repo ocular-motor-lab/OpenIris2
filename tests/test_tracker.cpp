@@ -1615,21 +1615,21 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   // The session's name and participant change every recording: not a change to the profile.
   t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
   CHECK(t.unsaved_changes().empty());
-  t.commands().invoke("settings.set", {{"path", "source.cameras.webcam.camera0.device"}, {"value", 1}});
+  t.commands().invoke("settings.set", {{"path", "source.cameras.standard.camera0.device"}, {"value", 1}});
   const auto changes = t.unsaved_changes();
   REQUIRE(changes.size() == 1);
-  CHECK(changes[0] == "source.cameras.webcam.camera0.device");
-  // Choosing the webcam again changes nothing.
-  t.commands().invoke("source.set", {{"type", "oi.cameras.webcam"}});
+  CHECK(changes[0] == "source.cameras.standard.camera0.device");
+  // Choosing the standard cameras again gives the rig their own two cameras (a webcam has one, so it changed nothing).
+  t.commands().invoke("source.set", {{"type", "oi.cameras.standard"}});
   INFO(Json(t.unsaved_changes()).dump());
-  CHECK(t.unsaved_changes().size() == 1);
+  CHECK(t.unsaved_changes() == std::vector<std::string>{"rig.cameras", "source.cameras.standard.camera0.device"});
   // Saved: nothing unsaved, and loading it again gives the camera chosen.
   t.save_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
   t.load_profile("Webcam (MediaPipe)");
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
-  CHECK(t.commands().invoke("settings.get", {{"path", "source.cameras.webcam.camera0.device"}}) == 1);
+  CHECK(t.commands().invoke("settings.get", {{"path", "source.cameras.standard.camera0.device"}}) == 1);
   t.commands().invoke("pipeline.remove", {{"step", "webcam.iris.mediapipe"}});
   // The steps that read its outputs aren't connected to it any more: changed too.
   CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});

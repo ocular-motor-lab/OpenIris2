@@ -3,7 +3,7 @@
   "name": "Webcam (SaccadeJS)",
   "description": "A webcam filming the face, with SaccadeJS's eye network (de Leeuw et al.): a picture of both eyes becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the screen. No model of the eye: gaze on the screen, for this distance and head position.",
   "source": {
-    "type": "oi.cameras.webcam"
+    "type": "oi.cameras.standard"
   },
   "pipeline": {
     "frameset": [
@@ -23,7 +23,11 @@
     "rig.camera0.sees": "face",
     "rig.camera0.x": 600.0,
     "rig.camera0.yaw": 180.0,
-    "rig.cameras": 1
+    "rig.cameras": 1,
+    "source.cameras.standard.camera0.size.height": 720,
+    "source.cameras.standard.camera0.size.width": 1280,
+    "source.cameras.standard.frame_rate": 30.0,
+    "source.cameras.standard.infrared": false
   },
   "monitor": {
     "panels": [
