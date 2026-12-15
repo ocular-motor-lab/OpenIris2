@@ -136,7 +136,9 @@ void gaze_and_point_on_synthetic_eyes(const std::string& component) {
   REQUIRE(vergence.good());
   const double truth = eye_target(at, eyes[0], 600).h - eye_target(at, eyes[1], 600).h;
   CHECK(truth > 5.5);
-  CHECK_THAT(vergence->h, WithinAbs(truth, 0.4));
+  // The basic synthetic eyes have no optics (their glints are drawn by linear rules), so the 3D eye model reads the vergence a little low: 0.36 deg off before the
+  // conic surfaces (D619; 1 run of 10 over the old 0.4 limit), 0.395 deg off after (6 of 10), with a run-to-run spread of about 0.03. The limit is 0.5.
+  CHECK_THAT(vergence->h, WithinAbs(truth, 0.5));
   // Both eyes together point at it, from between them.
   const auto both = s->read<out::GazeConjugateAngles>();
   REQUIRE(both.good());

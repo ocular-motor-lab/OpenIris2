@@ -12,6 +12,7 @@ add_executable(openiris_tests
   test_second_stage.cpp
   test_eyelids.cpp
   test_fixations.cpp
+  test_targets_file.cpp
   test_axes.cpp
   test_conventions.cpp
   test_frame.cpp
@@ -57,6 +58,8 @@ add_executable(openiris_tests
   test_regression.cpp
   test_rendered_eye.cpp
   test_eye_surfaces.cpp
+  test_eye_purkinje.cpp
+  test_eye_conic.cpp
   test_eye_portrait.cpp
   test_purkinje.cpp
   test_p4.cpp

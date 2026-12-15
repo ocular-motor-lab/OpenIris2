@@ -101,6 +101,9 @@ Traced trace(const EyePopulation& pop) {
   p.blinks = 0;
   p.torsion = 0;
   p.geometry = EyeSurfaces::from_population(pop);
+  // The paraxial optics it is compared with (`pop.purkinje()`) know the surfaces' radii at their vertices and nothing of their asphericity, so the eye drawn
+  // here is the vertices' spheres; what the conic constants do to P1 and P4 is tested in test_eye_conic.cpp.
+  p.geometry.q1 = p.geometry.q3 = p.geometry.q4 = 0.0;
   p.population = pop.name;
   p.kappa = 0.0;
   p.reach_ratio = 1.0;

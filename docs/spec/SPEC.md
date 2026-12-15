@@ -1375,9 +1375,8 @@ targets needed to fit again [D432](../decisions/432-replays-use-the-recordings-o
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
   timing. **On a file, as [16.9](#169-reprocessing-what-plays-from-the-playback-bar) says:** one
   target any time, on the next frame; the reference tracker over the whole file; N targets on the
-  subject's fixations in a stretch of the file, the targets typed in
-  ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)). **Draft:** N targets
-  on a file that gives its targets.
+  targets the file gives (its own, or a targets file) or on the subject's fixations in a stretch of
+  the file, the targets typed in ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)).
 
 **Outputs.** The new session has the columns of what the processing profile makes and records,
 nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
@@ -1518,8 +1517,7 @@ cameras"). `bgr_to_gray` (video_source.hpp) gives components the core's gray con
 
 ### 16.9 Reprocessing what plays, from the playback bar
 
-**Status:** *Not built:* *N targets* on a file that gives its targets, and the file's own target
-for one target.
+**Status:** *Not built:* the file's own target for one target.
 
 **The workflow:** play a file to adjust the settings; while it's paused, perhaps calibrate on one
 target; then reprocess the whole file with those settings and that calibration, from one button,
@@ -1542,9 +1540,10 @@ there.
   played apply from the first frame.
   - Videos and files a plugin reads have no models of their own: the models in effect are the
     profile's, and nothing changes for them.
-  - A recording: as recorded (16.2), until a model is fitted, shifted or reset on it while it
-    plays (one target, N targets on its fixations, or the reference tracker,
-    [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)). From then on the models in effect now
+  - A recording: as recorded (16.2), until a model is fitted, shifted, reset or loaded on it while
+    it plays (one target, N targets on a file, the reference tracker,
+    [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher), or *Load a calibration…*: a
+    calibration made on one file calibrates the others). From then on the models in effect now
     apply to every frame, and the recording's own models stop being put back, when it plays again,
     when it jumps (a reset model stays reset) and when reprocessing, until another file opens or it
     closes (`calibrated_on_file_`). An event says so, and the new session's `derived_from` has
@@ -1564,22 +1563,28 @@ there.
     takes the best of them (PLUGINS-SPEC 8.5.1): the *Torsion video* profile's, of frames 190 to 240,
     the steadiest look. Without a window, the next frame. *Not built:* choosing the stretch in the
     app (its progress shows there). [D488](../decisions/488-one-target-over-a-stretch-of-a-file.md)
-  - **N targets on the subject's fixations**
-    ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)): on any file,
-    *Start calibration* runs a stretch of it (from the frame shown, a minute at most) as fast as
-    possible, finds where the subject held their gaze, and groups the fixations by target; the
-    person types in each target's angles (the grid's suggested), discards what isn't a target, and
-    the grid's fit runs. The playback bar says "Finding the subject's fixations"; then the file
-    plays again, paused where the stretch starts. Once fitted, its models hold for every frame, as
-    one target's. [D194](../decisions/194-n-targets-on-a-files-fixations.md)
+  - **N targets on a file** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)): on
+    any file, *Start calibration* of a grid asks where the targets were, unless the file gives its
+    own (`oi/target`).
+    - **A targets file** (*Load targets file…*, or `targets_file` in the command): the whole file
+      runs through as fast as possible, collecting at each target from when it appeared plus the
+      settle time to when it ended, and the grid's fit runs. The playback bar says "Calibrating on
+      the file's targets"; then the file plays again, paused where it was.
+    - **The file's own `oi/target`** (OMLab Mobile's demos): the same, with nothing asked.
+    - **I don't have it:** a stretch of the file (from the frame shown, a minute at most) as fast
+      as possible; the subject's fixations are found and grouped by target; the person types in
+      each target's angles (the grid's suggested), discards what isn't a target, and the grid's
+      fit runs. The playback bar says "Finding the subject's fixations"; then the file plays again,
+      paused where the stretch starts.
+
+    Once fitted, the models hold for every frame, as one target's.
+    [D194](../decisions/194-n-targets-on-a-files-fixations.md),
+    [D608](../decisions/608-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)
   - A calibration taught by another tracker (`oi/eye/reference`: ARKit's gaze in OMLab Mobile's
     recordings) runs through the whole file, as fast as possible, writing nothing
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
-  - *Not built:* *Start calibration* on a file that gives its targets (`oi/target`: OMLab Mobile's
-    demos): no target is shown; it collects while the file plays, at each target the file had, from
-    when it appeared plus the settle time, and fits when the targets end or it's stopped. And the
-    file's own target for one target (where the file says its target is: `oi/target`,
-    [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)).
+  - *Not built:* the file's own target for one target (where the file says its target is:
+    `oi/target`, [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)).
 
 **Questions**
 

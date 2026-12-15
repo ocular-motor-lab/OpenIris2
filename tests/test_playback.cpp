@@ -1484,6 +1484,384 @@ TEST_CASE("N targets on a recording's fixations: each target typed in where the 
   remove_folder(data);
 }
 
+namespace {
+
+// A recording of the subject looking at each of `sequence` in turn for 700 ms (synthetic eyes at 250 Hz): a mark when each look begins and
+// one when the last ends, and the frame sets they were made at (the set's number is what a targets file names).
+struct Looks {
+  std::string folder;
+  std::vector<std::uint64_t> began;  // each look's, in order
+  std::uint64_t ended = 0;
+};
+
+Looks record_looks(const fs::path& data, const std::vector<Target>& sequence) {
+  Looks looks;
+  {
+    Tracker t;
+    test::use_rig_of_source(t);  // the rig is the profile's: this test's source draws with its own
+    test::hold_head_still(t.settings());  // the synthetic subject's head does not move between targets: the recording's rig says so
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    const double distance = target_distance(*t.settings().snapshot());
+    t.commands().invoke("tracking.start");
+    t.source()->subject()->look_at({0, 0}, distance);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    looks.folder = t.commands().invoke("recording.start", {{"name", "looks"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 20; }, 5.0));  // a mark before the first set is not in the recording
+    for (std::size_t k = 0; k < sequence.size(); ++k) {
+      t.source()->subject()->look_at({sequence[k].h, sequence[k].v}, distance);
+      t.commands().invoke("event.add", {{"message", "look " + std::to_string(k)}});
+      std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    }
+    t.commands().invoke("event.add", {{"message", "looks end"}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    t.commands().invoke("tracking.stop");
+  }
+  for (const auto& e : read_recorded_session(looks.folder).events) {
+    if (e.event.message == "looks end") looks.ended = e.event.frame_number;
+    if (e.event.message.rfind("look ", 0) == 0) looks.began.push_back(e.event.frame_number);
+  }
+  REQUIRE(looks.began.size() == sequence.size());
+  REQUIRE(looks.ended > looks.began.back());
+  return looks;
+}
+
+/// What a stimulus program would write for those looks: the target from the frame of its mark, none from the end's.
+std::string looks_file(const Looks& looks, const std::vector<Target>& sequence) {
+  std::string text = "frame_number\th\tv\n";
+  char row[96];
+  for (std::size_t k = 0; k < sequence.size(); ++k) {
+    std::snprintf(row, sizeof row, "%llu\t%.6f\t%.6f\n", static_cast<unsigned long long>(looks.began[k]), sequence[k].h, sequence[k].v);
+    text += row;
+  }
+  return text + std::to_string(looks.ended) + "\t\t\n";
+}
+
+fs::path write_file(const fs::path& folder, const std::string& name, const std::string& text) {
+  const fs::path file = folder / name;
+  std::ofstream(file, std::ios::binary) << text;
+  return file;
+}
+
+// A tracker on the recording, tracking and paused as the app leaves a file it has opened; the settle and the collect as the looks allow.
+void open_looks(Tracker& t, const fs::path& data, const std::string& folder) {
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("calibration.gaze.eye_model.settle", 0.25);
+  t.settings().set("calibration.gaze.eye_model.collect", 0.45);
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+}
+
+/// The run on the file with `targets_file`, run through and fitted: its result, as the app finds it when the file has played to its end.
+Json calibrate_on_file(Tracker& t, const fs::path& targets) {
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "grid"}, {"targets_file", targets.string()}});
+  CHECK(started["targets_file"]["name"] == targets.filename().string());
+  // While it runs the status says where the file's targets are and which is in force, for the field to draw (not the grid's own, which the
+  // run's count of targets would light by index): each place listed, the one in force one of them or none.
+  REQUIRE(wait_for(
+      [&] {
+        const Json s = t.calibration_status();
+        if (s.value("active", false)) {
+          INFO(s.dump());
+          REQUIRE(s.contains("places"));
+          const int n = static_cast<int>(s["places"].size());
+          CHECK(n >= 1);
+          CHECK(s["place"].get<int>() >= -1);
+          CHECK(s["place"].get<int>() < n);
+          for (const auto& p : s["places"]) CHECK((p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number()));
+        }
+        return !s.value("active", true);
+      },
+      60.0 * time_scale()));
+  REQUIRE(t.wait_until_finished(10.0 * time_scale()));
+  t.commands().invoke("tracking.stop");  // as the app does
+  return t.calibration_status();
+}
+
+}  // namespace
+
+TEST_CASE("N targets on a recording from a targets file: each collected where the file says the target was, fitted as the grid, as good as live",
+          "[realtime]") {
+  // PLUGINS-SPEC 8.8.3: the same synthetic eyes and the same truth as the fixations' test, the targets known now: a file of where each was, by frame.
+  const fs::path data = temp_folder("pb-targets-file");
+  const std::vector<Target> grid = calibration_targets(9, 10.0, aspect_ratio("4:3"));
+  const std::vector<std::size_t> order = {0, 1, 3, 5, 7, 2, 4, 6, 8};
+  std::vector<Target> sequence;
+  for (const std::size_t k : order) sequence.push_back(grid[k]);
+  const Looks looks = record_looks(data, sequence);
+  const fs::path file = write_file(data, "looks-targets.tsv", looks_file(looks, sequence));
+
+  // Live, the same eyes: the grid as Start calibration shows it, the model's error at the targets.
+  std::array<double, 2> live{};
+  {
+    Tracker t;
+    test::use_rig_of_source(t);
+    test::hold_head_still(t.settings());  // the synthetic subject's head does not move between targets, as the recording's rig says too
+    t.settings().set("source.cameras.synthetic.frame_rate", 250.0);
+    t.settings().set("calibration.gaze.eye_model.settle", 0.25);
+    t.settings().set("calibration.gaze.eye_model.collect", 0.45);
+    t.commands().invoke("tracking.start");
+    t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.models().get("oi/eye/model") != nullptr && !t.calibration_status().value("active", true); }, 60.0 * time_scale()));
+    const auto eye = t.models().get("oi/eye/model");
+    for (int e = 0; e < 2; ++e) live[static_cast<std::size_t>(e)] = eye->quality["error_deg"][e == 0 ? "left" : "right"].get<double>();
+    t.commands().invoke("tracking.stop");
+  }
+
+  Tracker t;
+  open_looks(t, data, looks.folder);
+  const Json st = calibrate_on_file(t, file);
+  INFO(st.dump());
+  REQUIRE(st["active"] == false);
+  REQUIRE(st["result"]["ok"] == true);
+  CHECK(st["result"]["targets_file"]["name"] == "looks-targets.tsv");
+  CHECK(st["result"]["targets_file"].contains("rows") == false);  // the rows are in the run's record, not in every status
+  const auto eye = t.models().get("oi/eye/model");
+  REQUIRE(eye);
+  for (int e = 0; e < 2; ++e) {
+    const char* name = e == 0 ? "left" : "right";
+    const double got = eye->quality["error_deg"][name].get<double>();
+    INFO(name);
+    WARN("on a targets file, " << name << ": the model's error at the targets " << got << "°, live " << live[static_cast<std::size_t>(e)] << "°");
+    CHECK(got < 0.3);
+    CHECK(got < live[static_cast<std::size_t>(e)] + 0.1);  // as good as live
+  }
+  CHECK(eye->by.find("on a targets file") != std::string::npos);
+  // The error on the targets it was not fitted on, by leaving each out.
+  CHECK(eye->quality["estimate"]["estimated"] == true);
+  CHECK(eye->quality["estimate"]["method"] == "leave_one_target_out");
+
+  // Its run: the grid's, the targets in the order they were looked at, one pass, and the rows it was given.
+  const std::string run_id = st["result"]["run"].get<std::string>();
+  const Json& head = t.models().run(run_id)->head;
+  CHECK(head["procedure"] == "grid");
+  REQUIRE(head["targets"].size() == 9);
+  for (std::size_t k = 0; k < 9; ++k) {
+    CHECK(head["targets"][k][0].get<double>() == Catch::Approx(sequence[k].h).margin(1e-5));
+    CHECK(head["targets"][k][1].get<double>() == Catch::Approx(sequence[k].v).margin(1e-5));
+    CHECK(head["target_pass"][k] == 0);
+  }
+  CHECK(head["fixations"].is_null());
+  CHECK(head["targets_file"]["name"] == "looks-targets.tsv");
+  REQUIRE(head["targets_file"]["rows"].size() == 10);  // nine looks and the end
+  CHECK(head["targets_file"]["rows"][0][0].get<std::uint64_t>() == looks.began[0]);
+  CHECK(head["targets_file"]["rows"][9][1].is_null());
+  // Each target's frames are those after the settle (0.25 s of the 0.7): a few dozen at 250 Hz, not the whole look.
+  CHECK(st["result"]["samples"].get<int>() > 9 * 60);
+  CHECK(st["result"]["samples"].get<int>() < 9 * 175);
+
+  // Fitted again from its run alone, the same, and it says so.
+  const Json refit = t.refit_calibration(run_id, "", Json::object());
+  CHECK(refit["ok"] == true);
+  CHECK(refit["models"][0]["by"].get<std::string>().find("on a targets file") != std::string::npos);
+  remove_folder(data);
+}
+
+TEST_CASE("a targets file that visits places again: each visit a target in the next pass, the error estimated by leaving a pass out", "[realtime]") {
+  // The PI (2026-12-01): each pass a complete set of the places, so a pass can be left out of the fit and scored (SPEC 8.8.6).
+  const fs::path data = temp_folder("pb-targets-passes");
+  const std::vector<Target> grid = calibration_targets(9, 10.0, aspect_ratio("4:3"));
+  std::vector<Target> sequence;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const std::size_t k : {4, 1, 3, 5, 7}) sequence.push_back(grid[k]);  // the center and the cross
+  }
+  const Looks looks = record_looks(data, sequence);
+  const fs::path file = write_file(data, "passes-targets.tsv", looks_file(looks, sequence));
+  Tracker t;
+  open_looks(t, data, looks.folder);
+  const Json st = calibrate_on_file(t, file);
+  INFO(st.dump());
+  REQUIRE(st["result"]["ok"] == true);
+  const Json& head = t.models().run(st["result"]["run"].get<std::string>())->head;
+  REQUIRE(head["targets"].size() == 10);  // ten visits to five places
+  CHECK(head["target_pass"] == Json::array({0, 0, 0, 0, 0, 1, 1, 1, 1, 1}));
+  CHECK(head["targets"][0] == head["targets"][5]);
+  const auto eye = t.models().get("oi/eye/model");
+  REQUIRE(eye);
+  CHECK(eye->quality["estimate"]["method"] == "leave_one_pass_out");
+  CHECK(eye->quality["estimate"]["passes"] == 2);
+  remove_folder(data);
+}
+
+TEST_CASE("a targets file that can't be used is refused before anything starts, with what is wrong", "[realtime]") {
+  const fs::path data = temp_folder("pb-targets-refused");
+  const std::string folder = record_session(data);
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  auto start = [&](const Json& options, const std::string& procedure = "grid", const Caller& caller = Caller{}) {
+    Json params = {{"component", "oi.gaze.eye_model"}, {"procedure", procedure}};
+    for (const auto& [k, v] : options.items()) params[k] = v;
+    return t.commands().invoke("calibration.start", params, caller);
+  };
+  auto refusal = [&](const Json& options, const std::string& procedure = "grid", const Caller& caller = Caller{}) {
+    try {
+      start(options, procedure, caller);
+    } catch (const CommandError& e) {
+      CHECK(t.calibration_status()["active"] == false);  // nothing started, nothing left half done
+      return std::string(e.what());
+    }
+    FAIL("it started");
+    return std::string();
+  };
+  auto file = [&](const std::string& name, const std::string& text) { return write_file(data, name, text).string(); };
+  auto has = [](const std::string& said, const char* what) { return said.find(what) != std::string::npos; };
+
+  CHECK(has(refusal({{"targets_file", file("beyond.tsv", "frame_number\th\tv\n3\t5\t0\n9000000\t\t\n")}}), "after the file's last frame"));
+  CHECK(has(refusal({{"targets_file", file("backwards.tsv", "frame_number\th\tv\n30\t5\t0\n20\t\t\n")}}), "increasing order of frame"));
+  CHECK(has(refusal({{"targets_file", file("half.tsv", "frame_number\th\tv\n3\t5\t\n")}}), "h has a value but v has none"));
+  CHECK(has(refusal({{"targets_file", file("none.tsv", "frame_number\th\tv\n3\t\t\n")}}), "no row gives a target"));
+  CHECK(has(refusal({{"targets_file", file("empty.tsv", "")}}), "the file is empty"));
+  CHECK(has(refusal({{"targets_file", (data / "nowhere.tsv").string()}}), "nowhere.tsv can't be opened"));
+  CHECK(has(refusal({{"targets_file", 42}}), "the path of a targets file"));
+  CHECK(has(refusal({{"targets_file", ""}}), "the path of a targets file"));
+  const std::string good = file("good.tsv", "frame_number\th\tv\n3\t5\t0\n40\t-5\t0\n80\t\t\n");
+  // One target is a drift correction or a frame, not a grid: it has no use for a file of targets.
+  CHECK(has(refusal({{"targets_file", good}}, "one_point"), "has one target: targets_file is for a grid"));
+  // Both eyes see them, or one: not each in turn.
+  t.settings().set("calibration.target_eyes", "monocular");
+  CHECK(has(refusal({{"targets_file", good}}), "choose binocular, or one eye only"));
+  t.settings().set("calibration.target_eyes", "binocular");
+  // The file is read on the engine's computer: a program on another does not name a path there (as playback is local only).
+  CHECK(has(refusal({{"targets_file", good}}, "grid", Caller{ChangeOrigin::Remote, 3}), "targets_file is read on the engine's computer only"));
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("a calibration loaded while a recording plays holds for every frame: the recording's own models are not put back when tracking starts again", "[realtime]") {
+  // The workflow of calibrating on one file and reprocessing the others (SPEC 16.9, D459): without this a loaded calibration is replaced by the
+  // recorded one at the next start, which is what a reprocessing is.
+  const fs::path data = temp_folder("pb-load-on-file");
+  const std::string folder = record_session(data);
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  CHECK_FALSE(t.stats().playback_calibrated);
+  const fs::path record = fs::path(folder) / (session_name(folder) + "_calibration.json");
+  REQUIRE(fs::exists(record));
+  t.commands().invoke("calibration.load", {{"file", record.string()}});
+  CHECK(t.stats().playback_calibrated);
+  REQUIRE(t.models().get("oi/eye/model"));
+  CHECK(t.models().get("oi/eye/model")->source == "loaded");
+  t.commands().invoke("tracking.stop");
+  t.commands().invoke("tracking.start");  // as a reprocessing starts
+  REQUIRE(t.models().get("oi/eye/model"));
+  CHECK(t.models().get("oi/eye/model")->source == "loaded");  // not the recording's own, back again
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("a targets file whose looks are all within the settle collects nothing: the fit says so, and the models stay as they were", "[realtime]") {
+  const fs::path data = temp_folder("pb-targets-short");
+  const std::string folder = record_session(data);  // about 160 frames at 250 Hz: 0.64 s
+  const fs::path file = write_file(data, "short-targets.tsv", "frame_number\th\tv\n3\t5\t0\n40\t-5\t0\n80\t\t\n");
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("calibration.gaze.eye_model.settle", 5.0);
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  std::vector<std::string> events;
+  t.on_event([&](const Event& e) {
+    if (e.message.rfind("targets of the file", 0) == 0) events.push_back(e.message);
+  });
+  const auto before = t.models().get("oi/eye/model");
+  REQUIRE(before);
+  const Json before_json = before->to_json();
+  const Json st = calibrate_on_file(t, file);
+  INFO(st.dump());
+  CHECK(st["result"]["ok"] == false);
+  CHECK(st["result"]["targets_file"]["name"] == "short-targets.tsv");
+  REQUIRE(t.models().get("oi/eye/model"));
+  CHECK(t.models().get("oi/eye/model")->to_json() == before_json);  // what the recording had, still in effect
+  REQUIRE(events.size() == 1);
+  INFO(events[0]);
+  CHECK(events[0].find("0 targets, 0 frames; not targets, no frame after the settle of 5 s: (5.00, 0.00), (-5.00, 0.00)") != std::string::npos);
+  remove_folder(data);
+}
+
+namespace {
+// A source that gives the target its stimulus showed besides its images (PLUGINS-SPEC 9.1), as an OMLab demo's file does: (5, 0) from frame
+// 100, none from 300, (-5, 0) from 320, none from 520, (0, 4) from 540, none from 740, (5, 0) again from 760, none from 960.
+class TargetGivingSource : public HeadGivingSource {
+ public:
+  void declare(Declarations& d) override {
+    HeadGivingSource::declare(d);
+    target_ = d.provide<out::Target>("Where the stimulus showed its target.");
+  }
+  void write(const FrameSet& set, SampleBlock& sample) override {
+    HeadGivingSource::write(set, sample);
+    if (set.camera_count <= 0 || !set.frames[0]) return;
+    const std::uint64_t n = set.frames[0]->info().frame_number;
+    Target at;
+    if (n >= 100 && n < 300) at = {5, 0};
+    else if (n >= 320 && n < 520) at = {-5, 0};
+    else if (n >= 540 && n < 740) at = {0, 4};
+    else if (n >= 760 && n < 960) at = {5, 0};
+    else return;
+    auto& o = sample.write(target_, 0, Status::Good);
+    o.h = at.h;
+    o.v = at.v;
+  }
+
+ private:
+  Out<out::Target> target_;
+};
+}  // namespace
+
+TEST_CASE("N targets on a recording that gives its own oi/target: nothing is asked, each look a target, from its frame plus the settle", "[realtime]") {
+  // SPEC 16.9, OMLAB-SPEC 5.2. Grey frames: the fit has no eyes to fit, and says so; the targets are what is being read.
+  // The targets are in the recording's samples, and a sample is made for each set the live side processes: on a machine so loaded that the
+  // live side skips sets, a look has holes (each a gap between two looks), which is what such a file says, not what this test is about.
+  // So the recording is made again, up to three times, until the live side skipped none; else the test says it could not be made.
+  const fs::path data = temp_folder("pb-targets-given");
+  std::string folder;
+  bool whole = false;
+  for (int attempt = 0; attempt < 3 && !whole; ++attempt) {
+    Tracker t;
+    t.settings().set("recording.folder", data.string());
+    t.use_source(test_source("target_giving", std::make_unique<TargetGivingSource>()));
+    for (int c = 0; c < 2; ++c) t.settings().set("rig.camera" + std::to_string(c) + ".calibration", "typed");  // the grid wants the cameras known: the recording says so
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "given" + std::to_string(attempt)}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 960; }, 20.0));
+    whole = t.stats().live_skipped == 0;
+    t.commands().invoke("tracking.stop");
+  }
+  if (!whole) SKIP("the machine was too loaded for the live side to process every set of the recording: its looks have holes");
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("calibration.gaze.eye_model.settle", 0.1);
+  t.commands().invoke("playback.open", {{"path", folder}});
+  CHECK(t.calibration_list()["file_gives_targets"] == true);
+  std::vector<std::string> events;
+  t.on_event([&](const Event& e) {
+    if (e.message.rfind("targets of the file", 0) == 0) events.push_back(e.message);
+  });
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  const Json started = t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "grid"}});
+  INFO(started.dump());
+  CHECK(started["targets_file"]["output"] == "oi/target");
+  REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 60.0 * time_scale()));
+  REQUIRE(t.wait_until_finished(10.0 * time_scale()));
+  t.commands().invoke("tracking.stop");
+  const Json st = t.calibration_status();
+  INFO(st.dump());
+  CHECK(st["result"]["targets_file"]["output"] == "oi/target");
+  // Four looks, three places, each past its settle (0.1 s at 200 Hz is 20 frames of 200).
+  REQUIRE(events.size() == 1);
+  INFO(events[0]);
+  CHECK(events[0].find("4 targets") != std::string::npos);
+  remove_folder(data);
+  // A recording that gives none says so.
+  CHECK(Tracker{}.calibration_list()["file_gives_targets"] == false);
+}
+
 TEST_CASE("one target over a stretch of a recording: every frame of it, the subject looking at the target", "[realtime]") {
   // SPEC 16.9: calibration.start with a window runs those frames through and fits them, tracking or not.
   const fs::path data = temp_folder("pb-stretch");

@@ -13,6 +13,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <sstream>
 #include <thread>
 #include <tuple>
 
@@ -351,8 +352,9 @@ TEST_CASE("the eye's orientation: Listing's law, kappa a turn fixed in the eye, 
 }
 
 TEST_CASE("a glint beyond the cornea's cap: not predicted in tracking, predicted for a fit (the PI, 2026-11-25)") {
-  // The cap, out to the limbus (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm), is for tracking: a reflection beyond it is the sclera's, not the
-  // cornea's. A fit's model is still being fitted, so it can't tell: there the reflection is the cornea's sphere's, extended.
+  // The cap, out to the limbus (44.5° for an iris 11.7 mm wide on a cornea of 7.8 mm at its vertex and Q -0.26: the normal's angle where the cornea is as wide
+  // as the iris), is for tracking: a reflection beyond it is the sclera's, not the cornea's. A fit's model is still being fitted, so it can't tell: there the
+  // reflection is the cornea's, extended.
   Bench bench;
   CameraRig rig = camera_rig(*bench.settings.snapshot(), 0);
   rig.sensor_width = 320;
@@ -384,6 +386,7 @@ TEST_CASE("a grid measures the cornea from the glints when the pipeline has them
   for (const bool glints : {false, true}) {
     INFO((glints ? "the pupil and the glints (the pupil-to-glint vector)" : "the pupil alone: the glints unconnected"));
     Bench bench(glints);
+    test::hold_head_still(bench.settings);  // the eyes are drawn where they are, the head still between targets
     std::array<Eye3D, 2> eyes{};
     for (int e = 0; e < 2; ++e) {
       CameraRig rig = camera_rig(*bench.settings.snapshot(), e);
@@ -979,6 +982,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench(glints);
+    test::hold_head_still(bench.settings);  // the eyes are drawn where they are, the head still between targets
     // Each camera below and to the side, rolled, where the rig says: the grid takes it from there
     // (PLUGINS-SPEC 8.12).
     for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
@@ -1003,7 +1007,9 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
     subject.eyes[1].kappa_h = -5.6;
     subject.eyes[1].kappa_v = 0.4;
 
-    const auto r = bench.fit("grid", subject.look_at(bench, calibration_targets(9, 15, 1.0)));
+    // ±12° (not ±15°): the camera sees the eye from 21° below and a few degrees aside, so a target 15° up has the glint's normal 47° off the pupil's axis,
+    // past the aspheric cornea's edge (44.5° where the sphere's was 48.6°, D619): no glint there, as on a real eye.
+    const auto r = bench.fit("grid", subject.look_at(bench, calibration_targets(9, 12, 1.0)));
     INFO(r.message);
     REQUIRE(r.ok);
     const auto model = bench.models.get("oi/eye/model");
@@ -1013,6 +1019,7 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       CHECK(model->quality["error_deg"][eye].get<double>() < 0.1);  // the model's own, at the targets
       CHECK(model->values[eye]["basis"] == "fitted");  // a grid's: said once, in the record
     }
+    test::release_head(bench.settings);  // what follows is the head moving after the grid, which the rig allows
     auto check = [&](const Subject& now, double within) {
       double worst = 0;
       for (const auto& [h, v] : std::vector<std::pair<double, double>>{{7, -3}, {-12, 9}, {4, 13}}) {
@@ -1087,6 +1094,89 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
       CHECK(twice.message.find("since the calibration") != std::string::npos);
     }
   }
+}
+
+TEST_CASE("a head that moves between targets: the grid tells each target's displacement from the eye's turn, and the eye it finds is the eye (PLUGINS-SPEC 8.5.3, D620)") {
+  // The typical eyes of the grid above, the pupil and the glint, but the head is somewhere else at each target: both eyes together, a
+  // few tenths of a millimetre to the side and up, the cameras and lights where they were; a person's head, slow: each target's place is the last one's
+  // and a step (the steps of a head on a chin rest are a tenth or two of a millimetre). What the head does not touch (where the pupil is
+  // against the glint) is the eye's turn alone, so the displacements are the fit's to find and the eye is not the one that takes them up.
+  Bench bench(true);
+  Subject subject = Subject::typical(bench);
+  subject.glints = true;
+  // Not a typical eye (bigger, the typical eye's proportions, its kappa its own), as in the grid above: the population's mean must not be the answer.
+  for (Eye3D& eye : subject.eyes) {
+    eye.shape = EyeShape{}.scaled_to(11.3);
+    eye.iris_mm = kTypicalIrisMm * 11.3 / EyeShape{}.pupil_distance_mm;
+  }
+  subject.eyes[0].kappa_h = 4.1;
+  subject.eyes[0].kappa_v = 1.2;
+  subject.eyes[1].kappa_h = -5.6;
+  subject.eyes[1].kappa_v = 0.4;
+  const auto targets = calibration_targets(9, 15, 1.0);
+  // The steps between one target and the next, mm: y to the right, z down. The head slides down a little and to one side as the grid goes on.
+  constexpr std::array<std::array<double, 2>, 9> kStep = {{{0, 0}, {0.10, 0.25}, {0.12, -0.10}, {0.05, 0.30}, {-0.08, 0.22}, {0.14, -0.05}, {0.10, 0.28}, {-0.04, 0.18}, {0.11, 0.12}}};
+  std::vector<std::array<double, 2>> head;  // each target's displacement, mm
+  std::vector<TaggedSample> samples;
+  for (std::size_t k = 0; k < targets.size(); ++k) {
+    head.push_back({(k ? head[k - 1][0] : 0.0) + kStep[k][0], (k ? head[k - 1][1] : 0.0) + kStep[k][1]});
+    Subject now = subject;
+    for (Eye3D& eye : now.eyes) {
+      eye.rest_center.y += head[k][0];
+      eye.rest_center.z += head[k][1];
+    }
+    for (TaggedSample& t : now.look_at(bench, {targets[k]})) {
+      t.target = static_cast<int>(k);
+      samples.push_back(std::move(t));
+    }
+  }
+  double truth_rms_y = 0, truth_rms_z = 0, mean_y = 0, mean_z = 0;
+  for (const auto& d : head) {
+    mean_y += d[0] / static_cast<double>(head.size());
+    mean_z += d[1] / static_cast<double>(head.size());
+  }
+  for (const auto& d : head) {
+    truth_rms_y += (d[0] - mean_y) * (d[0] - mean_y) / static_cast<double>(head.size());
+    truth_rms_z += (d[1] - mean_z) * (d[1] - mean_z) / static_cast<double>(head.size());
+  }
+  truth_rms_y = std::sqrt(truth_rms_y);
+  truth_rms_z = std::sqrt(truth_rms_z);
+
+  const auto r = bench.fit("grid", samples);
+  INFO(r.message);
+  REQUIRE(r.ok);
+  const auto model = bench.models.get("oi/eye/model");
+  const auto head_model = bench.models.get("oi/head/model");
+  REQUIRE(model);
+  REQUIRE(head_model);
+  // The displacements are found: how far the head wandered (rms about the mean, which the head's own place takes), said beside the tolerance that capped it.
+  const Json& wander = head_model->values["head"]["wander"];
+  CHECK(wander["targets"] == 9);
+  CHECK_THAT(wander["y_mm"]["rms"].get<double>(), WithinAbs(truth_rms_y, 0.05));
+  CHECK_THAT(wander["z_mm"]["rms"].get<double>(), WithinAbs(truth_rms_z, 0.05));
+  CHECK(wander["roll_deg"]["rms"].get<double>() < 0.1);  // the head did not roll
+
+  // The same frames with the head declared still: the rig's word is wrong, and what the glints say of the cornea goes wrong with it.
+  test::hold_head_still(bench.settings);
+  const auto still = bench.fit("grid", samples);
+  REQUIRE(still.ok);
+  const auto held = bench.models.get("oi/eye/model");
+  REQUIRE(held);
+  for (const char* key : {"left", "right"}) {
+    INFO(key);
+    const Eye3D& truth = subject.eyes[std::string(key) == "left" ? 0 : 1];
+    ModelEye with, without;
+    REQUIRE(model_eye(model->values[key], with));
+    REQUIRE(model_eye(held->values[key], without));
+    WARN(key << ": the cornea's radius " << with.eye.shape.cornea_radius_mm << " mm with the wander, " << without.eye.shape.cornea_radius_mm << " declared still, the eye's "
+              << truth.shape.cornea_radius_mm << "; the size " << with.eye.shape.pupil_distance_mm << " and " << without.eye.shape.pupil_distance_mm << ", the eye's " << truth.shape.pupil_distance_mm);
+    CHECK_THAT(with.eye.shape.cornea_radius_mm, WithinAbs(truth.shape.cornea_radius_mm, 0.1));
+    CHECK_THAT(with.eye.shape.pupil_distance_mm, WithinAbs(truth.shape.pupil_distance_mm, 0.1));
+    // A head this slow (a third of a millimetre up or down in all) leaves the still fit's cornea 0.35 to 0.45 mm off, 10 times the wander's.
+    CHECK(std::abs(without.eye.shape.cornea_radius_mm - truth.shape.cornea_radius_mm) > 0.3);
+  }
+  // Not checked: a frame's gaze at a head that has moved. The pupil-to-glint vector moves with it (1 mm at the camera's 50 mm is 1.1°); the wander
+  // keeps that out of the eye the fit finds, it does not correct gaze.
 }
 
 TEST_CASE("the eye model's point on the screen: where each eye's line of sight meets the rig's screen, and both eyes' (D548, issue #117)") {
@@ -1878,7 +1968,7 @@ TEST_CASE("the eye model on the image, drawn from the model and the gaze given: 
     CHECK_THAT(drawn->globe_radius, WithinAbs(o.globe_radius_mm, 1e-12));
     CHECK_THAT(drawn->cornea_radius, WithinAbs(eye.shape.cornea_radius_mm, 1e-12));
     CHECK_THAT(drawn->limbus_deg, WithinAbs(std::atan2(o.limbus_radius_mm, o.limbus_depth_mm) / kRadPerDeg, 1e-12));
-    CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(cornea_cap_rad(eye.shape, eye.iris_mm) / kRadPerDeg, 1e-12));
+    CHECK_THAT(drawn->cornea_cap_deg, WithinAbs(std::asin(o.limbus_radius_mm / eye.shape.cornea_radius_mm) / kRadPerDeg, 1e-12));
     const GridLens& lens = drawn->lens;
     CHECK_THAT(lens.fx, WithinAbs(eye.camera.lens.f, 1e-3));
     CHECK_THAT(lens.cx, WithinAbs(eye.camera.lens.cx, 1e-3));
@@ -2278,6 +2368,7 @@ struct EyesBench {
 
   EyesBench() {
     test::use_rig_of_source(t);
+    test::hold_head_still(t.settings());  // the synthetic subject's head does not move between targets
     set("recording.folder", data.string());
     t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
     set("calibration.gaze.eye_model.settle", 0.3);
@@ -2351,7 +2442,8 @@ TEST_CASE("one eye only (PLUGINS-SPEC 20.4): its model fitted from its targets, 
   CHECK(head_l->values["head"] == head->values["head"]);
   b.look(6, -4, 0.3);
 
-  // The right eye only, one target: it's placed again, with its drift; the left's as it was.
+  // The right eye only, one target: it's placed again, with its drift; the left's as it was. The head moves now, as the rig allows.
+  test::release_head(b.t.settings());
   const auto [right, right_file] = b.run("right", "one_point", 1);
   CHECK(right_file["target_eyes"] == Json::array({"right"}));
   const auto eye_r = b.t.models().get("oi/eye/model");

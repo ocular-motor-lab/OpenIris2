@@ -41,6 +41,41 @@ running the session: you start the calibration, the participant looks at targets
 If a target is off the screen the footer says so (*Target k … is off this screen*): stop with Esc and use
 **Fit to the screen** in the tab's *Options*.
 
+## On a recording or a video
+
+A recording of a calibration (made by another program or system, or earlier here) can be calibrated after the fact. Open it
+(**File, Play file…**), adjust the tracking settings on it, then press **Start calibration…** on the *Calibrate* tab. No target
+appears: nobody is there to look at one. For a grid (the eye model's, the regression's), the tab asks **Where were this file's
+targets?**:
+
+- **Nothing is asked** when the file gives its targets itself (an OMLab Mobile demo does): it just starts.
+- **Load targets file…** takes a *targets file*, a text file that says where the target was on which frame (below). The
+  program goes through the whole recording as fast as it can, collects at each target from when it appeared plus the settle
+  time (*Settle*, in the calibration's settings: the same as live) until it moved, and fits as it does live. A place the target
+  visited again counts as the next pass, so the estimate leaves a pass out, as it does for *Passes of the grid*. The row says
+  *On the file's targets · 11 seen*, and the field draws the file's own targets, lighting the one the recording is at; when it ends a notice gives the result and the recording is shown again, paused where it was.
+  A file with a mistake is refused before anything starts, and the message names the line.
+- **I don't have it:** the program finds where the subject held their gaze in a minute of the recording from the frame shown,
+  groups those fixations, and you type in where each target was.
+
+The same calibration, saved (**Save the calibration…**) with the settings, applies to another recording (**Reprocess**).
+
+**The targets file** is tab-separated text with a header, and a row where the target changes:
+
+```text
+frame_number	h	v
+4	3.51	0
+759
+780	-2.34	2.34
+1538
+```
+
+`frame_number` is the frame set's number as in the recording's samples (a video: the frame's index, from 0); `h` and `v` are
+degrees (**h** to the subject's right, **v** up), and a row with both empty means no target from there on. A row holds until the
+next. Use it for targets that jump between positions; a target that glides is not a grid. Whatever showed the targets (a
+stimulus program, a converter) writes it: the format is in [file formats](../../file-formats.md#a-targets-file-tsv).
+From a script: `calibration.start` with `targets_file` set to its path, on the engine's own computer.
+
 ## How good is it?
 
 The error the app shows first is not the fit's own error on the targets it was fitted on, which is always flattering. It is an

@@ -425,6 +425,13 @@ class App {
     lines.help = "Monitor: the lines hidden by clicking them in a panel's key, by name, one a line.";
     lines.internal = true;  // the keys change it
     client_->declare(lines);
+    oi::ParamDesc gaze_hidden;
+    gaze_hidden.path = "ui.gaze_hidden";
+    gaze_hidden.type = oi::ParamType::Text;
+    gaze_hidden.default_value = std::string("both");
+    gaze_hidden.help = "Calibrate: the gaze not drawn in the field (left, right, both; comma-separated), changed by clicking its key. Both eyes' together starts hidden.";
+    gaze_hidden.internal = true;  // the field's key changes it
+    client_->declare(gaze_hidden);
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
@@ -674,10 +681,15 @@ class App {
         const oi::Json result = cal.value("result", oi::Json());
         const bool ok = result.is_object() && result.value("ok", false);
         const bool stretch = result.is_object() && result.contains("window");
+        // A grid on the targets the file gave: a targets file's name, or the file's own oi/target.
+        const bool on_targets = result.is_object() && result.contains("targets_file");
         std::string on = "the reference tracker";
         if (stretch) {
           on = "frames " + std::to_string(result["window"][0].get<std::int64_t>()) + " to " +
                std::to_string(result["window"][1].get<std::int64_t>());
+        } else if (on_targets) {
+          on = result["targets_file"].contains("name") ? "the targets of " + result["targets_file"].value("name", std::string())
+                                                       : "the file's own targets";
         }
         notify(std::string(ok ? "Calibrated on " + on + ": " : "Not calibrated: ") +
                    (result.is_object() ? result.value("message", std::string()) : std::string()) +
@@ -686,7 +698,12 @@ class App {
         if (stretch && run("tracking.start")) {
           run("playback.pause");
           run("playback.seek", {{"position", result["window"][0].get<std::int64_t>()}});
+        } else if (on_targets && calibrate_resume_ >= 0 && run("tracking.start")) {
+          // The file again, paused where it was when the calibration started.
+          run("playback.pause");
+          run("playback.seek", {{"position", calibrate_resume_}});
         }
+        calibrate_resume_ = -1;
       } else {
         notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
         if (resume_at_ >= 0) {
@@ -1247,6 +1264,28 @@ class App {
     std::string joined;
     for (const auto& n : now) joined += (joined.empty() ? "" : "\n") + n;
     set_setting("ui.monitor_lines_hidden", joined);
+  }
+  /// The gaze the Calibrate field leaves out, by its key's names ("left", "right", "both"): ui.gaze_hidden, "both" until chosen.
+  [[nodiscard]] std::set<std::string> gaze_hidden() {
+    std::set<std::string> out;
+    const oi::Value v = value_of("ui.gaze_hidden");
+    if (const auto* t = std::get_if<std::string>(&v)) {
+      std::stringstream in(*t);
+      for (std::string name; std::getline(in, name, ',');) {
+        if (!name.empty()) out.insert(name);
+      }
+    } else {
+      out.insert("both");
+    }
+    return out;
+  }
+  void set_gaze_hidden(const std::string& who, bool hide) {
+    std::set<std::string> now = gaze_hidden();
+    if (hide) now.insert(who);
+    else now.erase(who);
+    std::string joined;
+    for (const auto& n : now) joined += (joined.empty() ? "" : ",") + n;
+    set_setting("ui.gaze_hidden", joined);
   }
   /// What the Overlays list hides or shows for a mark of a step: the step's ID, or its ID and the mark's layer (`<ID>/<layer>`) when it has one.
   [[nodiscard]] static std::string overlay_key(const std::string& step, const oi::Json& mark) {
@@ -7260,6 +7299,89 @@ class App {
     ImGui::TreePop();
   }
 
+  /// What the eye model fitted, beside what a typical eye of the subject's population has, in Models in effect: each eye's parameters (the record's
+  /// `priors`: the value fitted, the prior's mean and width the fit started from, null for a parameter the data alone set), and how many widths
+  /// the value is from the mean, to see at once a parameter the data bent far (3 widths in the warning color, 5 in the bad one). Read where it
+  /// is, so it is of the model in effect and stays while it is.
+  void draw_fitted_parameters(const oi::Json& m) {
+    const oi::Json values = m.value("values", oi::Json::object());
+    auto priors_of = [&](const char* eye) -> const oi::Json* {
+      if (!values.contains(eye) || !values[eye].is_object() || !values[eye].contains("priors") || !values[eye]["priors"].is_object()) return nullptr;
+      return &values[eye]["priors"];
+    };
+    const oi::Json* eyes[2] = {priors_of("left"), priors_of("right")};
+    if (!eyes[0] && !eyes[1]) return;
+    // How far a parameter is from the mean its prior gave, in the prior's widths; NaN for one with no width (the data set it).
+    auto off_of = [](const oi::Json& p) {
+      const double w = p.contains("width") && p["width"].is_number() ? p["width"].get<double>() : 0.0;
+      return w > 0 ? std::abs(p.value("value", 0.0) - p.value("prior", 0.0)) / w : std::nan("");
+    };
+    std::set<std::string> names;
+    int far = 0;
+    for (const oi::Json* e : eyes) {
+      if (!e) continue;
+      for (const auto& [name, p] : e->items()) {
+        names.insert(name);
+        if (p.is_object() && off_of(p) >= 3.0) ++far;
+      }
+    }
+    std::string label = "Fitted parameters";
+    if (far > 0) label += " \xC2\xB7 " + std::to_string(far) + " far from a typical eye";
+    label += "##fitted";
+    ImGui::PushStyleColor(ImGuiCol_Text, col::vec(far > 0 ? col::kWarn : col::kText));
+    const bool open = ImGui::TreeNodeEx(label.c_str());
+    ImGui::PopStyleColor();
+    if (!open) return;
+    ImGui::PushTextWrapPos(0);
+    ui::caption("What each eye's fit settled on, beside the typical eye's value and its width, the prior the fit started from, and how many widths "
+                "apart they are (3 or more in yellow, 5 or more in red). A parameter far from typical has been bent by the data, often to take up "
+                "something the model does not have; \"free\" ones have no prior.");
+    ImGui::PopTextWrapPos();
+    auto number_text = [](double v) {
+      char b[32];
+      std::snprintf(b, sizeof b, std::abs(v) >= 100 ? "%.0f" : std::abs(v) >= 10 ? "%.1f" : "%.3g", v);
+      return std::string(b);
+    };
+    if (ImGui::BeginTable("##fitted", 7, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("Parameter", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+      for (const char* who : {"Left", "typical", "off", "Right", "typical", "off"}) ImGui::TableSetupColumn(who, ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      ImGui::TableHeadersRow();
+      for (const std::string& name : names) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        std::string shown = name;
+        std::replace(shown.begin(), shown.end(), '_', ' ');
+        ImGui::TextUnformatted(shown.c_str());
+        for (const oi::Json* e : eyes) {
+          const oi::Json* p = e && e->contains(name) && (*e)[name].is_object() ? &(*e)[name] : nullptr;
+          ImGui::TableNextColumn();
+          if (!p) {
+            for (int k = 0; k < 2; ++k) {
+              ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+              ImGui::TableNextColumn();
+            }
+            ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+            continue;
+          }
+          const double off = off_of(*p);
+          const ImU32 tone = std::isnan(off) ? col::kText : off >= 5.0 ? col::kBad : off >= 3.0 ? col::kWarn : col::kText;
+          ImGui::TextColored(col::vec(tone), "%s", number_text(p->value("value", 0.0)).c_str());
+          ImGui::TableNextColumn();
+          if (std::isnan(off)) {
+            ImGui::TextColored(col::vec(col::kTextDim), "free");
+          } else {
+            ImGui::TextColored(col::vec(col::kTextDim), "%s \xC2\xB1 %s", number_text(p->value("prior", 0.0)).c_str(), number_text(p->value("width", 0.0)).c_str());
+          }
+          ImGui::TableNextColumn();
+          if (std::isnan(off)) ImGui::TextColored(col::vec(col::kTextDim), "\xE2\x80\x93");
+          else ImGui::TextColored(col::vec(tone), "%.1f", off);
+        }
+      }
+      ImGui::EndTable();
+    }
+    ImGui::TreePop();
+  }
+
   /// The eye model's second stage (PLUGINS-SPEC 8.5.3) in a model's quality: its error on the targets left out beside the model's own
   /// (which `error` says), and, said, when it was not fitted or adds a lot (the model is wrong there).
   static std::string second_stage_text(const oi::Json& q) {
@@ -7448,6 +7570,63 @@ class App {
     return cx;
   }
 
+  /// The grid whose Start asked where the file's targets were, until it is answered (PLUGINS-SPEC 8.8.3).
+  struct TargetsAsk {
+    std::string component, procedure;
+  };
+  TargetsAsk targets_ask_;
+  std::string targets_dir_;  // where the last targets file was chosen, to start there again
+
+  /// calibration.start for `procedure` of `component`; on a file's grid, with `targets_file` when the person named one (none: the file's own
+  /// `oi/target`, or its fixations). When the run goes through the whole file (`through_file`), the frame shown is where the file is
+  /// shown again when it is done.
+  void start_calibration(const std::string& component, const std::string& procedure, bool through_file, const std::string& targets_file = "") {
+    oi::Json params = {{"component", component}, {"procedure", procedure}};
+    if (!targets_file.empty()) params["targets_file"] = targets_file;
+    const std::int64_t at = stats_.position;
+    targets_ask_ = {};
+    if (run("calibration.start", params) && through_file) calibrate_resume_ = at;
+  }
+
+  /// The question a grid on a file asks (PLUGINS-SPEC 8.8.3), on the tabs' row in place of the buttons, as placing by hand does: where
+  /// were its targets? A targets file, or no answer, and the fixations.
+  void draw_targets_ask(const std::string& component, const std::string& procedure) {
+    const float y = ImGui::GetCursorPosY();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Where were this file's targets?");
+    ImGui::SameLine(0, 16);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("load_targets", Icon::Folder, "Load targets file…", Tone::Primary, kHaveFileDialog && local(), 0, 150)) {
+      const std::string chosen = choose_path(false, targets_dir_, {"tsv"});
+      if (!chosen.empty()) {
+        targets_dir_ = fs::path(chosen).parent_path().string();
+        start_calibration(component, procedure, true, chosen);
+        return;
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", kHaveFileDialog && local()
+                            ? "A tab-separated file with the columns frame_number, h and v: from each frame_number, the target at h, v (Fick "
+                              "degrees, h to the subject's right, v up); empty h and v: no target from there. Each target is collected from "
+                              "when it appeared plus the settle time to when it moved, and the fit is the live one."
+                            : "This build has no file dialog: pass targets_file to calibration.start.");
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("no_targets", Icon::None, "I don't have it", Tone::Neutral, true, 0, 110)) {
+      start_calibration(component, procedure, false);
+      return;
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("From the frame shown, a minute of the file at most (pause where the calibration starts): it runs through as fast as "
+                  "possible, finds where the subject held their gaze, and groups those fixations by target. Then type in where each "
+                  "target was (the grid's are suggested), discard what isn't one, and fit.");
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("cancel_targets", Icon::None, "Cancel", Tone::Neutral, true, 0, 80)) targets_ask_ = {};
+  }
+
   /// The parts of a procedure's drawing: its button (or progress and Stop), what is wrong with it, its settings, its last result.
   enum : int { kCalButton = 1, kCalNotes = 2, kCalSettings = 4, kCalResult = 8 };
 
@@ -7471,8 +7650,10 @@ class App {
       const std::string pid = proc["id"];
       ImGui::PushID((pname + "/" + pid).c_str());
       const std::size_t n = proc["targets"].size();
-      // On a file, targets aren't shown: more than one, the subject's fixations (PLUGINS-SPEC 8.8.3).
-      const bool on_fixations = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
+      // On a file, targets aren't shown: a grid runs on the targets the file gives (its own, or a targets file the person loads), or on the
+      // subject's fixations when there are none (PLUGINS-SPEC 8.8.3).
+      const bool on_grid_file = on_file && n > 1 && !proc.value("by_hand", false) && !proc.contains("reference");
+      const bool file_gives = cx.list.value("file_gives_targets", false);
       // What it makes, and what it needs that nothing tracks.
       std::vector<std::string> missing;
       std::string makes;
@@ -7494,9 +7675,11 @@ class App {
       const bool refines = proc.value("refines", false);  // no targets: refined as the frames come (PLUGINS-SPEC 8.8.4)
       // What it does and makes: a hover hint on its button, not lines on the page.
       std::string explain;
-      if (on_fixations) {
-        explain = "On this file: the subject's fixations in a stretch of it, grouped by target, each target's angles typed in (the " +
-                  std::to_string(n) + " targets' suggested), then fitted as live.";
+      if (on_grid_file) {
+        explain = file_gives ? "On this file: the targets it gives, each collected from when it appeared plus the settle time, then fitted as live."
+                             : "On this file: the targets it showed, from a targets file (frame_number, h, v: where each target was), each collected from when "
+                               "it appeared plus the settle time, then fitted as live; or, without that file, the subject's fixations in a stretch of "
+                               "it, grouped by target, each target's angles typed in (the " + std::to_string(n) + " targets' suggested).";
       } else {
         explain = proc.value("description", "") + (n > 1 ? " " + std::to_string(n) + " targets, the center again last." : "");
       }
@@ -7511,6 +7694,10 @@ class App {
         } else if (by_hand) {
           std::snprintf(label, sizeof label, "Placing by hand on frame %llu",
                         static_cast<unsigned long long>(status.value("frame", std::uint64_t{0})));
+        } else if (status.contains("targets_file")) {
+          // The whole file, on the targets it gives (PLUGINS-SPEC 8.8.3): how many have been seen so far.
+          std::snprintf(label, sizeof label, "On the file's targets · %d seen%s", status.value("targets", 0),
+                        status.value("phase", "") == "fitting" ? " · fitting" : "");
         } else if (status.contains("window")) {
           // Through a stretch of the file: on fixations (PLUGINS-SPEC 8.8.3), or one target (SPEC 16.9).
           const std::string phase = status.value("phase", "");
@@ -7552,18 +7739,23 @@ class App {
         // On a file every procedure runs: the reference tracker; one target, taking the next frame
         // (SPEC 16.9); more, on the subject's fixations (PLUGINS-SPEC 8.8.3).
         const bool can = !active && missing.empty() && ready && client_->available("calibration.start");
-        const std::string label = proc.value("name", pid) + (on_fixations ? ", on fixations" : "");
+        // A grid on a file asks where its targets were (the "…"), unless the file says.
+        const bool asks = on_grid_file && !file_gives;
+        const std::string label = proc.value("name", pid) + (asks ? "…" : "");
         if (ui::icon_button("run", Icon::Play, label.c_str(), can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
-          run("calibration.start", {{"component", pname}, {"procedure", pid}});
+          if (asks) {
+            targets_ask_ = {pname, pid};
+          } else {
+            start_calibration(pname, pid, on_grid_file && file_gives);
+          }
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
           const std::string tip = std::string(active             ? "Another procedure is running."
                             : !client_->available("calibration.start") ? "Not while recording: a recording's calibration doesn't change."
-                            : on_fixations && missing.empty() && ready
-                                ? "From the frame shown, a minute of the file at most (pause where the calibration starts): "
-                                  "it runs through as fast as possible, finds where the subject held their gaze, and groups "
-                                  "those fixations by target. Then type in where each target was (the grid's are "
-                                  "suggested), discard what isn't one, and fit. Then Reprocess on the playback bar uses it."
+                            : on_grid_file && missing.empty() && ready
+                                ? (file_gives ? "The file gives where its targets were: it runs through as fast as possible, collects at each from "
+                                                "when it appeared plus the settle time, and fits. Then Reprocess on the playback bar uses it."
+                                              : "Asks where the file's targets were: a targets file, or without one the subject's fixations.")
                             : !missing.empty() ? missing_text.c_str()
                             : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                             : by_hand        ? (proc.value("description", std::string()) +
@@ -7738,6 +7930,15 @@ class App {
       draw_placing_actions(cx.status);
       return;
     }
+    // A grid asked where the file's targets were: the question, in place of the buttons, until it is answered or the file or the run changes.
+    if (!targets_ask_.component.empty()) {
+      if (cx.active || !cx.on_file) {
+        targets_ask_ = {};
+      } else {
+        draw_targets_ask(targets_ask_.component, targets_ask_.procedure);
+        return;
+      }
+    }
     if (cx.active) {
       for (const auto& p : cx.list["calibrations"]) {
         for (const auto& proc : p["procedures"]) {
@@ -7877,8 +8078,9 @@ class App {
     if (on_file) {
       ImGui::PushTextWrapPos(0);
       ui::caption("On a video or recording no target is shown: one target takes the next frame as the subject looking at "
-                  "the center; procedures with more targets run on the subject's fixations, in a stretch of the file from "
-                  "the frame shown, each target's angles typed in.");
+                  "the center; procedures with more targets ask where the file's targets were, unless it gives its own: a "
+                  "targets file (frame_number, h, v), or the subject's fixations in a stretch of the file from the frame "
+                  "shown, each target's angles typed in.");
       bool taught = false;
       for (const auto& p : list["calibrations"]) {
         for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
@@ -7937,6 +8139,7 @@ class App {
       }
       if (id == oi::out::HeadModel::kId) draw_head_model_lines(m);
       draw_estimate(m);
+      if (id == oi::out::EyeModel::kId) draw_fitted_parameters(m);
       if (id == oi::out::EyeModel::kId) draw_second_stage(m);
       ImGui::PopID();
     }
@@ -10494,6 +10697,21 @@ class App {
         }
       }
     }
+    // A run on the targets a file gives (a targets file, or the file's own oi/target) draws those targets, and lights the one in force on
+    // the frame being processed: its own order and places, not the procedure's; and its last targets, with the errors beside them, after it.
+    const bool active_run = status.value("active", false);
+    int lit = active_run ? status.value("target", -1) : -1;  // the index among the targets drawn
+    const oi::Json last = status.value("result", oi::Json());
+    if (active_run && status.contains("places")) {
+      targets.clear();
+      for (const auto& t : status["places"]) targets.emplace_back(t[0].get<double>(), t[1].get<double>());
+      lit = status.value("place", -1);
+    } else if (!active_run && last.is_object() && last.contains("targets_file") && !gaze_points_.empty()) {
+      targets.clear();
+      for (const auto& p : gaze_points_) {
+        if (p.contains("at")) targets.emplace_back(p["at"][0].get<double>(), p["at"][1].get<double>());
+      }
+    }
     double extent = 10;
     for (const auto& [h, v] : targets) extent = std::max({extent, std::abs(h), std::abs(v)});
     extent *= 1.4;
@@ -10549,15 +10767,27 @@ class App {
                   caption_w);
       dl->PopClipRect();
     }
-    // The legend, inside the box.
+    // The legend, inside the box: each key hides or shows its gaze when clicked, as the Monitor's do (ui.gaze_hidden); a hidden one is an outline.
+    static const char* const kWho[] = {"left", "right", "both"};
+    const std::set<std::string> hidden_gaze = gaze_hidden();
+    const bool shown[3] = {hidden_gaze.count(kWho[0]) == 0, hidden_gaze.count(kWho[1]) == 0, hidden_gaze.count(kWho[2]) == 0};
     {
-      static const char* const kWho[] = {"left", "right", "both"};
       float x = p1.x - 12;
       for (int e = 2; e >= 0; --e) {
-        x -= ImGui::CalcTextSize(kWho[e]).x;
-        dl->AddText(ImVec2(x, p0.y + 8), col::kTextDim, kWho[e]);
+        const float tw = ImGui::CalcTextSize(kWho[e]).x, lh = ImGui::GetTextLineHeight();
+        const ImVec2 lo(x - tw - 14 - 10, p0.y + 4), hi(x, p0.y + 12 + lh);
+        const bool over = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(lo, hi);
+        if (over) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip(shown[e] ? "Click to hide this gaze." : "Click to show this gaze.");
+          if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) set_gaze_hidden(kWho[e], shown[e]);
+        }
+        x -= tw;
+        dl->AddText(ImVec2(x, p0.y + 8), shown[e] ? (over ? col::kText : col::kTextDim) : col::kTextFaint, kWho[e]);
         x -= 14;
-        dl->AddCircleFilled(ImVec2(x + 5, p0.y + 8 + ImGui::GetTextLineHeight() * 0.5f), 5, kColor[e]);
+        const ImVec2 dot(x + 5, p0.y + 8 + lh * 0.5f);
+        if (shown[e]) dl->AddCircleFilled(dot, 5, kColor[e]);
+        else dl->AddCircle(dot, 4.5f, kColor[e], 0, 1.5f);
         x -= 14;
       }
     }
@@ -10604,10 +10834,9 @@ class App {
     }
     // Targets.
     const bool active = status.value("active", false);
-    const int shown = active ? status.value("target", -1) : -1;
     for (std::size_t i = 0; i < targets.size(); ++i) {
       const ImVec2 tp = at(targets[i].first, targets[i].second);
-      if (static_cast<int>(i) == shown) {
+      if (static_cast<int>(i) == lit) {
         dl->AddCircleFilled(tp, 9, col::kAccent);
         dl->AddCircle(tp, 15, col::kAccent, 0, 1.5f);
       } else {
@@ -10669,7 +10898,7 @@ class App {
           for (const auto& q : t.value(kKey[e], oi::Json::array())) {
             double gh = q[0].get<double>(), gv = q[1].get<double>();
             from_between(e, gh, gv);
-            dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
+            if (shown[e]) dl->AddCircleFilled(at(gh, gv), 2.5f, (kColor[e] & 0x00FFFFFF) | (170u << 24));
             off[e].push_back(oi::fick_angle_between(th, tv, gh, gv));
             here[e].push_back(off[e].back());
           }
@@ -10736,6 +10965,7 @@ class App {
       }
     }
     for (int e = 0; e < 3; ++e) {
+      if (!shown[e]) continue;
       const ImU32 ec = kColor[e];
       ImVec2 prev(NAN, NAN);
       for (const auto& p : trail) {
@@ -17175,7 +17405,12 @@ class App {
       char label[128];
       float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
       const oi::Json cal = stats_.teaching ? calibration_status() : oi::Json();
-      if (cal.contains("window")) {
+      const bool fitting = cal.is_object() && cal.value("active", false) && cal.value("phase", "") == "fitting";
+      if (fitting) {
+        // The frames are all through: the models are being fitted, which takes a while on some files (the bar moves; it has no end to show).
+        std::snprintf(label, sizeof label, "Calibrating on the file: all %lld frames through, fitting the models", static_cast<long long>(last + 1));
+        progress = -1.0f * static_cast<float>(ImGui::GetTime());
+      } else if (cal.contains("window")) {
         // Through a stretch of the file, for its fixations (PLUGINS-SPEC 8.8.3) or one target
         // (SPEC 16.9): how far through it.
         const auto& w = cal["window"];
@@ -17184,6 +17419,10 @@ class App {
                       static_cast<long long>(stats_.position + 1), static_cast<long long>(w[0].get<std::int64_t>() + 1),
                       static_cast<long long>(w[1].get<std::int64_t>() + 1));
         progress = cal.value("progress", 0.0f);
+      } else if (cal.contains("targets_file")) {
+        // The whole file, on the targets it gives (PLUGINS-SPEC 8.8.3).
+        std::snprintf(label, sizeof label, "Calibrating on the file's targets: frame %lld of %lld", static_cast<long long>(stats_.position + 1),
+                      static_cast<long long>(last + 1));
       } else {
         std::snprintf(label, sizeof label, "%s %lld of %lld frames",
                       stats_.teaching       ? "Calibrating on the reference tracker:"
@@ -17903,6 +18142,7 @@ class App {
   std::string last_source_;
   std::string last_playback_;  // what played in place of the cameras when last drawn
   std::int64_t resume_at_ = -1;  // reprocessing from the playback bar: where to pause when it's done
+  std::int64_t calibrate_resume_ = -1;  // a grid calibrated through the whole file: where the file was, to pause there when it's done
   // Reprocess, asked first (draw_reprocess_dialog).
   bool reprocess_ask_ = false;
   bool reprocess_dialog_open_ = false;

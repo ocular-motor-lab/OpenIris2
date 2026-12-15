@@ -1,6 +1,7 @@
 // Rendered eyes (docs/spec/RENDERED-EYE-SPEC.md): Le Grand's eye, a procedural iris, eyelids and
 // lashes, seen by a pinhole camera under infrared LEDs, ray traced on the CPU.
 #include "openiris/rendered_eye.hpp"
+#include "openiris/eye_trace.hpp"
 #include "openiris/eye_model.hpp"
 
 #include <algorithm>
@@ -188,23 +189,6 @@ const std::vector<float>& noise_table() {
 // ---- Le Grand's full theoretical eye, in the optical frame (RENDERED-EYE-SPEC 2) ----
 // x along the optical axis, origin at the center of rotation, 13.5 mm behind the corneal apex.
 
-constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNVitreous = 1.336, kNTear = 1.336;
-// The lens's two indices are the eye's (EyeSurfaces::n_lens and n_cortex): the lens reflects at its surfaces, its cortex, whose index is lower
-// than the uniform lens's (the index that gives a uniform lens the real one's power); Le Grand's: 1.42 and Gullstrand's exact eye's 1.386. So P3
-// and P4 are about 1/80 of P1, as on real eyes ("about 100 times dimmer"), not 1/28.
-
-/// Unpolarized Fresnel reflectance at a surface between indices n1 (incoming side) and n2, for a
-/// ray making the angle whose cosine is ci with the normal.
-double fresnel(double ci, double n1, double n2) {
-  const double eta = n1 / n2;
-  const double s2 = eta * eta * (1.0 - ci * ci);
-  if (s2 >= 1.0) return 1.0;
-  const double ct = std::sqrt(1.0 - s2);
-  const double rs = (eta * ci - ct) / (eta * ci + ct);
-  const double rp = (ci - eta * ct) / (ci + eta * ct);
-  return 0.5 * (rs * rs + rp * rp);
-}
-
 // Gray levels: the irradiance an LED gives at the eye's center when led_power is 1, so that the
 // sclera (albedo 0.74) facing it is about 190.
 constexpr double kE0 = 255.0;
@@ -223,48 +207,8 @@ constexpr int kReflectionBit = 4;  // the first of the ids' bits for the LEDs' r
 
 /// The nearest positive root of the ray o + t d (d unit) on a sphere around (cx, 0, 0).
 bool nearest_root(V3 o, V3 d, double cx, double r, double& t) {
-  const V3 oc{o.x - cx, o.y, o.z};
-  const double b = dot(oc, d);
-  const double disc = b * b - (dot(oc, oc) - r * r);
-  if (disc < 0) return false;
-  const double s = std::sqrt(disc);
-  constexpr double kEps = 1e-9;
-  if (-b - s > kEps) {
-    t = -b - s;
-    return true;
-  }
-  if (-b + s > kEps) {
-    t = -b + s;
-    return true;
-  }
-  return false;
+  return eye_trace::nearest_root(Vec3{.x = o.x, .y = o.y, .z = o.z}, Vec3{.x = d.x, .y = d.y, .z = d.z}, cx, r, t);
 }
-/// The far root: leaving a sphere from inside.
-bool far_root(V3 o, V3 d, double cx, double r, double& t) {
-  const V3 oc{o.x - cx, o.y, o.z};
-  const double b = dot(oc, d);
-  const double disc = b * b - (dot(oc, oc) - r * r);
-  if (disc < 0) return false;
-  t = -b + std::sqrt(disc);
-  return t > 1e-9;
-}
-/// Refraction of the unit direction d at a surface with unit normal n facing the incoming ray,
-/// eta = n_from / n_to. Gives the unpolarized Fresnel reflectance R. False: total internal reflection.
-bool refract(V3 d, V3 n, double eta, V3& out, double& R) {
-  const double ci = -dot(d, n);
-  const double s2 = eta * eta * (1.0 - ci * ci);
-  if (s2 >= 1.0) {
-    R = 1.0;
-    return false;
-  }
-  const double ct = std::sqrt(1.0 - s2);
-  out = eta * d + (eta * ci - ct) * n;
-  const double rs = (eta * ci - ct) / (eta * ci + ct);
-  const double rp = (ci - eta * ct) / (ci + eta * ct);
-  R = 0.5 * (rs * rs + rp * rp);
-  return true;
-}
-inline V3 reflect(V3 d, V3 n) { return d - (2.0 * dot(d, n)) * n; }
 
 // ---- The iris (RENDERED-EYE-SPEC 3) ----
 
@@ -727,7 +671,8 @@ bool in_opening(const Lids& lids, const HeadHit& h) {
   return h.sphere && h.s > 0 && h.s < 1 && h.eps < lids.upper(h.s, h.shape) && h.eps > lids.lower(h.s, h.shape);
 }
 
-/// What a ray entering the eye sees, and the exit rays of its four Purkinje paths (optical frame).
+/// What a ray entering the eye sees, and the exit rays of its four Purkinje paths (optical frame): the shared optics' path (`eye_trace::trace`), with what
+/// it meets as the category the shading reads.
 struct EyePath {
   std::uint64_t cat = kCanthus;
   V3 p, n;      // the first surface
@@ -742,151 +687,33 @@ struct EyePath {
   double sw = 0;
 };
 
-/// From the anterior cornea's inside, out into the air.
-bool exit_anterior_cornea(const EyeSurfaces& g, V3& o, V3& d, double& w) {
-  double t;
-  if (!far_root(o, d, g.c1, g.r1, t)) return false;
-  const V3 p = o + t * d;
-  if (p.x < g.limbus_x) return false;
-  const V3 n = (1.0 / g.r1) * (V3{g.c1, 0, 0} - p);
-  V3 out;
-  double R;
-  if (!refract(d, n, kNCornea, out, R)) return false;
-  w *= 1.0 - R;
-  o = p;
-  d = out;
-  return true;
-}
-/// From behind the iris plane (at the lens), back out through the pupil, the cornea and into the air.
-bool exit_aqueous(const EyeSurfaces& g, double pupil_r, V3& o, V3& d, double& w) {
-  if (d.x <= 0) return false;
-  const double tp = (g.iris_x - o.x) / d.x;
-  if (tp < -1e-9) return false;
-  const V3 q = o + std::max(tp, 0.0) * d;
-  if (q.y * q.y + q.z * q.z >= pupil_r * pupil_r) return false;  // the iris stops it
-  double t;
-  if (!far_root(q, d, g.c2, g.r2, t)) return false;
-  const V3 p = q + t * d;
-  if (p.x < g.iris_x) return false;
-  const V3 n = (1.0 / g.r2) * (V3{g.c2, 0, 0} - p);
-  V3 out;
-  double R;
-  if (!refract(d, n, kNAqueous / kNCornea, out, R)) return false;
-  w *= 1.0 - R;
-  o = p;
-  d = out;
-  return exit_anterior_cornea(g, o, d, w);
-}
+inline Vec3 to_vec(V3 v) { return {.x = v.x, .y = v.y, .z = v.z}; }
+inline V3 to_v3(const Vec3& v) { return {v.x, v.y, v.z}; }
 
 void trace_eye(const EyeSurfaces& g, double pupil_r, V3 o, V3 d, EyePath& e) {
-  double t = 0;
-  const bool cornea = nearest_root(o, d, g.c1, g.r1, t) && o.x + t * d.x >= g.limbus_x;
-  if (!cornea) {
-    double ts;
-    if (!nearest_root(o, d, 0.0, g.sclera_r, ts)) {
-      e.cat = kCanthus;
-      return;
-    }
-    e.cat = kSclera;
-    e.p = o + ts * d;
-    e.n = (1.0 / g.sclera_r) * e.p;
-    V3 unused;
-    double R;
-    refract(d, e.n, 1.0 / kNTear, unused, R);
-    e.sclera_reflection = true;
-    e.sd = reflect(d, e.n);
-    e.sw = R;
-    return;
+  eye_trace::Path path;
+  eye_trace::trace(g, pupil_r, to_vec(o), to_vec(d), path);
+  switch (path.hit) {
+    case eye_trace::Hit::Canthus: e.cat = kCanthus; break;
+    case eye_trace::Hit::Sclera: e.cat = kSclera; break;
+    case eye_trace::Hit::Limbus: e.cat = kLimbus; break;
+    case eye_trace::Hit::Iris: e.cat = kIris; break;
+    case eye_trace::Hit::Pupil: e.cat = kPupil; break;
   }
-  e.p = o + t * d;
-  e.n = (1.0 / g.r1) * (e.p - V3{g.c1, 0, 0});
-  V3 d1;
-  double R1;
-  refract(d, e.n, 1.0 / kNCornea, d1, R1);
-  e.ok[0] = true;  // P1
-  e.eo[0] = e.p;
-  e.ed[0] = reflect(d, e.n);
-  e.w[0] = R1;
-  e.cat = kLimbus;
-  double t2;
-  if (!nearest_root(e.p, d1, g.c2, g.r2, t2)) return;
-  const V3 p2 = e.p + t2 * d1;
-  if (p2.x < g.iris_x) return;
-  const V3 n2 = (1.0 / g.r2) * (p2 - V3{g.c2, 0, 0});
-  {  // P2: reflected at the posterior cornea, back out
-    V3 o2 = p2, r = reflect(d1, n2);
-    double w = (1.0 - R1);
-    double R2;
-    V3 unused;
-    refract(d1, n2, kNCornea / kNAqueous, unused, R2);
-    w *= R2;
-    if (exit_anterior_cornea(g, o2, r, w)) {
-      e.ok[1] = true;
-      e.eo[1] = o2;
-      e.ed[1] = r;
-      e.w[1] = w;
-    }
+  e.p = to_v3(path.p);
+  e.n = to_v3(path.n);
+  e.inner = to_v3(path.inner);
+  e.plane = path.plane;
+  e.t_in = path.t_in;
+  e.ok = path.ok;
+  for (std::size_t k = 0; k < 4; ++k) {
+    e.eo[k] = to_v3(path.eo[k]);
+    e.ed[k] = to_v3(path.ed[k]);
   }
-  V3 d2;
-  double R2;
-  if (!refract(d1, n2, kNCornea / kNAqueous, d2, R2)) return;
-  if (d2.x >= 0) return;
-  const double tp = (g.iris_x - p2.x) / d2.x;
-  const V3 q = p2 + tp * d2;
-  e.inner = q;
-  e.plane = true;
-  e.t_in = (1.0 - R1) * (1.0 - R2);
-  const double rr = q.y * q.y + q.z * q.z;
-  if (rr >= g.iris_r * g.iris_r) return;  // the chamber's angle: the limbus
-  if (rr >= pupil_r * pupil_r) {
-    e.cat = kIris;
-    return;
-  }
-  e.cat = kPupil;
-  double t3;
-  if (!nearest_root(q, d2, g.c3, g.r3, t3)) return;
-  const V3 p3 = q + t3 * d2;
-  const V3 n3 = (1.0 / g.r3) * (p3 - V3{g.c3, 0, 0});
-  V3 d3;
-  double R3;
-  const bool into_lens = refract(d2, n3, kNAqueous / g.n_lens, d3, R3);
-  R3 = fresnel(-dot(d2, n3), kNAqueous, g.n_cortex);
-  {  // P3: reflected at the anterior lens
-    V3 o3 = p3, r = reflect(d2, n3);
-    double w = e.t_in * R3;
-    if (exit_aqueous(g, pupil_r, o3, r, w)) {
-      e.ok[2] = true;
-      e.eo[2] = o3;
-      e.ed[2] = r;
-      e.w[2] = w;
-    }
-  }
-  if (!into_lens) return;
-  double t4;
-  if (!far_root(p3, d3, g.c4, g.r4, t4)) return;
-  const V3 p4 = p3 + t4 * d3;
-  const V3 n4 = (1.0 / g.r4) * (V3{g.c4, 0, 0} - p4);  // facing the lens, where the ray comes from
-  {  // P4: reflected at the posterior lens, back through the lens and out
-    const double R4 = fresnel(-dot(d3, n4), g.n_cortex, kNVitreous);
-    const V3 r = reflect(d3, n4);
-    double w = e.t_in * (1.0 - R3) * R4;
-    double t5;
-    if (far_root(p4, r, g.c3, g.r3, t5)) {
-      V3 o5 = p4 + t5 * r;
-      const V3 n5 = (1.0 / g.r3) * (V3{g.c3, 0, 0} - o5);
-      V3 d5;
-      double R5;
-      if (refract(r, n5, g.n_lens / kNAqueous, d5, R5)) {
-        w *= 1.0 - fresnel(-dot(r, n5), g.n_cortex, kNAqueous);
-        if (exit_aqueous(g, pupil_r, o5, d5, w)) {
-          e.ok[3] = true;
-          e.eo[3] = o5;
-          e.ed[3] = d5;
-          e.w[3] = w;
-        }
-      }
-    }
-  }
+  e.w = path.w;
+  e.sclera_reflection = path.sclera_reflection;
+  e.sd = to_v3(path.sd);
+  e.sw = path.sw;
 }
 
 struct Sample {
@@ -1237,48 +1064,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
 
 // ---- Ground truth solvers (RENDERED-EYE-SPEC 9) ----
 
-/// Newton's method on a pixel (u, v) for a residual of two components. False if it doesn't converge.
-template <class F>
-bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
-  double r[2];
-  if (!residual(u, v, r)) return false;
-  double err = std::hypot(r[0], r[1]);
-  for (int it = 0; it < 60; ++it) {
-    if (err < tolerance) return true;
-    constexpr double h = 1e-3;
-    double a[2], b[2], c[2], d[2];
-    if (!residual(u + h, v, a) || !residual(u - h, v, b) || !residual(u, v + h, c) || !residual(u, v - h, d)) {
-      return err < 1e-6;
-    }
-    const double j00 = (a[0] - b[0]) / (2 * h), j10 = (a[1] - b[1]) / (2 * h);
-    const double j01 = (c[0] - d[0]) / (2 * h), j11 = (c[1] - d[1]) / (2 * h);
-    double du = 0, dv = 0;
-    if (!solve_2x2(j00, j01, j10, j11, r[0], r[1], du, dv, 1e-300)) return false;
-    du = -du;
-    dv = -dv;
-    const double step = std::hypot(du, dv);
-    if (step > 40) {
-      du *= 40 / step;
-      dv *= 40 / step;
-    }
-    bool better = false;
-    for (int k = 0; k < 30 && !better; ++k) {
-      double rn[2];
-      if (residual(u + du, v + dv, rn) && std::hypot(rn[0], rn[1]) < err) {
-        u += du;
-        v += dv;
-        r[0] = rn[0];
-        r[1] = rn[1];
-        err = std::hypot(r[0], r[1]);
-        better = true;
-      }
-      du *= 0.5;
-      dv *= 0.5;
-    }
-    if (!better) return err < 1e-6;
-  }
-  return err < 1e-6;
-}
+using eye_trace::solve_pixel;
 
 /// Where Purkinje image k of LED j is, by Newton's method from a start; NaN if none.
 // The pixel whose ray, reflected at surface k (P1 to P4), leaves the eye straight at LED j's center.
@@ -1286,61 +1072,10 @@ bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
 // behind the iris would be.
 bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double pupil_r, bool search = true) {
   const V3 right_o = sc.R_oh * sc.cam.right, down_o = sc.R_oh * sc.cam.down;
-  const V3 led = sc.leds[static_cast<std::size_t>(j)].o;
-  auto residual = [&](double x, double y, double* r) {
-    EyePath e;
-    trace_eye(sc.geo, pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
-    if (!e.ok[static_cast<std::size_t>(k)]) return false;
-    const V3 w = led - e.eo[static_cast<std::size_t>(k)];
-    const V3 dir = e.ed[static_cast<std::size_t>(k)];
-    const V3 perp = w - dot(w, dir) * dir;
-    r[0] = dot(perp, right_o);
-    r[1] = dot(perp, down_o);
-    return true;
-  };
-  // A start: the mirror's point whose normal bisects the directions to the LED and the camera,
-  // ignoring refraction.
-  const V3 cam = sc.cam_o;
-  V3 start;
-  if (k <= 1) {
-    const V3 c{sc.geo.c1, 0, 0};
-    start = c + sc.geo.r1 * normalize(normalize(led - c) + normalize(cam - c));
-  } else if (k == 2) {
-    const V3 c{sc.geo.c3, 0, 0};
-    start = c + sc.geo.r3 * normalize(normalize(led - c) + normalize(cam - c));
-  } else {
-    const V3 c{sc.geo.c4, 0, 0};
-    start = c - sc.geo.r4 * normalize(normalize(led - c) + normalize(cam - c));
-  }
-  double u0, v0;
-  if (sc.cam.project(sc.R_ho * start + sc.shift, u0, v0)) {
-    u = u0;
-    v = v0;
-    if (solve_pixel(residual, u, v)) return true;
-  }
-  if (!search) return false;
-  // Else a search over the pupil's image, then Newton from the best point.
-  double pu, pv;
-  if (!sc.cam.project(sc.R_ho * V3{sc.geo.iris_x, 0, 0} + sc.shift, pu, pv)) return false;
-  double pr = 0;
-  {
-    double eu, ev;
-    if (sc.cam.project(sc.R_ho * V3{sc.geo.iris_x, sc.pupil_r, 0} + sc.shift, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
-  }
-  pr = std::max(pr * 1.3, 3.0);
-  double best = kInf;
-  for (int iy = -6; iy <= 6; ++iy) {
-    for (int ix = -6; ix <= 6; ++ix) {
-      const double x = pu + pr * ix / 6.0, y = pv + pr * iy / 6.0;
-      double r[2];
-      if (residual(x, y, r) && std::hypot(r[0], r[1]) < best) {
-        best = std::hypot(r[0], r[1]);
-        u = x;
-        v = y;
-      }
-    }
-  }
-  return std::isfinite(best) && solve_pixel(residual, u, v);
+  auto ray = [&](double x, double y) { return to_vec(sc.R_oh * sc.cam.ray(x, y)); };
+  auto project = [&](const Vec3& p, double& pu, double& pv) { return sc.cam.project(sc.R_ho * to_v3(p) + sc.shift, pu, pv); };
+  return eye_trace::solve_purkinje(sc.geo, pupil_r, k, to_vec(sc.leds[static_cast<std::size_t>(j)].o), to_vec(sc.cam_o), to_vec(right_o), to_vec(down_o), ray, project,
+                                    u, v, search);
 }
 bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) { return solve_purkinje(sc, k, j, u, v, sc.pupil_r); }
 

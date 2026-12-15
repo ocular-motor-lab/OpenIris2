@@ -42,4 +42,19 @@ inline void use_rig_of(Tracker& t, const FrameSource& source) {
 /// The same for the source the tracker has now.
 inline void use_rig_of_source(Tracker& t) { use_rig_of(t, *t.source()); }
 
+/// The rig of a setup that holds the head still, as a chin rest does: a tolerance of 0 holds a dimension of the head, so the grid's wander of the
+/// head between targets (PLUGINS-SPEC 8.5.3, D620) has nothing to tell. The simulated subjects' heads are still between targets (the sources draw
+/// them so), and a test of how well a fit finds their eyes says so; a test of a head that moves leaves the rig's tolerance.
+inline void hold_head_still(Settings& s) {
+  for (const char* dimension : {"y", "z", "roll"}) s.set(std::string(kRigHeadTolerance) + dimension, 0.0, ChangeOrigin::Code);
+}
+
+/// The rig's own tolerance again (the default's), for what follows a grid that held the head still: drift correction, the slip, a head that moves.
+inline void release_head(Settings& s) {
+  const HeadTolerance usual;
+  s.set(std::string(kRigHeadTolerance) + "y", usual.y, ChangeOrigin::Code);
+  s.set(std::string(kRigHeadTolerance) + "z", usual.z, ChangeOrigin::Code);
+  s.set(std::string(kRigHeadTolerance) + "roll", usual.roll, ChangeOrigin::Code);
+}
+
 }  // namespace oi::test

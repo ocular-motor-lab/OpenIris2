@@ -274,7 +274,9 @@ TEST_CASE("P4: an average eye's P4 - P1 is what its lens makes of it, as the ren
       const double mm_per_deg = std::abs(hi - lo) / 12.0 * 0.5 * (mm_lo + mm_hi);
       const double radius = mm_per_deg / kRadPerDeg;
       INFO("camera " << cam << (axis == 0 ? " horizontal" : " vertical") << ": " << radius << " mm");
-      CHECK(std::abs(radius - le_grand().turn_radius_mm) < 0.03 * le_grand().turn_radius_mm);
+      // The paraxial map against the aspheric eye's trace (D619): 1.5 % off before the conics, 4.2 % off after (the cornea and the lens flatten away from the axis, which
+      // the paraxial sphere does not know), so the limit is 5 %; a grid measures the real slope.
+      CHECK(std::abs(radius - le_grand().turn_radius_mm) < 0.05 * le_grand().turn_radius_mm);
     }
   }
 }
@@ -299,9 +301,12 @@ TEST_CASE("P4 on rendered eyes: before a grid, one target and an average eye (PL
   for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere
     INFO(eye << ": " << model->values.dump());
     REQUIRE(model->values[eye].contains("p4"));
-    // P4 on the average lens's turn from the cornea's center the model has, the population's.
-    const double a1 = model->values[eye]["cornea_offset_mm"].get<double>();
-    CHECK(std::abs(model->values[eye]["p4"]["a4_mm"].get<double>() - (le_grand().turn_radius_mm + a1)) < 1e-9);
+    // P4 off the average lens, the population's, traced through the cornea the model has.
+    const EyePopulation& le = *EyePopulations::instance().find("le-grand");
+    const Json& lens = model->values[eye]["p4"]["lens_mm"];
+    CHECK(std::abs(lens["thickness"].get<double>() - le.mm(le.optics.lens_thickness)) < 1e-9);
+    CHECK(std::abs(lens["back_radius"].get<double>() - le.mm(le.optics.lens_back_radius)) < 1e-9);
+    CHECK(std::abs(lens["front_radius"].get<double>() - le.mm(le.optics.lens_front_radius)) < 1e-9);
   }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
     REQUIRE(look_at(t, h, v));
@@ -398,7 +403,8 @@ TEST_CASE("P4 on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1 
     pupil_radius = 0.5 * pupil.major;
     // P4 near the pupil's edge may be left out (its smoothed spot joins the edge), never misplaced.
     const GlintSpot p4 = find_p4(image, pupil, {p1.x, p1.y}, p4p, w);
-    if (p4_inside > 6) REQUIRE(p4.good());
+    // Measured with the conic surfaces (D619): a P4 6.5 px inside the edge is not found, so the margin is 8 px (it was 6).
+    if (p4_inside > 8) REQUIRE(p4.good());
     if (p4.good()) {
       worst_p4 = std::max(worst_p4, std::hypot(p4.x - t4.x, p4.y - t4.y));
     } else {
@@ -481,7 +487,8 @@ TEST_CASE("P4: where P1 and the pupil put P4 (p4_predicted), against the rendere
   WARN("P4 where P1, the pupil and the globe put it, over " << n << " reflections: within " << worst
                                                             << " mm of the truth");
   REQUIRE(n > 500);
-  CHECK(worst < 0.3);
+  // The paraxial prior against the aspheric eye's trace (D619): the worst of 1088 reflections was 0.16 mm before the conics, 0.30 mm of 952 after; the search around it is 1.5 mm.
+  CHECK(worst < 0.4);
 }
 
 TEST_CASE("P4 on the goggles' rendered eyes, tracked: P1 and P4 found where they should be", "[rendered]") {
@@ -828,7 +835,8 @@ TEST_CASE("P4 on rendered eyes, experiment: after a grid, the head drifts (no sl
   set(t, "source.cameras.rendered.head_z", 1.0);
   const auto after = error_at(3, -2);
   t.commands().invoke("tracking.stop");
-  WARN("after a grid (P1 turns on " << p4_values["turn_mm"]["p1"].get<double>() << " mm, P4 on " << p4_values["a4_mm"].get<double>() << " mm): gaze error at (3, -2) before the drift "
+  WARN("after a grid (the lens " << p4_values["lens_mm"]["thickness"].get<double>() << " mm thick, its back radius " << p4_values["lens_mm"]["back_radius"].get<double>()
+                                 << " mm): gaze error at (3, -2) before the drift "
                                     << before[0] << "° / " << before[1] << "° (left / right), after 1.5 mm left and 1 mm down " << after[0] << "° / " << after[1] << "°");
 }
 

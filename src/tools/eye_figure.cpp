@@ -327,7 +327,8 @@ int write_eye_model_figure(const std::string& path) {
   const EyeShape shape;
   const double iris_mm = kTypicalIrisMm;
   const EyeOutline outline = eye_outline(shape, iris_mm);
-  const double cap = cornea_cap_rad(shape, iris_mm);
+  const double cap = cornea_cap_rad(shape, iris_mm);  // the cornea's normal at the limbus: where the glints end
+  const double arc_cap = std::asin(outline.limbus_radius_mm / shape.cornea_radius_mm);  // the vertex sphere drawn, out to the limbus's ring
   const EyeCorners corners = typical_corners(kRight, shape);
   const double kappa_h = typical_kappa_h_deg(kRight);
 
@@ -384,8 +385,8 @@ int write_eye_model_figure(const std::string& path) {
   // The pupil's sphere, whole.
   svg.path(arc(center, shape.pupil_distance_mm, 0, 2 * kPi, u, n), kPupil, 1.2, "5 4");
   // The cornea's sphere: its cap solid, to the limbus; the rest faint.
-  svg.path(arc(cornea_center, shape.cornea_radius_mm, cap, 2 * kPi - cap, u, n), kCornea, 0.9, "2 3");
-  svg.path(arc(cornea_center, shape.cornea_radius_mm, -cap, cap, u, n), kCornea, 2.6);
+  svg.path(arc(cornea_center, shape.cornea_radius_mm, arc_cap, 2 * kPi - arc_cap, u, n), kCornea, 0.9, "2 3");
+  svg.path(arc(cornea_center, shape.cornea_radius_mm, -arc_cap, arc_cap, u, n), kCornea, 2.6);
   // The globe: the sclera's sphere, behind the limbus.
   svg.path(arc(center, outline.globe_radius_mm, limbus_angle, 2 * kPi - limbus_angle, u, n), kGlobe, 2.6);
   // The iris, limbus to limbus.
@@ -399,7 +400,7 @@ int write_eye_model_figure(const std::string& path) {
   svg.path(arc(center, 18.0, axis_a, 0.0, x_axis, y_axis), kSight, 1.2);
   // The cap's angle at the cornea's center.
   svg.line(at(cornea_center), at(limbus_t), kCornea, 0.9, "3 2");
-  svg.path(arc(cornea_center, 2.6, -cap, 0.0, u, n), kCornea, 1.2);
+  svg.path(arc(cornea_center, 2.6, -arc_cap, 0.0, u, n), kCornea, 1.2);
   // Points: the entrance pupil, the cornea's center and apex, the limbus, the corners.
   svg.dot(at(pupil), 4.2, kPupil);
   svg.dot(at(cornea_center), 3.2, kCornea);
@@ -436,8 +437,9 @@ int write_eye_model_figure(const std::string& path) {
          "(typical_corners): the eyelids lie on it"},
         kLids, false);
   label(on(cornea_center, shape.cornea_radius_mm, 0.5), 180,
-        {format("cornea: a sphere r %.1f mm (cornea_radius_mm),", shape.cornea_radius_mm),
-         format("its center %.1f mm in front (cornea_offset_mm):", shape.cornea_offset_mm), "the glints, by the law of reflection"},
+        {format("cornea: r %.1f mm at its apex (cornea_radius_mm), drawn", shape.cornea_radius_mm),
+         format("as that sphere, its center %.1f mm in front (cornea_offset_mm);", shape.cornea_offset_mm), "the glints, by the law of reflection on its",
+         "aspheric surface (Q -0.26, D619)"},
         kCornea, false);
   label(pupil, 260,
         {format("entrance pupil, %.1f mm in front: the pupil as", shape.pupil_distance_mm), "the cornea shows it, through the camera's",
@@ -450,8 +452,9 @@ int write_eye_model_figure(const std::string& path) {
         {format("kappa %.1f° %s (kappa_h): the line of sight", std::abs(kappa_h), horizontal_word(kappa_h)),
          "minus the pupil's axis, a turn fixed in the eye"},
         kSight, false);
-  label(on(cornea_center, 2.6, -cap / 2), 500,
-        {format("the cornea's cap: %.1f° from its center, out", cap / kRadPerDeg), "to the limbus (cornea_cap_rad): no glint beyond"},
+  label(on(cornea_center, 2.6, -arc_cap / 2), 500,
+        {format("the cornea's cap: %.1f° from its center, out to the", arc_cap / kRadPerDeg),
+         format("limbus; no glint beyond (its normal %.1f° off the axis,", cap / kRadPerDeg), "cornea_cap_rad)"},
         kCornea, false);
   label(limbus_t, 560,
         {format("limbus: the iris %.1f mm wide, white to white", iris_mm),

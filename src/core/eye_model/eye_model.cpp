@@ -101,6 +101,13 @@ bool eye_3d_from_model(const nlohmann::json& v, Eye3D& eye) {
   eye.primary_pitch_deg = v["primary_pitch_deg"].get<double>();
   eye.kappa_h = k["h"].get<double>();
   eye.kappa_v = k["v"].get<double>();
+  eye.pupil_decentration_h = eye.pupil_decentration_v = 0.0;
+  if (v.contains("pupil_decentration_deg")) {  // fitted with P4: both, or the model is not read; none: the pupil is on the axis
+    const Json& d = v["pupil_decentration_deg"];
+    if (!d.is_object() || !d.contains("h") || !d.contains("v") || !d["h"].is_number() || !d["v"].is_number()) return false;
+    eye.pupil_decentration_h = d["h"].get<double>();
+    eye.pupil_decentration_v = d["v"].get<double>();
+  }
   eye.pupil_size = {};
   if (v.contains("pupil_size")) {  // fitted from a calibration that varied the pupil's size: all of it, or the model is not read
     const Json& t = v["pupil_size"];
@@ -207,6 +214,9 @@ Json eye_3d_json(const Eye3D& eye) {
               {"center_px", {c.lens.cx, c.lens.cy}}}},
             {"iris_mm", eye.iris_mm}};
   if (std::isfinite(eye.iris_px)) v["iris_px"] = eye.iris_px;  // how the iris looks: what iris_mm comes from
+  if (eye.pupil_decentration_h != 0.0 || eye.pupil_decentration_v != 0.0) {  // said, not hidden: where the pupil is off the axis P1 and P4 follow
+    v["pupil_decentration_deg"] = {{"h", eye.pupil_decentration_h}, {"v", eye.pupil_decentration_v}};
+  }
   if (const PupilSizeTerm& t = eye.pupil_size; t.fitted()) {
     v["pupil_size"] = {{"reference_mm", t.reference_mm},
                        {"shift", {t.shift[0], t.shift[1]}},

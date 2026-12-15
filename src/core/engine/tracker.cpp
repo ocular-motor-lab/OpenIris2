@@ -1902,7 +1902,9 @@ Json Tracker::calibration_list() const {
           {"rig", {{"known", cameras_known}}},
           {"cameras", cameras_status()},
           {"eyes", eyes},
-          {"drawn_by_source", drawn}};
+          {"drawn_by_source", drawn},
+          // The file playing gives its own targets (`oi/target`): a grid then runs on those, and asks for none (SPEC 16.9).
+          {"file_gives_targets", on_file && std::find(produced.begin(), produced.end(), out::Target::kId) != produced.end()}};
 }
 
 HeldFrame Tracker::held_frame() {
@@ -2294,6 +2296,10 @@ class Tracker::RunCore : public RunControl {
     }
     return rate;
   }
+  [[nodiscard]] std::uint64_t file_frame_set(std::int64_t position) const override {
+    std::shared_lock lock(t_.source_mutex_);
+    return t_.source_ ? t_.source_->frame_set_at(position) : static_cast<std::uint64_t>(std::max<std::int64_t>(position, 0));
+  }
   void stop_file() override {
     std::shared_lock lock(t_.source_mutex_);
     if (t_.source_) t_.source_->stop();
@@ -2371,6 +2377,10 @@ void Tracker::start_procedure(const std::string& component, const std::string& p
   const Json shown = options.is_object() ? options.value("shown_by", Json("interface")) : Json("interface");
   if (!shown.is_string() || (shown != "interface" && shown != "program")) throw CommandError("shown_by is \"interface\" or \"program\"");
   const bool by_program = shown == "program";
+  // A targets file is read on the engine's computer, where the file plays: not named from another (playback is local only, SPEC 16.6).
+  if (options.is_object() && options.contains("targets_file") && CommandRegistry::caller().client != 0) {
+    throw CommandError("targets_file is read on the engine's computer only (playback and reprocessing are local only)");
+  }
   for (std::size_t i = 0; i < calibrations_.size() && i < calibration_reads_cameras_.size(); ++i) {
     if (calibrations_[i].get() == found && calibration_reads_cameras_[i] && !rig_known()) {
       throw CommandError(kCamerasNotCalibrated);
@@ -2740,6 +2750,7 @@ Tracker::CollectedRun Tracker::take_collected_locked(RunCollected collected) {
   c.info.target_pass = std::move(collected.target_pass);
   c.info.models_before = std::move(run_.models_before);
   c.info.fixations = std::move(collected.fixations);
+  c.info.targets_file = std::move(collected.targets_file);
   c.info.background = std::move(collected.background);
   c.images = std::move(collected.images);
   c.window = std::move(collected.window);
@@ -2900,8 +2911,12 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     m.fitted_at = t;
     m.wall_time = wall;
     if (m.by.find(':') == std::string::npos) m.by += ": " + c.procedure;
-    if (!c.info.fixations.is_null()) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
+    m.by += targets_known_by(c.info.fixations, c.info.targets_file);  // the targets known on a file (PLUGINS-SPEC 8.8.3)
   }
+  // Whose targets, without the rows: the result says it (the run, moved below, keeps the rows).
+  const Json targets_of = c.info.targets_file.is_object() && c.info.targets_file.contains("rows")
+                              ? Json{{"name", c.info.targets_file.value("name", "")}}
+                              : c.info.targets_file;
   // The run is kept with its models (PLUGINS-SPEC 8.7). A correction (a procedure that calibrates until its
   // model is in effect and then corrects it: one target) names the calibration run it corrects, never the
   // correction before it (PLUGINS-SPEC 8.11); a calibration names none, it is a new one.
@@ -3023,6 +3038,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       last_points_["signal_points"] = c.calibration->signal_points(*snapshot, c.samples.front().sample->layout());
     }
     if (!c.window.is_null()) last_result_["window"] = c.window;  // over a stretch of a file
+    if (targets_of.is_object()) last_result_["targets_file"] = targets_of;  // on the targets a file gave
     ended = std::move(run_.live);  // let go after the lock: the run's threads end with it
     run_ = ActiveRun{};
     calibrating_.store(false, std::memory_order_release);
@@ -3210,6 +3226,16 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     events.push_back(std::move(e));
   }
   models_.add(contents);
+  // On a file playing, as a fit or a reset on it: the models are the person's from now on, and the recording's own are not put back as it
+  // plays, jumps or is reprocessed (SPEC 16.9, D459): a calibration made on one file is loaded to calibrate the others.
+  bool on_file = false;
+  {
+    std::lock_guard lock(profile_mutex_);
+    on_file = playback_.has_value();
+  }
+  if (on_file && !calibrated_on_file_.exchange(true)) {
+    add_event("calibration", "calibration loaded on the file: its models hold for every frame (a recording's own set aside)");
+  }
   for (auto& e : events) add_event(std::move(e));
   add_event("calibration", "loaded: " + file + " (" + std::to_string(contents.models.size()) + " models, " +
                                std::to_string(contents.runs.size()) + " runs, " + record.value("time", "") + ")" +
@@ -3252,7 +3278,7 @@ Json Tracker::refit_calibration(const std::string& run_id, const std::string& fi
     m.fitted_at = t;
     m.wall_time = wall;
     if (m.by.find(':') == std::string::npos) m.by += ": " + refit.procedure;
-    if (refit.on_fixations) m.by += ", on fixations";  // the targets typed in (PLUGINS-SPEC 8.8.3)
+    m.by += refit.targets_by;  // the targets known on a file (PLUGINS-SPEC 8.8.3)
     m.by += " (refit)";
     models.push_back(m.to_json());
   }
@@ -7855,8 +7881,12 @@ void Tracker::register_commands() {
                  "it starts (PLUGINS-SPEC 20.4: binocular; monocular, each target to the left eye then the right; or "
                  "one eye only, keeping the other's model); at the end the component fits its models. One "
                  "taught by a reference tracker (\"reference\" in calibration.list) runs the file open from start to "
-                 "end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the subject's "
-                 "fixations (PLUGINS-SPEC 8.8.3): {\"window\": [first, last]} the file's frames (default: from the "
+                 "end instead, tracking or not (OMLAB-SPEC 5.1). On a file, one with more targets runs on the targets the file "
+                 "gives: {\"targets_file\": path} a targets file (tab-separated frame_number, h, v; where the target was, "
+                 "frame by frame, docs/file-formats.md), read on the engine's computer only, or the file's own oi/target when "
+                 "it has one; the whole file runs through as fast as possible, each target collected from its first frame plus "
+                 "the settle time to the last, and the grid fits as live (PLUGINS-SPEC 8.8.3). With neither, it runs on the "
+                 "subject's fixations: {\"window\": [first, last]} the file's frames (default: from the "
                  "frame shown, a minute's worth), run through as fast as possible; then calibration.fixations and "
                  "calibration.place {targets}. One target on a file takes the next frame, or with {\"window\": "
                  "[first, last]} those frames (ten seconds at most), the subject looking at it throughout (SPEC 16.9). "
@@ -7911,7 +7941,9 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return fixations(p.is_object() ? p : Json::object()); }});
   commands_.add({"calibration.status",
                  "The procedure running (target, phase, progress; eyes: its mode, calibration.target_eyes; seen_by: the eyes "
-                 "that see the target shown; shown_by: who shows the targets, interface, source or program) and the last result.",
+                 "that see the target shown; shown_by: who shows the targets, interface, source or program; on the targets a file "
+                 "gives, places: [h, v] of each, and place: the index of the one in force on the frame processed, -1 for none) and "
+                 "the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.points",
                  "The last result's frames as its fit puts them (UI-SPEC 12): {\"time\"} the result's, and at each "
@@ -7940,7 +7972,8 @@ void Tracker::register_commands() {
                  "Put a calibration record's models and runs back in effect: {\"file\": path}. It loads when the calibration in use "
                  "has the component that made its models and the steps give what it was fitted on (calibration.check) "
                  "(otherwise it says what is missing), with a note when other steps fed it; {\"pipeline\": \"use\"} changes to its steps first (not while "
-                 "tracking). Not while recording.",
+                 "tracking). On a recording playing, its models hold for every frame, as a fit on it does (SPEC 16.9): load the "
+                 "calibration made on one file to reprocess the others. Not while recording.",
                  not_recording, [this](const Json& p) {
                    return load_calibration(p.at("file").get<std::string>(), p.value("pipeline", ""));
                  }});

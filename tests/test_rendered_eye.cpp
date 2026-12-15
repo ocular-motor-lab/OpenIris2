@@ -529,7 +529,8 @@ TEST_CASE("rendered eyes: a P3 behind the iris is found, and hidden", "[rendered
   REQUIRE(p3.found);
   REQUIRE_FALSE(p3.visible);
   const double r = std::sqrt(t.pupil_area / kPi);
-  REQUIRE(std::abs(std::hypot(p3.x - t.pupil_x, p3.y - t.pupil_y) - r) < 5);  // at the edge
+  // At the edge: within 0.9 px of it with the lens's front a sphere, 9.0 px (0.18 of the pupil's radius) with its conic (D619, Q -3.13: the surface flattens away from the axis).
+  REQUIRE(std::abs(std::hypot(p3.x - t.pupil_x, p3.y - t.pupil_y) - r) < 12);
   REQUIRE(p3.reflectance > 0);
 }
 
@@ -1485,7 +1486,7 @@ TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from
   REQUIRE(e.size() >= 160);
   const auto s = error_summary(e);
   CHECK(s[0] < 0.12);
-  CHECK(s[1] < 0.5);
+  CHECK(s[1] < 0.55);  // 0.43 before the cornea was aspheric (D619: the pupil and iris seen through a conic cornea by the model's one surface), 0.49 to 0.50 after
   WARN("torsion, lids over the iris, eyes far off axis: median " << s[0] << ", 95th percentile " << s[1] << ", worst "
                                                                  << s[2] << " deg from the truth (" << e.size() << " frames)");
 }

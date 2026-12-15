@@ -77,6 +77,9 @@ class RunControl {
   [[nodiscard]] virtual std::int64_t file_frames() const = 0;
   [[nodiscard]] virtual std::int64_t file_position() const = 0;
   [[nodiscard]] virtual double file_rate() const = 0;
+  /// The number of the frame set at the file's `position` (FrameSource::frame_set_at): what a targets file's rows and the samples'
+  /// `frame_number` count by.
+  [[nodiscard]] virtual std::uint64_t file_frame_set(std::int64_t position) const = 0;
   /// Stops the file's playing (tracking says finished): a run that found what it wanted in it and
   /// now waits for the person (a file's fixations, their targets to type in).
   virtual void stop_file() = 0;
@@ -104,6 +107,9 @@ struct RunCollected {
   nlohmann::json window;     ///< One target over a stretch of a file: its first and last frames.
   nlohmann::json background;  ///< The luminance behind the targets as it was (CalibrationBackground::to_json), null when the run showed none.
   nlohmann::json fixations;  ///< On a file's fixations: where they were found and the targets typed in.
+  /// On a file that gave its targets: a loaded targets file ({"name", "rows": [[frame_number, h, v], …]}, TargetsFile::to_json) or its own
+  /// `oi/target` ({"output": "oi/target"}); null otherwise.
+  nlohmann::json targets_file;
   /// Kept beside the file (a frame placed by hand that is the zero, PLUGINS-SPEC 8.8.1).
   std::shared_ptr<const std::vector<HeldImage>> images;
   std::uint64_t frame_number = 0;  ///< The last frame it collected, for the events.
@@ -135,7 +141,8 @@ class CalibrationRun {
 /// after another, to the eyes calibration.target_eyes says (PLUGINS-SPEC 20.4: monocular, both eyes, each
 /// target twice, to the left eye then the right); on a file, the next frame for one target (seen by
 /// the eyes calibration.target_eyes says; monocular, both eyes, refused), a stretch of it with `options`
-/// {"window": [first, last]}, or the subject's fixations for more targets; the reference tracker
+/// {"window": [first, last]}, or for more targets the targets the file gives (`options` {"targets_file": path}, or the file's own
+/// `oi/target`) and else the subject's fixations; the reference tracker
 /// over the whole file (ProcedureInfo::reference). `cameras_at_center`: keep the cameras' images of
 /// the frames collected at a target at the center (about ten a second), for a calibration that keeps
 /// one of them (the 3D eye model's torsion reference).

@@ -1262,13 +1262,14 @@ other step; this tab runs them.
   *Calibrate, 1 target* or *Drift correction*), the calibration it belongs to beside it when there are several, and an arrow, ***Other ways***,
   that opens toward the right the procedures with no targets (*Calibrate by hand*, *From eye movements*, *Calibrate on the reference
   tracker*) as more buttons, and closes again. While a procedure runs the row holds its progress and **Stop** alone ("Target 3 of 9 ·
-  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"). What a procedure does and makes is its button's hover hint,
+  collecting · left eye"; with the grid repeated, "Pass 2 of 3 · Target 3 of 28 · …"); on a file the progress is the playback bar's, the one bar, so the row
+  says what it is doing in words ("On the file's targets · 13 seen · fitting") beside **Stop**, and the bar moves without an end while the models are fitted. What a procedure does and makes is its button's hover hint,
   not text on the page. [D591](../decisions/591-every-tab-has-actions-on-the-tabs-row-a-main-area-and-an-advanced-drawer.md)
 - **The main area**, under the cameras' notice when there is one: **on
   the left the eyes exactly as Monitor draws them** (the same function, the images small with their marks), and **under them, the per-eye
   displays**: each eye's pupil, or what the calibration fits on, in its camera image: its range, the frames of the run (every frame
   since it started, the last 0.3 s as a line, now as a dot; after it, each target's median numbered), with the choice of point when there are
-  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it and only the target screen, dashed, inside that, no position numbers. While a procedure places
+  several; **on the right of the eyes, the gaze on the screen's targets** (the XY display, [below](#gaze-display)), one box with the legend inside it (each key, left, right and both, hides or shows its gaze when clicked, as the Monitor's keys do, kept with the profile as `ui.gaze_hidden`; both eyes' together starts hidden) and only the target screen, dashed, inside that, no position numbers. While a procedure places
   the eye by hand, refines the model or has fixations to type targets for, its view takes the main area in place of the eyes and the gaze.
   Above the display, in a caption row of its own (never drawn over what is beside it): **a verdict for each eye, good, fair or bad**, from
   its largest error, **under 1° good, under 2° fair, more bad**, with *max* and whether it is the estimate's (on frames left out of the
@@ -1433,8 +1434,8 @@ other step; this tab runs them.
   effect* says "placed by the iris", with how well each globe is known.
   [D242](../decisions/242-from-eye-movements-a-procedure.md)
 - <a id="on-a-file"></a>**On a file** (videos or a recording in place of the cameras): no target is shown, and the tab
-  says how each procedure runs: one target takes the next frame; more run on the subject's fixations
-  (below), their **Run** reading *Run on fixations*. One target over a stretch of the file (SPEC
+  says how each procedure runs: one target takes the next frame; more ask where the file's targets
+  were (below), their **Start** reading *Start calibration…* (no dots when the file gives its own targets). One target over a stretch of the file (SPEC
   16.9) runs through the commands; its row and the playback bar show how far, and a notice the
   result. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). *Drift correction*
@@ -1443,11 +1444,21 @@ other step; this tab runs them.
   that gives another tracker's gaze ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)): its
   progress is "Through the file", the playback bar says "Calibrating on the reference tracker: 208
   of 613 frames", and a notice gives the result when it ends, with "Reprocess to apply it to every
-  frame". **Draft ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)):** *N
-  targets* on a file that gives its targets, while it plays.
-  [D361](../decisions/361-reference-tracker-calibration-runs-on-files.md)
-- **On the subject's fixations** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-files-fixations)):
-  *Start calibration* on a file. *Run on fixations* runs a stretch of the file
+  frame". [D361](../decisions/361-reference-tracker-calibration-runs-on-files.md)
+- **Where were this file's targets?** ([PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file),
+  [D608](../decisions/608-a-grid-on-a-file-asks-where-its-targets-were-a-targets-file-is-one-answer.md)):
+  *Start calibration…* of a grid on a file, unless the file gives its own targets (`oi/target`: it
+  just starts). The question stands under the button with **Load targets file…** (the system's
+  dialog for a `.tsv`; the file's rows are checked first and a refusal says what is wrong and
+  where), **I don't have it** and **Cancel**. A targets file runs through the whole file: the row
+  says "On the file's targets · 11 seen", the playback bar "Calibrating on the file's targets:
+  frame N of M", the gaze field draws the file's own targets (not the grid's) and lights the one
+  in force on the frame being processed (and after the run, with the errors beside them, the
+  targets it fitted), and when it ends a notice gives the result ("Calibrated on the targets of
+  x.tsv: …. Reprocess to apply it to every frame") and the file plays again, paused where it was
+  when the person started.
+- **On the subject's fixations** (*I don't have it*, [PLUGINS-SPEC 8.8.3](PLUGINS-SPEC.md#883-n-targets-on-a-file)):
+  runs a stretch of the file
   from the frame shown (pause where the calibration starts), a minute at most, as fast as possible:
   the playback bar says "Finding the subject's fixations: frame N of A to B". Then the file plays
   again, paused where the stretch starts, Calibrate opens, and the procedure's row says "11

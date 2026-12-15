@@ -164,6 +164,14 @@ EyePopulation EyePopulation::from_json(const Json& j) {
   p.kappa_h_deg = (*kappa)["h"].get<double>();
   p.kappa_v_deg = (*kappa)["v"].get<double>();
   p.kappa_sd_deg = (*kappa)["sd"].get<double>();
+  if (const auto d = j.find("pupil_decentration_deg"); d != j.end()) {  // none: the human's (the struct's)
+    if (!d->is_object() || !d->contains("h") || !d->contains("v") || !d->contains("sd")) {
+      throw std::runtime_error("an eye population's \"pupil_decentration_deg\" needs h, v and sd");
+    }
+    p.pupil_decentration_h_deg = (*d)["h"].get<double>();
+    p.pupil_decentration_v_deg = (*d)["v"].get<double>();
+    p.pupil_decentration_sd_deg = (*d)["sd"].get<double>();
+  }
   p.eye_distance = value_of(j, "eye_distance");
   const auto optics = j.find("optics");
   if (optics == j.end() || !optics->is_object()) throw std::runtime_error("an eye population needs \"optics\": the lens, for P4");
@@ -202,6 +210,7 @@ Json EyePopulation::to_json() const {
           {"iris_radius", value_json(iris_radius)},
           {"pupil_offset", value_json(pupil_offset)},
           {"kappa_deg", {{"h", kappa_h_deg}, {"v", kappa_v_deg}, {"sd", kappa_sd_deg}}},
+          {"pupil_decentration_deg", {{"h", pupil_decentration_h_deg}, {"v", pupil_decentration_v_deg}, {"sd", pupil_decentration_sd_deg}}},
           {"orbit_deg", {{"h", orbit_h_deg}, {"v", orbit_v_deg}}},
           {"eye_distance", value_json(eye_distance)},
           {"optics", {{"lens_depth", value_json(optics.lens_depth)},

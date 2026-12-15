@@ -214,6 +214,11 @@ struct Eye3D {
   double primary_pitch_deg = 0.0;
   /// deg: the line of sight minus the pupil's axis, a turn fixed in the eye (kappa_turn).
   double kappa_h = 0.0, kappa_v = 0.0;
+  /// deg: the pupil's decentration (PLUGINS-SPEC 8.5.3): the pupil's center is off the model's axis, seen from the cornea's center of curvature, by this turn fixed in
+  /// the eye (Fick's h to the subject's right, v up; the pupil moves round the cornea's center on the sphere of its distance from it). With P1 and P4 the model's axis is
+  /// the cornea's and lens's, which they follow, and a pupil is never quite on it (a few tenths of a millimeter, nasal and above); with the pupil alone the axis is the
+  /// pupil's and this is 0, held. Fitted only with P4.
+  double pupil_decentration_h = 0.0, pupil_decentration_v = 0.0;
   Camera camera;  ///< The camera that sees it, in the same frame.
   /// The iris's true width (mm): the limbus, where the cornea's cap ends. With iris_px known, what
   /// shows that width through this eye (keep_iris); else the subject's, assumed.
@@ -230,32 +235,36 @@ struct Eye3D {
 [[nodiscard]] inline double axes_offset_mm(const Eye3D& eye) {
   return eye.shape.pupil_distance_mm * (1.0 / std::clamp(eye.reach_ratio, 0.5, 1.5) - 1.0);
 }
-/// Where the globe's center is when the pupil's axis is `axis` (unit, the head's axes; PLUGINS-SPEC 8.5.3,
-/// the law): the center follows the horizontal part of the **visual axis** `v` (the line of sight, with
-/// the torsion zero), rest + d · P_h (v − e_x), P_h the projection on the horizontal plane, in Listing's
-/// frame (pitched by the primary position). The pupil and the cornea's apex are points of the body on the
-/// pupil's axis; the visual axis, kappa from it, is what the kinematics is about. A function of the gaze only.
-[[nodiscard]] inline Vec3 eye_center_at(const Eye3D& eye, const Vec3& axis) {
+/// Where the globe's center is when the line of sight (unit, the torsion zero) is `line` (PLUGINS-SPEC 8.5.3, the law): the center follows the horizontal part of the
+/// **visual axis**, rest + d · P_h (line − e_x), P_h the projection on the horizontal plane, in Listing's frame (pitched by the primary position). Explicit in the line;
+/// `eye_center_at` is the same from the pupil's axis, which takes the line first.
+[[nodiscard]] inline Vec3 eye_center_for_line(const Eye3D& eye, const Vec3& line) {
   const double d = axes_offset_mm(eye);
   if (d == 0.0) return eye.rest_center;
+  const double p = eye.primary_pitch_deg * kRadPerDeg, c = std::cos(p), s = std::sin(p);
+  const double along = d * ((c * line.x - s * line.z) - 1.0);  // in Listing's frame, ahead is its x, pitched up (-z)
+  return {.x = eye.rest_center.x + c * along, .y = eye.rest_center.y + d * line.y, .z = eye.rest_center.z - s * along};
+}
+/// Where the globe's center is when the pupil's axis is `axis` (unit, the head's axes): the center follows the horizontal part of the **visual axis** (the line of
+/// sight, with the torsion zero), `eye_center_for_line` of the line this axis has at torsion zero. The pupil and the cornea's apex are points of the body on the pupil's axis;
+/// the visual axis, kappa from it, is what the kinematics is about. A function of the gaze only.
+[[nodiscard]] inline Vec3 eye_center_at(const Eye3D& eye, const Vec3& axis) {
+  if (axes_offset_mm(eye) == 0.0) return eye.rest_center;
   // The visual axis from the pupil's takes a few rounds (`line_of_sight`), and what reads the eye's parts asks again and
-  // again for one gaze: the last move is kept (it depends on the gaze and kappa, not on where the eye is).
+  // again for one gaze: the last line is kept (it depends on the gaze and kappa, not on where the eye is).
   struct Last {
-    double key[7] = {0, 0, 0, 0, 0, 0, 0};
-    Vec3 move{.x = 0.0, .y = 0.0, .z = 0.0};
+    double key[6] = {0, 0, 0, 0, 0, 0};
+    Vec3 line{.x = 1.0, .y = 0.0, .z = 0.0};
     bool set = false;
   };
   static thread_local Last last;
-  const double key[7] = {axis.x, axis.y, axis.z, eye.kappa_h, eye.kappa_v, eye.primary_pitch_deg, d};
+  const double key[6] = {axis.x, axis.y, axis.z, eye.kappa_h, eye.kappa_v, eye.primary_pitch_deg};
   if (!(last.set && std::equal(std::begin(key), std::end(key), std::begin(last.key)))) {
-    const Vec3 v = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg, 1e-9);  // 1e-9 rad of the globe's 2 mm: 2e-9 mm
-    const double p = eye.primary_pitch_deg * kRadPerDeg, c = std::cos(p), s = std::sin(p);
-    const double along = d * ((c * v.x - s * v.z) - 1.0);  // in Listing's frame, ahead is its x, pitched up (-z)
-    last.move = {.x = c * along, .y = d * v.y, .z = -s * along};
+    last.line = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg);
     std::copy(std::begin(key), std::end(key), std::begin(last.key));
     last.set = true;
   }
-  return {.x = eye.rest_center.x + last.move.x, .y = eye.rest_center.y + last.move.y, .z = eye.rest_center.z + last.move.z};
+  return eye_center_for_line(eye, last.line);
 }
 /// The point `mm` along the pupil's axis from the globe's center at that gaze: the pupil (its
 /// distance), the cornea's center and apex, the limbus.
@@ -265,15 +274,21 @@ struct Eye3D {
 /// The pupil's axis (unit, the eye's frame) for the line of sight `line` (unit), the eye turned as
 /// Listing's law says for it and `torsion_deg` about it.
 [[nodiscard]] Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg);
+/// How far the pupil's center is from the point on the model's axis at the pupil's distance (head frame, mm), the eye at the line of sight `line` and `torsion_deg`:
+/// its decentration (the pupil round the cornea's center, `pupil_decentration_h/v`) and, for a pupil of apparent diameter `diameter_mm`, its size's term (`pupil_size`);
+/// NaN: no size term. A vector fixed in the eye, so it turns with it. Zero for an eye with neither.
+[[nodiscard]] Vec3 eye_pupil_shift(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm = kNaN);
 /// Where the pupil shows (px) when the line of sight is `line` (unit), the eye turned as Listing's
-/// law says and `torsion_deg` about the line: the pupil on its sphere through the camera's pinhole.
+/// law says and `torsion_deg` about the line: the pupil on its sphere through the camera's pinhole, off the axis by its decentration.
 /// False when it faces away from the camera or the camera's lens isn't known.
 bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y);
 /// The same with the pupil of apparent diameter `diameter_mm` (the eye's `pupil_size` shifts its center); NaN, or an eye without the term: the same as without it.
 bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm, double& x, double& y);
-/// Where the pupil seen at (x, y) with apparent diameter `diameter_mm` would show were the eye's `pupil_size` term zero: (cx, cy) px. The shift
-/// depends on the gaze, which it moves a little, so it is found in a few rounds. False when no axis puts the pupil there.
-bool eye_pupil_without_size_term(const Eye3D& eye, double x, double y, double diameter_mm, double& cx, double& cy);
+/// Where the pupil seen at (x, y) with apparent diameter `diameter_mm` would show were the pupil on the model's axis, the eye's `pupil_size` term zero: (cx, cy) px.
+/// The pupil's glint follows the axis, so what a pupil-to-glint vector and `eye_pupil_axis` read is that pupil. The shift depends on the gaze, which it moves a
+/// little, so it is solved with the gaze (Newton on the line of sight, the same few steps as `eye_pupil_axis`), the torsion taken as 0 (the image of the pupil does not say it; the shift
+/// turns with the eye's torsion, a few hundredths of a degree of gaze for a degree of it). False when no axis puts the pupil there. An eye with no shift: (x, y).
+bool eye_pupil_without_shift(const Eye3D& eye, double x, double y, double diameter_mm, double& cx, double& cy);
 /// The point `p` (mm from the eye's center) of the sphere of radius `radius_mm` about the eye's
 /// center that shows at (x, y): where the camera's ray through it meets the sphere first, on the
 /// side facing the camera. False when the ray misses it (beyond its outline) or the lens isn't
@@ -282,11 +297,10 @@ bool eye_sphere_point(const Eye3D& eye, double x, double y, double radius_mm, Ve
 /// How near the camera's ray through (x, y) passes the eye's center (mm): the smallest sphere about
 /// it that shows there. NaN when the lens isn't known.
 [[nodiscard]] double eye_ray_distance(const Eye3D& eye, double x, double y);
-/// The pupil's axis (unit) for the pupil seen at (x, y): its point on the pupil's sphere
-/// (eye_sphere_point). False when the ray misses the sphere.
+/// The model's axis (unit) for the pupil seen at (x, y): its point on the pupil's sphere
+/// (eye_sphere_point), the pupil's decentration taken off first (`eye_pupil_without_shift`). False when the ray misses the sphere.
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis);
-/// The same for a pupil of apparent diameter `diameter_mm`, the eye's `pupil_size` term taken off first (`eye_pupil_without_size_term`); NaN, or an
-/// eye without the term: the same as without it.
+/// The same for a pupil of apparent diameter `diameter_mm`, the eye's `pupil_size` term taken off too; NaN, or an eye without the term: the same as without it.
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, double diameter_mm, Vec3& axis);
 /// Where the light at `light` (the eye's frame, mm) shows as its reflection on the cornea (a glint,
 /// P1) when the pupil's axis is `axis`: the law of reflection on the cornea's sphere, toward the
@@ -307,8 +321,9 @@ inline bool eye_image_points(const Camera& camera, const EyeShape& shape, const 
          camera.project(eye_on_axis(eye, axis, shape.pupil_distance_mm), out.px, out.py) &&
          eye_glint(eye, axis, light, out.gx, out.gy);
 }
-/// The cornea's cap (rad, from its center): out to the limbus, where the iris's edge meets the
-/// cornea's sphere (48.6° for an iris 11.7 mm wide on a cornea of 7.8 mm).
+/// The cornea's cap (rad): the angle of the cornea's normal from the pupil's axis at the limbus, where the iris's edge meets the cornea
+/// (its conic, `kCorneaAsphericity`): the farthest a glint's normal can be from the axis and the glint still the cornea's (44.5° for an iris 11.7 mm
+/// wide on a cornea of 7.8 mm at its vertex; 48.6° for a sphere).
 [[nodiscard]] double cornea_cap_rad(const EyeShape& shape, double iris_mm);
 
 /// The cornea as one refracting surface, its sphere the shape's, its index the keratometric one
@@ -659,7 +674,7 @@ struct EyeInImage {
   double limbus_deg = 0.0;      ///< The limbus off the pupil's axis, from the globe's center.
   Vec3 cornea_center;           ///< The cornea's sphere's center, the camera's frame (mm).
   double cornea_radius = 0.0;   ///< mm
-  double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the cornea's center.
+  double cornea_cap_deg = 0.0;  ///< The limbus off the pupil's axis, from the center of the cornea's vertex sphere (the sphere the eye is drawn with).
   GridLens lens;
 };
 /// For the eye turned to `orientation` (the head's frame, as oi/eye/orientation: its line of
