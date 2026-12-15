@@ -1471,6 +1471,8 @@ class EyeModelCalibration : public Calibration {
         st.eye.shape = in_effect.shape;
         st.eye.kappa_h = in_effect.kappa_h;
         st.eye.kappa_v = in_effect.kappa_v;
+        st.eye.pupil_decentration_h = in_effect.pupil_decentration_h;
+        st.eye.pupil_decentration_v = in_effect.pupil_decentration_v;
         st.eye.reach_ratio = in_effect.reach_ratio;
         st.eye.primary_pitch_deg = in_effect.primary_pitch_deg;
         st.eye.pupil_size = in_effect.pupil_size;  // a drift correction re-places the eye, its constants kept
@@ -1691,7 +1693,7 @@ class EyeModelCalibration : public Calibration {
       job.active = true;
     }
     // Both eyes together (PLUGINS-SPEC 8.5.3), each aimed again from where the fit puts it until that settles.
-    std::string size_said;  // each eye's pupil-size term, when the run gave one
+    std::string terms_said;  // each eye's pupil terms: where it sits off the axis with P4, and its size term when the run gave one
     const bool fitted_once = fit_jobs(jobs, pr, head, distance, head_fit);
     for (int e = 0; e < kEyeCount; ++e) {
       EyeJob& job = jobs[static_cast<std::size_t>(e)];
@@ -1766,11 +1768,18 @@ class EyeModelCalibration : public Calibration {
         note(buf);
       }
       if (with_p4) eye.values[eye_key(e)]["p4"] = p4_values;
+      if (with_p4) {  // said, not hidden: where the pupil sits off the axis P1 and P4 follow
+        const double nasal = e == 0 ? end.eye.pupil_decentration_h : -end.eye.pupil_decentration_h, up = end.eye.pupil_decentration_v;
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "%s: the pupil sits %.1f° %s and %.1f° %s of the axis P1 and P4 follow", eye_key(e), std::abs(nasal),
+                      nasal >= 0 ? "nasal" : "temporal", std::abs(up), up >= 0 ? "above" : "below");
+        terms_said += (terms_said.empty() ? "" : "; ") + std::string(buf);
+      }
       if (const PupilSizeTerm& t = end.eye.pupil_size; t.fitted()) {  // said, not hidden: what the pupil's size does to the pupil's center
         char buf[200];
         std::snprintf(buf, sizeof buf, "%s: the pupil's size shifts its center %.3f mm to the right and %.3f mm up per mm of diameter (about %.2f° of gaze per mm)",
                       eye_key(e), t.shift[0], t.shift[1], std::hypot(t.shift[0], t.shift[1]) / end.eye.shape.pupil_distance_mm / kRadPerDeg);
-        size_said += (size_said.empty() ? "" : "; ") + std::string(buf);
+        terms_said += (terms_said.empty() ? "" : "; ") + std::string(buf);
       }
       if (Point c; center_seen(samples, e, *rig, end.eye.shape, population_of(s), here, with_p4, c)) {
         eye.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
@@ -1809,7 +1818,7 @@ class EyeModelCalibration : public Calibration {
     if (seen == TargetEyes::Both) keep_head_report(result, head_fit);  // one eye seen: the head model keeps the last report
     result.ok = true;
     result.message = "gaze error " + summary;
-    if (!size_said.empty()) result.message += "; " + size_said;
+    if (!terms_said.empty()) result.message += "; " + terms_said;
     if (!head_said.empty()) result.message += "; " + head_said;
     return result;
   }

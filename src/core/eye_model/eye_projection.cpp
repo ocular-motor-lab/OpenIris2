@@ -96,14 +96,6 @@ Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg) {
                 kAhead);
 }
 
-bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y) {
-  const Vec3 axis = pupil_axis_of(eye, line, torsion_deg);
-  const Vec3 pupil = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm);
-  // The pupil faces the camera: it's on the sphere's side toward it.
-  if (!(dot(axis, eye.camera.position() - pupil) > 0)) return false;
-  return eye.camera.project(pupil, x, y);
-}
-
 namespace {
 /// The pupil's center's shift with its size (`PupilSizeTerm`) as a vector in the head's frame (mm), the eye turned by `q` (eye → head) with its
 /// pupil's axis `axis`: (right, up) in the eye's frame, so it turns with the eye. Zero without the term or a diameter.
@@ -123,35 +115,27 @@ Vec3 pupil_size_shift(const Eye3D& eye, const Quaternion& q, const Vec3& axis, d
 }
 }  // namespace
 
-bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm, double& x, double& y) {
+Vec3 eye_pupil_shift(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm) {
   const Quaternion q = quaternion_product(eye_orientation(line, torsion_deg, eye.primary_pitch_deg), kappa_turn(eye.kappa_h, eye.kappa_v));
-  const Vec3 axis = rotate(q, kAhead);
-  const Vec3 pupil = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm) + pupil_size_shift(eye, q, axis, diameter_mm);
-  if (!(dot(axis, eye.camera.position() - pupil) > 0)) return false;
-  return eye.camera.project(pupil, x, y);
+  Vec3 shift = pupil_size_shift(eye, q, rotate(q, kAhead), diameter_mm);
+  if (eye.pupil_decentration_h != 0.0 || eye.pupil_decentration_v != 0.0) {
+    // The pupil on its sphere about the cornea's center, turned off the axis: its distance from that center is the pupil's from the eye's less the cornea's.
+    const double reach = eye.shape.pupil_distance_mm - eye.shape.cornea_offset_mm;
+    shift = shift + reach * rotate(q, rotate(fick_quaternion(eye.pupil_decentration_h, eye.pupil_decentration_v, 0.0), kAhead) - kAhead);
+  }
+  return shift;
 }
 
-bool eye_pupil_without_size_term(const Eye3D& eye, double x, double y, double diameter_mm, double& cx, double& cy) {
-  cx = x;
-  cy = y;
-  if (!eye.pupil_size.fitted() || !std::isfinite(diameter_mm)) return true;
-  // The term moves the pupil in the image by a few pixels, a little differently at each gaze: the shift at the gaze the pupil shows
-  // without it, taken off, then the gaze again: it settles in a few rounds.
-  for (int round = 0; round < 8; ++round) {
-    Vec3 axis;
-    if (!eye_pupil_axis(eye, cx, cy, axis)) return false;
-    const Vec3 line = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg);
-    const Quaternion q = quaternion_product(eye_orientation(line, 0.0, eye.primary_pitch_deg), kappa_turn(eye.kappa_h, eye.kappa_v));
-    const Vec3 on = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm);
-    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    if (!eye.camera.project(on, x0, y0) || !eye.camera.project(on + pupil_size_shift(eye, q, axis, diameter_mm), x1, y1)) return false;
-    const double nx = x - (x1 - x0), ny = y - (y1 - y0);
-    const bool settled = std::hypot(nx - cx, ny - cy) < 1e-9;
-    cx = nx;
-    cy = ny;
-    if (settled) break;
-  }
-  return true;
+bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double& x, double& y) {
+  return eye_project(eye, line, torsion_deg, kNaN, x, y);
+}
+
+bool eye_project(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm, double& x, double& y) {
+  const Vec3 axis = pupil_axis_of(eye, line, torsion_deg);
+  const Vec3 pupil = eye_on_axis(eye, axis, eye.shape.pupil_distance_mm) + eye_pupil_shift(eye, line, torsion_deg, diameter_mm);
+  // The pupil faces the camera: it's on the sphere's side toward it.
+  if (!(dot(axis, eye.camera.position() - pupil) > 0)) return false;
+  return eye.camera.project(pupil, x, y);
 }
 
 bool eye_sphere_point(const Eye3D& eye, double x, double y, double radius_mm, Vec3& p) {
@@ -174,43 +158,65 @@ double eye_ray_distance(const Eye3D& eye, double x, double y) {
   return norm(oc - dot(oc, d) * d);
 }
 
-bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis) {
+namespace {
+/// The pupil's place in the head's frame (mm) when the line of sight is `line` (torsion 0) and the pupil's apparent diameter `diameter_mm` (NaN: no size term):
+/// `eye_project`'s, from the line itself (the globe's center, the pupil's axis and the shift are all explicit in it).
+Vec3 pupil_at_line(const Eye3D& eye, const Vec3& line, double diameter_mm) {
+  return eye_center_for_line(eye, line) + eye.shape.pupil_distance_mm * pupil_axis_of(eye, line, 0.0) + eye_pupil_shift(eye, line, 0.0, diameter_mm);
+}
+
+/// The line of sight (torsion 0) under which the pupil shows at (x, y) with apparent diameter `diameter_mm`. The camera's ray meets the ellipsoid the pupil on the axis traces
+/// (PLUGINS-SPEC 8.5.3, the law: about rest − d e_x, semi-axes (s/ρ, s/ρ, s), kappa 0) in closed form, on the side facing the camera: the first guess, the axis turned back by
+/// kappa. There is no closed form for the rest (the globe's center slides with the gaze, so the decentered pupil is on no quadric: at worst a quartic in the half-angles of
+/// the turn), but the forward, line to pixel, is explicit and cheap: Newton on the line's two Fick angles, its Jacobian by differences. The decentration and the size term
+/// move the pupil by a few pixels, a little differently at each gaze, and kappa and the sliding center bend the ellipsoid: four or five steps settle it.
+bool line_for_pupil(const Eye3D& eye, double x, double y, double diameter_mm, Vec3& line) {
   if (!eye.camera.lens.known) return false;
-  // The pupil is on an ellipsoid (PLUGINS-SPEC 8.5.3, the law): about rest − d e_x, with semi-axes (s/ρ, s/ρ, s),
-  // so the camera's ray meets it in closed form, in the space that makes it a unit sphere; the point
-  // there is the axis. A sphere (ρ = 1) is the pupil's sphere about the center, as before.
-  const double s = eye.shape.pupil_distance_mm, reach = s + axes_offset_mm(eye);
-  const Vec3 e{.x = eye.rest_center.x - axes_offset_mm(eye), .y = eye.rest_center.y, .z = eye.rest_center.z};
-  const Vec3 o = eye.camera.position() - e;
-  const Vec3 u = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
+  const double s = eye.shape.pupil_distance_mm, d = axes_offset_mm(eye), reach = s + d;
+  const Vec3 e{.x = eye.rest_center.x - d, .y = eye.rest_center.y, .z = eye.rest_center.z};
+  const Vec3 o = eye.camera.position() - e, u = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
   const Vec3 o2{.x = o.x / reach, .y = o.y / reach, .z = o.z / s}, u2{.x = u.x / reach, .y = u.y / reach, .z = u.z / s};
   const double a = dot(u2, u2), b = dot(o2, u2), q = b * b - a * (dot(o2, o2) - 1.0);
   if (!(q >= 0)) return false;
   const double t = (-b - std::sqrt(q)) / a;  // the nearer root: the side facing the camera
   if (!(t > 0)) return false;
-  axis = o2 + t * u2;
-  if (axes_offset_mm(eye) == 0.0) return true;
-  // The law is about the visual axis, which the pupil's axis gives through kappa (eye_center_at): the
-  // ellipsoid is the first guess, then the ray meets the pupil's sphere about the center at this gaze, a few rounds.
-  const Vec3 from = eye.camera.position(), ray = eye.camera.frame_from_camera.turn(eye.camera.lens.ray(x, y));
-  for (int round = 0; round < 100; ++round) {
-    const Vec3 center = eye_center_at(eye, axis);
-    const Vec3 oc = from - center;
-    const double b2 = dot(oc, ray), q2 = b2 * b2 - (dot(oc, oc) - s * s);
-    if (!(q2 >= 0)) return false;
-    const double t2 = -b2 - std::sqrt(q2);
-    if (!(t2 > 0)) return false;
-    const Vec3 next = (oc + t2 * ray) / s;
-    const bool settled = norm(next - axis) < 1e-14;
-    axis = next;
-    if (settled) break;
+  double h = 0, v = 0;
+  angles_of_direction(rotate(quaternion_inverse(kappa_turn(eye.kappa_h, eye.kappa_v)), o2 + t * u2), h, v);
+  auto seen = [&](double hh, double vv, double& px, double& py) { return eye.camera.project(pupil_at_line(eye, fick_direction(hh, vv), diameter_mm), px, py); };
+  constexpr double kStepDeg = 1e-4, kSettledDeg = 1e-9;
+  for (int step = 0; step < 20; ++step) {
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    if (!seen(h, v, x0, y0) || !seen(h + kStepDeg, v, x1, y1) || !seen(h, v + kStepDeg, x2, y2)) return false;
+    double dh = 0, dv = 0;
+    if (!solve_2x2((x1 - x0) / kStepDeg, (x2 - x0) / kStepDeg, (y1 - y0) / kStepDeg, (y2 - y0) / kStepDeg, x - x0, y - y0, dh, dv)) return false;
+    h += dh;
+    v += dv;
+    if (std::hypot(dh, dv) < kSettledDeg) {
+      line = fick_direction(h, v);
+      // On the camera's side, as the forward has it.
+      return dot(pupil_axis_of(eye, line, 0.0), eye.camera.position() - pupil_at_line(eye, line, diameter_mm)) > 0;
+    }
   }
-  return true;
+  return false;
+}
+}  // namespace
+
+bool eye_pupil_without_shift(const Eye3D& eye, double x, double y, double diameter_mm, double& cx, double& cy) {
+  cx = x;
+  cy = y;
+  if (!(eye.pupil_size.fitted() && std::isfinite(diameter_mm)) && eye.pupil_decentration_h == 0.0 && eye.pupil_decentration_v == 0.0) return true;
+  Vec3 line;
+  if (!line_for_pupil(eye, x, y, diameter_mm, line)) return false;
+  return eye.camera.project(eye_center_for_line(eye, line) + eye.shape.pupil_distance_mm * pupil_axis_of(eye, line, 0.0), cx, cy);
 }
 
+bool eye_pupil_axis(const Eye3D& eye, double x, double y, Vec3& axis) { return eye_pupil_axis(eye, x, y, kNaN, axis); }
+
 bool eye_pupil_axis(const Eye3D& eye, double x, double y, double diameter_mm, Vec3& axis) {
-  double cx = x, cy = y;
-  return eye_pupil_without_size_term(eye, x, y, diameter_mm, cx, cy) && eye_pupil_axis(eye, cx, cy, axis);
+  Vec3 line;
+  if (!line_for_pupil(eye, x, y, diameter_mm, line)) return false;
+  axis = pupil_axis_of(eye, line, 0.0);
+  return true;
 }
 
 double cornea_cap_rad(const EyeShape& shape, double iris_mm) {

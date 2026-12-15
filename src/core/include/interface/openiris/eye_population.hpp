@@ -83,6 +83,13 @@ struct EyePopulation {
   double kappa_h_deg = 5.0;         ///< Nasal, the line of sight from the pupil's axis.
   double kappa_v_deg = 0.0;
   double kappa_sd_deg = 2.0;        ///< Each component's width.
+  /// Where the pupil's center sits off the cornea's and lens's axis (the one P1 and P4 follow), seen from the cornea's center of curvature (deg; `Eye3D::pupil_decentration_h`):
+  /// nasal (h) and above (v), a width for each. The human's from Wildenmann and Schaeffel 2013 (Ophthalmic Physiol Opt 33:634), a 4 mm pupil against the cornea's center:
+  /// 0.14 to 0.18 mm nasal and 0.27 to 0.30 mm above, a spread of 0.2 and 0.3 mm, over the 4.7 mm from the pupil to the cornea's center. Fitted only with P4. The other
+  /// species have none sourced: the human's.
+  double pupil_decentration_h_deg = 2.0;
+  double pupil_decentration_v_deg = 3.5;
+  double pupil_decentration_sd_deg = 3.0;  ///< Each component's width.
   /// The direction the orbit (the lids and the face around the eye) opens in the head, degrees from straight ahead, temporal + (h) and up + (v):
   /// 0, 0 for the human, whose orbit opens ahead; a mouse's pupil looks about 64 deg to the side while its lids open ahead of it otherwise. A head
   /// parameter that varies by species; no width.
@@ -124,11 +131,14 @@ struct EyePopulation {
   /// The globe's radius R: the scale, as typed.
   [[nodiscard]] double globe_radius_mm() const { return radius_mm; }
   /// Eye `eye`'s (0 left, 1 right) typical eye: this population's mean shape, iris, kappa and reach ratio, where a calibration starts it and
-  /// what the readers take before one (place and camera are the caller's).
+  /// what the readers take before one (place and camera are the caller's). Its pupil is on the axis: the decentration is a calibration's to fit, with P4,
+  /// and held at 0 without it.
   [[nodiscard]] Eye3D typical_eye(int eye) const;
   [[nodiscard]] double eye_distance_mm() const { return eye_distance.mean * radius_mm; }
   /// Eye `eye`'s (0 left, 1 right) kappa, nasal: the left eye's to the right (+ in Fick's h), the right's to the left.
   [[nodiscard]] double kappa_h_of(int eye) const { return eye == 0 ? kappa_h_deg : -kappa_h_deg; }
+  /// Eye `eye`'s pupil's decentration, nasal: as kappa's, the left eye's to the right, the right's to the left.
+  [[nodiscard]] double pupil_decentration_h_of(int eye) const { return eye == 0 ? pupil_decentration_h_deg : -pupil_decentration_h_deg; }
 
   /// From the entry's JSON (PLUGINS-SPEC 8.5.4); throws std::runtime_error naming what's missing or off.
   static EyePopulation from_json(const nlohmann::json& j);

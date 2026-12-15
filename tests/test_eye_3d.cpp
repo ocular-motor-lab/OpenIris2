@@ -146,6 +146,64 @@ TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
   }
 }
 
+TEST_CASE("the pupil's decentration is a turn of the pupil about the cornea's center, fixed in the eye, and the image gives the axis back with it taken off") {
+  Eye3D eye;
+  eye.rest_center = {.x = 2, .y = 31, .z = -1};
+  eye.shape = EyeShape{}.scaled_to(11.0);
+  eye.kappa_h = 4.5;
+  eye.kappa_v = 1.0;
+  CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
+  rig.focal_px = 12 / 4.8e-3;
+  rig.sensor_width = 800;
+  rig.sensor_height = 600;
+  eye.camera = rig_camera(rig);
+  const double reach = eye.shape.pupil_distance_mm - eye.shape.cornea_offset_mm;
+
+  // None: the pupil is on the axis, where it was.
+  CHECK(norm(eye_pupil_shift(eye, fick_direction(10, 5), 0.0)) == 0.0);
+
+  // 2° to the right and 3.5° up, with no kappa and the eye straight ahead: the pupil on its sphere about the cornea's center, turned as Fick says.
+  Eye3D plain = eye;
+  plain.kappa_h = plain.kappa_v = 0.0;
+  plain.pupil_decentration_h = 2.0;
+  plain.pupil_decentration_v = 3.5;
+  const Vec3 ahead = eye_pupil_shift(plain, fick_direction(0, 0), 0.0);
+  const Vec3 turned = fick_direction(2.0, 3.5);
+  CHECK(norm(ahead - reach * (turned - Vec3{.x = 1, .y = 0, .z = 0})) < 1e-12);
+  CHECK(ahead.y > 0);  // to the subject's right
+  CHECK(ahead.z < 0);  // and up (z is down)
+  // Fixed in the eye: the same length at any gaze, and turned with it.
+  for (const double h : {-30.0, 10.0, 25.0}) {
+    CAPTURE(h);
+    const Vec3 shift = eye_pupil_shift(plain, fick_direction(h, 0), 0.0);
+    CHECK(std::abs(norm(shift) - norm(ahead)) < 1e-12);
+    CHECK(norm(shift - ahead) > 0.01);
+  }
+
+  // Through the camera and back, with the pupil's size term too: the axis is the model's, the decentration taken off.
+  eye.pupil_decentration_h = 2.0;
+  eye.pupil_decentration_v = 3.5;
+  eye.pupil_size = {.reference_mm = 4.0, .shift = {0.03, -0.02}, .slope = {}};
+  std::mt19937 rng(5);
+  std::uniform_real_distribution<double> u(-25, 25);
+  for (int i = 0; i < 100; ++i) {
+    const Vec3 line = fick_direction(u(rng), u(rng));
+    const double torsion = i % 2 == 0 ? 0.0 : u(rng) / 25;  // the image does not say the torsion: taken off at 0, so exact at 0 and within a few hundredths of a degree at 1°
+    for (const double diameter : {kNaN, 5.5}) {
+      double x = 0, y = 0, x0 = 0, y0 = 0;
+      REQUIRE(eye_project(eye, line, torsion, diameter, x, y));
+      Eye3D bare = eye;
+      bare.pupil_decentration_h = bare.pupil_decentration_v = 0.0;
+      bare.pupil_size = {};
+      REQUIRE(eye_project(bare, line, torsion, x0, y0));
+      CHECK(std::hypot(x - x0, y - y0) > 1.0);  // px: the decentration is seen
+      Vec3 axis;
+      REQUIRE(eye_pupil_axis(eye, x, y, diameter, axis));
+      CHECK(angle_deg(axis, pupil_axis_of(eye, line, torsion)) < (torsion == 0.0 ? 1e-6 : 0.05));
+    }
+  }
+}
+
 TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion than the same turn aside (PLUGINS-SPEC 8.5.3)") {
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};

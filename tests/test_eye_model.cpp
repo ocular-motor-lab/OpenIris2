@@ -1098,7 +1098,8 @@ TEST_CASE("a grid fits the eye, the camera where the rig says, and one target re
 
 TEST_CASE("a head that moves between targets: the grid tells each target's displacement from the eye's turn, and the eye it finds is the eye (PLUGINS-SPEC 8.5.3, D620)") {
   // The typical eyes of the grid above, the pupil and the glint, but the head is somewhere else at each target: both eyes together, a
-  // few tenths of a millimetre to the side and up, the cameras and lights where they were. What the head does not touch (where the pupil is
+  // few tenths of a millimetre to the side and up, the cameras and lights where they were; a person's head, slow: each target's place is the last one's
+  // and a step (the steps of a head on a chin rest are a tenth or two of a millimetre). What the head does not touch (where the pupil is
   // against the glint) is the eye's turn alone, so the displacements are the fit's to find and the eye is not the one that takes them up.
   Bench bench(true);
   Subject subject = Subject::typical(bench);
@@ -1113,10 +1114,12 @@ TEST_CASE("a head that moves between targets: the grid tells each target's displ
   subject.eyes[1].kappa_h = -5.6;
   subject.eyes[1].kappa_v = 0.4;
   const auto targets = calibration_targets(9, 15, 1.0);
-  std::vector<std::array<double, 2>> head;  // each target's displacement, mm: y to the right, z down
+  // The steps between one target and the next, mm: y to the right, z down. The head slides down a little and to one side as the grid goes on.
+  constexpr std::array<std::array<double, 2>, 9> kStep = {{{0, 0}, {0.10, 0.25}, {0.12, -0.10}, {0.05, 0.30}, {-0.08, 0.22}, {0.14, -0.05}, {0.10, 0.28}, {-0.04, 0.18}, {0.11, 0.12}}};
+  std::vector<std::array<double, 2>> head;  // each target's displacement, mm
   std::vector<TaggedSample> samples;
   for (std::size_t k = 0; k < targets.size(); ++k) {
-    head.push_back({1.1 * std::sin(1.7 * static_cast<double>(k) + 0.3), 0.8 * std::cos(2.3 * static_cast<double>(k))});
+    head.push_back({(k ? head[k - 1][0] : 0.0) + kStep[k][0], (k ? head[k - 1][1] : 0.0) + kStep[k][1]});
     Subject now = subject;
     for (Eye3D& eye : now.eyes) {
       eye.rest_center.y += head[k][0];
@@ -1169,7 +1172,8 @@ TEST_CASE("a head that moves between targets: the grid tells each target's displ
               << truth.shape.cornea_radius_mm << "; the size " << with.eye.shape.pupil_distance_mm << " and " << without.eye.shape.pupil_distance_mm << ", the eye's " << truth.shape.pupil_distance_mm);
     CHECK_THAT(with.eye.shape.cornea_radius_mm, WithinAbs(truth.shape.cornea_radius_mm, 0.1));
     CHECK_THAT(with.eye.shape.pupil_distance_mm, WithinAbs(truth.shape.pupil_distance_mm, 0.1));
-    CHECK(std::abs(without.eye.shape.cornea_radius_mm - truth.shape.cornea_radius_mm) > 0.5);
+    // A head this slow (a third of a millimetre up or down in all) leaves the still fit's cornea 0.35 to 0.45 mm off, 10 times the wander's.
+    CHECK(std::abs(without.eye.shape.cornea_radius_mm - truth.shape.cornea_radius_mm) > 0.3);
   }
   // Not checked: a frame's gaze at a head that has moved. The pupil-to-glint vector moves with it (1 mm at the camera's 50 mm is 1.1°); the wander
   // keeps that out of the eye the fit finds, it does not correct gaze.

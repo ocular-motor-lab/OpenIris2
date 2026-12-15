@@ -199,3 +199,40 @@ TEST_CASE("P4 follows the lens: a thicker lens or a different back radius moves 
   CHECK(std::hypot(x2 - x0, y2 - y0) > 0.5);
   CHECK(std::hypot(x3 - x0, y3 - y0) > 2.0);  // P4 follows the light's place (the old model, a point on the pupil's axis, did not)
 }
+
+TEST_CASE("the pupil through the cornea: straight on nothing moves it, from the side it moves about a pixel, and the cornea as one surface agrees", "[eye-purkinje]") {
+  // Looking straight on, the entrance pupil is where the iris shows: the refraction moves nothing.
+  {
+    const Eye3D eye = eye_seen({.x = 0, .y = 0, .z = 0}, 343, 0, 0, 12865);
+    const Vec3 axis = unit(eye.camera.position() - eye_center_at(eye, Vec3{.x = 1, .y = 0, .z = 0}));
+    double dx = 1, dy = 1;
+    REQUIRE(eye_pupil_refraction(eye, axis, 0.0, kNaN, dx, dy));
+    CHECK(std::abs(dx) < 1e-3);
+    CHECK(std::abs(dy) < 1e-3);
+  }
+  // The camera 29° off the axis, as the DPI rig's is: the tracer's pupil is a pixel or so from the entrance pupil's straight image (a few hundredths of a
+  // millimeter), and where the engine's other refraction, the cornea as one surface (what the iris's pattern is drawn with), puts it, to a fraction of a pixel.
+  for (const double elevation : {29.0, -29.0, 15.0}) {
+    CAPTURE(elevation);
+    const Eye3D eye = eye_seen({.x = 0, .y = 0, .z = 0}, 343, 0, elevation, 12865);
+    const Vec3 axis{.x = 1, .y = 0, .z = 0};
+    double dx = 0, dy = 0, x0 = 0, y0 = 0;
+    REQUIRE(eye_pupil_refraction(eye, axis, 0.0, kNaN, dx, dy));
+    REQUIRE(eye.camera.project(eye_on_axis(eye, axis, eye.shape.pupil_distance_mm), x0, y0));
+    const double moved = std::hypot(dx, dy);
+    CHECK(moved > 0.1);
+    CHECK(moved < 3.0);
+    double x = x0, y = y0;
+    REQUIRE(eye_show_through_cornea(eye, axis, eye_on_axis(eye, axis, real_pupil_distance_mm(eye.shape)), x, y));
+    CHECK(std::hypot((x - x0) - dx, (y - y0) - dy) < 0.4);
+    // The pupil off the axis by its decentration (a third of a millimeter): the ray is aimed at where the pupil is, and the bend is not quite the same (a fraction of a
+    // pixel, more from below: the cornea bends the ray by where on the iris it is aimed).
+    Eye3D off = eye;
+    off.pupil_decentration_h = 2.0;
+    off.pupil_decentration_v = 3.5;
+    double ox = 0, oy = 0;
+    REQUIRE(eye_pupil_refraction(off, axis, 0.0, kNaN, ox, oy));
+    CHECK(std::hypot(ox - dx, oy - dy) < 1.0);
+    CHECK(std::hypot(ox - dx, oy - dy) > 0.0);
+  }
+}

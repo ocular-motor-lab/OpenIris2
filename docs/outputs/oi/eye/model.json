@@ -77,6 +77,12 @@
       "type": "object"
     },
     {
+      "id": "pupil_decentration_deg",
+      "name": "The pupil's decentration (calibrations with P4)",
+      "type": "object",
+      "help": "Where the pupil's center sits off the axis P1 and P4 follow (the cornea's and lens's), seen from the cornea's center of curvature, deg: h to the subject's right, v up. Absent: the pupil is on the axis."
+    },
+    {
       "id": "lights_mm",
       "name": "The lights",
       "type": "object",

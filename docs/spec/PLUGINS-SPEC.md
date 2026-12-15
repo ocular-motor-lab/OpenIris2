@@ -622,7 +622,7 @@ population defaults and are replaced only when a fit estimates them.
 
 | Model | Contents | From |
 |---|---|---|
-| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the iris width it was made with | `oi.gaze.eye_model` |
+| `oi/eye/model` | per eye: the eye's place in the image, its shape (the pupil's distance from the center of rotation, the cornea's center and radius), the camera seen from the eye, kappa, the pupil's decentration (with P4), the iris width it was made with | `oi.gaze.eye_model` |
 | `oi/head/model` | the head model: per eye its center of rotation in the rig as found, and the head those give (8.14) | `oi.gaze.eye_model` |
 | `oi/head/reference` | a head tracker's heading and position at rest | `oi.head.reference_fit` |
 | `oi/torsion/reference` | per eye: the iris at zero torsion, one frame's crop and its pattern read through the eye model | `oi.gaze.eye_model`, with the eye model (8.5.1) |
@@ -725,7 +725,9 @@ measure it (*not built*). Kappa, between the pupil's axis and the line of sight 
 default), is a turn fixed in the eye: the eye is turned as Listing's law says for its line of sight,
 then by its own torsion about it, and kappa takes its line of sight to its pupil's axis in every
 position (`eye_orientation()`, `kappa_turn()`; back from the pupil's axis, `line_of_sight()`, exactly
-in a few iterations). [D202](../decisions/202-the-eye-model-owns-its-shape.md), [D196](../decisions/196-kappa-a-turn-fixed-in-the.md) The eye is
+in a few iterations). [D202](../decisions/202-the-eye-model-owns-its-shape.md), [D196](../decisions/196-kappa-a-turn-fixed-in-the.md) With P1 and P4 in the fit the
+model's axis is the cornea's and lens's, which they follow, and the pupil sits off it by its decentration (a turn fixed in the eye, [P4-SPEC 9](P4-SPEC.md)): the angle fitted is then the line of
+sight against that axis (alpha, in the literature's words), and kappa, against the pupil's axis, is that and the decentration together; the parameter is still called kappa. The eye is
 in 3D, fixed in the head, seen through the rig's camera exactly ([8.5.3](#853-the-eye-model-in-3d-through-the-cameras-lens)):
 its pupil through the camera's pinhole, the camera moving around it as the head and the slip move
 it. With the glints in the pipeline it reads the pupil-to-glint vector, the glint the nearest light's reflection
@@ -1002,7 +1004,7 @@ intrinsic and extrinsic matrices. [D205](../decisions/205-the-eye-model-in-3d-th
   camera's right and down: the paper's artefact falls with that angle, monotonically over −12° to 12° in all four participants). Six numbers per eye, linear in the pupil's
   size (the paper fits lines, over about 3 to 4.5 mm in its figures), zero at `reference_mm`, the median size of the calibration, so the eye's
   offsets are where they were at that size. Through the camera `eye_project(…, diameter_mm, …)` adds the shift to the pupil's point; back, `eye_pupil_axis(…, diameter_mm, …)` and
-  `eye_pupil_without_size_term` take it off the pupil seen (a few rounds: it depends on the gaze). Gaze from the pupil, and the pupil of the pupil-to-glint vector, take it;
+  `eye_pupil_without_shift` take it off the pupil seen (it depends on the gaze, so it is solved with the gaze). Gaze from the pupil, and the pupil of the pupil-to-glint vector, take it;
   P1 and P4 do not have it, nor does anything that reads the pupil only to look somewhere (the glint search, the eyelids, the overlay). **Fitted only when the run
   moved the pupil's size**: a calibration whose pupil's 5th to 95th percentile covered at least `kMinPupilRangeMm` (1 mm: the background varying, 8.4) gives each target as three
   observations, the medians of its frames with the smaller, middle and larger pupils (each a third of the target's weight, so a target counts once), and the six
@@ -1133,6 +1135,7 @@ a bigger cornea and the covariance is in `R`, not in independent widths in mm:
 | The cornea's center from `B` | a fraction of `R` (0.40: 4.7 mm) | a fraction of `R`; it moves only when the glints show it |
 | The cornea's radius | a fraction of `R` (0.65: 7.8 mm) | held until the glints measure it |
 | Kappa, horizontal and vertical | 5° nasal, 0 (the population's) | degrees |
+| The pupil's decentration, nasal and above (P4 in the fit; [P4-SPEC 9](P4-SPEC.md)) | the prior's mean, the population's (2°, 3.5°); held at 0 without P4 | degrees, 3 |
 | The vertical-to-horizontal reach ratio `ρ` (below): how much smaller a turn up shows than the same turn aside | the population's (0.82, [docs/eye-population.md](../eye-population.md)) | 0.10, absolute: a ratio, so no fraction of `R` |
 
 The image gives combinations (the pupil's distance from the center sets the gain: its pixels per
@@ -1166,8 +1169,11 @@ eye looks, here sideways for a turn aside and not at all for a turn up or down. 
   globe's outline and grids, the glints) or **to the head** (it doesn't: the lids, the eye's place, the
   head model, the slip's reference). `ρ` = 1 makes the two the same.
 - **The inverse** (`eye_pupil_axis`: the gaze from a pupil seen): the pupil's ellipsoid in closed form
-  as the first guess, then the camera's ray against the pupil's sphere about the center at that gaze
-  until it settles (a few rounds); the forward and the inverse agree to 1e-9° over 200 random gazes
+  as the first guess (the camera's ray against it, kappa 0), then Newton on the line of sight: the forward,
+  line to pixel, is explicit (`eye_center_for_line`, the pupil's axis, the shift: no inner iteration), so four or five steps
+  settle it, about 2 µs. There is no closed form once the center slides and the pupil is decentered (the pupil is on no quadric: at worst a quartic in
+  the half-angles); on a globe that stays put (ρ = 1) the pupil is on a sphere about the center and the inverse is closed (the ray against the sphere, then the
+  eye's turn from two angles), which is not built: the human eye (ρ = 0.82) has no such globe. The forward and the inverse agree to 1e-9° over 200 random gazes
   (ρ = 0.8, with kappa, in both mirror modes). A head-fixed sphere (the lids') takes `rest_center`.
 - **One law for the truth and the model:** the rendered eye (`rendered_eye.cpp`,
   `RenderedEyeParams::reach_ratio`, the source setting `reach_ratio`) and the synthetic sources move
@@ -1352,10 +1358,11 @@ x % moves `R` by x % and gaze by nothing, and a head yawed or pitched moves kapp
   fit reports the head (`head.priors` in the head model: each dimension it moved and the eyes' distance in mm, with the prior's width, the
   spread after and the data's share) and each eye its own parts in mm. Checked on the rendered eyes with the head 2 mm left and 1.5 mm low,
   rolled 3° and the eyes 3 mm closer: the eyes' places within 0.15 mm and the roll within 0.04°.
-- **The head's wander between targets** (`fit_eyes`; [D620](../decisions/620-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md)): with the glint in every eye and more than one target, each target has its own displacement of the head
-  (y and z in mm, roll in deg), shared by the eyes, with the rig's tolerance (`rig.head_tolerance.y`, `.z`, `.roll`) for the width of its prior. It is told from the eye's turn by what the head does not touch (where the pupil is against
-  the glint, and P4 against it), so it is a result and not an error taken into the eye; the head model's `wander` says how many targets and each dimension's rms beside its tolerance, and the eyes' `residual_px` is measured with it. With the wander
-  the eye keeps its scale and kappa as parameters; the shape's fractions, the reach and P4's lens are the population's. Without the glint (the pupil alone) or with one target there is none.
+- **The head's wander between targets** (`fit_eyes`; [D620](../decisions/620-p4-is-the-lights-reflection-traced-through-the-eyes-surfaces-and-the-head-wanders-between-targets.md), [D621](../decisions/621-the-head-is-a-slow-walk-and-the-fit-frees-what-it-had-held.md)): with the glint in every eye and more than one target, the head is a slow walk. Each target's
+  displacement (y and z in mm, roll in deg), shared by the eyes, is the previous target's, in the order the targets were shown, plus a step, from zero at the first; the steps are the fit's parameters, each with the width 0.09 mm, 0.22 mm and
+  0.09° or the rig's tolerance (`rig.head_tolerance.y`, `.z`, `.roll`) where that is smaller. It is told from the eye's turn by what the head does not touch (where the pupil is against the glint, and P4 against it), so it is a result and not an error
+  taken into the eye; the head model's `wander` says how many targets and each dimension's rms about the mean beside its tolerance, and the eyes' `residual_px` is measured with it. With the wander the eye's size (a scale), kappa, reach
+  P4's lens (one number) and the pupil's decentration (P4-SPEC 9) are the data's within their priors; the shape's fractions are the population's. Without the glint (the pupil alone) or with one target there is none.
 - **Not built.** The readers' default eye before a calibration (`GlobeOf`), `usual_eye_places` (63 mm) and the cameras' default eye still use the
   constants (Le Grand's, equal to the `le-grand` entry). The rendered eye's geometry is Le Grand's constants, not drawn from a population (only ρ is
   a parameter): a population drawing it (the species' plugin) is. A fit's starting eyes' distance is the population's, not the head model in
@@ -1433,6 +1440,7 @@ is not known: [docs/eye-population.md](../eye-population.md)):
   "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
   "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
+  "pupil_decentration_deg": {"h": 2.0, "v": 3.5, "sd": 3.0},
   "eye_distance":   {"mean": 5.507, "sd": 0.320},
   "pupil_min":      {"mean": 0.1748, "sd": 0.0},
   "pupil_max":      {"mean": 0.6992, "sd": 0.0},
@@ -1786,12 +1794,12 @@ placement measured against the truth; the globe found from ellipses over many fr
 #### 8.8.2 P4 in the eye model
 
 The eye model computes gaze from the pupil, or the pupil-to-glint vector. With P1 and P4 both in the pipeline it reads P4 too (`oi/p4`, the fourth Purkinje image: [P4-SPEC](P4-SPEC.md)):
-P1 is the glint the eye model already has (the cornea reflecting the light), P4 the reflection at the lens's back surface seen back out through the lens and the cornea: both the rig's light traced through the eye's surfaces and seen by the camera where it is (`eye_purkinje`, `eye_trace`, the ray tracer the renderer draws with), with the lens's thickness and back radius within the population's widths and nothing else of P4 to fit (no turn radius, no zero). P4's part of the model
+P1 is the glint the eye model already has (the cornea reflecting the light), P4 the reflection at the lens's back surface seen back out through the lens and the cornea: both the rig's light traced through the eye's surfaces and seen by the camera where it is (`eye_purkinje`, `eye_trace`, the ray tracer the renderer draws with), with the lens as one number (its back radius as a share of the eye's globe, the population's within 30 %, [D622](../decisions/622-the-lens-is-one-number-the-pupil-is-traced-through-the-cornea-and-sits-off-the-axis-by-an-angle-and-one-noise-rule-weighs-every-measure.md)), the pupil's decentration (an angle off the axis P1 and P4 follow, in the eye; the pupil is seen through the cornea with the same tracer, `eye_pupil_refraction`), and nothing else of P4 to fit (no turn radius, no zero). P4's part of the model
 is `oi::eye_p4` (`eye_p4.cpp`): the parameters it adds to the grid's joint fit (each with a prior), where P4 shows with the fit's eye when the pupil's axis is where the fit has it, with its spread, its part of the model after the fit
 (`settle`: what it came to and what it leaves at the targets, kept under each eye's `p4`), its fit with one target and by hand, gaze from it, and where it puts the eye's center (`center_seen_px`). So P4 is in the fit with
 the pupil and the glint, the globe and kappa still the pupil's, and is not a part fitted on top. The eye model does the rest: placing by hand, one
 target, the grid, the globe, the head and the slip, and its second stage, the regression of the residuals (8.5.3), which is the only stage after the fit. It is the same component, `oi.gaze.eye_model`, with its settings and one more, and gives
-`oi/eye/model` (P4's values under each eye's `p4`; each eye's `glint_offset_px` is kept whoever reads the glints). Gaze is the model run backwards on P1 and P4 as two measurements, weighted as the fit weights them, solved with the eye's shift across its camera's view (the lights
+`oi/eye/model` (P4's values under each eye's `p4`; each eye's `glint_offset_px` is kept whoever reads the glints). Gaze is the model run backwards on P1 and P4 as two measurements, each weighted `kNoisePx` (0.1 px), solved with the eye's shift across its camera's view (the lights
 are not collimated, so a shift moves them by different amounts), as it was seen (before a grid, the population's lens, 8.5.4). P4 is the only such signal: there is no hook for others (one implementation, [D597](../decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)).
 
 #### 8.8.3 N targets on a file

@@ -51,6 +51,7 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
 | Pupil, behind the limbus's plane | | 0.032 (0.36 mm) | 0.035 (0.4 mm) | the entrance pupil's 3.05 mm behind the apex against the limbus's plane, 2.7 mm; the width is about the anterior chamber's depth spread, **an assumption, source not read** (4) |
 | *Follows:* the limbus's plane / the pupil's distance / the apex | | 9.80 / 9.44 / 12.51 mm | | the pupil's distance was a number of its own, 0.80 R (9.45 mm), width 0.11 |
 | Kappa, horizontal (nasal) and vertical | | 5°, 0° | 2° each | magnitude 5.0° ± 1.4° (5) |
+| Pupil's decentration, nasal and above (fitted only with P4) | | 2°, 3.5° | 3° each | the pupil's center against the cornea's, at a 4 mm pupil: 0.14 to 0.18 mm nasal (± 0.19 to 0.22) and 0.27 to 0.30 mm above (± 0.29 to 0.30), over the 4.7 mm from the entrance pupil to the cornea's center: 1.8 to 2.2° and 3.3 to 3.6° (5) |
 | Eyes' distance (between the eyeballs' centers) | | 5.34 (63 mm) | 0.31 (3.7 mm) | the interpupillary distance, far (6) |
 | Real pupil's smallest and largest diameter | | 0.17 and 0.68 (2 and 8 mm) | none | **the usual textbook range; no source read yet** (7) |
 | Lens (for the P4 image): front 3.6 mm behind the apex, 3.6 mm thick, radii 10.2 and 6.0 mm, indices 1.42 and 1.386 | | 0.305, 0.305, 0.864, 0.508 | none | **Gullstrand's and Le Grand's schematic eyes, not measured populations**; no spread known |
@@ -66,6 +67,7 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
   "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
   "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
+  "pupil_decentration_deg": {"h": 2.0, "v": 3.5, "sd": 3.0},
   "eye_distance":   {"mean": 5.507, "sd": 0.320},
   "pupil_min":      {"mean": 0.1748, "sd": 0.0},
   "pupil_max":      {"mean": 0.6992, "sd": 0.0},
@@ -187,6 +189,13 @@ The model turns the eye about two axes at different depths ([8.5.3](spec/PLUGINS
 - **What stands:** a magnitude of about 5° ± 1.3–1.4°, nasal for the line of sight relative to the pupil's axis;
   hyperopes larger than myopes (four studies); a small fall with age in the young adult studies (the cataract study
   has the opposite). Per component, only mm values exist (0.2 mm, about 2°); the entry takes 2° for each.
+- **The pupil's decentration** (`pupil_decentration_deg`, nasal and above, in degrees seen from the cornea's center of curvature, which is the
+  distance from the entrance pupil to it, 4.7 mm). With P1 and P4 in the fit the model's axis is the cornea's and lens's, which they follow, and the
+  pupil is not on it: Wildenmann and Schaeffel 2013 (the abstract only; 4 mm pupil, the pupil's center against the corneal center) found it
+  0.14 to 0.18 mm nasal and 0.27 to 0.30 mm above, with a spread of 0.2 to 0.3 mm, and its change with the pupil's size is another 0.05 mm per mm of
+  diameter on average (some people more than 1.5° per mm). It is against the corneal center (the limbus's), not against the axis P1 and P4 give, which is
+  close, not the same. Only a fit with P4 uses it (a prior of the entry's mean and width, 3° for both: about 0.25 mm, between the study's two spreads);
+  without P4 the pupil is on the model's axis and it is held at 0. An entry that does not say it has the human's; the other species have none sourced.
 
 ## 6. The distance between the eyes
 
@@ -281,5 +290,6 @@ spread** where the human's (Gullstrand and Le Grand) has none.
 - Pope JM et al. *Biomed Opt Express* 2017;8:2386, [PMC5480487](https://pmc.ncbi.nlm.nih.gov/articles/PMC5480487/). Kuo et al. *Healthcare* 2021;9:966, [PMC8394670](https://pmc.ncbi.nlm.nih.gov/articles/PMC8394670/). Bekerman I et al. *J Ophthalmol* 2014:503645, [PMC4238270](https://pmc.ncbi.nlm.nih.gov/articles/PMC4238270/). Atchison DA et al. *IOVS* 2004;45:3380.
 - Kato et al. *Sci Rep* 2019, [PMC6814799](https://pmc.ncbi.nlm.nih.gov/articles/PMC6814799/). Al-Somali et al. 2023, [PMC10926314](https://pmc.ncbi.nlm.nih.gov/articles/PMC10926314/). Hashemi H et al. *J Curr Ophthalmol* 2021, [PMC8102948](https://pmc.ncbi.nlm.nih.gov/articles/PMC8102948/); 2015;27:21. Rüfer F et al. *Cornea* 2005;24:259. Buckenham Boyle et al. *PLoS ONE* 2021, [PMC8284630](https://pmc.ncbi.nlm.nih.gov/articles/PMC8284630/). Teshigawara et al. 2020, [PMC7372826](https://pmc.ncbi.nlm.nih.gov/articles/PMC7372826/).
 - Gross H (ed). *Handbook of Optical Systems*, vol 4, ch 36 (Wiley-VCH 2008). Guestrin ED, Eizenman M. *IEEE Trans Biomed Eng* 2006;53:1124.
+- Wildenmann U, Schaeffel F. Variations of pupil centration and their effects on video eye tracking. *Ophthalmic Physiol Opt* 2013;33:634, [doi:10.1111/opo.12086](https://doi.org/10.1111/opo.12086) (5, the pupil's decentration: the abstract only).
 - Gharaee H et al. *Iran Red Crescent Med J* 2015;17:e17873. Hashemi H et al. *J Refract Surg* 2010;26:966. Choi SR, Kim US. *Korean J Ophthalmol* 2013;27:421. Neuman et al. *Graefes Arch* 2024;263:157. Tabernero J et al. *JOSA A* 2007;24:3274. Basmak H et al. *J Refract Surg* 2007;23:456.
 - Gordon CC et al. *2012 Anthropometric Survey of U.S. Army Personnel* (Natick/TR-15/007), item 53. Dodgson NA. Variation and extrema of human interpupillary distance. *SPIE* 5291, 2004. Fesharaki H et al. *J Ophthalmic Vis Res* 2012;7:231. Arenas et al. *Sci World J* 2014. Gantz L et al. *J Optom* 2021;14:299. Jung, Chu 2024.

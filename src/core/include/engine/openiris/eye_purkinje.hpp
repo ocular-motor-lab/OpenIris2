@@ -17,4 +17,13 @@ namespace oi {
 /// mirror would put it) doesn't settle, a search over the pupil's image; off for a fit or a solve, whose steps are small and which can step back.
 [[nodiscard]] bool eye_purkinje(const Eye3D& eye, const EyeSurfaces& surfaces, const Vec3& axis, const Vec3& light, int k, double& x, double& y, bool search = false);
 
+/// How far the cornea's refraction moves the pupil's center in `eye`'s camera when the line of sight is `line` (`torsion_deg`, a pupil of apparent diameter
+/// `diameter_mm`, NaN for none; as `eye_project` has them), px: the pixel whose ray, refracted at the cornea's two surfaces by the same tracer P1 and P4 are drawn
+/// with, meets the iris's plane at the pupil (the axis's point, off it by the eye's pupil shift, `eye_pupil_shift`), minus where the model's entrance pupil
+/// (`pupil_distance_mm`, shifted the same) shows straight. The entrance pupil is the iris's image looking straight on; seen from the side the tracer says where it
+/// really shows (about a pixel at 30° off the axis). The lens plays no part (the pupil is in front of it). The shift is the entrance pupil's, the apparent
+/// pupil's; the ray is aimed at the iris's, that over the cornea's magnification (`cornea_magnification`). False when the camera's ray misses the cornea's cap or no
+/// ray settles.
+[[nodiscard]] bool eye_pupil_refraction(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm, double& dx, double& dy);
+
 }  // namespace oi

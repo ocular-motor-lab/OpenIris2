@@ -4,9 +4,9 @@
 // A grid is one fit (the eye model's: the eye, its cornea and the camera shown against the pupil at each target), and P1 and P4 are in it, both reflections of the
 // rig's light traced through the eye's surfaces (`eye_purkinje`, the ray tracer the renderer draws with): P1 off the cornea's front, P4 off the lens's back, seen
 // back through the lens and the cornea, from where the light and the camera really are and wherever the head has put the eye. Nothing in P4 is fitted for the head's
-// move or the light's angle: the optics give them. The lens's thickness and back radius are parameters with the population's widths (the front radius and the
-// indices are the population's, and the iris's plane, the lens's front, is where the cornea shows the pupil): a lens the population holds stays the population's
-// and the data move the others as far as they say, each reported with how much of it the data gave (`from_data`).
+// move or the light's angle: the optics give them. The lens is the population's at the eye's size (the lens's front is where the cornea shows the pupil, its
+// thickness and front radius and the indices the population's), and its back radius, as a share of the eye's size, is the one number of it the fit moves: the
+// data say how far (`from_data`). It is where what the cornea and the pupil do not explain of P4 − P1 goes, not a measured lens.
 //
 // Gaze is the model run backwards on every frame: the line of sight, and the eye's shift against where it was placed, that make the fitted eye show P1 and P4
 // as seen, each weighted as the fit weights it (the lights are not collimated, so a shift moves P1 and P4 by different amounts: the model has those). One target
@@ -27,11 +27,14 @@ namespace oi::eye_p4 {
 
 namespace {
 
-/// The lens the fit's `parameters` (as `parameters()` gave them) say: the population's front radius and indices, the fitted thickness and back radius.
-EyeLens lens_of(const EyePopulation& population, const std::vector<double>& parameters) {
+/// The population's lens at the eye's size: every length of it a fixed share of the globe's radius (the lens grows with the eye as the cornea does), but the back
+/// radius, which is `back_share` of the globe's radius (the one number of the lens the fit moves).
+EyeLens lens_of(const EyePopulation& population, const Eye3D& eye, double back_share) {
+  const double globe = EyeShape::globe_radius_mm(eye.shape.cornea_offset_mm, eye.shape.cornea_radius_mm, eye.iris_mm);
   EyeLens lens = EyeLens::of(population);
-  lens.thickness_mm = parameters[0];
-  lens.back_radius_mm = parameters[1];
+  lens.thickness_mm *= globe / population.radius_mm;
+  lens.front_radius_mm *= globe / population.radius_mm;
+  lens.back_radius_mm = back_share * globe;
   return lens;
 }
 
@@ -146,16 +149,14 @@ bool leave(const Placed& se, const EyeSurfaces& surfaces, const std::vector<Targ
 }  // namespace
 
 std::vector<PriorParameter> parameters(const EyePopulation& population) {
-  auto lens = [&](const char* name, const PopulationValue& v) {
-    return PriorParameter{.name = name, .value = population.mm(v), .mean = population.mm(v), .width = population.sd_mm(v), .step = 1e-3, .lo = 1e-3};
-  };
-  return {lens("lens_thickness", population.optics.lens_thickness), lens("lens_back_radius", population.optics.lens_back_radius)};
+  const double share = population.optics.lens_back_radius.mean;
+  return {{.name = "lens_back_radius_fraction", .value = share, .mean = share, .width = kLensBackSd * share, .step = 1e-4, .lo = 1e-3}};
 }
 
 bool shown(const EyePopulation& population, const Eye3D& eye, const std::vector<Vec3>& lights, const Vec3& axis, const std::vector<double>& parameters,
            Point& p4) {
   EyeSurfaces surfaces;
-  return parameters.size() >= 2 && EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, parameters), surfaces) &&
+  return !parameters.empty() && EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, eye, parameters[0]), surfaces) &&
          p4_at(eye, lights, surfaces, axis, p4);
 }
 
@@ -163,13 +164,13 @@ bool settle(const EyePopulation& population, const Placed& se, const std::vector
             std::string& message) {
   const Eye3D& eye = se.eye;
   EyeSurfaces surfaces;
-  if (parameters.size() < 2 || !EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, parameters), surfaces)) {
+  if (parameters.empty() || !EyeSurfaces::from_eye(eye.shape, eye.iris_mm, lens_of(population, eye, parameters[0]), surfaces)) {
     message = "the fitted lens gives no P4";
     return false;
   }
   Left left;
   if (!leave(se, surfaces, targets, 5, left, message)) return false;
-  const EyeLens lens = lens_of(population, parameters), typical = EyeLens::of(population);
+  const EyeLens lens = lens_of(population, eye, parameters[0]), typical = lens_of(population, eye, population.optics.lens_back_radius.mean);
   values = Json::object();
   values["lens_mm"] = lens_json(lens);
   values["population_lens_mm"] = lens_json(typical);
@@ -192,7 +193,7 @@ bool place(const std::vector<Target>& targets, const Placed& se, const EyePopula
   }
   // The lens of the eye model in effect, else the population's: before a grid, the subject's kind of eye's P4. A target sets nothing: what the model leaves of
   // P4 there is said, not taken up.
-  EyeLens lens = EyeLens::of(population);
+  EyeLens lens = lens_of(population, se.eye, population.optics.lens_back_radius.mean);
   if (previous.is_object() && previous.contains("lens_mm")) (void)lens_from_json(previous["lens_mm"], lens);
   EyeSurfaces surfaces;
   if (!EyeSurfaces::from_eye(se.eye.shape, se.eye.iris_mm, lens, surfaces)) {

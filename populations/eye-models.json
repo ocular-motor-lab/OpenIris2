@@ -32,6 +32,11 @@
         "v": 0.0,
         "sd": 2.0
       },
+      "pupil_decentration_deg": {
+        "h": 2.0,
+        "v": 3.5,
+        "sd": 3.0
+      },
       "orbit_deg": {
         "h": 0.0,
         "v": 0.0
