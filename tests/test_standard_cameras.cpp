@@ -37,6 +37,11 @@ TEST_CASE("standard cameras: the source is registered with the standard settings
   CHECK(source->camera_controls(0).has_value());
   CHECK(source->camera_controls(1)->device->def == 1);
   CHECK_FALSE(source->camera_controls(8).has_value());
+  // The exposure is offered for every slot (0: as long as the frame rate allows); whether a camera has the control is said when it is open
+  // (the report's exposure and note), not by what is declared.
+  REQUIRE(source->camera_controls(0)->exposure_ms.has_value());
+  CHECK(source->camera_controls(0)->exposure_ms->min == 0);
+  CHECK_FALSE(source->camera_controls(0)->gain_db.has_value());
 }
 
 TEST_CASE("standard cameras: the computer's cameras are listed, and one that opens gives frames on the capture clock", "[camera]") {

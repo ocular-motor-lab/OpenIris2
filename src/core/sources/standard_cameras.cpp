@@ -55,6 +55,7 @@ class StandardCamerasSource : public FrameSource {
     CameraControls c;
     c.device = IntLimits{0, 99, camera};
     c.size = CameraSize{{16, 7680, 640}, {16, 4320, 480}};
+    c.exposure_ms = NumberLimits{0, 1000, 0};  // 0: as long as the frame rate allows; set on a camera that gives the control (report says whether it did)
     return c;
   }
 
@@ -84,6 +85,8 @@ class StandardCamerasSource : public FrameSource {
     r.device = opened_[static_cast<std::size_t>(camera)].name;
     r.sensor_width = opened_[static_cast<std::size_t>(camera)].width;
     r.sensor_height = opened_[static_cast<std::size_t>(camera)].height;
+    r.exposure_ms = exposure_[static_cast<std::size_t>(camera)].exposure_ms;
+    r.note = exposure_[static_cast<std::size_t>(camera)].note;
     return r;
   }
   [[nodiscard]] std::optional<CameraLossCounts> camera_loss_counts(int camera) const override {
@@ -110,6 +113,8 @@ class StandardCamerasSource : public FrameSource {
       opened_[c] = {captures_[c]->name(), captures_[c]->width(), captures_[c]->height(), captures_[c]->rate()};
     }
     numbers_.fill(0);
+    seen_version_.fill(0);
+    for (std::size_t c = 0; c < captures_.size(); ++c) apply_exposure(static_cast<int>(c), true);
   }
   void set_color(bool color) override { want_color_ = color; }
   void close() override {
@@ -135,6 +140,7 @@ class StandardCamerasSource : public FrameSource {
       if (camera < 0 || camera >= static_cast<int>(captures_.size())) return false;
       capture = captures_[static_cast<std::size_t>(camera)].get();
     }
+    apply_exposure(camera, false);  // a change of the exposure setting, between frames
     // A live camera never ends: a camera silent for 5 s is an error, not "the source ended".
     standard_camera::Grabbed g;
     const double since = now();
@@ -165,6 +171,30 @@ class StandardCamerasSource : public FrameSource {
     int width = 0, height = 0;
     double rate = 0;
   };
+  /// The exposure setting to the camera: with infrared cameras always (the pupil's brightness must not follow the scene), with cameras of a face only
+  /// when a time is set (0 leaves the camera's own automatic exposure). `force`: at open; else only when the setting changed.
+  void apply_exposure(int camera, bool force) {
+    if (!settings_ || camera < 0 || camera >= kMostCameras) return;
+    const auto c = static_cast<std::size_t>(camera);
+    const double asked = get<double>(camera_setting_path(id(), camera, "exposure"), 0.0);
+    if (!force) {
+      const std::uint64_t v = settings_->snapshot()->version();
+      if (v == seen_version_[c]) return;
+      seen_version_[c] = v;
+      if (asked == asked_[c]) return;
+    }
+    asked_[c] = asked;
+    if (!infrared() && asked <= 0) return;
+    standard_camera::Capture* capture = nullptr;
+    {
+      std::lock_guard lock(mutex_);
+      if (c >= captures_.size()) return;
+      capture = captures_[c].get();
+    }
+    const auto applied = capture->set_exposure(asked);
+    std::lock_guard lock(mutex_);
+    exposure_[c] = applied;
+  }
   [[nodiscard]] int planned() const { return want_; }
   [[nodiscard]] bool infrared() const { return get<bool>(settings_prefix() + "infrared", true); }
   [[nodiscard]] double rate_setting() const { return get<double>(settings_prefix() + "frame_rate", 30.0); }
@@ -194,6 +224,9 @@ class StandardCamerasSource : public FrameSource {
   std::vector<bool> open_;
   std::array<Opened, kMostCameras> opened_{};
   std::array<std::uint64_t, kMostCameras> numbers_{};
+  std::array<standard_camera::AppliedExposure, kMostCameras> exposure_{};  // what each camera said of its exposure (under mutex_)
+  std::array<double, kMostCameras> asked_{};
+  std::array<std::uint64_t, kMostCameras> seen_version_{};
   bool want_color_ = false;  // said by the engine before open()
   std::atomic<bool> stopping_{false};
 };

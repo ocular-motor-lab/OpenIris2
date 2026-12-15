@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,6 +39,12 @@ struct Grabbed {
   std::vector<std::uint8_t> pixels;  ///< Rows tightly packed.
 };
 
+/// What a camera did with the exposure asked: the exposure it reports (NaN where it won't say) and, where it can't be set, why.
+struct AppliedExposure {
+  double exposure_ms = std::numeric_limits<double>::quiet_NaN();
+  std::string note;
+};
+
 /// An open camera, streaming. Frames queue (a few) until `next` takes them; a full queue drops its oldest.
 class Capture {
  public:
@@ -52,6 +59,12 @@ class Capture {
   [[nodiscard]] virtual double rate() const = 0;  ///< What it set (Hz).
   [[nodiscard]] virtual std::string name() const = 0;
   [[nodiscard]] virtual std::uint64_t dropped() const = 0;
+  /// Sets the exposure time (ms; 0: as long as the frame rate allows) with the camera in manual exposure, and says what it did. A system or a camera that gives
+  /// no control says so in the note and changes nothing. Callable while the camera streams.
+  virtual AppliedExposure set_exposure(double exposure_ms) {
+    (void)exposure_ms;
+    return {std::numeric_limits<double>::quiet_NaN(), "this system gives no control of the camera's exposure"};
+  }
 };
 
 /// Opens device number `index` of list(), at the size and rate nearest the ones asked for. Throws std::runtime_error saying why not

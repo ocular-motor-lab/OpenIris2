@@ -645,6 +645,9 @@ setting  source.cameras.samples.frame_rate  type  double
 setting  source.cameras.samples.frame_rate  units  Hz
 setting  source.cameras.standard.camera0.device
 setting  source.cameras.standard.camera0.device  type  int
+setting  source.cameras.standard.camera0.exposure
+setting  source.cameras.standard.camera0.exposure  type  double
+setting  source.cameras.standard.camera0.exposure  units  ms
 setting  source.cameras.standard.camera0.size.height
 setting  source.cameras.standard.camera0.size.height  type  int
 setting  source.cameras.standard.camera0.size.height  units  px
@@ -653,6 +656,9 @@ setting  source.cameras.standard.camera0.size.width  type  int
 setting  source.cameras.standard.camera0.size.width  units  px
 setting  source.cameras.standard.camera1.device
 setting  source.cameras.standard.camera1.device  type  int
+setting  source.cameras.standard.camera1.exposure
+setting  source.cameras.standard.camera1.exposure  type  double
+setting  source.cameras.standard.camera1.exposure  units  ms
 setting  source.cameras.standard.camera1.size.height
 setting  source.cameras.standard.camera1.size.height  type  int
 setting  source.cameras.standard.camera1.size.height  units  px
@@ -661,6 +667,9 @@ setting  source.cameras.standard.camera1.size.width  type  int
 setting  source.cameras.standard.camera1.size.width  units  px
 setting  source.cameras.standard.camera2.device
 setting  source.cameras.standard.camera2.device  type  int
+setting  source.cameras.standard.camera2.exposure
+setting  source.cameras.standard.camera2.exposure  type  double
+setting  source.cameras.standard.camera2.exposure  units  ms
 setting  source.cameras.standard.camera2.size.height
 setting  source.cameras.standard.camera2.size.height  type  int
 setting  source.cameras.standard.camera2.size.height  units  px
@@ -669,6 +678,9 @@ setting  source.cameras.standard.camera2.size.width  type  int
 setting  source.cameras.standard.camera2.size.width  units  px
 setting  source.cameras.standard.camera3.device
 setting  source.cameras.standard.camera3.device  type  int
+setting  source.cameras.standard.camera3.exposure
+setting  source.cameras.standard.camera3.exposure  type  double
+setting  source.cameras.standard.camera3.exposure  units  ms
 setting  source.cameras.standard.camera3.size.height
 setting  source.cameras.standard.camera3.size.height  type  int
 setting  source.cameras.standard.camera3.size.height  units  px
@@ -677,6 +689,9 @@ setting  source.cameras.standard.camera3.size.width  type  int
 setting  source.cameras.standard.camera3.size.width  units  px
 setting  source.cameras.standard.camera4.device
 setting  source.cameras.standard.camera4.device  type  int
+setting  source.cameras.standard.camera4.exposure
+setting  source.cameras.standard.camera4.exposure  type  double
+setting  source.cameras.standard.camera4.exposure  units  ms
 setting  source.cameras.standard.camera4.size.height
 setting  source.cameras.standard.camera4.size.height  type  int
 setting  source.cameras.standard.camera4.size.height  units  px
@@ -685,6 +700,9 @@ setting  source.cameras.standard.camera4.size.width  type  int
 setting  source.cameras.standard.camera4.size.width  units  px
 setting  source.cameras.standard.camera5.device
 setting  source.cameras.standard.camera5.device  type  int
+setting  source.cameras.standard.camera5.exposure
+setting  source.cameras.standard.camera5.exposure  type  double
+setting  source.cameras.standard.camera5.exposure  units  ms
 setting  source.cameras.standard.camera5.size.height
 setting  source.cameras.standard.camera5.size.height  type  int
 setting  source.cameras.standard.camera5.size.height  units  px
@@ -693,6 +711,9 @@ setting  source.cameras.standard.camera5.size.width  type  int
 setting  source.cameras.standard.camera5.size.width  units  px
 setting  source.cameras.standard.camera6.device
 setting  source.cameras.standard.camera6.device  type  int
+setting  source.cameras.standard.camera6.exposure
+setting  source.cameras.standard.camera6.exposure  type  double
+setting  source.cameras.standard.camera6.exposure  units  ms
 setting  source.cameras.standard.camera6.size.height
 setting  source.cameras.standard.camera6.size.height  type  int
 setting  source.cameras.standard.camera6.size.height  units  px
@@ -701,6 +722,9 @@ setting  source.cameras.standard.camera6.size.width  type  int
 setting  source.cameras.standard.camera6.size.width  units  px
 setting  source.cameras.standard.camera7.device
 setting  source.cameras.standard.camera7.device  type  int
+setting  source.cameras.standard.camera7.exposure
+setting  source.cameras.standard.camera7.exposure  type  double
+setting  source.cameras.standard.camera7.exposure  units  ms
 setting  source.cameras.standard.camera7.size.height
 setting  source.cameras.standard.camera7.size.height  type  int
 setting  source.cameras.standard.camera7.size.height  units  px

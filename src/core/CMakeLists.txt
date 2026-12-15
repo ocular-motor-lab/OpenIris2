@@ -222,9 +222,9 @@ if(APPLE)
   # The camera permission dialog and the standard cameras' backend (sources/camera_permission_mac.mm, camera_standard_mac.mm), the Objective-C++ files. No project language is
   # added (enabling OBJCXX makes GLFW's .m files build as C++): the file is a C++ one compiled as Objective-C++, only here;
   # the other platforms and the plugin SDK are untouched.
-  target_sources(openiris_core PRIVATE sources/camera_permission_mac.mm sources/camera_standard_mac.mm)
+  target_sources(openiris_core PRIVATE sources/camera_permission_mac.mm sources/camera_standard_mac.mm sources/camera_uvc_mac.cpp)
   set_source_files_properties(sources/camera_permission_mac.mm sources/camera_standard_mac.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-  target_link_libraries(openiris_core PRIVATE "-framework AVFoundation" "-framework Foundation" "-framework CoreMedia" "-framework CoreVideo")
+  target_link_libraries(openiris_core PRIVATE "-framework AVFoundation" "-framework Foundation" "-framework CoreMedia" "-framework CoreVideo" "-framework IOKit" "-framework CoreFoundation")
 elseif(WIN32)
   # The standard cameras' backend on Windows: Media Foundation (sources/camera_standard_windows.cpp).
   target_sources(openiris_core PRIVATE sources/camera_standard_windows.cpp)

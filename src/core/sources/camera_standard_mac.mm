@@ -14,9 +14,11 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <limits>
 #include <stdexcept>
 
 #include "camera_permission.hpp"
+#include "camera_uvc_mac.hpp"
 #include "openiris/clock.hpp"
 
 namespace oi::standard_camera {
@@ -83,6 +85,7 @@ class MacCapture : public Capture {
  public:
   MacCapture(AVCaptureDevice* device, int width, int height, double rate, bool color) : color_(color) {
     name_ = text_of(device.localizedName);
+    unique_id_ = text_of(device.uniqueID);
     // The format: the size asked for, else the nearest in area; of the formats at it, one that reaches the rate.
     AVCaptureDeviceFormat* best = nil;
     double best_cost = 1e30;
@@ -173,6 +176,20 @@ class MacCapture : public Capture {
   [[nodiscard]] int width() const override { return width_; }
   [[nodiscard]] int height() const override { return height_; }
   [[nodiscard]] double rate() const override { return rate_; }
+  /// Manual exposure over USB video class requests (camera_uvc_mac.hpp), for a camera that is a USB device; the built-in camera gives none.
+  AppliedExposure set_exposure(double exposure_ms) override {
+    std::lock_guard lock(uvc_mutex_);
+    if (!uvc_tried_) {
+      uvc_tried_ = true;
+      uvc_ = uvc::Controls::find(unique_id_, uvc_why_);
+    }
+    if (!uvc_) return {std::numeric_limits<double>::quiet_NaN(), "no exposure control: " + uvc_why_};
+    const double ms = exposure_ms > 0 ? exposure_ms : 1000.0 / rate_;  // 0: as long as the frame rate allows
+    std::string why;
+    if (!uvc_->set_exposure_ms(ms, why)) return {std::numeric_limits<double>::quiet_NaN(), "exposure not set: " + why};
+    const auto now = uvc_->exposure_ms();
+    return {now ? *now : std::numeric_limits<double>::quiet_NaN(), {}};
+  }
   [[nodiscard]] std::string name() const override { return name_; }
   [[nodiscard]] std::uint64_t dropped() const override { return dropped_.load(); }
 
@@ -216,6 +233,11 @@ class MacCapture : public Capture {
  private:
   bool color_;
   std::string name_;
+  std::string unique_id_;
+  std::mutex uvc_mutex_;
+  bool uvc_tried_ = false;
+  std::string uvc_why_;
+  std::unique_ptr<uvc::Controls> uvc_;
   int width_ = 0, height_ = 0;
   double rate_ = 30;
   AVCaptureSession* session_ = nil;
