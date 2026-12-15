@@ -18,7 +18,7 @@
 
 </div>
 
-![The Eyes tab: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
+![The Eyes tab on the demo video of real eyes: the pupil, the glint and the iris pattern found on each eye](docs/images/ui-adjust-eyes.png)
 
 OpenIris 2 tracks eyes in video, live from cameras or from files, and records what it measures. It
 comes from the [Ocular Motor Lab](https://omlab.berkeley.edu/) at UC Berkeley, as a redesign in C++
