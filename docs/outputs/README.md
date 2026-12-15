@@ -2,16 +2,16 @@
 
 Each file here defines one **output**: a small, named piece of data that components produce and use,
 such as the pupil's center or the glints. Producers and consumers refer to it by its ID, never to
-each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
+each other. The rules are in PLUGINS-SPEC.md (sections 3 and 10).
 
 **Status: in use.** The build generates the C++ structs components write through, and the layout of
-each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample));
+each sample, from these files (PLUGINS-SPEC 3.10);
 recordings take their column descriptions from them. The outputs marked `draft` may still change
 with the calibration design; the ones marked `stable` only grow ([docs/interfaces.md](../interfaces.md)).
 
-**An ID is `<library>/<family>/<what>`** ([PLUGINS-SPEC 25.2](../spec/PLUGINS-SPEC.md#252-the-form-of-an-id)):
+**An ID is `<library>/<family>/<what>`** (PLUGINS-SPEC 25.2):
 the library says who defines it (`oi`: the core), the family is a declared function of the tracker
-(`pupil`, `gaze`, `image`: [25.1](../spec/PLUGINS-SPEC.md#251-families)), and a family's one output in a
+(`pupil`, `gaze`, `image`: 25.1), and a family's one output in a
 library may stop at two parts (`oi/glints`). A file is at its ID's path. What an output is (a measure, a
 model, an image, a region) is its `kind`, never its ID: the family `eye` has the eye's angles and its
 model, `image` the pictures steps read. An ID of another form, or of a family nobody declared, is
@@ -27,12 +27,12 @@ in a library of its own that no other plugin shares, go in its folder,
 (`<name>/outputs.hpp`), and the module registers them when it loads, after the families it declares. A module whose definition
 of an ID differs from one already registered is refused before it registers anything, and a module can't define `oi/` IDs.
 Recordings and calibration records carry the definitions they use, so they read without the plugin
-([PLUGINS-SPEC 18.10](../spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
+(PLUGINS-SPEC 18.10).
 
 ## Core outputs (`oi/`)
 
 Defined and maintained by OpenIris 2: standard columns in every recording, built-in support in the
-interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)).
+interface and calibration (PLUGINS-SPEC 3.6).
 
 | ID | Name | Fields |
 |---|---|---|
@@ -78,7 +78,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 ## Face (`mediapipe/face/`)
 
 Not core: MediaPipe's, so not among the `oi/` IDs that are promised as standard columns
-([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs), D508). A library of its own that two
+(PLUGINS-SPEC 3.6, D508). A library of its own that two
 plugins read, `webcam` (which makes them) and `sam` (which reads them), so it is here and not in either
 plugin's folder: compiled into the core and no plugin's, generated into `oi::out::mediapipe`
 (`out::mediapipe::FaceDetection`, `out::mediapipe::FaceLandmarks`). Their family is the core's `face`.
@@ -159,7 +159,7 @@ them, are lowercase snake_case.
 ### Units and signs
 
 Every column of a measure says what it is in, and what its sign means: the definition says it, the sidecar's `columns` carry it,
-and a test checks it ([D524](../decisions/524-every-column-says-its-unit-and-its-sign-and-a-test-checks-the-sign.md)).
+and a test checks it (D524).
 
 - **`units`** is a string (`px`, `px²`, `mm`, `deg`, `s`, `gray level`, or none for a unit vector, a score, a count), or an object by part when
   a field's columns differ: an `ellipse` is `{"center": "px", "major": "px", "minor": "px", "angle": "deg"}`, a `radial`

@@ -1,4 +1,4 @@
-// The surfaces the renderer draws (docs/spec/SPECIES-SPEC.md 2): Le Grand's by default, any eye population's globe from `EyeSurfaces::from_population`.
+// The surfaces the renderer draws (SPECIES-SPEC 2): Le Grand's by default, any eye population's globe from `EyeSurfaces::from_population`.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 

@@ -1,4 +1,4 @@
-// The omlab plugin (docs/spec/OMLAB-SPEC.md, PLUGINS-SPEC 17): OMLab Mobile's recordings, read and
+// The omlab plugin (OMLAB-SPEC, PLUGINS-SPEC 17): OMLab Mobile's recordings, read and
 // played in place of the cameras (SPEC 16.8), with what the app measured given with each frame.
 #include "omlab.hpp"
 #include "openiris/plugin.hpp"

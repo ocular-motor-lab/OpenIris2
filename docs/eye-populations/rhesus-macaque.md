@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-24, draft. Follows the conventions, symbols, derivation formulas and reliability scale of
 [README.md](README.md) exactly; the entry is in the schema of
-[PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population). Every number below was
+PLUGINS-SPEC 8.5.4. Every number below was
 **seen in a text that was read**, except those marked **[recalled, unverified]** or **[assumed]**; how each
 source was read is in section 7. Only rhesus data are used: where a result exists only for the cynomolgus
 macaque (*M. fascicularis*, a different species with a smaller eye), it is named as such and kept out.
@@ -513,7 +513,7 @@ How read: full text, abstract only, dataset (the authors' own files, read as dat
 
 ## The lens and the posterior surface (for P4)
 
-*Added 2026-11-24, from the lens-optics brief (the DPI plugin's P4: [P4-SPEC](../spec/P4-SPEC.md) sections 1 and 9). Nothing else on this page was edited. This section
+*Added 2026-11-24, from the lens-optics brief (the DPI plugin's P4: P4-SPEC sections 1 and 9). Nothing else on this page was edited. This section
 **supersedes** the item "Lens thickness: 3.3 mm against 4.2 mm, not resolved" in section 6 and note 2 of section 3 (both left as written), and gives the `optics`
 block in the schema the core session sent the same day. Millimetres first, then fractions of `R` = 9.85 mm; `D` = 10.44 mm (1.06 `R`) is still **[assumed]**.*
 

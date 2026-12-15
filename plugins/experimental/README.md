@@ -1,6 +1,6 @@
 # The experimental plugin (`experimental`)
 
-The profiles that are not the demo's ([D609](../../docs/decisions/609-the-cores-profiles-are-the-demo-group-the-rest-are-the-experimental-plugins.md)): rigs and settings that stretch the core.
+The profiles that are not the demo's (D609): rigs and settings that stretch the core.
 **Off until someone turns it on** in Settings, Plugins. It has **no code and no components**; it brings the four profiles in `profiles/` (PLUGINS-SPEC 22.4), as `dpi` and `other_eyes` do. Their
 tests are the core's (they load the profiles by name, with the plugin on).
 

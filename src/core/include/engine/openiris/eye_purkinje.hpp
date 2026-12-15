@@ -1,4 +1,4 @@
-// The Purkinje images of an eye model (docs/spec/P4-SPEC.md 9, PLUGINS-SPEC 8.5.3): where the reflection of a light off the eye's surface k shows in the eye's
+// The Purkinje images of an eye model (P4-SPEC 9, PLUGINS-SPEC 8.5.3): where the reflection of a light off the eye's surface k shows in the eye's
 // camera, traced through the eye's surfaces (`eye_trace`, the code the renderer draws with). The eye model's fit and its gaze solve run this; so does anything
 // that predicts a Purkinje image of an eye: a light at its place, a camera at its place, the eye wherever its gaze and its head put it, so a head's move shows in
 // the image as the optics make it, with nothing fitted for it.

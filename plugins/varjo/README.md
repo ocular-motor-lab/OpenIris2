@@ -1,7 +1,7 @@
 # varjo: Varjo headsets
 
 Eye tracking in a Varjo headset from its own eye cameras, with the head's movements
-([VARJO-SPEC](../../docs/spec/VARJO-SPEC.md)). Ported from the old OpenIris's plugin
+(VARJO-SPEC). Ported from the old OpenIris's plugin
 (`ocular-motor-lab/VarjoOpenIris`).
 
 - **The source `varjo.cameras`:** the headset's two eye cameras (camera 0 the left eye, camera 1 the

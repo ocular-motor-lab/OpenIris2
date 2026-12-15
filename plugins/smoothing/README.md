@@ -5,7 +5,7 @@ One eye step, **`smoothing.gaze.smooth`**: each eye's angles in the head (`oi/ey
 output: `h`, `v`, the window it used and how many samples it averaged). Less noise, and no lag,
 since it reads as far ahead as back.
 
-It's the first step that **reads ahead** ([PLUGINS-SPEC 23.3](../../docs/spec/PLUGINS-SPEC.md#233-the-direction),
+It's the first step that **reads ahead** (PLUGINS-SPEC 23.3,
 23.8 step 3): it declares how far back and ahead it reads (one setting, both sides), and the core
 runs it that far behind the newest frame, on a thread of its own beside the live path, so it never
 delays tracking. Its outputs come that much later than the live path's: the recording, the

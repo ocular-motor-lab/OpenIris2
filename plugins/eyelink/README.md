@@ -2,7 +2,7 @@
 
 Plays the eye images of an **EyeLink 3** (500 Hz) or an **EyeLink Glasses** (250 Hz), saved as a folder
 of JPEGs, in place of the cameras, to process them again with any profile that has one camera that
-sees both eyes ([SPEC 16.8](../../docs/spec/SPEC.md#168-files-a-plugin-reads)). It reads pictures
+sees both eyes (SPEC 16.8). It reads pictures
 and their times, nothing else: no EyeLink software, no EDF files, no hardware, and none of the
 vendor's own gaze files. It brings two profiles to process them with ([Profiles](#profiles)).
 
@@ -53,7 +53,7 @@ pictures out differently:
 
 ## Profiles
 
-*EyeLink 3* and *EyeLink Glasses* ([D615](../../docs/decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)),
+*EyeLink 3* and *EyeLink Glasses* (D615),
 listed under this plugin. Load one, then open the folder. A profile can't name a file reader as its source: the file plays in
 place of the profile's cameras and they come back when it closes, so the source of both is the core's *standard cameras*
 (`oi.cameras.standard`, as the *Standard IR cameras* profiles). Starting a profile with no folder open would use the computer's own

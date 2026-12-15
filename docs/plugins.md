@@ -3,16 +3,16 @@
 Every plugin of OpenIris 2 and the components it gives: what each does, what it reads (inputs),
 what it produces (outputs), and its settings.
 
-**The words** ([PLUGINS-SPEC 18.1](spec/PLUGINS-SPEC.md#181-the-words)): a **plugin** (`webcam`,
+**The words** (PLUGINS-SPEC 18.1): a **plugin** (`webcam`,
 `events`) is what's turned on or off, as a whole, in Settings · Plugins. It gives **components**,
 each with an ID (`<who>.<family>.<method>`: `oi` for the core or the plugin's name, the family of
-what it does, and its method, [PLUGINS-SPEC 25](spec/PLUGINS-SPEC.md#25-names)) and a kind: sources, file readers, stages (on the whole frame or on each eye),
+what it does, and its method, PLUGINS-SPEC 25) and a kind: sources, file readers, stages (on the whole frame or on each eye),
 calibrations, analysis, and profiles. A **step** is a component in use in a profile. **The core**
 isn't a plugin: it's always there, with the engine and the components every build has.
 
 > **Written by hand** from the code, and checked on 2026-11-15 against the code and `openiris2 --describe`,
 > which prints the same information from the components' own declarations
-> ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)) and is always current; so
+> (PLUGINS-SPEC 3.10) and is always current; so
 > do the `components.describe` command and the app's Help. This page will later be generated from it.
 > Each component says which plugin gives it: the core, or a plugin
 > ([plugins/README.md](../plugins/README.md)).
@@ -24,7 +24,7 @@ the Eyes tab, and every setting of what's in use is in Settings · Tracking.
 **On at first** are the core, `webcam` (MediaPipe's components and SaccadeJS's), `events`,
 `spinnaker`, `omlab` and `eyelink`; `sam`, `smoothing` and `varjo` are off until turned on in
 Settings · Plugins, and their components aren't offered until then
-([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
+(PLUGINS-SPEC 21).
 
 ## Overview
 
@@ -42,7 +42,7 @@ source ─► frame-set stages ─► eye stages, per eye, in run order ──�
 
 A profile lists the components it uses as **steps**; each input is connected to a step that
 produces it, and the order follows from those connections
-([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)). Several steps may
+(PLUGINS-SPEC 18). Several steps may
 produce the same output, and a stage can be used twice (`oi.glints.blob-2`).
 
 Each plugin's components, the core first, then the plugins by name; within each, in the order a
@@ -73,7 +73,7 @@ frame goes through them, then its profiles.
 | [`omlab.cameras`](#sources) | source (a file reader) | an OMLab Mobile recording's folder | the phone's front camera, ARKit's gaze, the demos' targets, ARKit's blend shapes and look-at point |
 | **EyeLink eye images** ([`eyelink`](../plugins/eyelink/README.md)) · on at first | | | |
 | [`eyelink.cameras.eyelink3`](#sources), [`eyelink.cameras.glasses`](#sources) | source (file readers) | a folder of an EyeLink 3's or an EyeLink Glasses' eye images (JPEGs) | one camera that sees both eyes, each frame on the device's clock and numbered by the device's own number |
-| Profiles *EyeLink 3*, *EyeLink Glasses* | profiles ([D615](decisions/615-the-eyelink-profiles-are-on-the-standard-cameras-with-the-pictures-own-size-and-one-assumed-scale.md)) | the pipeline for such pictures, on the standard cameras that stand in for the file | the device's picture size and rate, one assumed scale at the eye, no lights |
+| Profiles *EyeLink 3*, *EyeLink Glasses* | profiles (D615) | the pipeline for such pictures, on the standard cameras that stand in for the file | the device's picture size and rate, one assumed scale at the eye, no lights |
 | **Iris in videos (SAM 2.1)** ([`sam`](../plugins/sam/README.md)) · off at first | | | |
 | [`sam.iris.segment`](#samirissegment) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) |
 | [`sam.head.skin`](#samheadskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/head/skin`) |
@@ -135,9 +135,9 @@ Comes after [`webcam.face.mediapipe`](#webcamfacemediapipe). The profile **Webca
 
 **For developers:** from the face mesh's two corners of each eye, a square level with them, 2.3 eye
 widths wide, as **four corners** in the camera image
-([PLUGINS-SPEC 4.1](spec/PLUGINS-SPEC.md#41-views)), smoothed with a One Euro filter. It gives a
+(PLUGINS-SPEC 4.1), smoothed with a One Euro filter. It gives a
 view of each eye on the camera that sees the face
-([PLUGINS-SPEC 19.4](spec/PLUGINS-SPEC.md#194-cameras-and-views)); without a face, no regions,
+(PLUGINS-SPEC 19.4); without a face, no regions,
 and the eye steps say so.
 
 | Setting | Default | What it does |
@@ -177,7 +177,7 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 ## Eye stages
 
 Run per eye, on the eye's image, each after the steps it reads, otherwise in the profile's order
-([PLUGINS-SPEC 18.4](spec/PLUGINS-SPEC.md#184-the-order-steps-run-in)). A step's own settings are
+(PLUGINS-SPEC 18.4). A step's own settings are
 named after it (`pipeline.glints.blob.max_area`; a second copy's `pipeline.glints.blob-2.max_area`);
 shared ones keep the name of what they describe (`pipeline.pupil.threshold`).
 
@@ -380,7 +380,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 > center: how a step works out what it gives is its own (the PI, 2026-11-19), and in visible light
 > the pupil rarely shows. A profile can also have a pupil step: each step that reads the pupil is
 > connected to one of the two
-> ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)).
+> (PLUGINS-SPEC 18.6).
 
 ### sam.iris.segment
 
@@ -523,7 +523,7 @@ does both) and the pupil is `oi.pupil.centroid`'s. The gaze from P1 and P4 is th
 They are used by the profiles *DPI binocular rig*, *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the `dpi` plugin's, [its README](../plugins/dpi/README.md): the synthetic ones need no camera, the realistic one uses the rendered eyes, the binocular one needs the Spinnaker plugin). The method is **Ryan Ressmeyer's**
 (OpenIrisDPI), re-implemented. Not yet checked on real images with P4.
 
-**For developers:** see [P4-SPEC](spec/P4-SPEC.md): the method, how it becomes four steps, the
+**For developers:** see P4-SPEC: the method, how it becomes four steps, the
 `oi/p4` outputs, and what differs from Ryan's plugin.
 
 **From:** the core.
@@ -549,7 +549,7 @@ They are used by the profiles *DPI binocular rig*, *Synthetic DPI rig (basic)* a
 ### Steps that read ahead
 
 An eye step may read the samples after the one it works on, not only those before
-([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): it declares how far
+(PLUGINS-SPEC 23.3): it declares how far
 (`Declarations::reads_ahead(ms)`, or `reads_ahead_setting(path)` for one of its own settings, in seconds, read
 when tracking starts), and gets them while it processes a sample (`ViewContext::ahead`; the samples
 before in `ViewContext::past`, as `reads_past` declares). A lookahead is a delay: such a step runs
@@ -652,9 +652,9 @@ degrees, empty for none) and collects at each target from its appearance plus th
 *I don't have it* runs a stretch of the file (a minute at most), finds where the subject held their
 gaze, groups those fixations by target, and suggests each target from the grid; you check or type
 in each one's angles and discard what isn't a target. Both fit as the grid does
-([PLUGINS-SPEC 8.8.3](spec/PLUGINS-SPEC.md#883-n-targets-on-a-file)).
+(PLUGINS-SPEC 8.8.3).
 
-**Two buttons, the same in every gaze calibration on targets** (not `sam.gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
+**Two buttons, the same in every gaze calibration on targets** (not `sam.gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) (PLUGINS-SPEC 8.8):
 
 - *Calibrate, 1 target* (it is *Drift correction* once a model is in effect): one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
@@ -677,7 +677,7 @@ The 3D eye model's procedures also set torsion's reference ([`oi.gaze.eye_model`
 
 ### The rig
 
-What the calibrations know about each camera, apart from the subject ([PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)):
+What the calibrations know about each camera, apart from the subject (PLUGINS-SPEC 8.9):
 its lens, whether it sees the eye through a mirror, where it is relative to where an eye usually
 is, its lights, and what it's fixed to. In **Settings · Rig**, drawn in 3D. Kept for each camera on
 this computer (`rigs.json` in the preferences folder: Teledyne cameras by serial number), so every
@@ -704,7 +704,7 @@ pupil, the eye's pupil distance in front of its center (the eye model's; 10.4 mm
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
 see, when a plugin that simulates eyes is on (the realistic synthetic eyes).
 
-**With the printed dot grid** ([PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
+**With the printed dot grid** (PLUGINS-SPEC 8.14
 (d)), one of the Cameras card's ways in Calibrate: the old OpenIris's camera calibration, its page
 ([the printable PDF](https://omlab.berkeley.edu/OpenIris/downloads/OpenIris-calibration-targets.pdf))
 and [its manual page](https://omlab.berkeley.edu/OpenIris/user-manual/camera-calibration/)
@@ -717,13 +717,13 @@ it) and `cameras.by_target` (the views, the rulers as measured, the eye's center
 the distance assumed with one position, `k1`; `"apply": true` to set them).
 
 Steps read the rig through the settings' snapshot
-([PLUGINS-SPEC 8.14](spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)):
+(PLUGINS-SPEC 8.14):
 the rig decoded from these settings whenever one changes, a part per camera with the lights copied into
 each. It isn't a model: nothing is fitted, so clearing the calibration leaves it, and calibration
 records don't keep it (their runs keep the settings). A calibration that needs the cameras waits
 until each one says how it is known. The source's card opens the rig.
 
-**The iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iris-as-it-looks-found-at-calibration-set-by-hand)):
+**The iris** (PLUGINS-SPEC 8.13):
 what counts is how wide the iris looks in the image, white to white (the limbus), in pixels: each
 calibration of the [3D eye model](#oigazeeye_model) looks for it on its frames, and Calibrate by hand's
 circle about the pupil sets it by eye. Each eye model keeps it (`iris_px`) and its true width
@@ -734,7 +734,7 @@ own): where the scale comes from when nothing else gives it, and its spread is h
 comes from elsewhere. Other calibrations (`sam.gaze.iris`, an average eye's map) use the eye model's width
 in effect, else the typical one; each records the width it used (`iris_mm`).
 
-**Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence)):
+**Each eye, both together, and vergence** (PLUGINS-SPEC 20):
 a calibration that gives each eye's angles also gives **both eyes together**
 (`oi/gaze/conjugate_angles`, and `oi/gaze/conjugate_screen_point` when it gives each eye's point
 on the screen): the exact half-way rotation of the eyes measured this frame (their orientations'
@@ -751,7 +751,7 @@ eyes (`webcam.gaze.embedding`) gives both together directly, and no vergence.
 
 ![The eye model: its parts and their numbers from above, and drawn over a rendered eye through the camera](images/eye-model.svg)
 
-*The eye model ([PLUGINS-SPEC 8.5.3](spec/PLUGINS-SPEC.md#853-the-eye-model-in-3d-through-the-cameras-lens)),
+*The eye model (PLUGINS-SPEC 8.5.3),
 drawn from the code's own numbers (`openiris2-render --eye-model-figure docs/images/eye-model.svg`).
 **A:** the right eye from above, looking straight ahead: the center of rotation it turns about; the
 pupil's sphere, on which the entrance pupil (the pupil as the cornea shows it) turns, the eye's size
@@ -903,7 +903,7 @@ settings as [`oi.gaze.regression`](#oigazeregression) (`calibration.webcam.gaze.
 (always linear) and the shift rule (its numbers aren't points in an image). On a recording that
 gives another tracker's gaze with each frame (an OMLab Mobile recording: ARKit's), **Calibrate on
 the reference tracker** fits it with no targets: that gaze is every frame's target. Its gaze is then
-as right as that tracker on average, its basis in the calibration record `taught` ([OMLAB-SPEC 5.1](spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
+as right as that tracker on average, its basis in the calibration record `taught` (OMLAB-SPEC 5.1).
 
 **For developers:** PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression: no intercept, the
 network's raw numbers, every frame weighted by the network's rating (+ 10⁻⁷), λ 3. Fitted in
@@ -1017,10 +1017,10 @@ Setup or with a remote command. Every source's cameras have a place in [the rig]
 the steps read from the settings. A source can also give outputs
 of its own, what its hardware measures with each frame (a headset's head pose): they come first,
 from the step **Source**, and steps connect to them as to any step's
-([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)). A recording gives back
+(PLUGINS-SPEC 9.1). A recording gives back
 what its source gave, from its samples file.
 
-A source is a component of the kind `source` ([PLUGINS-SPEC 25.6](spec/PLUGINS-SPEC.md#256-sources)): its ID is what a
+A source is a component of the kind `source` (PLUGINS-SPEC 25.6): its ID is what a
 profile's `source.type` names and what `source.set {"type": …}` chooses, and its settings are under
 `source.<its ID without oi>.` (`source.cameras.webcam.camera0.device`, `source.spinnaker.cameras.camera0.serial`). One that
 plays a person's files is opened with a `playback.` command instead.
@@ -1028,21 +1028,21 @@ plays a person's files is opened with a `playback.` command instead.
 | Source | ID | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `oi.cameras.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.cameras.synthetic.p4`, for P4) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) and the experimental plugin's | `oi.cameras.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.cameras.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.cameras.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) and the experimental plugin's | `oi.cameras.rendered` | the rig's cameras and lights, handed to it at Start (the profiles carry rigs of one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.cameras.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth (RENDERED-EYE-SPEC); settings `source.cameras.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `oi.cameras.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `oi.cameras.video`, opened with `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `oi.cameras.recording`, opened with `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |
 | Standard cameras | `oi.cameras.standard` | the cameras the system reaches without a driver (UVC), one per rig camera, through its own camera API (AVFoundation on macOS, Media Foundation on Windows), on the `capture` clock; `infrared` says eyes or a face | — |
-| OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `omlab.cameras`, a file reader and the source it opens: `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
+| OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `omlab.cameras`, a file reader and the source it opens: `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/eye/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/face/blend_shapes`) and look-at point (`omlab/gaze/look_at`); its messages as events (OMLAB-SPEC) | seekable, hardware timestamps |
 | EyeLink 3 or EyeLink Glasses eye images, from the [eyelink](../plugins/eyelink/README.md) plugin | `eyelink.cameras.eyelink3` and `eyelink.cameras.glasses`, file readers and the sources they open: `playback.open` (local only) with the image folder (JPEGs; the EyeLink 3's with its `index.csv`) | one camera with the whole picture in gray, the EyeLink 3's mirrored back by the rig the file sets, each frame on the device's clock (the times of `index.csv`, or of the Glasses' file names) and numbered by the device's own number; a folder with no times plays at the frame rate stated in the source's settings | seekable, hardware timestamps (not for a folder with no times) |
 | Webcam | `oi.cameras.webcam` | one camera (both eyes, or a face with `webcam.face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `spinnaker.cameras` (`source.devices` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.cameras.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `varjo.cameras` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.cameras.gaze`); or a simulated headset anywhere (`source.varjo.cameras.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.cameras.*` | hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `varjo.cameras` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`oi.head.sensor`](#oiheadsensor) puts in the world from its rest, [`oi.head.reference_fit`](#oiheadreference_fit)) and Varjo's own gaze and pupil per eye (`varjo/eye`, `varjo/pupil`; off with `source.varjo.cameras.gaze`); or a simulated headset anywhere (`source.varjo.cameras.input`), with known truth (VARJO-SPEC); settings `source.varjo.cameras.*` | hardware timestamps |
 
 ## Plugins built outside OpenIris 2
 
 A plugin can also live in a repository of its own and be built against the **plugin SDK** of an OpenIris 2
-(`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2); the author's guide is the [SDK manual](manual/sdk/README.md)).
+(`find_package(OpenIris2)`, PLUGINS-SPEC 22; the author's guide is the [SDK manual](manual/sdk/README.md)).
 `cmake --install` puts its module in the user's plugins folder, where every program finds it; the
 Plugins tab lists it under *Added on this computer*, and it brings its own outputs and profiles. A
 small example, built against an installed SDK and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).

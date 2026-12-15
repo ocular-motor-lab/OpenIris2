@@ -1,4 +1,4 @@
-// Varjo headsets (docs/spec/VARJO-SPEC.md): the headset's eye cameras as a source, which also gives
+// Varjo headsets (VARJO-SPEC): the headset's eye cameras as a source, which also gives
 // the head's pose that comes with each of their frames, and Varjo's own gaze beside OpenIris's.
 //
 // The source ("varjo.cameras") delivers the images, and gives the pose and Varjo's gaze as outputs of its

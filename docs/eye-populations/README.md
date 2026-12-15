@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-24, draft. One page per species here (`<species>.md`), each a sourced set of
 eye-model statistics and a draft **eye population** entry in the schema of
-[PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population). The human reference
+PLUGINS-SPEC 8.5.4. The human reference
 is the core's ([docs/eye-population.md](../eye-population.md), written by the session that owns the core's eye model);
 these pages follow its conventions, so a species' entry is read exactly as the human one is.
 
@@ -37,7 +37,7 @@ the program's own loader, version 2, 2026-11-24: each is plausible and its pupil
 The PI: *"lets start a different thread building the same for different animals and creating our
 database and a plugin that would have profiles with realistic rendered eyes for the different
 species."* The plugin that uses these entries is designed in
-[PLUGINS-SPEC](../spec/PLUGINS-SPEC.md) (the section on the species plugin, once approved).
+PLUGINS-SPEC (the section on the species plugin, once approved).
 
 | Species | Page | Status |
 |---|---|---|

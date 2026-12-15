@@ -1,4 +1,4 @@
-// OpenIris 2: the user interface (spec 18, detailed in docs/spec/UI-SPEC.md). Dear ImGui + ImPlot, in the
+// OpenIris 2: the user interface (spec 18, detailed in UI-SPEC). Dear ImGui + ImPlot, in the
 // same process as the core.
 //
 // The interface follows the session (UI-SPEC 3):

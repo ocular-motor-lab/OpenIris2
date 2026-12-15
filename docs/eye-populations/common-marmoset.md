@@ -1,7 +1,7 @@
 # Common marmoset (*Callithrix jacchus*): eye population, draft
 
 **Status:** 2026-11-24, draft. A sourced set of eye-model statistics for the adult common marmoset and a draft
-**eye population** entry in the schema of [PLUGINS-SPEC 8.5.4](../spec/PLUGINS-SPEC.md#854-the-eye-population),
+**eye population** entry in the schema of PLUGINS-SPEC 8.5.4,
 with the conventions, symbols and reliability scale of the [README](README.md). The eye described is the
 **right** eye (the left is its mirror), as the README proposes.
 
@@ -201,7 +201,7 @@ Formulas as in the README. Numbers from rows 1, 7, 9, 10.
   density 200 to 238 × 10³/mm² in adult wholemounts by earlier counts (Troilo et al. 1993; Wilder et al. 1996, as
   cited by Springer et al.) and 400 to 440 × 10³ by Springer et al. 2011; about 128 µm per degree near the fovea
   (Solomon and Rosa 2014); fovea to disc 2.2 ± 0.2 mm, about 25° of arc on a retina of radius `R` (my arithmetic).
-- **How it differs from a scaled Le Grand eye** (the renderer's, [RENDERED-EYE-SPEC 2](../spec/RENDERED-EYE-SPEC.md)
+- **How it differs from a scaled Le Grand eye** (the renderer's, RENDERED-EYE-SPEC 2
   scaled by `s` = `R`/12 = 0.427; in the renderer's table the cornea is 0.55 thick, the aqueous 3.05, the lens
   4.0 (vertices at 9.90 and 5.90 mm from the center of rotation) and the vitreous 16.4, of 24):
 

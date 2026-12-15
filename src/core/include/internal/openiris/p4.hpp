@@ -1,4 +1,4 @@
-// P4, the fourth Purkinje image (docs/spec/P4-SPEC.md): the algorithms of the stages that find it (oi.p4.blob) and the eye's center
+// P4, the fourth Purkinje image (P4-SPEC): the algorithms of the stages that find it (oi.p4.blob) and the eye's center
 // from it and P1 (oi.eye.center), exposed for the tests. The pupil is oi.pupil.centroid's, P1 oi.glints.blob's.
 //
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris

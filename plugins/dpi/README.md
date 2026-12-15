@@ -1,8 +1,8 @@
 # The dpi plugin (`dpi`)
 
-Profiles of dual Purkinje imaging, after Ryan Ressmeyer's OpenIrisDPI ([docs/spec/P4-SPEC.md](../../docs/spec/P4-SPEC.md)). **Off until someone turns it on** in Settings, Plugins.
+Profiles of dual Purkinje imaging, after Ryan Ressmeyer's OpenIrisDPI (P4-SPEC). **Off until someone turns it on** in Settings, Plugins.
 
-It has **no code**: P4 (`oi.p4.blob`, `oi.eye.center`, `oi/p4`...) and the eye model's reading of them are the core's ([D597](../../docs/decisions/597-p4-is-an-option-of-the-eye-model-its-stages-are-the-cores.md)),
+It has **no code**: P4 (`oi.p4.blob`, `oi.eye.center`, `oi/p4`...) and the eye model's reading of them are the core's (D597),
 and "DPI" is only the kind of rig. The plugin registers nothing; it brings the three profiles in `profiles/` (PLUGINS-SPEC 22.4), and the tests that run them.
 
 - **Synthetic DPI rig (basic)** and **(realistic):** the basic synthetic eyes with P4 (`source.cameras.synthetic.p4`) and the rendered eyes' `dpi` bench (a camera straight ahead at about

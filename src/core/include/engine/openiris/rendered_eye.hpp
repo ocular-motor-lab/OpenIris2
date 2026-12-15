@@ -1,4 +1,4 @@
-// Rendered eyes (docs/spec/RENDERED-EYE-SPEC.md): a physical eye seen by a camera under infrared
+// Rendered eyes (RENDERED-EYE-SPEC): a physical eye seen by a camera under infrared
 // lights, ray traced on the CPU, with exact ground truth.
 //
 // The eye is Le Grand's schematic eye (cornea and lens as spheres, with their refractive indices)

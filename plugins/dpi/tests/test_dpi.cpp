@@ -1,4 +1,4 @@
-// The dpi plugin's profiles (docs/spec/P4-SPEC.md 6): the rigs they set up. The tests that run them on synthetic and rendered eyes are test_dpi_gaze.cpp and
+// The dpi plugin's profiles (P4-SPEC 6): the rigs they set up. The tests that run them on synthetic and rendered eyes are test_dpi_gaze.cpp and
 // test_dpi_rendered.cpp; the stages and the eye model with P4 they use are the core's (tests/test_p4.cpp).
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>

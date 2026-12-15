@@ -33,7 +33,7 @@ from them.
 
 ### The SDK manual: for a plugin author
 
-The reader writes C++ against the plugin SDK ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)), an
+The reader writes C++ against the plugin SDK (PLUGINS-SPEC 22), an
 archive that comes with each release.
 Plugins are C++ modules; a model trained in Python is exported to ONNX and run by a C++ step; there are no Python plugins
 ([#100](https://github.com/ocular-motor-lab/OpenIris2/issues/100)).
@@ -42,7 +42,7 @@ Plugins are C++ modules; a model trained in Python is exported to ONNX and run b
 |---|---|
 | Part | Page | State |
 |---|---|---|
-| What a plugin is | [The front page](sdk/README.md): the architecture in brief; **the version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, [D116](../decisions/116-plugin-interface-favors-performance.md)), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing`; the license | *written* |
+| What a plugin is | [The front page](sdk/README.md): the architecture in brief; **the version policy, stated first:** the C++ interface is *not promised*, a plugin is rebuilt for each OpenIris 2 version (performance first, D116), while what a plugin *declares as data* (outputs, settings, components, profiles) follows the marks of [what is promised](../interfaces.md) and starts as `changing`; the license | *written* |
 | Get the SDK | [Get the SDK](sdk/get-the-sdk.md): which archive, what is in it, the compiler, `find_package(OpenIris2)` | *written* |
 | The first plugin | [The first plugin](sdk/first-plugin.md): the example plugin ([`tests/kit/example`](../../tests/kit/example/CMakeLists.txt)) file by file, built, installed, seen in the program | *written* |
 | Write a step | [Write a step](sdk/write-a-step.md): an eye step and a frame-set step, what a step declares and does, settings, the habits that keep it fast, a model through ONNX | *written* |
@@ -170,7 +170,7 @@ exist, and are in the pages:
 |---|---|---|
 | ![Both synthetic eyes, with the pupil the tracker found drawn on each](media/eye-tracking.gif) | [eye-tracking.py](media/eye-tracking.py): 4 s of both synthetic eyes with the pupil's circle and center from each frame's sample, 192 kB | [clients](user/clients.md) |
 | ![A pupil position trace with two marks](media/samples-and-events.png) | [samples-and-events.py](media/samples-and-events.py): records, marks two moments, reads the folder back, plots it, 39 kB | [the recording folder](user/recording-folder.md) |
-| [home-eyes.mp4](media/home-eyes.mp4) (8 s, 840 kB) | [home-eyes.py](media/home-eyes.py): starts **the app** on the Torsion video profile on its Eyes tab, which saves its window fifteen times a second, and ffmpeg cuts the two eye pictures out (a crop at fixed fractions of the window) and makes the movie: the two eyes side by side with the eyelids, the iris pattern and the pupil drawn, on the stretch where the head rolls. **The eyes are a real person's** (the demo video) | [the home page](../index.md) ([D561](../decisions/561-the-home-page-shows-the-two-eyes-then-the-rig-eye-model-and-pipeline-large-then-a-picture-for-each-other-goal.md)) |
+| [home-eyes.mp4](media/home-eyes.mp4) (8 s, 840 kB) | [home-eyes.py](media/home-eyes.py): starts **the app** on the Torsion video profile on its Eyes tab, which saves its window fifteen times a second, and ffmpeg cuts the two eye pictures out (a crop at fixed fractions of the window) and makes the movie: the two eyes side by side with the eyelids, the iris pattern and the pupil drawn, on the stretch where the head rolls. **The eyes are a real person's** (the demo video) | [the home page](../index.md) (D561) |
 | [app-not-tracking.py](media/app-not-tracking.py) | The app's screens when it tracks nothing, so a busy computer does not matter: the start screen, the settings' views of the rig, the eye model and the pipeline (cut to the Settings window), and three parts of screens for the home page's tiles | [the guides](user/README.md), [the home page](../index.md) |
 | [app-monitor.mp4](media/app-monitor.mp4) (6 s, 500 kB) | [app-monitor.py](media/app-monitor.py): starts **the app** on the Torsion video profile on its Monitor tab, which saves its window twelve times a second (`--frames`), and ffmpeg makes the movie: the eyelids and the iris pattern on each eye and the horizontal, vertical and torsion traces, on the stretch of the demo video where the head rolls (the torsion oscillates like a sine wave) and the eyes make saccades. **The eyes are a real person's** (the demo video) | [the home page](../index.md) |
 
@@ -199,17 +199,17 @@ twelve times a second (`--frame-rate`, `--frames-from` to skip the first seconds
 and the other flags have opened the screen; a recipe runs it in a home folder of its own and `ffmpeg` makes the movie
 (`# runs: app` in the recipe's header, `manual.py media --app PATH`). `--screenshot FILE.ppm` still writes the last still.
 A calibration or a dragged slider in motion is the same recipe with the flags that open it (the targets are another window, not in the pictures).
-The plan's (b) of 2026-11-28, taken up when the home page needed a movie ([D556](../decisions/556-the-app-saves-frames-and-the-home-page-shows-it-on-the-demo-video.md)).
+The plan's (b) of 2026-11-28, taken up when the home page needed a movie (D556).
 
 **People.** Video of a real participant's eye or face is *data of a person*: a public page shows synthetic eyes, or
 a recording of a person who has agreed to be shown, and the manifest's `people` column says which (a recipe's `# people:` line).
-The one exception is the demo video, a real person's eyes (the sample videos, [CC BY 4.0](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)),
+The one exception is the demo video, a real person's eyes (the sample videos, CC BY 4.0),
 which the PI asked to show on the home page on 2026-11-30; who is in it and that they agree is the PI's to confirm.
 
 ## The website
 
 The manual, with a few reference pages, is the website at <https://omlab.berkeley.edu/OpenIris2/>, made with MkDocs and the
-Material theme as the site of OpenIris is ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)).
+Material theme as the site of OpenIris is (D555).
 It reads the pages where they are: there is no copy.
 
 | File | What it is |
@@ -251,7 +251,7 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
 
 ## Questions for the PI
 
-1. **Movies:** a short one (an mp4 up to 1 MB) is kept in the repository like a gif ([D556](../decisions/556-the-app-saves-frames-and-the-home-page-shows-it-on-the-demo-video.md));
+1. **Movies:** a short one (an mp4 up to 1 MB) is kept in the repository like a gif (D556);
    where do the longer ones live (a website's media folder, release assets of the repository, a bucket)? I suggest the
    website's, linked from the manifest.
 2. **The app's motion:** (b) is built (above), taken up for the home page's movie.
@@ -261,9 +261,9 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
    fold each into the manual (the command table becomes the generated reference; the file formats become the recording
    page's reference part; `plugins.md` becomes the generated steps), so that **each fact has one home**. Agreed?
 4. **The site generator:** MkDocs with the Material theme, like OpenIris's, decided
-   ([D555](../decisions/555-the-website-is-mkdocs-material-built-from-docs-by-a-workflow.md)); the format above did not change.
+   (D555); the format above did not change.
 5. **Real recordings in public pages:** the rule above (synthetic, or a consenting person, said in the manifest). OK?
 6. **The license** is decided
-   ([D554](../decisions/554-the-license-is-agpl-3-or-later-clients-mit-docs-cc-by.md)): AGPL-3.0-or-later with no
+   (D554): AGPL-3.0-or-later with no
    plugin exception, so the SDK manual tells plugin authors that a plugin that links the core is covered by it.
    The clients are MIT; the docs and sample videos CC BY 4.0.

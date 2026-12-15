@@ -1,7 +1,7 @@
 # The other-eyes plugin (`other_eyes`)
 
 Profiles of realistic rendered eyes of other species: a rhesus macaque, a common marmoset, a domestic cat, a ferret, a mouse and a rat
-([docs/spec/SPECIES-SPEC.md](../../docs/spec/SPECIES-SPEC.md), the PI's decisions in its section 10). **Off until someone turns it on** in Settings, Plugins.
+(SPECIES-SPEC, the PI's decisions in its section 10). **Off until someone turns it on** in Settings, Plugins.
 
 It has **no code that draws**: the core's ray tracer draws every species, from the kind of eye the profile selects
 (the subject's population, `subject.population`, an eye population of [populations/species.json](../../populations/species.json), which stays in the core's folder:

@@ -1,4 +1,4 @@
-// The other-eyes plugin (docs/spec/SPECIES-SPEC.md): each profile loads, draws its species through the core's renderer, and the pipeline finds the pupil of a
+// The other-eyes plugin (SPECIES-SPEC): each profile loads, draws its species through the core's renderer, and the pipeline finds the pupil of a
 // rhesus, a marmoset, a cat, a ferret, a mouse and a rat at the eye's scaled rig.
 #include <catch2/catch_test_macros.hpp>
 

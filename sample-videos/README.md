@@ -21,7 +21,7 @@ ffmpeg -i JorgeLeft.avi -vf "format=gray,tpad=start=1:start_mode=clone" -frames:
 39 MB), the same file as in the [OpenIris](https://github.com/ocular-motor-lab/OpenIris) repository.
 It is the sample for the webcam plugin (`webcam.face.mediapipe` and the eye regions cut from its mesh).
 
-Their cameras are calibrated by the iris ([PLUGINS-SPEC 8.14](../docs/spec/PLUGINS-SPEC.md#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)
+Their cameras are calibrated by the iris (PLUGINS-SPEC 8.14
 (d)), once, 2026-11-22, and the demo's source gives that as their rig (the files say nothing of their
 cameras): the iris found 172.5 px wide on the left eye's video and 169.0 px on the right's (frames 190
 to 240), the front of the eye taken 36.5 mm from the camera (the 50 mm to the eye's center the old
@@ -29,7 +29,7 @@ rig assumed), the typical iris (11.7 mm): focal lengths of about 577 and 565 px,
 its image's center. Recalibrating them (Calibrate, Cameras) keeps that on the computer instead.
 
 Their calibration, which *Torsion video* loads in this order, each a calibration record (its models,
-the runs behind them with the frames they were fitted on, [PLUGINS-SPEC 8.7](../docs/spec/PLUGINS-SPEC.md#87-the-calibration-record)):
+the runs behind them with the frames they were fitted on, PLUGINS-SPEC 8.7):
 `JorgeEyeModels.json`, the eye models, each globe fitted by the iris from the eyes' own movements and
 placed by hand there (PLUGINS-SPEC 8.8.4), and `JorgeOneTarget.json`, 1 target over frames 190 to
 240, the steadiest look: gaze's zero, and the torsion reference read on the iris there through the eye

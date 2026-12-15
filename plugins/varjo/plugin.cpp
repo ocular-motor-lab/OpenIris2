@@ -1,4 +1,4 @@
-// The varjo plugin (docs/spec/VARJO-SPEC.md, PLUGINS-SPEC 17): Varjo headsets. The source "varjo.cameras":
+// The varjo plugin (VARJO-SPEC, PLUGINS-SPEC 17): Varjo headsets. The source "varjo.cameras":
 // the headset's eye cameras, or a simulated headset, which also gives the head's pose with each frame
 // and Varjo's own gaze and pupil, beside OpenIris's (VARJO-SPEC 10).
 #include <nlohmann/json.hpp>

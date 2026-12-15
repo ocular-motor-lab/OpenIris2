@@ -73,7 +73,7 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 ## Plugins
 
 Everything beyond the core is a plugin in `plugins/`, built as a module that every program loads
-when it starts ([PLUGINS-SPEC 17](spec/PLUGINS-SPEC.md#17-loading-plugins)): `build/bin/plugins/`
+when it starts (PLUGINS-SPEC 17): `build/bin/plugins/`
 holds `openiris-webcam`, `openiris-spinnaker`, `openiris-varjo` and the others (`.dylib`, `.dll` or
 `.so`), and the core is a shared library the programs and the plugins share. The log says which
 plugins were found, which loaded, and why one didn't; so does `openiris2 --describe` (on macOS,
@@ -100,7 +100,7 @@ left out, or one that left this repository), so it can't load in place of the on
 
 ### A plugin built outside OpenIris 2
 
-A build makes the **plugin SDK** ([PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)):
+A build makes the **plugin SDK** (PLUGINS-SPEC 22):
 the headers, the core to link against, ONNX Runtime, the output generator and the CMake package, in a
 tree that can be moved. It is the install component `OpenIris2_sdk`, and the target `sdk_package`
 zips it (`build/OpenIris2-sdk-<version>-<platform>.zip`, with its SHA-256, to attach to the release

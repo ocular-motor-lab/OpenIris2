@@ -5,9 +5,9 @@ tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` o
 `build/bin/plugins`) that every OpenIris 2 program loads when it starts, if it's on, so the core
 stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
 needs it. Which are on is chosen per computer, in Settings, Plugins
-([PLUGINS-SPEC 21](../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)); at first only
+(PLUGINS-SPEC 21); at first only
 `eyelink`, `omlab`, `spinnaker` and `webcam` are. The
-design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
+design is in PLUGINS-SPEC 17; what each plugin
 reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
 itself: `openiris2 --describe`.
 
@@ -25,11 +25,11 @@ itself: `openiris2 --describe`.
 The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
 recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
 pupil and glint stages, the 3D eye model (which also sets the torsion reference), the regression
-on the pupil, the head reference ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
+on the pupil, the head reference (PLUGINS-SPEC 21.2).
 
 A plugin can also live in a repository of its own, built against the plugin SDK of an OpenIris 2
 and installed in the user's plugins folder
-([PLUGINS-SPEC 22](../docs/spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)): the
+(PLUGINS-SPEC 22): the
 same recipe as the plugins here (`openiris2_add_plugin`, [cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)),
 with its `outputs/` and `profiles/` folders; [tests/kit/example](../tests/kit/example/CMakeLists.txt)
 is a small example, and the [SDK manual](../docs/manual/sdk/README.md) is the author's guide.
@@ -56,7 +56,7 @@ the module, so a plugin that's off is listed but never loaded; its module's file
 it. Then one registration, in `plugin.cpp`, which registers its components exactly as the core does:
 each with its **family** (the function of the tracker it does: `pupil`, `glints`, `gaze`) and its
 **method**, from which the core composes its ID with the plugin's name first, `myplugin.pupil.mine`
-([PLUGINS-SPEC 25](../docs/spec/PLUGINS-SPEC.md#25-names)):
+(PLUGINS-SPEC 25):
 
 ```cpp
 #include "openiris/plugin.hpp"
@@ -77,14 +77,14 @@ with the reason in the log and in Settings, Plugins.
 
 A plugin can register sources (`SourceRegistry`), frame-set and eye stages (`FrameSetStageRegistry`,
 `StageRegistry`), calibrations (`CalibrationRegistry`) and analysis (`AnalysisRegistry`);
-each declares its settings, inputs and outputs in `declare()` ([PLUGINS-SPEC 3.10](../docs/spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)).
+each declares its settings, inputs and outputs in `declare()` (PLUGINS-SPEC 3.10).
 Its outputs must be defined in the core's library (`docs/outputs`) or in its own `outputs` folder:
 `oi_add_plugin` generates their C++ types with the plugin (`#include "myplugin/outputs.hpp"`), and
 `OI_PLUGIN` registers them when the module loads, before its components; a definition that clashes
 with one already registered refuses the module
-([PLUGINS-SPEC 18.10](../docs/spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
+(PLUGINS-SPEC 18.10).
 A stage names no slot: a profile uses it as a step, connected by what it reads and produces
-([PLUGINS-SPEC 18](../docs/spec/PLUGINS-SPEC.md#18-steps-and-connections)), and its own
+(PLUGINS-SPEC 18), and its own
 settings are under the step's address (`d.prefix()`: `pipeline.myplugin.pupil.mine.`; the core's
 own leave `oi` out: `pipeline.pupil.centroid.`); a setting its family shares it reads from the
 family's record (`oi::shared_eye_setting<double>(d.settings(), "pupil", "threshold")`). Its models go in

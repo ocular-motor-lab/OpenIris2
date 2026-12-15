@@ -182,7 +182,7 @@ function(oi_install_license name)
     endif()
   endforeach()
 endfunction()
-# OpenIris 2's own license: the AGPL-3.0's text (README, "License"; docs/decisions/554).
+# OpenIris 2's own license: the AGPL-3.0's text (README, "License"; D554).
 oi_install_license(openiris2 ${PROJECT_SOURCE_DIR}/LICENSE)
 oi_install_license(nlohmann_json ${nlohmann_json_SOURCE_DIR}/LICENSE.MIT)
 oi_install_license(zstd ${zstd_SOURCE_DIR}/LICENSE)

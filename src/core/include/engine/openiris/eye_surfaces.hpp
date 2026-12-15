@@ -1,4 +1,4 @@
-// The geometry of a rendered eye (docs/spec/RENDERED-EYE-SPEC.md 2, docs/spec/SPECIES-SPEC.md 2): the surfaces the ray tracer draws, in the
+// The geometry of a rendered eye (RENDERED-EYE-SPEC 2, SPECIES-SPEC 2): the surfaces the ray tracer draws, in the
 // optical frame (x along the optic axis, the origin the eye's rest center B), in millimeters. The defaults are Le Grand's eye as the renderer has
 // always drawn it; `from_population` draws any eye population's globe (the cornea, the limbus, the sclera, the entrance pupil, the iris's plane)
 // with the same code, and its lens (the surfaces P3 and P4 reflect from, and the two indices) from its `optics`. What an entry does not say (the

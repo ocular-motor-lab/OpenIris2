@@ -1,4 +1,4 @@
-// P4 in the eye model (docs/spec/P4-SPEC.md 9, PLUGINS-SPEC 8.5.3; eye_p4.hpp): the model of the fourth Purkinje image the eye model's joint fit and its
+// P4 in the eye model (P4-SPEC 9, PLUGINS-SPEC 8.5.3; eye_p4.hpp): the model of the fourth Purkinje image the eye model's joint fit and its
 // gaze use when P1 and P4 are in the pipeline (the eye model's glints and P4 inputs both connected).
 //
 // A grid is one fit (the eye model's: the eye, its cornea and the camera shown against the pupil at each target), and P1 and P4 are in it, both reflections of the
