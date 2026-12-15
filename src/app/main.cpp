@@ -16323,10 +16323,19 @@ class App {
     const float panel_gap = 10;
     // Every plot area the same height: the bottom panel is taller by its time axis (the tick labels
     // and "seconds"), as measured on the frame before.
-    const float ph = panels.empty() ? 0
-                                    : std::max(120.0f, (ImGui::GetContentRegionAvail().y - panel_gap * static_cast<float>(panels.size() - 1) -
-                                                        time_axis_h_) /
-                                                           static_cast<float>(panels.size()));
+    // Only the panels that can be drawn share the room: one the profile lists that this build or pipeline has no information for
+    // (an output that isn't produced here) is left out, not given a share of empty space.
+    std::size_t drawable = 0, last_drawable = 0;
+    for (std::size_t pi = 0; pi < panels.size(); ++pi) {
+      if (panel_info(*panel_list, panels[pi])) {
+        ++drawable;
+        last_drawable = pi;
+      }
+    }
+    const float ph = drawable == 0 ? 0
+                                   : std::max(120.0f, (ImGui::GetContentRegionAvail().y - panel_gap * static_cast<float>(drawable - 1) -
+                                                       time_axis_h_) /
+                                                          static_cast<float>(drawable));
     float area_top = 0, area_bottom = 0;  // a panel's plot area without the time axis, and the bottom one's
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, head_gap));
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(8, 7));  // room for the top tick's label
@@ -16337,7 +16346,7 @@ class App {
     for (std::size_t pi = 0; pi < panels.size(); ++pi) {
       const auto k = panel_info(*panel_list, panels[pi]);
       if (!k) continue;
-      const bool last = pi + 1 == panels.size();
+      const bool last = pi == last_drawable;
       // Its lines, colored by whose they are: the eyes theirs (a second number of an eye lighter),
       // both eyes together white, the others in turn. A name keeps one color within the panel.
       struct Line {
