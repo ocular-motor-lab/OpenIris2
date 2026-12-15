@@ -20,7 +20,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 | [ENGINE-SPEC](ENGINE-SPEC.md) | The engine without an interface, and the app as its client, in the same program or on another computer |
 | [P4-SPEC](P4-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
 
-What's built is summed up in the [README](../../README.md#status); what's next is in the
+What's built is in the [release notes](../releases/0.2.md); what's next is in the
 [roadmap](../roadmap.md).
 
 ## Contents
@@ -59,8 +59,7 @@ A cross-platform framework for video-based eye tracking research, by the
 - **track eyes** with existing hardware, reliably and with precise timing;
 - **extend it** with new cameras, tracking methods, calibrations, sensors and analyses.
 
-**The goals** are the README's ([Goals and design principles](../../README.md#goals-and-design-principles)),
-in the same order. Under each: what it asks of the design, and where this specification answers
+**The goals**, in order. Under each: what it asks of the design, and where this specification answers
 it.
 
 1. **Multiplatform:** Windows, Linux and macOS.
