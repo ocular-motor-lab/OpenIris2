@@ -95,8 +95,8 @@ What another lab needs is the module, the `models` folder if the plugin has one,
   `OpenIris2_BUILD` in CMake is the build the headers are of, and the program lists it for each plugin it loads.
 - **The files:** `openiris-<name>.<extension>` and `models/<your files>`, to be put in the plugins folder above. A lab that
   builds your plugin itself needs only your source and the SDK of its own OpenIris 2.
-- **The license:** a plugin that links the core is covered by the program's license, the GNU AGPL, version 3 or later;
-  there is no exception for plugins ([the license](README.md#the-license)).
+- **The license:** yours to choose. The program and the SDK are under the MIT license, which asks only that its text
+  stays with copies of their files ([the license](README.md#the-license)).
 
 A lab that updates OpenIris 2 gets a message in *Settings, Plugins* for each plugin built for the old version, and rebuilds
 it, or asks you to.

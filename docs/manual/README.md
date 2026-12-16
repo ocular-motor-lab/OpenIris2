@@ -264,6 +264,5 @@ public:** set `repository_public: true` in `mkdocs.yml` and add the `repo_url` l
    (D555); the format above did not change.
 5. **Real recordings in public pages:** the rule above (synthetic, or a consenting person, said in the manifest). OK?
 6. **The license** is decided
-   (D554): AGPL-3.0-or-later with no
-   plugin exception, so the SDK manual tells plugin authors that a plugin that links the core is covered by it.
-   The clients are MIT; the docs and sample videos CC BY 4.0.
+   (D624): MIT for the program, the plugins, the SDK and the clients, so the SDK manual tells plugin authors that
+   a plugin's license is their choice. The docs and sample videos are CC BY 4.0.

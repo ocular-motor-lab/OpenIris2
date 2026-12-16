@@ -153,6 +153,5 @@ Symposium on Eye Tracking Research and Applications (ETRA '24)*. Article 17, 1â€
 
 ## License
 
-The program is licensed under the GNU AGPL, version 3 or later; the clients (Python, MATLAB, C and the
-web client) under the MIT license; this documentation under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The program, its plugins and the clients (Python, MATLAB, C and the web client) are licensed under the
+MIT license; this documentation under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

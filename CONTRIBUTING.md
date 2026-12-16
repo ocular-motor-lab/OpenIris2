@@ -1,8 +1,9 @@
 # Contributing
 
-OpenIris 2 does not take outside contributions of code yet. They will be taken under a contributor
-license agreement or a copyright assignment, which does not exist yet
-D554. When it exists,
-this file will say how to contribute.
+Code is welcome. A contribution carries the license of the part of the repository it goes into: the
+MIT license for code, CC BY 4.0 for the documentation ([README](README.md#license)). There is no
+agreement to sign: opening a pull request says that the work is yours to give under that license.
 
-The licenses of each part of the repository are in the [README](README.md#license).
+For anything larger than a fix, open an
+[issue](https://github.com/ocular-motor-lab/OpenIris2/issues) first, so the design is agreed before
+the work. Run `ctest` before sending a change ([README](README.md)).

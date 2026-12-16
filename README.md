@@ -12,7 +12,7 @@
 [Write a plugin](https://omlab.berkeley.edu/OpenIris2/manual/sdk/) ·
 [Issues](https://github.com/ocular-motor-lab/OpenIris2/issues)
 
-[![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
 ![Version](https://img.shields.io/badge/version-0.2.0-orange)
 
@@ -111,8 +111,9 @@ The command line tools are in `build/bin/`: `openiris2-serve` (no window), `open
 
 ## Contributing
 
-OpenIris 2 does not take outside contributions of code yet; see [CONTRIBUTING.md](CONTRIBUTING.md).
-Bug reports and questions are welcome in the [issue tracker](https://github.com/ocular-motor-lab/OpenIris2/issues).
+Code is welcome under the repository's license, with no agreement to sign; see
+[CONTRIBUTING.md](CONTRIBUTING.md). Bug reports and questions go to the
+[issue tracker](https://github.com/ocular-motor-lab/OpenIris2/issues).
 
 ## Citing
 
@@ -122,13 +123,12 @@ Open Source Framework for Video-Based Eye-Tracking Research and Development*, ET
 
 ## License
 
-OpenIris 2 is free software under the GNU Affero General Public License, version 3 or later
-([LICENSE](LICENSE)). A plugin that links the core is covered by it: there is no plugin exception.
+OpenIris 2 is free software under the MIT license ([LICENSE](LICENSE)): the program, the plugins,
+the plugin SDK, the clients and the eye model database. A plugin's license is its author's choice.
 The parts that differ:
 
 | | License |
 |---|---|
-| [`clients/`](clients) (Python, MATLAB, C, web) | MIT ([clients/LICENSE](clients/LICENSE)) |
 | [`docs/`](docs) | CC BY 4.0 ([docs/LICENSE](docs/LICENSE)); the manual's code examples are MIT |
 | [`sample-videos/`](sample-videos) | CC BY 4.0 ([sample-videos/LICENSE](sample-videos/LICENSE)) |
 | [`models/`](models) | each model keeps its own license, in its folder |

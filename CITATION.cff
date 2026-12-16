@@ -5,7 +5,7 @@ type: software
 authors:
   - name: "Ocular-Motor Lab @ UC Berkeley"
 repository-code: "https://github.com/ocular-motor-lab/OpenIris2"
-license: AGPL-3.0-or-later
+license: MIT
 preferred-citation:
   type: conference-paper
   title: "Open Iris - An Open Source Framework for Video-Based Eye-Tracking Research and Development"

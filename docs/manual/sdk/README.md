@@ -45,9 +45,9 @@ SDK, load and run, so a page cannot show code that no longer compiles.
 
 ## The license
 
-The program is licensed under the GNU AGPL, version 3 or later, with no exception for plugins: a plugin that links the
-core is covered by it. The SDK carries the license's text. The [clients](../user/clients.md) are under the MIT license, and
-this documentation under CC BY 4.0. That is the project's license, not legal advice.
+The program, the SDK and the [clients](../user/clients.md) are licensed under the MIT license, and this documentation
+under CC BY 4.0. A plugin's license is its author's choice. The SDK carries the license's text, which stays with copies of
+the SDK's files. That is the project's license, not legal advice.
 
 ## What is here now, and what is coming
 
