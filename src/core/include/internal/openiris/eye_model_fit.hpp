@@ -59,8 +59,8 @@ struct Priors {
 struct FitStart {
   Eye3D eye;            // where it starts
   Vec3 place;           // the center's prior: where the rig, the head model or the model in effect has the eye
-  double kappa_h = 0;   // kappa's prior, horizontal (nasal), deg
-  bool shape = false;   // the size, kappa and, with glints, the cornea move: a grid
+  double alpha_h = 0;   // alpha's prior, horizontal (nasal), deg
+  bool shape = false;   // the size, alpha and, with glints, the cornea move: a grid
   bool pupil_term = false;  // the pupil's size term moves too (the run moved the pupil's size); else it is held where `eye` has it
   bool vector = false;  // gaze from the pupil-to-glint vector
   std::vector<Vec3> lights;  // where the glints are from
@@ -128,7 +128,7 @@ struct EyeJob : FitJob {
 /// tolerance for a width (0 holds it), and the eyes' distance as a multiple `ι` of the eyes' radius, so the head's geometry
 /// has the eyes' size for its one scale: a wrong distance to the camera scales them together. Each eye's center is the head's
 /// pose applied to (its place's depth and height, ±ι R̄ / 2 to its side). Then each eye's own: the radius, the pupil's distance,
-/// the cornea's center and radius over it, the reach ratio, kappa and the glints' offset. Not the iris: the camera's
+/// the cornea's center and radius over it, the vertical-to-horizontal ratio, alpha and the glints' offset. Not the iris: the camera's
 /// calibration and the rig give the scale; if they're off, the eyes fitted are bigger or farther than they are, and their gaze
 /// the same (the PI, 2026-11-23). False when the observations can't be shown from where the eyes start.
 bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr, std::array<FitEnd, kEyeCount>& outs, HeadFit& head_out);

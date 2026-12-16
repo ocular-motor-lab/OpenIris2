@@ -80,7 +80,7 @@ TEST_CASE("purkinje: every kind of eye the program ships has a number, and says 
 
 namespace {
 
-/// P1 and P4 as the ray tracer draws an eye of kind `pop` (its globe and its lens, `EyeSurfaces::from_population`), one camera far away on the pupil's axis (kappa 0, one
+/// P1 and P4 as the ray tracer draws an eye of kind `pop` (its globe and its lens, `EyeSurfaces::from_population`), one camera far away on the pupil's axis (alpha 0, one
 /// center of rotation): P4 - P1 across the image as the eye turns by 8° with the light fixed (mm per radian), and P1's and P4's across it as the light turns by 4° with
 /// the eye fixed. `found` is false when the tracer finds no P1 or P4.
 struct Traced {
@@ -105,8 +105,8 @@ Traced trace(const EyePopulation& pop) {
   // here is the vertices' spheres; what the conic constants do to P1 and P4 is tested in test_eye_conic.cpp.
   p.geometry.q1 = p.geometry.q3 = p.geometry.q4 = 0.0;
   p.population = pop.name;
-  p.kappa = 0.0;
-  p.reach_ratio = 1.0;
+  p.alpha = 0.0;
+  p.vertical_to_horizontal_ratio = 1.0;
   p.ipd = pop.mm(pop.eye_distance);
   p.pupil_diameter = 0.5 * (pop.mm(pop.pupil_min) + pop.mm(pop.pupil_max));
   p.pupil_variation = 0;

@@ -1993,7 +1993,7 @@ TEST_CASE("rendered eyes: every kind of eye shows its pupil, measured within 2 p
     RenderedEyeParams p;
     p.population = name;
     p.geometry = EyeSurfaces::from_population(pop);
-    p.kappa = pop.kappa_h_deg;
+    p.alpha = pop.alpha_h_deg;
     p.noise = 2.0;
     // The goggles' rig at the eye's scale: the same image of a smaller or larger eye (SPECIES-SPEC 4), the camera facing the pupil.
     const double scale = p.geometry.s;
@@ -2002,7 +2002,7 @@ TEST_CASE("rendered eyes: every kind of eye shows its pupil, measured within 2 p
     p.setup = RenderedSetup::Custom;
     p.cameras[0].mirror = true;
     p.cameras[0].distance = 70.0 * scale;
-    p.cameras[0].azimuth = temporal * pop.kappa_h_deg;
+    p.cameras[0].azimuth = temporal * pop.alpha_h_deg;
     p.cameras[0].elevation = -10.0;
     p.cameras[0].focal_length = 8.0;
     p.cameras[0].pixel_size = 6.0;

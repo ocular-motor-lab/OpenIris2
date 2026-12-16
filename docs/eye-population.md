@@ -29,7 +29,7 @@ that draws eyes says which, and the setting follows it. Plugins add more (`EyePo
 
 Fractions are in units of the **scale**, measured **from the eye's rest center `B`**, the center the vertical turns are about
 (the model's `rest_center`, 8.5.3). A width is
-a standard deviation: of the scale, relative to its mean; of the fractions, in units of the scale; of the reach ratio, absolute.
+a standard deviation: of the scale, relative to its mean; of the fractions, in units of the scale; of the vertical-to-horizontal ratio, absolute.
 
 **`R` is the globe's radius: the sclera's sphere about `B`, without the cornea** (the PI, 2026-11-24: *"R should be the radius of the globe, the
 sclera. Without cornea. Otherwise is too confusing"*). The cornea's sphere (center `C1`, radius) meets it in a ring, the **limbus**, as wide as the iris;
@@ -44,14 +44,14 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
 | Parameter | Symbol | Mean | Width | Basis (section) |
 |---|---|---|---|---|
 | Scale (the globe's radius `R`) | `R` | 11.44 mm | 0.04 (0.46 mm) | the sclera's sphere through the limbus, from the numbers below; the axial length's spread, 23.6 mm ± 1.0, is 4 % of half (3) |
-| Vertical-to-horizontal reach ratio | `ρ` | 0.82 | 0.10 | the four centre-of-rotation studies (2) |
+| Vertical-to-horizontal ratio | `ρ` | 0.82 | 0.10 | the four centre-of-rotation studies (2) |
 | Cornea's center from `B` | | 0.413 (4.72 mm), **derived** | 0.103 (1.2 mm) | follows `R`, the cornea's radius and the iris (above); 12.5 − 7.8 (2, 4) |
 | Cornea's radius | | 0.681 (7.79 mm) | 0.021 (0.24 mm) | keratometry and topography (4) |
 | Iris radius (not fitted) | | 0.516 (5.9 mm) | 0.020 (0.22 mm) | white-to-white 11.8 mm ± 0.45 (4) |
 | Pupil, behind the limbus's plane | | 0.032 (0.36 mm) | 0.035 (0.4 mm) | the entrance pupil's 3.05 mm behind the apex against the limbus's plane, 2.7 mm; the width is about the anterior chamber's depth spread, **an assumption, source not read** (4) |
 | *Follows:* the limbus's plane / the pupil's distance / the apex | | 9.80 / 9.44 / 12.51 mm | | the pupil's distance was a number of its own, 0.80 R (9.45 mm), width 0.11 |
-| Kappa, horizontal (nasal) and vertical | | 5°, 0° | 2° each | magnitude 5.0° ± 1.4° (5) |
-| Pupil's decentration, nasal and above (fitted only with P4) | | 2°, 3.5° | 3° each | the pupil's center against the cornea's, at a 4 mm pupil: 0.14 to 0.18 mm nasal (± 0.19 to 0.22) and 0.27 to 0.30 mm above (± 0.29 to 0.30), over the 4.7 mm from the entrance pupil to the cornea's center: 1.8 to 2.2° and 3.3 to 3.6° (5) |
+| Alpha, horizontal (nasal) and vertical: the line of sight from the optical axis (the cornea's and lens's, the one P1 and P4 follow) | | 5°, 0° | 2° each | **no study of alpha here**: the numbers are kappa's below, which is what the entry had before kappa and alpha were told apart (5) |
+| Kappa, horizontal (nasal) and vertical: the line of sight from the pupil's axis (fitted only with P4) | | 5°, 0° | 2° each | magnitude 5.0° ± 1.4° (5) |
 | Eyes' distance (between the eyeballs' centers) | | 5.34 (63 mm) | 0.31 (3.7 mm) | the interpupillary distance, far (6) |
 | Real pupil's smallest and largest diameter | | 0.17 and 0.68 (2 and 8 mm) | none | **the usual textbook range; no source read yet** (7) |
 | Lens (for the P4 image): front 3.6 mm behind the apex, 3.6 mm thick, radii 10.2 and 6.0 mm, indices 1.42 and 1.386 | | 0.305, 0.305, 0.864, 0.508 | none | **Gullstrand's and Le Grand's schematic eyes, not measured populations**; no spread known |
@@ -61,13 +61,13 @@ length (23.6 / 2 = 11.8 mm, section 3) for `R`; the sclera's sphere through the 
   "name": "human",
   "description": "An adult human eye (docs/eye-population.md).",
   "radius":         {"mean_mm": 11.442, "sd_rel": 0.04},
-  "reach_ratio":    {"mean": 0.82, "sd": 0.10},
+  "vertical_to_horizontal_ratio": {"mean": 0.82, "sd": 0.10},
   "cornea_offset":  {"sd": 0.103},
   "cornea_radius":  {"mean": 0.6806, "sd": 0.0206},
   "iris_radius":    {"mean": 0.5156, "sd": 0.0196},
   "pupil_offset":   {"mean": 0.0318, "sd": 0.0350},
+  "alpha_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "pupil_decentration_deg": {"h": 2.0, "v": 3.5, "sd": 3.0},
   "eye_distance":   {"mean": 5.507, "sd": 0.320},
   "pupil_min":      {"mean": 0.1748, "sd": 0.0},
   "pupil_max":      {"mean": 0.6992, "sd": 0.0},
@@ -83,7 +83,7 @@ Three things to know about it:
   widths decide what the data can't tell apart.
 - **The fractions are not independent.** The cornea's center starts from `B`, so it carries the uncertainty of where `B` is; the pupil's distance now
   follows the cornea's sphere and the iris (the limbus's plane), so what moves one moves the other. The entry keeps each number's own width.
-- **The reach ratio is the least certain number here** (2): the studies disagree by more than their stated spreads.
+- **The vertical-to-horizontal ratio is the least certain number here** (2): the studies disagree by more than their stated spreads.
 
 ## 2. The centres of rotation: horizontal and vertical
 
@@ -102,7 +102,7 @@ The model turns the eye about two axes at different depths (8.5.3,
   Aguirre: a model fitted to a nine-target gaze calibration. Fry & Hill: fixation at ±40° horizontally, the centre
   taken as the intersection of lines. Grolman measured "the sighting center".
 - **Direction agrees:** the horizontal centre is deeper in all four, by 1.4 to 2.8 mm.
-- **The reach ratio** is `(vertical − p) / (horizontal − p)`, `p` the entrance pupil's depth (3.05 mm; 3.6 for
+- **The vertical-to-horizontal ratio** is `(vertical − p) / (horizontal − p)`, `p` the entrance pupil's depth (3.05 mm; 3.6 for
   Ohlendorf, as they assumed). **calc:** Ohlendorf 0.76, Fry & Hill 0.78, Aguirre 0.85, Grolman 0.88; mean 0.82,
   spread between studies 0.05. Ohlendorf's difference SD (1.5 mm over a reach of 11.7) puts the spread between
   subjects, measurement error included, near 0.13. The entry takes 0.82 ± 0.10.
@@ -135,7 +135,7 @@ The model turns the eye about two axes at different depths (8.5.3,
   (the back of the eye is the retina's curvature, and `B`, the vertical center of rotation, is not its center). 12 mm was our first round number.
 - **The globe is not a flatter sphere vertically.** The MRI studies (internal outline) find the vertical diameter
   1–2 % **larger** than the horizontal; textbook external values and the CT study the horizontal 1.5–2 % larger. None
-  finds a vertical diameter flat enough to explain a reach ratio of 0.8.
+  finds a vertical diameter flat enough to explain a vertical-to-horizontal ratio of 0.8.
 - **Not read:** Atchison 2005, Bron/Tripathi, Singh 2006 (no emmetrope dimensions); Atchison 2004's abstract only.
 
 ## 4. The cornea, the pupil and the iris
@@ -189,13 +189,16 @@ The model turns the eye about two axes at different depths (8.5.3,
 - **What stands:** a magnitude of about 5° ± 1.3–1.4°, nasal for the line of sight relative to the pupil's axis;
   hyperopes larger than myopes (four studies); a small fall with age in the young adult studies (the cataract study
   has the opposite). Per component, only mm values exist (0.2 mm, about 2°); the entry takes 2° for each.
-- **The pupil's decentration** (`pupil_decentration_deg`, nasal and above, in degrees seen from the cornea's center of curvature, which is the
-  distance from the entrance pupil to it, 4.7 mm). With P1 and P4 in the fit the model's axis is the cornea's and lens's, which they follow, and the
-  pupil is not on it: Wildenmann and Schaeffel 2013 (the abstract only; 4 mm pupil, the pupil's center against the corneal center) found it
-  0.14 to 0.18 mm nasal and 0.27 to 0.30 mm above, with a spread of 0.2 to 0.3 mm, and its change with the pupil's size is another 0.05 mm per mm of
-  diameter on average (some people more than 1.5° per mm). It is against the corneal center (the limbus's), not against the axis P1 and P4 give, which is
-  close, not the same. Only a fit with P4 uses it (a prior of the entry's mean and width, 3° for both: about 0.25 mm, between the study's two spreads);
-  without P4 the pupil is on the model's axis and it is held at 0. An entry that does not say it has the human's; the other species have none sourced.
+- **Alpha and kappa, and the pupil's decentration.** The model has two angles and the pupil's place follows from them. **Alpha** is the line of sight from the model's
+  axis, the cornea's and lens's optical axis (the one P1 and P4 follow); **kappa** is the line of sight from the pupil's axis, the clinic's angle; the **pupil's
+  decentration** is alpha less kappa: how far the pupil's center is off the optical axis, in degrees seen from the cornea's center of curvature (4.7 mm from the
+  entrance pupil), nasal and above, and it is not a number of the entry or of the fit. A fit with P4 fits both alpha and kappa; without P4 the pupil is on the
+  model's axis, so kappa is alpha and one angle is fitted. The kappa studies above are the prior of kappa; alpha has no study here and takes the same numbers
+  (so the decentration's prior is 0°, 2.8° wide). What it is compared with: Wildenmann and Schaeffel 2013 (the abstract only; 4 mm pupil, the pupil's
+  center against the corneal center) found the pupil 0.14 to 0.18 mm nasal and 0.27 to 0.30 mm above, a spread of 0.2 to 0.3 mm (about 2° and 3.5°), and its
+  change with the pupil's size is another 0.05 mm per mm of diameter on average (some people more than 1.5° per mm). It is against the corneal center (the
+  limbus's), not against the axis P1 and P4 give, which is close, not the same. Before this split the entry carried that pair as a prior of the decentration
+  itself (2°, 3.5°, 3° wide) and kappa's numbers stood for alpha.
 
 ## 6. The distance between the eyes
 
@@ -218,12 +221,12 @@ The model turns the eye about two axes at different depths (8.5.3,
 
 ## 7. Open points
 
-- **Reach ratio.** Four studies with different methods; the entry's 0.82 ± 0.10 covers them. A direct measurement
+- **Vertical-to-horizontal ratio.** Four studies with different methods; the entry's 0.82 ± 0.10 covers them. A direct measurement
   of the pupil's excursion against the angle, up against aside, in a video tracker would settle it; none was found.
   The fit of `ρ` on real recordings is the test.
 - **Covariance.** The fractions measured from `B` share the pivot's depth. A full covariance for the entry is possible
   (8.5.3); not used yet.
-- **Kappa in degrees, per component.** Not in the open literature that was reachable.
+- **Kappa in degrees, per component.** Not in the open literature that was reachable. **Alpha** has no study of its own here: it takes kappa's numbers.
 - **Entrance pupil depth.** A model output (3.04–3.05); its population spread is **calc**.
 - **Axial length by age, sex and refraction** move `R` by 0.5 mm or more (men 0.4–0.8 mm longer than women; myopes
   2 mm longer than emmetropes). The entry is for adults of mixed refraction.
@@ -255,7 +258,7 @@ and the lens. During the fit every anatomical parameter was held to the range th
 | Lens: uniform index, cortex index | 1.4186, 1.371 | 1.4209, 1.371 | **calc**: the power the model's lens must have for the eye to focus on its retina (0 D; −2.75 D), as a uniform lens of its radii and thickness; and the model's lens-surface index at the d line |
 | Pupil, behind the limbus's plane | 0.72 ± 0.33 | 0.74 ± 0.35 | **calc**: the stop imaged through the cornea is 3.48 (3.44) mm behind the apex, the limbus's plane 2.76 (2.70) for the human's iris width; the SD is the eyes' own |
 | Globe's radius `R` | 11.40, SD 3.8 % | 11.45, SD 4.1 % | the apex as far from `B` as the human's (12.51 mm), as for the human; the SD of the axial length (24.25 ± 0.91; 25.17 ± 1.03 mm) |
-| Iris, eyes' distance, reach ratio, kappa, the pupil's range, the cornea's allowed move | the human's | the human's | the models do not hold them; the same sizes in mm |
+| Iris, eyes' distance, vertical-to-horizontal ratio, alpha, kappa, the pupil's range, the cornea's allowed move | the human's | the human's | the models do not hold them; the same sizes in mm |
 
 Against `human`: the cornea is 0.1 mm steeper (7.69 against 7.79 mm), the iris and the lens's front 0.44 mm deeper (4.04 against 3.6), the lens a little
 thicker (3.96 against 3.6) and flatter in front, the entrance pupil 0.4 mm deeper behind the apex (3.48 against 3.07), and **every lens number has a

@@ -11,9 +11,9 @@ changes (the figure is the entry's numbers drawn, nothing else): like docs/image
 What a figure shows (README, "What an entry says"): the right eye from above, a horizontal section, looking along its optic
 axis, forward to the right and the nose up. Everything is in the entry's own terms (version 2: PLUGINS-SPEC 8.5.4): the sclera (the sphere about B through the limbus, radius R, the entry's
 scale, what the renderer draws and what turns about B), the cornea's sphere out to the limbus, the iris in the limbus's plane, the pupil's smallest and
-largest real size, the entrance pupil (the pupil as the camera sees it, `pupil_offset` behind the limbus's plane: in front of it when negative), the rest center B, kappa. Parts whose numbers are stand-ins (the human's, carried over) are orange and dashed.
+largest real size, the entrance pupil (the pupil as the camera sees it, `pupil_offset` behind the limbus's plane: in front of it when negative), the rest center B, alpha. Parts whose numbers are stand-ins (the human's, carried over) are orange and dashed.
 Not from the species, said in the figure: the lids (the renderer's human lids, scaled by R / 12.33) and the iris's root (0.94 of the
-limbus's radius, Le Grand's). The second panel puts the two eyes in the head, the eyes' distance apart, each turned by kappa from
+limbus's radius, Le Grand's). The second panel puts the two eyes in the head, the eyes' distance apart, each turned by alpha from
 the line of sight (looking straight ahead): how lateral the eyes look.
 """
 import json
@@ -51,7 +51,7 @@ def derive(e):
     ent = DB - (xl - delta)                        # the entrance pupil's depth behind the apex
     d = dict(R=R, Rc=Rc, DB=DB, c1=c1, e=ent, delta=delta, M=1.0 + (N_AQ - 1.0) * ent / Rc, W2=W2, xl=xl,
              phi=math.degrees(math.asin(W2 / Rc)), theta=math.degrees(math.atan2(W2, xl)),
-             kh=e["kappa_deg"]["h"], kv=e["kappa_deg"]["v"],
+             ah=e["alpha_deg"]["h"], av=e["alpha_deg"]["v"],
              pmin=e["pupil_min"]["mean"] * R, pmax=e["pupil_max"]["mean"] * R,
              ied=e["eye_distance"]["mean"] * R if "eye_distance" in e else None, s=R / LE_GRAND_R,
              stand=set(e.get("stand_ins", [])))
@@ -195,18 +195,18 @@ def section(d, xa, yc, px, annotate=True, simple=False):
     me = d["M"] * pm
     o.append(line(X(xe), Y(-me), X(xe), Y(me), PUPIL, 1.4, "5 3"))
     if not simple:
-        # Axes through B: the pupil's (optic) axis, and the line of sight kappa nasal of it.
+        # Axes through B: the optic axis (the cornea's and lens's), and the line of sight alpha nasal of it.
         o.append(line(X(-R) - 14, Y(0), X(DB) + 150, Y(0), OPTIC, 1.4, "2 4"))
-        k = math.radians(d["kh"])
+        k = math.radians(d["ah"])
         L = max(R * px * 1.25, 150)
-        kc = stand_color(d, "kappa")
-        o.append(line(X(0), Y(0), X(0) + L * math.cos(k), Y(0) - L * math.sin(k), SIGHT if "kappa" not in d["stand"] else STAND, 1.8,
-                      "7 4" if "kappa" in d["stand"] else None))
-        if abs(d["kh"]) > 0.5:
+        kc = stand_color(d, "alpha")
+        o.append(line(X(0), Y(0), X(0) + L * math.cos(k), Y(0) - L * math.sin(k), SIGHT if "alpha" not in d["stand"] else STAND, 1.8,
+                      "7 4" if "alpha" in d["stand"] else None))
+        if abs(d["ah"]) > 0.5:
             ar = min(46, 0.4 * R * px)
-            o.append(poly(arc_pts(X(0), Y(0), ar, 0, d["kh"], 40), SIGHT if "kappa" not in d["stand"] else STAND, 1.4))
-            o.append(text(X(0) + ar * 1.25 * math.cos(k / 2) + 6, Y(0) - ar * 1.25 * math.sin(k / 2) + 4, f"κ {d['kh']:.0f}°", 13,
-                          SIGHT if "kappa" not in d["stand"] else STAND))
+            o.append(poly(arc_pts(X(0), Y(0), ar, 0, d["ah"], 40), SIGHT if "alpha" not in d["stand"] else STAND, 1.4))
+            o.append(text(X(0) + ar * 1.25 * math.cos(k / 2) + 6, Y(0) - ar * 1.25 * math.sin(k / 2) + 4, f"α {d['ah']:.0f}°", 13,
+                          SIGHT if "alpha" not in d["stand"] else STAND))
     # B
     bc = STAND if "center_depth" in d["stand"] else MEAS
     o.append(line(X(0) - 7, Y(0), X(0) + 7, Y(0), bc, 2))
@@ -280,16 +280,16 @@ def panel_a(d, e, title):
     o += [line(24, ly, 52, ly, MEAS, 3), text(60, ly + 4, "from the entry", 12, MUTED),
           line(160, ly, 188, ly, STAND, 3, "6 4"), text(196, ly + 4, "a stand-in (the human's, carried over)", 12, MUTED),
           line(430, ly, 458, ly, LID, 3), text(466, ly + 4, "lids: the renderer's, the human's scaled by R/12.33", 12, MUTED),
-          line(24, ly + 20, 52, ly + 20, OPTIC, 1.6, "2 4"), text(60, ly + 24, "pupil's (optic) axis", 12, MUTED),
-          line(200, ly + 20, 228, ly + 20, SIGHT, 1.8), text(236, ly + 24, "line of sight (κ nasal of the optic axis)", 12, MUTED),
+          line(24, ly + 20, 52, ly + 20, OPTIC, 1.6, "2 4"), text(60, ly + 24, "optic axis (cornea and lens)", 12, MUTED),
+          line(200, ly + 20, 228, ly + 20, SIGHT, 1.8), text(236, ly + 24, "line of sight (α nasal of the optic axis)", 12, MUTED),
           line(520, ly + 20, 548, ly + 20, PUPIL, 1.4, "5 3"), text(556, ly + 24, "entrance pupil (the pupil as the camera sees it)", 12, MUTED)]
     return o, W, H
 
 
 def panel_b(d, e, y0):
-    """The head from above, nose up: the two eyes, their distance apart, each turned by kappa from looking straight ahead."""
+    """The head from above, nose up: the two eyes, their distance apart, each turned by alpha from looking straight ahead."""
     o = [text(24, y0, "B   The two eyes in the head, from above, to scale: the eyes' distance, and how lateral they look", 17, INK, weight="600"),
-         text(24, y0 + 20, "Each eye's line of sight points straight ahead (parallel); its optic axis is turned outward by kappa.", 13, MUTED)]
+         text(24, y0 + 20, "Each eye's line of sight points straight ahead (parallel); its optic axis is turned outward by alpha.", 13, MUTED)]
     if d["ied"] is None:
         o.append(text(24, y0 + 60, "The eyes' distance is not sourced for this species (no stand-in is drawn).", 13, STAND))
         return o, y0 + 90
@@ -301,11 +301,11 @@ def panel_b(d, e, y0):
     ec = STAND if "eye_distance" in d["stand"] else INK
     o.append(line(cx, y0 + 46, cx, cy + R * px + 12, FAINT, 1, "4 4"))
     o.append(text(cx + 8, y0 + 58, "nose", 12, MUTED))
-    sc = STAND if "kappa" in d["stand"] else SIGHT
+    sc = STAND if "alpha" in d["stand"] else SIGHT
     for sign in (-1, 1):  # +1: the right eye, on the right of the page, temporal outward
         bx, by = cx + sign * ied * px / 2, cy
-        k = math.radians(d["kh"])
-        ux, uy = sign * math.sin(k), -math.cos(k)            # the optic axis on the page: forward (up) turned outward by kappa
+        k = math.radians(d["ah"])
+        ux, uy = sign * math.sin(k), -math.cos(k)            # the optic axis on the page: forward (up) turned outward by alpha
         ang = math.atan2(-uy, ux)
         nasal = ang + (math.pi / 2 if sign > 0 else -math.pi / 2)  # toward the midline
         nx, ny = math.cos(nasal), -math.sin(nasal)
@@ -324,13 +324,13 @@ def panel_b(d, e, y0):
         o.append(line(a1[0], a1[1], a2[0], a2[1], "#78350f", 2.4))
         t1, t2 = Q(-R, 0), Q(DB + 0.9 * R, 0)
         o.append(line(t1[0], t1[1], t2[0], t2[1], OPTIC, 1.2, "2 4"))
-        o.append(line(bx, by, bx, by - reach, sc, 1.6, "7 4" if "kappa" in d["stand"] else None))
+        o.append(line(bx, by, bx, by - reach, sc, 1.6, "7 4" if "alpha" in d["stand"] else None))
         bc = STAND if "center_depth" in d["stand"] else MEAS
         o.append(line(bx - 5, by, bx + 5, by, bc, 2))
         o.append(line(bx, by - 5, bx, by + 5, bc, 2))
-        if abs(d["kh"]) > 0.5:
-            o.append(poly([(bx + 0.42 * R * px * math.sin(math.radians(d["kh"] * i / 30)) * sign,
-                            by - 0.42 * R * px * math.cos(math.radians(d["kh"] * i / 30))) for i in range(31)], sc, 1.2))
+        if abs(d["ah"]) > 0.5:
+            o.append(poly([(bx + 0.42 * R * px * math.sin(math.radians(d["ah"] * i / 30)) * sign,
+                            by - 0.42 * R * px * math.cos(math.radians(d["ah"] * i / 30))) for i in range(31)], sc, 1.2))
         if sign < 0:
             o.append(text(bx - 8, by - reach + 12, "line of sight (straight ahead)", 12, MUTED, "end"))
         else:
@@ -338,9 +338,9 @@ def panel_b(d, e, y0):
     yd = cy + R * px + 36
     o += dim(cx - ied * px / 2, yd, cx + ied * px / 2, f"eyes' distance  {ied:.1f} mm = {ied / R:.2f} R" +
              ("  (stand-in)" if "eye_distance" in d["stand"] else ""), ec, above=False)
-    o.append(text(24, yd + 40, f"Kappa {d['kh']:.0f}° (horizontal, the optic axis temporal of the line of sight)" +
-                  (f", {d['kv']:.0f}° vertical (not in this section)" if abs(d["kv"]) > 0.5 else "") +
-                  ("  (a stand-in)" if "kappa" in d["stand"] else ""), 12, STAND if "kappa" in d["stand"] else MUTED))
+    o.append(text(24, yd + 40, f"Alpha {d['ah']:.0f}° (horizontal, the optic axis temporal of the line of sight)" +
+                  (f", {d['av']:.0f}° vertical (not in this section)" if abs(d["av"]) > 0.5 else "") +
+                  ("  (a stand-in)" if "alpha" in d["stand"] else ""), 12, STAND if "alpha" in d["stand"] else MUTED))
     return o, yd + 60
 
 

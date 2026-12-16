@@ -53,7 +53,7 @@ class IrisPattern {
   /// doesn't shorten), on the iris's tissue, from 15 % to 70 % of the way from the
   /// pupil's edge to the iris's root (Daugman's sheet: each ring on the same tissue whatever the
   /// pupil's size), on the real iris's plane, the eye turned as Listing's law says for its pupil's
-  /// axis (kappa fixed in it), the pupil's axis and the rings seen through the cornea. False when
+  /// axis (alpha fixed in it), the pupil's axis and the rings seen through the cornea. False when
   /// the pupil's size isn't known. Each ring's fine
   /// structure: minus its moving average over 30°, in units of its spread, clipped at 1.5. False
   /// when the pupil's axis or the rings can't be placed. `gray`, when given (a debug image,

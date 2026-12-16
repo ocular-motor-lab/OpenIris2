@@ -29,7 +29,7 @@ Eye3D eye_seen(const Vec3& center, double distance, double azimuth, double eleva
   Eye3D eye;
   eye.rest_center = center;
   eye.shape = human().shape();
-  eye.reach_ratio = human().reach_ratio.mean;
+  eye.vertical_to_horizontal_ratio = human().vertical_to_horizontal_ratio.mean;
   eye.iris_mm = human().iris_mm();
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, distance, azimuth, elevation);
   rig.focal_px = focal_px;

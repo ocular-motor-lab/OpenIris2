@@ -1,16 +1,35 @@
 // playback.inspect (D607): what a file holds, before it plays.
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <filesystem>
+#include <random>
+#include <thread>
 
+#include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
 
 TEST_CASE("playback.inspect: a recording says what it holds, with a frame per camera") {
+  // A short recording of this build's own (the 0.2 recording no longer opens: its calibration record is version 9, D626).
+  static std::mt19937_64 rng(std::random_device{}());
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-inspect-" + std::to_string(rng()));
+  fs::create_directories(data);
+  std::string folder;
+  {
+    Tracker recorder;
+    recorder.settings().set("source.cameras.synthetic.frame_rate", 250.0);
+    recorder.settings().set("recording.folder", data.string());
+    recorder.commands().invoke("tracking.start");
+    folder = recorder.commands().invoke("recording.start", {{"name", "session"}}).at("folder").get<std::string>();
+    const double end = now() + 10.0;
+    while (recorder.stats().recorder.framesets_written < 20 && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    REQUIRE(recorder.stats().recorder.framesets_written >= 20);
+    recorder.commands().invoke("tracking.stop");
+  }
   Tracker t;
-  const std::string folder = std::string(OPENIRIS_SOURCE_DIR) + "/tests/fixtures/0.2/recording/P01_session_20261201-003145";
   const Json r = t.commands().invoke("playback.inspect", {{"path", folder}});
   INFO(r.dump());
   REQUIRE_FALSE(r.contains("problem"));
@@ -27,6 +46,8 @@ TEST_CASE("playback.inspect: a recording says what it holds, with a frame per ca
   CHECK_FALSE(r["thumbnails"][0]["pixels"].get<std::string>().empty());
   // Nothing was opened.
   CHECK(t.commands().invoke("status", Json::object())["source"] == t.commands().invoke("status", Json::object())["source"]);
+  std::error_code ec;
+  fs::remove_all(data, ec);
 }
 
 TEST_CASE("playback.inspect: what can't play says why") {

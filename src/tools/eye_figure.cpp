@@ -3,7 +3,7 @@
 // `openiris2-render --eye-model-figure docs/images/eye-model.svg` again when the model changes.
 //
 // Left, the default eye from above, each part with its number as EyeShape, eye_outline,
-// cornea_cap_rad, typical_corners and the typical kappa give them. Right, a ray-traced rendered eye
+// cornea_cap_rad, typical_corners and the typical alpha give them. Right, a ray-traced rendered eye
 // (RENDERED-EYE-SPEC: Le Grand's full eye, the cornea refracting) with the default eye model of
 // the same eye drawn over it through the same camera (Camera::project, eye_project, eye_glint), and
 // how far apart they are: what the model leaves out shows, nothing is adjusted to hide it.
@@ -330,7 +330,7 @@ int write_eye_model_figure(const std::string& path) {
   const double cap = cornea_cap_rad(shape, iris_mm);  // the cornea's normal at the limbus: where the glints end
   const double arc_cap = std::asin(outline.limbus_radius_mm / shape.cornea_radius_mm);  // the vertex sphere drawn, out to the limbus's ring
   const EyeCorners corners = typical_corners(kRight, shape);
-  const double kappa_h = typical_kappa_h_deg(kRight);
+  const double alpha_h = typical_alpha_h_deg(kRight);
 
   // Two rows, 1000 px wide, so the text stays readable at a page's width: A on top, B under it.
   Svg svg;
@@ -348,7 +348,7 @@ int write_eye_model_figure(const std::string& path) {
   auto at = [&](const Vec3& v) { return P2{origin.x + s * v.x, origin.y + s * v.y}; };  // y is the subject's right: down the page
   Eye3D eye;
   eye.shape = shape;
-  eye.kappa_h = kappa_h;
+  eye.alpha_h = alpha_h;
   eye.iris_mm = iris_mm;
   const Vec3 ahead = fick_direction(0, 0);
   const Vec3 axis = pupil_axis_of(eye, ahead, 0.0);
@@ -391,7 +391,7 @@ int write_eye_model_figure(const std::string& path) {
   svg.path(arc(center, outline.globe_radius_mm, limbus_angle, 2 * kPi - limbus_angle, u, n), kGlobe, 2.6);
   // The iris, limbus to limbus.
   svg.line(at(limbus_t), at(limbus_n), kIris, 3.0);
-  // The pupil's axis and the line of sight (gaze) from the center of rotation, and kappa between.
+  // The optical axis and the line of sight (gaze) from the center of rotation, and alpha between.
   svg.line(at(-13.0 * u), at(kReach * u), kAxis, 1.3, "7 3 1.5 3");
   svg.line(at(center), at(kReach * ahead), kSight, 2.0);
   svg.path({at((kReach - 0.9) * ahead + 0.45 * y_axis), at((kReach + 0.3) * ahead), at((kReach - 0.9) * ahead - 0.45 * y_axis)}, kSight,
@@ -449,8 +449,8 @@ int write_eye_model_figure(const std::string& path) {
   svg.text({at((kReach + 0.3) * ahead).x + 8, at(kReach * ahead).y + 4}, {"line of sight (gaze)"}, kSight, 13);
   svg.text({at(kReach * u).x + 8, at(kReach * u).y + 8}, {"pupil's axis"}, kAxis, 13);
   label(18.0 * (std::cos(axis_a / 2) * x_axis + std::sin(axis_a / 2) * y_axis), 440,
-        {format("kappa %.1f° %s (kappa_h): the line of sight", std::abs(kappa_h), horizontal_word(kappa_h)),
-         "minus the pupil's axis, a turn fixed in the eye"},
+        {format("alpha %.1f° %s (alpha_h): the line of sight", std::abs(alpha_h), horizontal_word(alpha_h)),
+         "minus the model's axis (the optical axis), a turn fixed in the eye"},
         kSight, false);
   label(on(cornea_center, 2.6, -arc_cap / 2), 500,
         {format("the cornea's cap: %.1f° from its center, out to the", arc_cap / kRadPerDeg),
@@ -500,7 +500,7 @@ int write_eye_model_figure(const std::string& path) {
   Eye3D model;
   model.rest_center = rendered_subject_eye(p, Eye::Right);
   model.shape = shape;
-  model.kappa_h = kappa_h;
+  model.alpha_h = alpha_h;
   model.iris_mm = iris_mm;
   model.camera = rig_camera(rig);
   Vec3 light = model.camera.position();
@@ -610,7 +610,7 @@ int write_eye_model_figure(const std::string& path) {
       {kLids, 5, "the corners, typical, on the lids' sphere"},
       {kLids, 3, "the rendered lids' corners"},
       {kSight, 0, "the line of sight, from the center of rotation"},
-      {kAxis, 6, "the pupil's axis (kappa from the line of sight)"},
+      {kAxis, 6, "the optical axis (alpha from the line of sight)"},
       {kGlobe, 7, "the center of rotation, where it shows"},
   };
   const double kx = box.x + k * p.width + 26;

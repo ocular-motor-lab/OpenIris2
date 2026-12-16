@@ -206,7 +206,7 @@ TEST_CASE("rendered eyes: oi.eyelids.edges on the eye model: the typical corners
   REQUIRE(wait_for(corners_held));
   const Errors free = measure();
 
-  // The eye model placed where the truth puts the globe (the rig's camera, typical kappa).
+  // The eye model placed where the truth puts the globe (the rig's camera, typical alpha).
   t.commands().invoke("calibration.start", {{"component", "oi.gaze.eye_model"}, {"procedure", "by_hand"}});
   REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
   Json placed = Json::object();
@@ -215,7 +215,7 @@ TEST_CASE("rendered eyes: oi.eyelids.edges on the eye model: the typical corners
     placed[to_string(eye)] = {{"center", {c.center_x, c.center_y}},
                               {"mm_per_px", c.mm_per_px},
                               {"shape", eye_shape_json(EyeShape{})},
-                              {"kappa_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
+                              {"alpha_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
   }
   t.commands().invoke("calibration.place", {{"placed", placed}});
   INFO(t.calibration_status().dump());

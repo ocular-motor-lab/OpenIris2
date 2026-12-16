@@ -1,6 +1,6 @@
 // An eye population (PLUGINS-SPEC 8.5.4, docs/eye-population.md): a named distribution over eyes in the terms
 // of the 3D eye model (8.5.3): one scale, and every part of the eye a fraction of it, each with a mean and a width; the
-// globe's radius R (the sclera's sphere about the eye's rest center, without the cornea) follows from them; kappa; the vertical-to-horizontal reach ratio of the eye's two centers; the
+// globe's radius R (the sclera's sphere about the eye's rest center, without the cornea) follows from them; alpha; the vertical-to-horizontal ratio of the eye's two centers; the
 // eyes' distance. The fit's priors are its means and widths; before a calibration the eye is its mean; a
 // source that draws eyes draws them from it. A profile selects one by name (`subject.population`).
 #pragma once
@@ -77,19 +77,17 @@ struct EyePopulation {
                                     ///< tells the eye's distance by hand (8.8.1).
   PopulationValue pupil_offset;     ///< How far behind the limbus's plane the pupil as the camera sees it is (the cornea's image of the iris,
                                     ///< the entrance pupil), over the scale.
-  PopulationValue reach_ratio;      ///< The pupil's reach up and down over its reach aside; no unit.
+  PopulationValue vertical_to_horizontal_ratio;      ///< The pupil's excursion up and down over its excursion aside; no unit.
   PopulationValue pupil_min;        ///< The smallest and the largest the real pupil's diameter gets, over R (shown in mm): where the
   PopulationValue pupil_max;        ///< rendered pupil is bounded and the pupil step looks for it (the width is 0 where none is known).
-  double kappa_h_deg = 5.0;         ///< Nasal, the line of sight from the pupil's axis.
+  double alpha_h_deg = 5.0;         ///< Nasal, the line of sight from the model's axis (the cornea's and lens's optical axis, the one P1 and P4 follow).
+  double alpha_v_deg = 0.0;
+  double alpha_sd_deg = 2.0;        ///< Each component's width.
+  /// Kappa: the line of sight from the pupil's axis (the clinical angle kappa), nasal (h) and above (v), a width for each (deg). The human's is the clinic's: a magnitude of
+  /// about 5 deg (docs/eye-population.md 5). Where kappa is not measured, alpha's: the pupil on the axis. Fitted only with P4; the pupil's decentration is alpha less kappa.
+  double kappa_h_deg = 5.0;
   double kappa_v_deg = 0.0;
   double kappa_sd_deg = 2.0;        ///< Each component's width.
-  /// Where the pupil's center sits off the cornea's and lens's axis (the one P1 and P4 follow), seen from the cornea's center of curvature (deg; `Eye3D::pupil_decentration_h`):
-  /// nasal (h) and above (v), a width for each. The human's from Wildenmann and Schaeffel 2013 (Ophthalmic Physiol Opt 33:634), a 4 mm pupil against the cornea's center:
-  /// 0.14 to 0.18 mm nasal and 0.27 to 0.30 mm above, a spread of 0.2 and 0.3 mm, over the 4.7 mm from the pupil to the cornea's center. Fitted only with P4. The other
-  /// species have none sourced: the human's.
-  double pupil_decentration_h_deg = 2.0;
-  double pupil_decentration_v_deg = 3.5;
-  double pupil_decentration_sd_deg = 3.0;  ///< Each component's width.
   /// The direction the orbit (the lids and the face around the eye) opens in the head, degrees from straight ahead, temporal + (h) and up + (v):
   /// 0, 0 for the human, whose orbit opens ahead; a mouse's pupil looks about 64 deg to the side while its lids open ahead of it otherwise. A head
   /// parameter that varies by species; no width.
@@ -130,22 +128,22 @@ struct EyePopulation {
   [[nodiscard]] double limbus_depth_mm() const { return EyeShape::limbus_depth_mm(mm(cornea_offset), mm(cornea_radius), iris_mm()); }
   /// The globe's radius R: the scale, as typed.
   [[nodiscard]] double globe_radius_mm() const { return radius_mm; }
-  /// Eye `eye`'s (0 left, 1 right) typical eye: this population's mean shape, iris, kappa and reach ratio, where a calibration starts it and
-  /// what the readers take before one (place and camera are the caller's). Its pupil is on the axis: the decentration is a calibration's to fit, with P4,
-  /// and held at 0 without it.
+  /// Eye `eye`'s (0 left, 1 right) typical eye: this population's mean shape, iris, alpha and vertical-to-horizontal ratio, where a calibration starts it and
+  /// what the readers take before one (place and camera are the caller's). Its pupil is on the axis: kappa is a calibration's to fit, with P4, and equals alpha
+  /// (the decentration 0) without it.
   [[nodiscard]] Eye3D typical_eye(int eye) const;
   [[nodiscard]] double eye_distance_mm() const { return eye_distance.mean * radius_mm; }
-  /// Eye `eye`'s (0 left, 1 right) kappa, nasal: the left eye's to the right (+ in Fick's h), the right's to the left.
+  /// Eye `eye`'s (0 left, 1 right) alpha, nasal: the left eye's to the right (+ in Fick's h), the right's to the left.
+  [[nodiscard]] double alpha_h_of(int eye) const { return eye == 0 ? alpha_h_deg : -alpha_h_deg; }
+  /// Eye `eye`'s kappa, nasal: as alpha's, the left eye's to the right, the right's to the left.
   [[nodiscard]] double kappa_h_of(int eye) const { return eye == 0 ? kappa_h_deg : -kappa_h_deg; }
-  /// Eye `eye`'s pupil's decentration, nasal: as kappa's, the left eye's to the right, the right's to the left.
-  [[nodiscard]] double pupil_decentration_h_of(int eye) const { return eye == 0 ? pupil_decentration_h_deg : -pupil_decentration_h_deg; }
 
   /// From the entry's JSON (PLUGINS-SPEC 8.5.4); throws std::runtime_error naming what's missing or off.
   static EyePopulation from_json(const nlohmann::json& j);
   [[nodiscard]] nlohmann::json to_json() const;
 };
 
-/// The populations of one database file (`{"openiris2_eye_models": 2, "populations": [...]}`, populations/README.md): the reader of the files the
+/// The populations of one database file (`{"openiris2_eye_models": 3, "populations": [...]}`, populations/README.md): the reader of the files the
 /// program ships, a plugin brings, and the fixtures keep (tests/fixtures, docs/interfaces.md). Throws std::runtime_error, saying why, when the file
 /// can't be read, is not a database of this version or has an entry that is not one.
 [[nodiscard]] std::vector<EyePopulation> read_eye_model_database(const std::filesystem::path& file);

@@ -121,8 +121,8 @@ TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = EyeShape{}.scaled_to(11.0);
-  eye.kappa_h = 4.5;
-  eye.kappa_v = 1.0;
+  eye.alpha_h = 4.5;
+  eye.alpha_v = 1.0;
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;  // a 12 mm lens on 4.8 µm pixels
   rig.sensor_width = 800;
@@ -141,17 +141,62 @@ TEST_CASE("the eye in 3D: through the camera's pinhole and back exactly") {
       REQUIRE(eye_pupil_axis(eye, x, y, axis));
       const Vec3 want = pupil_axis_of(eye, line, torsion);
       CHECK(angle_deg(axis, want) < 1e-9);
-      CHECK(angle_deg(line_of_sight(axis, eye.kappa_h, eye.kappa_v, torsion), line) < 1e-9);
+      CHECK(angle_deg(line_of_sight(axis, eye.alpha_h, eye.alpha_v, torsion), line) < 1e-9);
     }
   }
+}
+
+TEST_CASE("alpha and kappa are what a model keeps: the pupil's decentration is alpha less kappa, and a record gives it back") {
+  Eye3D eye;
+  eye.rest_center = {.x = 2, .y = 31, .z = -1};
+  eye.shape = EyeShape{}.scaled_to(11.0);
+  eye.iris_mm = 11.8;
+  eye.alpha_h = 4.5;
+  eye.alpha_v = 1.0;
+  eye.pupil_decentration_h = 2.0;
+  eye.pupil_decentration_v = 3.5;
+  CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
+  rig.focal_px = 12 / 4.8e-3;
+  rig.sensor_width = 800;
+  rig.sensor_height = 600;
+  eye.camera = rig_camera(rig);
+
+  // Kappa is the line of sight from the pupil's axis: alpha from the model's axis, less where the pupil sits off it.
+  CHECK_THAT(eye.kappa_h(), WithinAbs(2.5, 1e-12));
+  CHECK_THAT(eye.kappa_v(), WithinAbs(-2.5, 1e-12));
+
+  // The record has alpha and kappa, and no decentration of its own; read back, the decentration is what it was.
+  const nlohmann::json record = eye_3d_json(eye);
+  CHECK(record.contains("alpha_deg"));
+  CHECK(record.contains("kappa_deg"));
+  CHECK_FALSE(record.contains("pupil_decentration_deg"));
+  CHECK_THAT(record["alpha_deg"]["h"].get<double>(), WithinAbs(4.5, 1e-12));
+  CHECK_THAT(record["kappa_deg"]["h"].get<double>(), WithinAbs(2.5, 1e-12));
+  CHECK_THAT(record["kappa_deg"]["v"].get<double>(), WithinAbs(-2.5, 1e-12));
+  Eye3D back;
+  REQUIRE(eye_3d_from_model(record, back));
+  CHECK_THAT(back.alpha_h, WithinAbs(4.5, 1e-12));
+  CHECK_THAT(back.alpha_v, WithinAbs(1.0, 1e-12));
+  CHECK_THAT(back.pupil_decentration_h, WithinAbs(2.0, 1e-12));
+  CHECK_THAT(back.pupil_decentration_v, WithinAbs(3.5, 1e-12));
+  CHECK_THAT(back.kappa_h(), WithinAbs(2.5, 1e-12));
+
+  // A model without kappa (the pupil alone is fitted): the pupil is on the axis and kappa is alpha.
+  nlohmann::json alone = record;
+  alone.erase("kappa_deg");
+  Eye3D on_axis;
+  REQUIRE(eye_3d_from_model(alone, on_axis));
+  CHECK(on_axis.pupil_decentration_h == 0.0);
+  CHECK(on_axis.pupil_decentration_v == 0.0);
+  CHECK_THAT(on_axis.kappa_h(), WithinAbs(4.5, 1e-12));
 }
 
 TEST_CASE("the pupil's decentration is a turn of the pupil about the cornea's center, fixed in the eye, and the image gives the axis back with it taken off") {
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = EyeShape{}.scaled_to(11.0);
-  eye.kappa_h = 4.5;
-  eye.kappa_v = 1.0;
+  eye.alpha_h = 4.5;
+  eye.alpha_v = 1.0;
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;
   rig.sensor_width = 800;
@@ -162,9 +207,9 @@ TEST_CASE("the pupil's decentration is a turn of the pupil about the cornea's ce
   // None: the pupil is on the axis, where it was.
   CHECK(norm(eye_pupil_shift(eye, fick_direction(10, 5), 0.0)) == 0.0);
 
-  // 2° to the right and 3.5° up, with no kappa and the eye straight ahead: the pupil on its sphere about the cornea's center, turned as Fick says.
+  // 2° to the right and 3.5° up, with no alpha and the eye straight ahead: the pupil on its sphere about the cornea's center, turned as Fick says.
   Eye3D plain = eye;
-  plain.kappa_h = plain.kappa_v = 0.0;
+  plain.alpha_h = plain.alpha_v = 0.0;
   plain.pupil_decentration_h = 2.0;
   plain.pupil_decentration_v = 3.5;
   const Vec3 ahead = eye_pupil_shift(plain, fick_direction(0, 0), 0.0);
@@ -208,11 +253,11 @@ TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion tha
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = EyeShape{}.scaled_to(11.0);
-  eye.kappa_h = 4.5;
-  eye.kappa_v = 1.0;
+  eye.alpha_h = 4.5;
+  eye.alpha_v = 1.0;
   const double s = eye.shape.pupil_distance_mm;
 
-  // A reach ratio of 1 is the sphere: the pupil's axis is the point on the sphere about the center, as it was.
+  // A vertical-to-horizontal ratio of 1 is the sphere: the pupil's axis is the point on the sphere about the center, as it was.
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;
   rig.sensor_width = 800;
@@ -228,10 +273,10 @@ TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion tha
   }
 
   // The law: the globe's center follows the horizontal part of the visual axis; the pupil's reach is s / ρ
-  // aside, s up and down. With no kappa the visual axis is the pupil's.
+  // aside, s up and down. With no alpha the visual axis is the pupil's.
   Eye3D plain = eye;
-  plain.kappa_h = plain.kappa_v = 0.0;
-  plain.reach_ratio = 0.8;
+  plain.alpha_h = plain.alpha_v = 0.0;
+  plain.vertical_to_horizontal_ratio = 0.8;
   const double d = axes_offset_mm(plain);
   CHECK_THAT(d, WithinAbs(s * (1 / 0.8 - 1), 1e-12));
   const Vec3 ahead{.x = 1, .y = 0, .z = 0};
@@ -247,14 +292,14 @@ TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion tha
   CHECK_THAT(reach_up / reach_aside, WithinAbs(0.8, 1e-9));  // the vertical to horizontal ratio is ρ
 
   // The kinematics is about the visual axis, not the pupil's (the PI: "the kinematics should be done with regard
-  // to the visual axis"): kappa turns the pupil's axis off it, yet looking straight ahead the globe is at rest,
+  // to the visual axis"): alpha turns the pupil's axis off it, yet looking straight ahead the globe is at rest,
   // and the translation follows the line of sight, not the pupil's axis.
-  eye.reach_ratio = 0.8;
+  eye.vertical_to_horizontal_ratio = 0.8;
   CHECK(norm(eye_center_at(eye, pupil_axis_of(eye, ahead, 0.0)) - eye.rest_center) < 1e-9);
   const Vec3 line = fick_direction(20, 5);
   const Vec3 axis_there = pupil_axis_of(eye, line, 0.0);
   CHECK_THAT(eye_center_at(eye, axis_there).y - eye.rest_center.y, WithinAbs(d * line.y, 1e-9));
-  CHECK(std::abs(axis_there.y - line.y) > 0.05);  // kappa: the two axes are well apart, and the center followed the line of sight
+  CHECK(std::abs(axis_there.y - line.y) > 0.05);  // alpha: the two axes are well apart, and the center followed the line of sight
 
   // Listing's primary position pitched up (locked at 0 in the model for now): the eye at rest looks along it, its
   // torsion zero there, and the globe's center is at rest there.
@@ -265,7 +310,7 @@ TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion tha
   CHECK_THAT(listing_torsion(eye_orientation(primary, 0.0, 7.0), 7.0), WithinAbs(0.0, 1e-9));
   const Vec3 elsewhere = fick_direction(-15, 12);
   CHECK_THAT(listing_torsion(eye_orientation(elsewhere, 3.0, 7.0), 7.0), WithinAbs(3.0, 1e-9));
-  CHECK(angle_deg(line_of_sight(pupil_axis_of(pitched, elsewhere, 2.0), pitched.kappa_h, pitched.kappa_v, 2.0, 7.0), elsewhere) < 1e-9);
+  CHECK(angle_deg(line_of_sight(pupil_axis_of(pitched, elsewhere, 2.0), pitched.alpha_h, pitched.alpha_v, 2.0, 7.0), elsewhere) < 1e-9);
 
   // Through the camera and back, exactly, whatever the gaze: the ellipsoid's inverse.
   for (const bool mirror : {true, false}) {
@@ -281,7 +326,7 @@ TEST_CASE("the eye's two centers: a turn up shows less of the pupil's motion tha
       Vec3 axis;
       REQUIRE(eye_pupil_axis(eye, x, y, axis));
       CHECK(angle_deg(axis, pupil_axis_of(eye, line, torsion)) < 1e-9);
-      CHECK(angle_deg(line_of_sight(axis, eye.kappa_h, eye.kappa_v, torsion), line) < 1e-9);
+      CHECK(angle_deg(line_of_sight(axis, eye.alpha_h, eye.alpha_v, torsion), line) < 1e-9);
     }
   }
 }
@@ -297,7 +342,7 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
     const int camera = index(e);
     Eye3D eye;
     eye.rest_center = rendered_subject_eye(p, e);
-    eye.kappa_h = e == Eye::Left ? p.kappa : -p.kappa;  // nasal: to the subject's right for the left eye
+    eye.alpha_h = e == Eye::Left ? p.alpha : -p.alpha;  // nasal: to the subject's right for the left eye
     eye.camera = rig_camera(rendered_camera_rig(p, camera));
     REQUIRE(eye.camera.lens.known);
     double worst_px = 0, worst_deg = 0;
@@ -317,7 +362,7 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
                       << "within " << worst_deg << "° over ±20° × ±15°");
     CHECK(worst_deg < 2.0);
 
-    // What a grid would fit (its center, its size and kappa, each with its prior) to where the
+    // What a grid would fit (its center, its size and alpha, each with its prior) to where the
     // rendered pupils show on a 5 × 5 grid: what's left is what a sphere can't say of the pupil
     // seen through the cornea.
     std::vector<std::pair<RenderedEyeTruth, Vec3>> seen;
@@ -332,14 +377,14 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
         {.name = "y", .value = eye.rest_center.y, .mean = eye.rest_center.y, .width = 10, .step = 1e-3},
         {.name = "z", .value = eye.rest_center.z, .mean = eye.rest_center.z, .width = 10, .step = 1e-3},
         {.name = "size", .value = 10.4, .mean = 10.4, .width = 1, .step = 1e-3},
-        {.name = "kappa_h", .value = eye.kappa_h, .mean = eye.kappa_h, .width = 2, .step = 1e-3},
-        {.name = "kappa_v", .value = 0, .mean = 0, .width = 2, .step = 1e-3}};
+        {.name = "alpha_h", .value = eye.alpha_h, .mean = eye.alpha_h, .width = 2, .step = 1e-3},
+        {.name = "alpha_v", .value = 0, .mean = 0, .width = 2, .step = 1e-3}};
     auto with = [&](const std::vector<double>& v) {
       Eye3D m = eye;
       m.rest_center = {.x = v[0], .y = v[1], .z = v[2]};
       m.shape = EyeShape{}.scaled_to(v[3]);
-      m.kappa_h = v[4];
-      m.kappa_v = v[5];
+      m.alpha_h = v[4];
+      m.alpha_v = v[5];
       return m;
     };
     constexpr double kPx = 0.5;  // how well a pupil's center is found
@@ -359,23 +404,23 @@ TEST_CASE("the eye in 3D against the rendered eyes: the pupil seen through the c
     for (const auto& [t, line] : seen) {
       Vec3 axis;
       REQUIRE(eye_pupil_axis(fitted, t.pupil_x, t.pupil_y, axis));
-      gaze_worst = std::max(gaze_worst, angle_deg(line_of_sight(axis, fitted.kappa_h, fitted.kappa_v, listing_torsion(t.orientation)), line));
+      gaze_worst = std::max(gaze_worst, angle_deg(line_of_sight(axis, fitted.alpha_h, fitted.alpha_v, listing_torsion(t.orientation)), line));
     }
     WARN(to_string(e) << " eye fitted: depth " << q[0].value - eye.rest_center.x << " mm (" << q[0].from_data << " the data's), size "
-                      << q[3].value << " mm (" << q[3].from_data << "), kappa " << q[4].value << ", " << q[5].value
+                      << q[3].value << " mm (" << q[3].from_data << "), alpha " << q[4].value << ", " << q[5].value
                       << "; gaze within " << gaze_worst << "°");
     CHECK(gaze_worst < 0.5);
   }
 }
 
 TEST_CASE("the eye in 3D against the rendered eyes with two centers: the same law in the model and the truth", "[rendered]") {
-  // A rendered eye turning about two axes (reach_ratio 0.8: the globe moves with the visual axis, as the eye model says) is
+  // A rendered eye turning about two axes (vertical_to_horizontal_ratio 0.8: the globe moves with the visual axis, as the eye model says) is
   // where the eye model with the same ratio puts its pupil, as near as with one center; the model of one center, off by
   // the pupil's reach.
   RenderedEyeParams p;
   p.motion = 0;
   p.torsion = 0;
-  p.reach_ratio = 0.8;
+  p.vertical_to_horizontal_ratio = 0.8;
   auto worst = [&](double ratio, double& worst_deg) {
     double worst_px = 0;
     worst_deg = 0;
@@ -383,8 +428,8 @@ TEST_CASE("the eye in 3D against the rendered eyes with two centers: the same la
       const int camera = index(e);
       Eye3D eye;
       eye.rest_center = rendered_subject_eye(p, e);
-      eye.kappa_h = e == Eye::Left ? p.kappa : -p.kappa;
-      eye.reach_ratio = ratio;
+      eye.alpha_h = e == Eye::Left ? p.alpha : -p.alpha;
+      eye.vertical_to_horizontal_ratio = ratio;
       eye.camera = rig_camera(rendered_camera_rig(p, camera));
       for (double h = -20; h <= 20; h += 10) {
         for (double v = -15; v <= 15; v += 15) {
@@ -426,10 +471,10 @@ TEST_CASE("an eye population: read from its JSON, and the sizes an eye has are s
   CHECK_THAT(typical.cornea_radius_mm, WithinAbs(7.8, 1e-12));
   CHECK_THAT(le_grand->iris_mm(), WithinAbs(11.7, 1e-12));
   CHECK_THAT(le_grand->eye_distance_mm(), WithinAbs(63.0, 1e-12));
-  CHECK(le_grand->reach_ratio.sd == 0.0);  // held: one center
+  CHECK(le_grand->vertical_to_horizontal_ratio.sd == 0.0);  // held: one center
   // The human's: R is the globe's, the sclera's radius (ORNL's model has 11.5 mm), the vertical reach below the horizontal.
   CHECK_THAT(human->radius_mm, WithinAbs(11.44, 0.01));
-  CHECK(human->reach_ratio.mean < 1.0);
+  CHECK(human->vertical_to_horizontal_ratio.mean < 1.0);
   // The limbus's plane holds the iris, the cornea's sphere goes through its ring, and the pupil as the camera sees it is a little behind: for every
   // population, whatever its numbers (PLUGINS-SPEC 8.5.4).
   for (const EyePopulation* p : {human, le_grand}) {
@@ -496,11 +541,11 @@ TEST_CASE("the Berkeley eyes: the typical emmetropic and the -2.75 D myopic eye'
     CHECK(p->optics.lens_index.mean > 1.41);
     CHECK(p->optics.lens_index.mean < 1.43);
     CHECK_THAT(p->optics.cortex_index.mean, WithinAbs(1.371, 1e-9));
-    // What the table does not hold is the human's, in mm: the iris, the eyes' distance, the pupil's range, kappa, and the cornea's apex from the center.
+    // What the table does not hold is the human's, in mm: the iris, the eyes' distance, the pupil's range, alpha, and the cornea's apex from the center.
     CHECK_THAT(p->iris_mm(), WithinAbs(human->iris_mm(), 1e-4));
     CHECK_THAT(p->eye_distance_mm(), WithinAbs(human->eye_distance_mm(), 1e-3));
     CHECK_THAT(mm(p->pupil_max.mean), WithinAbs(human->pupil_max.mean * human->radius_mm, 1e-4));
-    CHECK_THAT(p->kappa_h_deg, WithinAbs(human->kappa_h_deg, 1e-12));
+    CHECK_THAT(p->alpha_h_deg, WithinAbs(human->alpha_h_deg, 1e-12));
     CHECK_THAT(p->shape().cornea_offset_mm + p->shape().cornea_radius_mm, WithinAbs(human->shape().cornea_offset_mm + human->shape().cornea_radius_mm, 1e-3));
     // It is an eye like any other: the ring on the globe, the cornea's sphere through it, the pupil a little behind the limbus's plane, and a P4.
     const EyeShape shape = p->shape();
@@ -534,8 +579,8 @@ TEST_CASE("a kind of eye gives the defaults before a calibration: its typical ey
       const Eye3D typical = pop.typical_eye(eye);
       CHECK_THAT(typical.shape.pupil_distance_mm, WithinAbs(pop.shape().pupil_distance_mm, 1e-12));
       CHECK_THAT(typical.iris_mm, WithinAbs(pop.iris_mm(), 1e-12));
-      CHECK_THAT(typical.kappa_h, WithinAbs(eye == 0 ? pop.kappa_h_deg : -pop.kappa_h_deg, 1e-12));  // nasal: the left eye's to the right
-      CHECK_THAT(typical.reach_ratio, WithinAbs(pop.reach_ratio.mean, 1e-12));
+      CHECK_THAT(typical.alpha_h, WithinAbs(eye == 0 ? pop.alpha_h_deg : -pop.alpha_h_deg, 1e-12));  // nasal: the left eye's to the right
+      CHECK_THAT(typical.vertical_to_horizontal_ratio, WithinAbs(pop.vertical_to_horizontal_ratio.mean, 1e-12));
     }
     const EyePlaces places = usual_eye_places(pop.eye_distance_mm());
     CHECK_THAT(places[1].y - places[0].y, WithinAbs(pop.eye_distance_mm(), 1e-12));  // the left eye is on the left: -y
@@ -666,7 +711,7 @@ TEST_CASE("P1 and P4 on a frame: the line of sight and the eye's shift, from two
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = human->shape();
-  eye.reach_ratio = human->reach_ratio.mean;
+  eye.vertical_to_horizontal_ratio = human->vertical_to_horizontal_ratio.mean;
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;
   rig.sensor_width = 800;

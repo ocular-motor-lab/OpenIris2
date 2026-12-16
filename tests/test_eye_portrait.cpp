@@ -57,7 +57,7 @@ TEST_CASE("eye portrait: two dark pupils mirrored about the middle, and the ligh
   CHECK(p.left_n > 500);
   CHECK(p.right_n > 500);
   CHECK(std::abs(static_cast<double>(p.left_n - p.right_n)) < 0.1 * static_cast<double>(p.left_n));
-  // ... and their middles as far from the picture's middle on each side (kappa puts each a little temporal, the same way for both).
+  // ... and their middles as far from the picture's middle on each side (alpha puts each a little temporal, the same way for both).
   CHECK(std::abs(p.left_x + p.right_x - (image.width - 1)) < 3.0);
   // The light's reflection in the cornea is the brightest thing.
   CHECK(p.brightest == 255);

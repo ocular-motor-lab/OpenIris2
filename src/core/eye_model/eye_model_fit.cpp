@@ -55,10 +55,10 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
   // The globe's radius (the sclera's sphere through the limbus's ring: the cornea's and the iris's make it), the cornea's center and radius and the
   // pupil's offset behind the limbus's plane (those three over the radius): the iris, held at the fraction of the radius the eye starts with,
   // and the cornea's sphere make the limbus's plane, and the pupil is the offset behind it (EyeShape::from_cornea).
-  // The glint's offset in the image when the rig's lights are not known, and the pupil's decentration with P4 (deg, from the cornea's center: the pupil is off the axis
-  // P1 and P4 follow by a turn fixed in the eye, the population's prior; held at 0 without P4, where the model's axis is the pupil's).
+  // The glint's offset in the image when the rig's lights are not known, and kappa with P4 (deg: the line of sight from the pupil's axis, the population's prior; the pupil is
+  // off the axis P1 and P4 follow by alpha less kappa, a turn fixed in the eye; held without P4, where the model's axis is the pupil's and kappa is alpha).
   // And the pupil's size term when the run moved the pupil's size (else held where the eye has it): the shift's (right, up) and the slope's four.
-  enum { kRadius, kCorneaAt, kCorneaRadius, kPupilOffset, kReach, kKappaH, kKappaV, kGlintX, kGlintY, kDecentrationH, kDecentrationV, kShiftH, kShiftV, kSlopeHx, kSlopeHy, kSlopeVx, kSlopeVy, kOwn };
+  enum { kRadius, kCorneaAt, kCorneaRadius, kPupilOffset, kVerticalToHorizontal, kAlphaH, kAlphaV, kGlintX, kGlintY, kKappaH, kKappaV, kShiftH, kShiftV, kSlopeHx, kSlopeHy, kSlopeVx, kSlopeVy, kOwn };
   std::size_t n_p4 = 0;
   for (const int e : present) n_p4 = std::max(n_p4, jobs[static_cast<std::size_t>(e)]->start.p4_parameters.size());
   const std::size_t stride = kOwn + n_p4;
@@ -119,15 +119,15 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
                  .width = o.cornea ? pop.cornea_radius.sd : 0.0, .step = 1e-4});
     p.push_back({.name = "pupil_offset_fraction", .value = (limbus0 - e0.shape.pupil_distance_mm) / globe0, .mean = pop.pupil_offset.mean,
                  .width = start.shape ? pop.pupil_offset.sd : 0.0, .step = 1e-4});
-    p.push_back({.name = "reach_ratio", .value = e0.reach_ratio, .mean = pop.reach_ratio.mean,
-                 .width = start.shape ? pop.reach_ratio.sd : 0.0, .step = 1e-4, .lo = 0.5, .hi = 1.5});
-    p.push_back({.name = "kappa_h", .value = e0.kappa_h, .mean = start.kappa_h, .width = start.shape ? pop.kappa_sd_deg : 0.0, .step = 1e-3});
-    p.push_back({.name = "kappa_v", .value = e0.kappa_v, .mean = pop.kappa_v_deg, .width = start.shape ? pop.kappa_sd_deg : 0.0, .step = 1e-3});
+    p.push_back({.name = "vertical_to_horizontal_ratio", .value = e0.vertical_to_horizontal_ratio, .mean = pop.vertical_to_horizontal_ratio.mean,
+                 .width = start.shape ? pop.vertical_to_horizontal_ratio.sd : 0.0, .step = 1e-4, .lo = 0.5, .hi = 1.5});
+    p.push_back({.name = "alpha_h", .value = e0.alpha_h, .mean = start.alpha_h, .width = start.shape ? pop.alpha_sd_deg : 0.0, .step = 1e-3});
+    p.push_back({.name = "alpha_v", .value = e0.alpha_v, .mean = pop.alpha_v_deg, .width = start.shape ? pop.alpha_sd_deg : 0.0, .step = 1e-3});
     p.push_back({.name = "glint_x", .value = start.glint_offset.x, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
     p.push_back({.name = "glint_y", .value = start.glint_offset.y, .mean = 0.0, .width = o.offset ? kInf : 0.0, .step = 1e-2});
-    const double decentration_sd = start.with_p4() ? pop.pupil_decentration_sd_deg : 0.0;
-    p.push_back({.name = "pupil_decentration_h", .value = e0.pupil_decentration_h, .mean = pop.pupil_decentration_h_of(present[k]), .width = decentration_sd, .step = 1e-3});
-    p.push_back({.name = "pupil_decentration_v", .value = e0.pupil_decentration_v, .mean = pop.pupil_decentration_v_deg, .width = decentration_sd, .step = 1e-3});
+    const double kappa_sd = start.with_p4() ? pop.kappa_sd_deg : 0.0;
+    p.push_back({.name = "kappa_h", .value = e0.kappa_h(), .mean = pop.kappa_h_of(present[k]), .width = kappa_sd, .step = 1e-3});
+    p.push_back({.name = "kappa_v", .value = e0.kappa_v(), .mean = pop.kappa_v_deg, .width = kappa_sd, .step = 1e-3});
     const PupilSizeTerm& term = e0.pupil_size;
     const double shift_sd = start.pupil_term ? kPupilShiftSd : 0.0, slope_sd = start.pupil_term ? kPupilSlopeSd : 0.0;
     p.push_back({.name = "pupil_shift_h", .value = term.shift[0], .mean = 0.0, .width = shift_sd, .step = 1e-4});
@@ -157,7 +157,7 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
   // other); a step's prior is `kHeadStep`, no wider than the rig's tolerance (0 holds a dimension). The eye is told from the head by what the head does not touch:
   // where the pupil is against the first glint, and P4 against it, are the same wherever the head is. So the eye the fit finds is the one those differences give,
   // and the head's wander is a result in the record, not an error taken up into the eye. It needs more than one target and the glint in every eye (a head and an
-  // eye seen by the pupil alone are not told apart). With it the data say the eye's size, where it looks (kappa), its reach and P4's lens, as far as their priors
+  // eye seen by the pupil alone are not told apart). With it the data say the eye's size, where it looks (alpha), its reach and P4's lens, as far as their priors
   // let them; the fractions that make the eye's shape stay the population's.
   int n_targets = 0;
   for (std::size_t k = 0; k < present.size(); ++k) {
@@ -207,11 +207,13 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     Eye3D m = o.start->eye;
     m.rest_center = {.x = moved.x + v[kX], .y = moved.y + v[kY] + w[0], .z = moved.z + v[kZ] + w[1]};
     m.shape = shape_at(v, k);
-    m.reach_ratio = v[b + kReach];
-    m.kappa_h = v[b + kKappaH];
-    m.kappa_v = v[b + kKappaV];
-    m.pupil_decentration_h = v[b + kDecentrationH];
-    m.pupil_decentration_v = v[b + kDecentrationV];
+    m.vertical_to_horizontal_ratio = v[b + kVerticalToHorizontal];
+    m.alpha_h = v[b + kAlphaH];
+    m.alpha_v = v[b + kAlphaV];
+    if (o.start->with_p4()) {  // the decentration is derived: alpha less kappa (without P4 the pupil is on the axis, as the start eye has it)
+      m.pupil_decentration_h = v[b + kAlphaH] - v[b + kKappaH];
+      m.pupil_decentration_v = v[b + kAlphaV] - v[b + kKappaV];
+    }
     if (m.pupil_size.fitted()) {
       m.pupil_size.shift = {v[b + kShiftH], v[b + kShiftV]};
       m.pupil_size.slope = {{{v[b + kSlopeHx], v[b + kSlopeHy]}, {v[b + kSlopeVx], v[b + kSlopeVy]}}};
@@ -450,12 +452,12 @@ bool fit_eyes(const std::array<const FitJob*, kEyeCount>& jobs, const Priors& pr
     if (from(kX) > 0.5) out.fitted.push_back("depth");
     if (pupil.from_data > 0.5) out.fitted.push_back("pupil_distance");
     if (cornea_at.from_data > 0.5) out.fitted.push_back("cornea");
-    if (from(b + kReach) > 0.5) out.fitted.push_back("reach_ratio");
+    if (from(b + kVerticalToHorizontal) > 0.5) out.fitted.push_back("vertical_to_horizontal_ratio");
+    if ((from(b + kAlphaH) + from(b + kAlphaV)) / 2 > 0.5) out.fitted.push_back("alpha");
     if ((from(b + kKappaH) + from(b + kKappaV)) / 2 > 0.5) out.fitted.push_back("kappa");
-    if ((from(b + kDecentrationH) + from(b + kDecentrationV)) / 2 > 0.5) out.fitted.push_back("pupil_decentration");
     if (own[k].start->pupil_term && (from(b + kShiftH) + from(b + kShiftV)) / 2 > 0.5) out.fitted.push_back("pupil_size");
     out.priors = Json::object();
-    for (const std::size_t i : {kReach, kKappaH, kKappaV, kGlintX, kGlintY, kDecentrationH, kDecentrationV, kShiftH, kShiftV, kSlopeHx, kSlopeHy, kSlopeVx, kSlopeVy}) {
+    for (const std::size_t i : {kVerticalToHorizontal, kAlphaH, kAlphaV, kGlintX, kGlintY, kKappaH, kKappaV, kShiftH, kShiftV, kSlopeHx, kSlopeHy, kSlopeVx, kSlopeVy}) {
       const PriorParameter& q = p[b + i];
       if (!q.held()) report(out.priors, q.name.c_str(), q.value, q.mean, q.width, q.spread, q.from_data);
     }
@@ -561,7 +563,7 @@ std::vector<std::pair<double, double>> gaze_at(const Eye3D& eye, const std::vect
       out.emplace_back(kNaN, kNaN);
       continue;
     }
-    const Target t = fick_of(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg));
+    const Target t = fick_of(line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg));
     out.emplace_back(t.h, t.v);
   }
   return out;

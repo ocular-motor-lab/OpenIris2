@@ -89,24 +89,24 @@ bool eye_3d_from_model(const nlohmann::json& v, Eye3D& eye) {
   };
   const Json& c = v.value("camera", Json::object());
   const Json& q = c.value("rotation", Json());
-  const Json& k = v.value("kappa_deg", Json::object());
+  const Json& k = v.value("alpha_deg", Json::object());
   const Json& center = c.value("center_px", Json());
   Vec3 at;
   if (!vec(v.value("center_mm", Json()), eye.rest_center) || !vec(c.value("position_mm", Json()), at) || !q.is_array() ||
       q.size() != 4 || !center.is_array() || center.size() != 2 || !(c.value("focal_px", 0.0) > 0) ||
-      !k.contains("h") || !k.contains("v") || !(v.value("reach_ratio", 0.0) > 0) || !v.contains("primary_pitch_deg")) {
+      !k.contains("h") || !k.contains("v") || !(v.value("vertical_to_horizontal_ratio", 0.0) > 0) || !v.contains("primary_pitch_deg")) {
     return false;
   }
-  eye.reach_ratio = v["reach_ratio"].get<double>();
+  eye.vertical_to_horizontal_ratio = v["vertical_to_horizontal_ratio"].get<double>();
   eye.primary_pitch_deg = v["primary_pitch_deg"].get<double>();
-  eye.kappa_h = k["h"].get<double>();
-  eye.kappa_v = k["v"].get<double>();
+  eye.alpha_h = k["h"].get<double>();
+  eye.alpha_v = k["v"].get<double>();
   eye.pupil_decentration_h = eye.pupil_decentration_v = 0.0;
-  if (v.contains("pupil_decentration_deg")) {  // fitted with P4: both, or the model is not read; none: the pupil is on the axis
-    const Json& d = v["pupil_decentration_deg"];
+  if (v.contains("kappa_deg")) {  // fitted with P4: both, or the model is not read; none: the pupil is on the axis, kappa is alpha
+    const Json& d = v["kappa_deg"];
     if (!d.is_object() || !d.contains("h") || !d.contains("v") || !d["h"].is_number() || !d["v"].is_number()) return false;
-    eye.pupil_decentration_h = d["h"].get<double>();
-    eye.pupil_decentration_v = d["v"].get<double>();
+    eye.pupil_decentration_h = eye.alpha_h - d["h"].get<double>();  // the decentration is derived: alpha less kappa
+    eye.pupil_decentration_v = eye.alpha_v - d["v"].get<double>();
   }
   eye.pupil_size = {};
   if (v.contains("pupil_size")) {  // fitted from a calibration that varied the pupil's size: all of it, or the model is not read
@@ -143,8 +143,8 @@ EyeGeometry orthographic_view(const Eye3D& eye, double& mm_per_px) {
   mm_per_px = dot(pupil - eye.camera.position(), eye.camera.forward()) / eye.camera.lens.f;
   (void)eye.camera.project(eye_center_at(eye, facing), g.center_x, g.center_y);
   g.gain = eye.shape.pupil_distance_mm / mm_per_px;
-  g.kappa_h = eye.kappa_h;
-  g.kappa_v = eye.kappa_v;
+  g.alpha_h = eye.alpha_h;
+  g.alpha_v = eye.alpha_v;
   return g;
 }
 
@@ -204,9 +204,10 @@ Json eye_3d_json(const Eye3D& eye) {
   const Vec3 at = c.position();
   const Quaternion& q = c.frame_from_camera.rotation;
   Json v = {{"center_mm", {eye.rest_center.x, eye.rest_center.y, eye.rest_center.z}},
-            {"reach_ratio", eye.reach_ratio},
+            {"vertical_to_horizontal_ratio", eye.vertical_to_horizontal_ratio},
             {"primary_pitch_deg", eye.primary_pitch_deg},
-            {"kappa_deg", {{"h", eye.kappa_h}, {"v", eye.kappa_v}}},
+            {"alpha_deg", {{"h", eye.alpha_h}, {"v", eye.alpha_v}}},
+            {"kappa_deg", {{"h", eye.kappa_h()}, {"v", eye.kappa_v()}}},
             {"camera",
              {{"position_mm", {at.x, at.y, at.z}},
               {"rotation", {q.w, q.x, q.y, q.z}},
@@ -214,9 +215,6 @@ Json eye_3d_json(const Eye3D& eye) {
               {"center_px", {c.lens.cx, c.lens.cy}}}},
             {"iris_mm", eye.iris_mm}};
   if (std::isfinite(eye.iris_px)) v["iris_px"] = eye.iris_px;  // how the iris looks: what iris_mm comes from
-  if (eye.pupil_decentration_h != 0.0 || eye.pupil_decentration_v != 0.0) {  // said, not hidden: where the pupil is off the axis P1 and P4 follow
-    v["pupil_decentration_deg"] = {{"h", eye.pupil_decentration_h}, {"v", eye.pupil_decentration_v}};
-  }
   if (const PupilSizeTerm& t = eye.pupil_size; t.fitted()) {
     v["pupil_size"] = {{"reference_mm", t.reference_mm},
                        {"shift", {t.shift[0], t.shift[1]}},

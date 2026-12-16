@@ -1,5 +1,5 @@
 {
-  "openiris2_eye_models": 2,
+  "openiris2_eye_models": 3,
   "populations": [
     {
       "name": "human",
@@ -8,7 +8,7 @@
         "mean_mm": 11.4420490409588,
         "sd_rel": 0.04
       },
-      "reach_ratio": {
+      "vertical_to_horizontal_ratio": {
         "mean": 0.82,
         "sd": 0.1
       },
@@ -27,15 +27,15 @@
         "mean": 0.03177713857311915,
         "sd": 0.034958773430189875
       },
-      "kappa_deg": {
+      "alpha_deg": {
         "h": 5.0,
         "v": 0.0,
         "sd": 2.0
       },
-      "pupil_decentration_deg": {
-        "h": 2.0,
-        "v": 3.5,
-        "sd": 3.0
+      "kappa_deg": {
+        "h": 5.0,
+        "v": 0.0,
+        "sd": 2.0
       },
       "orbit_deg": {
         "h": 0.0,
@@ -85,7 +85,7 @@
         "mean_mm": 12.334709224175732,
         "sd_rel": 0.04
       },
-      "reach_ratio": {
+      "vertical_to_horizontal_ratio": {
         "mean": 1.0,
         "sd": 0.0
       },
@@ -103,6 +103,11 @@
       "pupil_offset": {
         "mean": 0.03722949996063975,
         "sd": 0.03242881471547052
+      },
+      "alpha_deg": {
+        "h": 5.0,
+        "v": 0.0,
+        "sd": 2.0
       },
       "kappa_deg": {
         "h": 5.0,

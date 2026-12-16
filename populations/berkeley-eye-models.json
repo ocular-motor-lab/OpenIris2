@@ -1,5 +1,5 @@
 {
-  "openiris2_eye_models": 2,
+  "openiris2_eye_models": 3,
   "populations": [
     {
       "name": "berkeley-emmetropic",
@@ -8,7 +8,7 @@
         "mean_mm": 11.397624,
         "sd_rel": 0.037565
       },
-      "reach_ratio": {
+      "vertical_to_horizontal_ratio": {
         "mean": 0.82,
         "sd": 0.1
       },
@@ -34,6 +34,11 @@
       "pupil_offset": {
         "mean": 0.063116,
         "sd": 0.028551
+      },
+      "alpha_deg": {
+        "h": 5.0,
+        "v": 0.0,
+        "sd": 2.0
       },
       "kappa_deg": {
         "h": 5.0,
@@ -80,7 +85,7 @@
         "mean_mm": 11.445845,
         "sd_rel": 0.040865
       },
-      "reach_ratio": {
+      "vertical_to_horizontal_ratio": {
         "mean": 0.82,
         "sd": 0.1
       },
@@ -106,6 +111,11 @@
       "pupil_offset": {
         "mean": 0.064946,
         "sd": 0.030809
+      },
+      "alpha_deg": {
+        "h": 5.0,
+        "v": 0.0,
+        "sd": 2.0
       },
       "kappa_deg": {
         "h": 5.0,

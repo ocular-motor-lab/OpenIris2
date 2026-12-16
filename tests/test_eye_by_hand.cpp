@@ -44,7 +44,7 @@ EyeView rendered_view(const RenderedEyeParams& p, int camera, Eye eye) {
 
 /// The model a hand would place on the frame where the eye looks straight ahead, if it put the
 /// globe where the truth says it is (moved by `dx` px, its size times `size`): the rig's camera,
-/// typical kappa.
+/// typical alpha.
 EyeGeometry placed_from_truth(const RenderedEyeTruth& straight, const EyeView& view, Eye eye, double dx = 0,
                               double size = 1) {
   EyeGeometry g;
@@ -52,7 +52,7 @@ EyeGeometry placed_from_truth(const RenderedEyeTruth& straight, const EyeView& v
   g.center_y = straight.center_y;
   g.gain = EyeShape{}.pupil_distance_mm / (straight.mm_per_px * size);
   g.camera = view.camera_place;
-  g.kappa_h = typical_kappa_h_deg(index(eye));
+  g.alpha_h = typical_alpha_h_deg(index(eye));
   return g;
 }
 
@@ -76,7 +76,7 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
     Eye3D model;
     model.rest_center = rendered_subject_eye(p, eye);
     model.camera = rig_camera(rendered_camera_rig(p, camera));
-    model.kappa_h = typical_kappa_h_deg(index(eye));
+    model.alpha_h = typical_alpha_h_deg(index(eye));
     double worst_gaze = 0, worst_iris = 0, worst_width = 0, straight_width = 0;
     int drawn = 0, hidden = 0;  // with an iris drawn; none (the eye turned too far)
     double straight_ratio = 0;  // the drawn iris's width over the rendered limbus's, looking straight ahead
@@ -86,7 +86,7 @@ TEST_CASE("rendered eyes: the eye drawn for placing it by hand, and its gaze, ag
         if (!std::isfinite(t.pupil_x) || !std::isfinite(t.iris_x)) continue;
         // The drawn iris, turned to the rendered eye's optical axis, against the rendered limbus.
         EyeInImage d;
-        REQUIRE(eye_in_image(model, eye_orientation(line_of_sight(t.optical_axis, model.kappa_h, 0.0, 0.0), 0.0), d));
+        REQUIRE(eye_in_image(model, eye_orientation(line_of_sight(t.optical_axis, model.alpha_h, 0.0, 0.0), 0.0), d));
         // The gaze the placement gives, against the line of sight.
         double gh = 0, gv = 0;
         REQUIRE(eye_unproject(g, t.pupil_x, t.pupil_y, gh, gv));
@@ -145,7 +145,7 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
     const Camera& cam = view.rig_camera;
     const double depth = dot(view.place - cam.position(), cam.forward());
     auto place = [&](const Point& c, Eye3D& out) {
-      out = Eye3D{.rest_center = {}, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = cam};
+      out = Eye3D{.rest_center = {}, .shape = {}, .alpha_h = 0.0, .alpha_v = 0.0, .camera = cam};
       const Vec3 ray = cam.frame_from_camera.turn(cam.lens.ray(c.x, c.y));
       out.rest_center = cam.position() + (depth / dot(ray, cam.forward())) * ray;
       return true;
@@ -208,7 +208,7 @@ TEST_CASE("rendered eyes: where the lights put P1, against the truth (eye_glint)
     const RenderedRig rig = rendered_rig(p, 0);
     const EyeView view = eye_view(rendered_camera_rig(p, 0), 0);  // with the sensor's size: the camera's pose
     REQUIRE(view.rig_camera.lens.known);
-    const Eye3D on_rig{.rest_center = view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = view.rig_camera};
+    const Eye3D on_rig{.rest_center = view.place, .shape = {}, .alpha_h = 0.0, .alpha_v = 0.0, .camera = view.rig_camera};
     Eye3D truth = on_rig;
     truth.rest_center = rendered_subject_eye(p, Eye::Left);
     std::vector<Vec3> from_eye;
@@ -307,7 +307,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
       placed[to_string(eye)] = {{"center", {straight.center_x + dx, straight.center_y}},
                                 {"mm_per_px", straight.mm_per_px * size},
                                 {"shape", eye_shape_json(EyeShape{})},
-                                {"kappa_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
+                                {"alpha_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
     }
     t.commands().invoke("calibration.place", {{"placed", placed}});
     const Json st = t.calibration_status();
@@ -383,7 +383,7 @@ TEST_CASE("rendered eyes: Calibrate by hand starts at the globe in the realistic
   for (const Eye eye : kEyes) {
     const Json& start = w["placing"]["eyes"][to_string(eye)]["start"];
     placed[to_string(eye)] = {{"center", start["center"]}, {"mm_per_px", start["mm_per_px"]}, {"shape", start["shape"]},
-                              {"kappa_deg", start["kappa_deg"]}};
+                              {"alpha_deg", start["alpha_deg"]}};
   }
   const Json shown = t.commands().invoke("calibration.preview", {{"placed", placed}});
   for (const Eye eye : kEyes) {
@@ -435,7 +435,7 @@ TEST_CASE("Calibrate by hand: the globe's size is its radius, the cornea's cente
   const double mm_per_px = start["mm_per_px"].get<double>();
   auto globe_width = [&](double pixel_size, const Json& shape) {
     Json placed = Json::object();
-    placed["left"] = {{"center", start["center"]}, {"mm_per_px", pixel_size}, {"shape", shape}, {"kappa_deg", start["kappa_deg"]}, {"iris_px", iris_mm / mm_per_px}};
+    placed["left"] = {{"center", start["center"]}, {"mm_per_px", pixel_size}, {"shape", shape}, {"alpha_deg", start["alpha_deg"]}, {"iris_px", iris_mm / mm_per_px}};
     const Json shown = t.commands().invoke("calibration.preview", {{"placed", placed}});
     const Json& s = shown["eyes"]["left"];
     INFO(s.dump());

@@ -1,15 +1,15 @@
 {
- "openiris2_eye_models": 2,
- "about": "Eye models of other species (docs/eye-populations/): version 2, each an eye as one scale, the globe's radius R (the sclera's sphere about the eye's rest center B), as typed, and every other part a fraction of it, with a mean and a width (the cornea's center follows R, the cornea's radius and the iris's width, so it has a width only); the ferret and rat are mostly stand-ins and say so in their description. Measured where a source was read, otherwise a named stand-in (the human's numbers): `stand_ins` lists those, `page` the sourced page. The loader ignores both keys. docs/eye-populations/make_figures.py draws each entry. orbit_deg: the horizontal is Heesy's orbital convergence read as the orbit margin plane's direction, the species' minus the human's 79.3 deg (docs/eye-populations/README.md, the orbit's orientation), except the mouse and rat, whose lids are centered on the eye (a photograph of a mouse; the rat by analogy): kappa minus 5 deg, 59; the vertical is a stand-in, 0, everywhere.",
+ "openiris2_eye_models": 3,
+ "about": "Eye models of other species (docs/eye-populations/): version 2, each an eye as one scale, the globe's radius R (the sclera's sphere about the eye's rest center B), as typed, and every other part a fraction of it, with a mean and a width (the cornea's center follows R, the cornea's radius and the iris's width, so it has a width only); the ferret and rat are mostly stand-ins and say so in their description. Measured where a source was read, otherwise a named stand-in (the human's numbers): `stand_ins` lists those, `page` the sourced page. The loader ignores both keys. docs/eye-populations/make_figures.py draws each entry. orbit_deg: the horizontal is Heesy's orbital convergence read as the orbit margin plane's direction, the species' minus the human's 79.3 deg (docs/eye-populations/README.md, the orbit's orientation), except the mouse and rat, whose lids are centered on the eye (a photograph of a mouse; the rat by analogy): alpha minus 5 deg, 59; the vertical is a stand-in, 0, everywhere.",
  "populations": [
   {
    "name": "rhesus-macaque",
-   "description": "An adult rhesus macaque eye (docs/eye-populations/rhesus-macaque.md). Measured: the cornea, the limbus, the entrance pupil, the eyes' distance (4 animals), the largest pupil (drug-dilated). Stand-ins, the human's: B's depth (and so R, the sclera's sphere about B through the limbus, which follows from it), kappa, the reach ratio. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 5.4 deg is the orbit margin plane's normal (16.1 deg to the side, from Heesy's orbital convergence 73.9 deg: Heesy 2004 as tabulated by Kopania and Clark 2025, Table S1; Shigehara 1996's 6 skulls give +4.2 with the human from the same table) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult rhesus macaque eye (docs/eye-populations/rhesus-macaque.md). Measured: the cornea, the limbus, the entrance pupil, the eyes' distance (4 animals), the largest pupil (drug-dilated). Stand-ins, the human's: B's depth (and so R, the sclera's sphere about B through the limbus, which follows from it), alpha, the vertical-to-horizontal ratio. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 5.4 deg is the orbit margin plane's normal (16.1 deg to the side, from Heesy's orbital convergence 73.9 deg: Heesy 2004 as tabulated by Kopania and Clark 2025, Table S1; Shigehara 1996's 6 skulls give +4.2 with the human from the same table) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 9.0331,
     "sd_rel": 0.042
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -27,6 +27,11 @@
    "pupil_offset": {
     "mean": -0.04908,
     "sd": 0.06289
+   },
+   "alpha_deg": {
+    "h": 5.0,
+    "v": 0.0,
+    "sd": 2.0
    },
    "kappa_deg": {
     "h": 5.0,
@@ -49,9 +54,9 @@
    "stand_ins": [
     "center_depth",
     "cortex_index",
-    "kappa",
+    "alpha",
     "orbit_v",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {
@@ -84,12 +89,12 @@
   },
   {
    "name": "common-marmoset",
-   "description": "An adult common marmoset eye (docs/eye-populations/common-marmoset.md). Measured: the cornea, the limbus (post-mortem), the entrance pupil, the largest pupil (drug-dilated). Stand-ins, the human's: B's depth (and so R), kappa, the reach ratio, the smallest pupil. The eyes' distance is one remark and doubtful. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 15.8 deg is the orbit margin plane's normal (26.5 deg to the side, from Heesy's orbital convergence 63.5 deg: Heesy's data as tabulated by Kopania and Clark 2025, Table S1; Shigehara 1996's 16 skulls give +17.2 with the human from the same table) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult common marmoset eye (docs/eye-populations/common-marmoset.md). Measured: the cornea, the limbus (post-mortem), the entrance pupil, the largest pupil (drug-dilated). Stand-ins, the human's: B's depth (and so R), alpha, the vertical-to-horizontal ratio, the smallest pupil. The eyes' distance is one remark and doubtful. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 15.8 deg is the orbit margin plane's normal (26.5 deg to the side, from Heesy's orbital convergence 63.5 deg: Heesy's data as tabulated by Kopania and Clark 2025, Table S1; Shigehara 1996's 16 skulls give +17.2 with the human from the same table) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 4.8354,
     "sd_rel": 0.03
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -107,6 +112,11 @@
    "pupil_offset": {
     "mean": -0.03155,
     "sd": 0.05391
+   },
+   "alpha_deg": {
+    "h": 5.0,
+    "v": 0.0,
+    "sd": 2.0
    },
    "kappa_deg": {
     "h": 5.0,
@@ -129,13 +139,13 @@
    "stand_ins": [
     "center_depth",
     "cortex_index",
-    "kappa",
+    "alpha",
     "lens_back_radius",
     "lens_front_radius",
     "lens_index",
     "orbit_v",
     "pupil_min",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {
@@ -168,12 +178,12 @@
   },
   {
    "name": "domestic-cat",
-   "description": "An adult domestic cat eye (docs/eye-populations/domestic-cat.md). Measured: the cornea, the limbus, the lens's depth and thickness, the entrance pupil, kappa to the area centralis (15 deg, two studies), the largest pupil (drug-dilated). Stand-ins: B's depth (and so R), the lens's two radii and indices (the human's), the reach ratio, the eyes' distance, the smallest pupil (derived). The pupil is a vertical slit: drawn as its area-equivalent circle. The cornea is not a sphere out to the limbus: the offset is negative by 1.5 mm. The orbit's direction (orbit_deg): h 13.9 deg is the orbit margin plane's normal (24.6 deg to the side, from Heesy's orbital convergence 65.4 deg: Heesy's data as tabulated by Kopania and Clark 2025, Table S1; Heesy 2004's own table is quoted at 66.3) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult domestic cat eye (docs/eye-populations/domestic-cat.md). Measured: the cornea, the limbus, the lens's depth and thickness, the entrance pupil, alpha to the area centralis (15 deg, two studies), the largest pupil (drug-dilated). Stand-ins: B's depth (and so R), the lens's two radii and indices (the human's), the vertical-to-horizontal ratio, the eyes' distance, the smallest pupil (derived). The pupil is a vertical slit: drawn as its area-equivalent circle. The cornea is not a sphere out to the limbus: the offset is negative by 1.5 mm. The orbit's direction (orbit_deg): h 13.9 deg is the orbit margin plane's normal (24.6 deg to the side, from Heesy's orbital convergence 65.4 deg: Heesy's data as tabulated by Kopania and Clark 2025, Table S1; Heesy 2004's own table is quoted at 66.3) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 9.8943,
     "sd_rel": 0.035
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -191,6 +201,11 @@
    "pupil_offset": {
     "mean": -0.15554,
     "sd": 0.10265
+   },
+   "alpha_deg": {
+    "h": 15.0,
+    "v": 0.0,
+    "sd": 5.0
    },
    "kappa_deg": {
     "h": 15.0,
@@ -219,7 +234,7 @@
     "lens_index",
     "orbit_v",
     "pupil_min",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {
@@ -252,12 +267,12 @@
   },
   {
    "name": "mouse",
-   "description": "An adult C57BL/6J mouse eye (docs/eye-populations/mouse.md). Measured: the cornea, the limbus, the entrance pupil, the pupil's range, kappa (the optic axis's angle from head-forward at rest: 64 deg temporal, 22 deg above), the eyes' distance. Stand-ins, the human's: B's depth (and so R), the reach ratio. A scaled Le Grand eye is not a mouse eye inside. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 59 is the eye's own direction minus the human's 5 deg (kappa 64): the lids are centered on the eye. A picture of a head-fixed mouse in infrared (the PI's, 2026-11-24) shows the eye centered in the lid opening and filling it, so the lids face along the eye, not along the skull's rim (Heesy's orbital convergence 38.3 deg would give 41; the human's lids face 5 deg from its optic axis, the mouse's by that rule 59). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult C57BL/6J mouse eye (docs/eye-populations/mouse.md). Measured: the cornea, the limbus, the entrance pupil, the pupil's range, alpha (the optic axis's angle from head-forward at rest: 64 deg temporal, 22 deg above), the eyes' distance. Stand-ins, the human's: B's depth (and so R), the vertical-to-horizontal ratio. A scaled Le Grand eye is not a mouse eye inside. The pupil is in front of the limbus plane: offset negative. The orbit's direction (orbit_deg): h 59 is the eye's own direction minus the human's 5 deg (alpha 64): the lids are centered on the eye. A picture of a head-fixed mouse in infrared (the PI's, 2026-11-24) shows the eye centered in the lid opening and filling it, so the lids face along the eye, not along the skull's rim (Heesy's orbital convergence 38.3 deg would give 41; the human's lids face 5 deg from its optic axis, the mouse's by that rule 59). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 1.6354,
     "sd_rel": 0.024
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -275,6 +290,11 @@
    "pupil_offset": {
     "mean": -0.18254,
     "sd": 0.10469
+   },
+   "alpha_deg": {
+    "h": 64.0,
+    "v": -22.0,
+    "sd": 10.0
    },
    "kappa_deg": {
     "h": 64.0,
@@ -297,7 +317,7 @@
    "stand_ins": [
     "center_depth",
     "orbit_v",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {
@@ -330,12 +350,12 @@
   },
   {
    "name": "ferret",
-   "description": "An adult ferret eye (docs/eye-populations/ferret.md), THIN: most numbers are stand-ins. Measured: the pupil plane's depth and the lens's depth and thickness, the entrance pupil (derived), an eyes' distance (a headset constant). Stand-ins: the cornea's radius and the iris's width (the human's fractions of half the axial length), B's depth (and so R), the lens's two radii and indices, the reach ratio, the pupil's range, all widths (the human's); kappa 49.5 deg is the middle of 45 to 54 deg, where a target in front of the nose falls from the optic axis (target-based, not a resting direction). A scaled human cornea on a ferret globe. The orbit's direction (orbit_deg): h 44.0 deg is the orbit margin plane's normal (54.7 deg to the side, from Heesy's orbital convergence 35.3 deg: Heesy 2004 as tabulated by Kopania and Clark 2025, Table S1: Mustela putorius, a polecat-ferret hybrid, one cell, n not known) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult ferret eye (docs/eye-populations/ferret.md), THIN: most numbers are stand-ins. Measured: the pupil plane's depth and the lens's depth and thickness, the entrance pupil (derived), an eyes' distance (a headset constant). Stand-ins: the cornea's radius and the iris's width (the human's fractions of half the axial length), B's depth (and so R), the lens's two radii and indices, the vertical-to-horizontal ratio, the pupil's range, all widths (the human's); alpha 49.5 deg is the middle of 45 to 54 deg, where a target in front of the nose falls from the optic axis (target-based, not a resting direction). A scaled human cornea on a ferret globe. The orbit's direction (orbit_deg): h 44.0 deg is the orbit margin plane's normal (54.7 deg to the side, from Heesy's orbital convergence 35.3 deg: Heesy 2004 as tabulated by Kopania and Clark 2025, Table S1: Mustela putorius, a polecat-ferret hybrid, one cell, n not known) minus the human's 10.7 deg from the same table, on the assumption that the lids face as much less to the side than the bony rim as the human's do (no source measures a species' lid direction). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 3.3938,
     "sd_rel": 0.04
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -353,6 +373,11 @@
    "pupil_offset": {
     "mean": 0.10249,
     "sd": 0.034958773430189875
+   },
+   "alpha_deg": {
+    "h": 49.5,
+    "v": 0.0,
+    "sd": 5.0
    },
    "kappa_deg": {
     "h": 49.5,
@@ -378,14 +403,14 @@
     "cortex_index",
     "eye_distance",
     "iris_radius",
-    "kappa",
+    "alpha",
     "lens_back_radius",
     "lens_front_radius",
     "lens_index",
     "orbit_v",
     "pupil_max",
     "pupil_min",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {
@@ -418,12 +443,12 @@
   },
   {
    "name": "rat",
-   "description": "An adult rat eye (docs/eye-populations/rat.md), THIN: reliability C and D. Measured (one secondary table and abstracts): the cornea's radius, the entrance pupil, the lens, the pupil's range. Stand-ins: the iris's width (three sources disagree, 4.8 to 6.0 mm: 5.1 mm), B's depth (and so R), the eyes' distance (the human's fraction of R), kappa (the MOUSE's 64 deg temporal and 22 deg above, the nearest sourced relative: a rat's optic axis at rest is not measured), the reach ratio, the lens's cortex index, all widths (the human's). The orbit's direction (orbit_deg): h 59 by analogy with the mouse (no picture of a rat was seen): the lids are centered on the eye, the eye's direction (kappa 64, the mouse's) minus the human's 5 deg (Heesy's orbital convergence 32 deg, a black rat's row, would give 47). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
+   "description": "An adult rat eye (docs/eye-populations/rat.md), THIN: reliability C and D. Measured (one secondary table and abstracts): the cornea's radius, the entrance pupil, the lens, the pupil's range. Stand-ins: the iris's width (three sources disagree, 4.8 to 6.0 mm: 5.1 mm), B's depth (and so R), the eyes' distance (the human's fraction of R), alpha (the MOUSE's 64 deg temporal and 22 deg above, the nearest sourced relative: a rat's optic axis at rest is not measured), the vertical-to-horizontal ratio, the lens's cortex index, all widths (the human's). The orbit's direction (orbit_deg): h 59 by analogy with the mouse (no picture of a rat was seen): the lids are centered on the eye, the eye's direction (alpha 64, the mouse's) minus the human's 5 deg (Heesy's orbital convergence 32 deg, a black rat's row, would give 47). v 0 is a STAND-IN: no frontation was read against the animal's habitual head posture.",
    "radius": {
     "mean_mm": 3.0743,
     "sd_rel": 0.04
    },
-   "reach_ratio": {
+   "vertical_to_horizontal_ratio": {
     "mean": 0.82,
     "sd": 0.1
    },
@@ -441,6 +466,11 @@
    "pupil_offset": {
     "mean": -0.24043,
     "sd": 0.034958773430189875
+   },
+   "alpha_deg": {
+    "h": 64.0,
+    "v": -22.0,
+    "sd": 10.0
    },
    "kappa_deg": {
     "h": 64.0,
@@ -465,9 +495,9 @@
     "cortex_index",
     "eye_distance",
     "iris_radius",
-    "kappa",
+    "alpha",
     "orbit_v",
-    "reach_ratio"
+    "vertical_to_horizontal_ratio"
    ],
    "optics": {
     "lens_depth": {

@@ -23,20 +23,20 @@ The entry, in mm (the fractions are in section 2):
 | `W` corneal diameter, horizontal | **16.5 mm** (vertical 16.2) | one study, 20 eyes, abstract only | **C** |
 | `D` center of rotation behind the apex | **11.61 mm = 1.125 `R`** | **[assumed]**, the human's fraction; **no measurement exists for the cat** | **D** |
 | `D − e` pupil distance | **7.74 mm** | derived from the assumed `D` | **D** |
-| `κ` kappa, **area centralis convention** (the line of sight through the area centralis against the optic axis; the optic axis is **temporal** of it, as in the human) | **h = 16°**, v **[open]** (stand-in 0) | one study of 23 cats of all ages, abstract only; no spread given | **C** |
+| `α` alpha, **area centralis convention** (the line of sight through the area centralis against the optic axis; the optic axis is **temporal** of it, as in the human) | **h = 16°**, v **[open]** (stand-in 0) | one study of 23 cats of all ages, abstract only; no spread given | **C** |
 | `IED` between the eyeballs' centers | **34.7 mm** | **stand-in**: skull landmarks from two studies, not a measurement of the eyes | **D** |
-| `ρ` reach ratio | 0.91 | **[assumed]**, the human's draft; no measurement | **D** |
-| `κ`, **head-forward convention** (the optic axis's direction in the head at rest) | **[open]**; by derivation (section 4) it is **16° minus half the convergence of the visual axes**, which no source I could read gives | no source gave an azimuth and elevation of the resting optic axis | |
+| `ρ` vertical-to-horizontal ratio | 0.91 | **[assumed]**, the human's draft; no measurement | **D** |
+| `α`, **head-forward convention** (the optic axis's direction in the head at rest) | **[open]**; by derivation (section 4) it is **16° minus half the convergence of the visual axes**, which no source I could read gives | no source gave an azimuth and elevation of the resting optic axis | |
 
 **Solid:** the globe (`L`, and with it `R`: three studies agree within 0.6 mm), the cornea's radius (`Rc`:
-three studies within 0.3 mm). **Stand-ins:** `D`, `ρ`, kappa's vertical part and its width, `IED`.
+three studies within 0.3 mm). **Stand-ins:** `D`, `ρ`, alpha's vertical part and its width, `IED`.
 **Not found:** the center of rotation (nor any two-center or translation measurement during saccades), the
-optic axis's resting direction in the head (the other kappa), the interocular distance, the refractive indices of the cat's cornea, aqueous and lens, the
+optic axis's resting direction in the head (the other alpha), the interocular distance, the refractive indices of the cat's cornea, aqueous and lens, the
 lens's radii, the pupil's size in infrared or dim light.
 
-**Where the cat does not fit the model** (said plainly, details in section 5): its **kappa is about 16°**, not
+**Where the cat does not fit the model** (said plainly, details in section 5): its **alpha is about 16°**, not
 the human's 5° (the area centralis is far off the optic axis, and it is a streak, not a fovea; two conventions for
-the cat's kappa are in section 4, the page's entry takes the area centralis one); its **lens is
+the cat's alpha are in section 4, the page's entry takes the area centralis one); its **lens is
 about 39 % of the axial length** (the human's about 17 %) and its cornea is **0.80 `R` in radius at the limbus**
 (the human's 0.49); its **pupil is a vertical slit** in light, which a circular pupil cannot draw; and a
 **tapetum** lights the fundus where the renderer has a dark pupil.
@@ -48,30 +48,31 @@ about 39 % of the axial length** (the human's about 17 %) and its cornea is **0.
 
 ## 2. The entry (draft)
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
 ```json
 {
   "name": "domestic-cat",
-  "description": "An adult domestic cat (Felis catus) eye, draft. Globe, cornea, chamber and limbus measured; the center of rotation, the reach ratio, the eyes' distance and kappa's vertical part and width are stand-ins.",
+  "description": "An adult domestic cat (Felis catus) eye, draft. Globe, cornea, chamber and limbus measured; the center of rotation, the vertical-to-horizontal ratio, the eyes' distance and alpha's vertical part and width are stand-ins.",
   "radius":         {"mean_mm": 10.32, "sd_rel": 0.035},
   "pupil_distance": {"mean": 0.750, "sd": 0.091},
   "cornea_offset":  {"mean": 0.259, "sd": 0.098},
   "cornea_radius":  {"mean": 0.866, "sd": 0.053},
   "iris_radius":    {"mean": 0.800},
+  "alpha_deg":      {"h": 16.0, "v": 0.0, "sd": 2.0},
   "kappa_deg":      {"h": 16.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio":    {"mean": 0.91, "sd": 0.04},
+  "vertical_to_horizontal_ratio": {"mean": 0.91, "sd": 0.04},
   "eye_distance":   {"mean": 3.36, "sd": 0.10}
 }
 ```
 
 Which values are stand-ins: `cornea_offset` and `pupil_distance` depend on `D = 1.125 R` **[assumed]** and carry
-the human draft's 0.083 `R` width for it; `kappa_deg.v` (0) and `.sd` (2.0) are the human's, because the source
-gives neither; `reach_ratio` is the human draft's; `eye_distance` is the skull-landmark stand-in. **Laterality is kappa**
-(README, "How lateral the eye looks: kappa"), no other field: this entry's `kappa_deg.h = 16°` is in the **area
+the human draft's 0.083 `R` width for it; `alpha_deg.v` (0) and `.sd` (2.0) are the human's, because the source
+gives neither; `vertical_to_horizontal_ratio` is the human draft's; `eye_distance` is the skull-landmark stand-in. `kappa_deg` (the pupil's axis against the line of sight) is not measured for the cat: its stand-in is `alpha_deg`'s numbers, the pupil on the axis. **Laterality is alpha**
+(README, "How lateral the eye looks: alpha"), no other field: this entry's `alpha_deg.h = 16°` is in the **area
 centralis convention** (the line of sight is the line through the area centralis; the optic axis is temporal of it
 by 16°, the same sign as the human's 5°); the head-forward convention's number (the optic axis's direction in the
-head at rest) **cannot be given from the sources found** (row 20, section 4, section 6). The spread of kappa
+head at rest) **cannot be given from the sources found** (row 20, section 4, section 6). The spread of alpha
 across cats is not in any source I could read, so `sd = 2.0` is the human's, which is very likely too narrow for
 an angle three times as large.
 
@@ -101,13 +102,13 @@ text I saw does not label the ± it says "± not labelled". Units converted from
 | 17 | Anterior chamber depth, **endothelium to anterior lens capsule** | | **4.11 ± 0.32 mm** (range 3.60 to 4.65) | 20 eyes of 20 adult domestic shorthairs | UBM (VuPAD, water-filled cover), anesthetized (propofol, isoflurane), dorsal, **no cycloplegia**; scanned in angle-detail mode at the 12 o'clock limbal position (the text I read does not say the chamber depth is the central one) | Kim 2026, Tables 1 and 2 | full text | **B** |
 | 18 | same definition ("corneal endothelium to the anterior lens capsule") | | **3.7 ± 0.3 mm** (0.37 ± 0.03 cm right, 0.37 ± 0.04 left; shorthairs 0.36) | 24 cats, **awake** | CT | Yuwatanakorn 2021, Table 2 | full text | B |
 | 19 | Anterior chamber, **definition not seen** (cornea included or not: unknown), **left out** | | 5.07 ± 0.36 mm (Gilger, 25 live cats); 4.1 ± 0.7 (Mirshahi, 20 Persians); 4.66 ± 0.86 ("anterior chamber length", Konrade, kittens included) | | ultrasound | Gilger 1998; Mirshahi 2014; Konrade 2012 | abstracts only | C |
-| 20 | **Optic axis's resting direction in the head** (azimuth + lateral, elevation; the source's reference plane): the head-forward kappa's source | `κ` (head-forward) | **[open]**: no source gave a number of this kind, (a) resting position, (b) orbit axis or (c) target-based. What exists: section 5.1 | | | | | |
+| 20 | **Optic axis's resting direction in the head** (azimuth + lateral, elevation; the source's reference plane): the head-forward alpha's source | `α` (head-forward) | **[open]**: no source gave a number of this kind, (a) resting position, (b) orbit axis or (c) target-based. What exists: section 5.1 | | | | | |
 | 21 | Lens thickness | | 8.5 ± 0.3 mm (0.85 ± 0.03 cm); 7.77 ± 0.23 mm (Gilger, same cats as row 2, assumed); 7.7 ± 0.5 mm (Mirshahi, Persians). The awake CT lens is thicker by 0.7 mm: possibly accommodation (an inference, not measured) | 24; 25; 20 | CT awake; ultrasound; B-mode | Yuwatanakorn 2021; Gilger 1998; Mirshahi 2014 | full text; abstracts | B |
 | 22 | Vitreous chamber depth | | 7.6 ± 0.4 mm (CT: 0.76 ± 0.04 right, 0.74 ± 0.04 left cm); 8.2 ± 0.4 (Mirshahi); 7.92 ± 0.86 (Konrade, kittens in) | 24; 20; 98 | as above | as above | | B / C |
 | 23 | Posterior nodal distance, the cat's eye | | **12.50 mm** as used by Kang and colleagues "taking 12.50 mm as the posterior nodal distance for the cat's eye"; another paper's "1 mm on the retinal surface corresponds to 4.6° of visual angle" is 12.45 mm. Source cited: Vakkur et al. 1963 | | | Kang 2009 and another paper, **in the citation contexts** | **citation only** | C |
 | 24 | Aqueous index; cornea index; lens index; lens radii | | **[open]**: not found (Vakkur and Bishop 1963's schematic eye and Hughes 1976 hold them; neither was readable) | | | | | |
 | 25 | Center of rotation behind the corneal apex; two centers or a vertical/horizontal reach difference; translation during saccades | `D`, `ρ` | **[open]**: none found for the cat (section 5.2). `D = 1.125 R = 11.61 mm`, `ρ = 0.91`: **[assumed]**, the human's | | | | | D |
-| 26 | Angle between the pupil's axis and the visual axis (line of sight through the area centralis), each eye: **the classical alpha/kappa**, area centralis convention | `κ` (area centralis) | **about 16° in adults** (about 25° at 14 days); the visual axes of the cats are **convergent** at all ages while the pupillary axes diverge, so the line of sight lies **nasal** of the pupil's axis, i.e. the optic axis **temporal** of it (my reading of the abstract; **vertical part not given, no SD, adult n not given**) | 23 normally reared cats, 14 days to adult (the adult n is not in the abstract) | pupil photographs for the pupillary axis; visual axis by mapping receptive fields in cortical area 17 of paralyzed cats | Olson and Freeman 1978 | abstract only | **C** |
+| 26 | Angle between the pupil's axis and the visual axis (line of sight through the area centralis), each eye, area centralis convention: **the angle the model calls alpha** (the line of sight against the optic axis; the source measured it from the pupil's axis, taken here as the optic axis, and kappa proper, the pupil's own axis, is not separately measured) | `α` (area centralis) | **about 16° in adults** (about 25° at 14 days); the visual axes of the cats are **convergent** at all ages while the pupillary axes diverge, so the line of sight lies **nasal** of the pupil's axis, i.e. the optic axis **temporal** of it (my reading of the abstract; **vertical part not given, no SD, adult n not given**) | 23 normally reared cats, 14 days to adult (the adult n is not in the abstract) | pupil photographs for the pupillary axis; visual axis by mapping receptive fields in cortical area 17 of paralyzed cats | Olson and Freeman 1978 | abstract only | **C** |
 | 27 | Interocular distance (between the eyeballs' centers) | `IED` | **[open]** for the eyes. **Stand-in 34.7 mm** = interorbital distance + orbit width (section 4), SD 1.0 mm from the bone measurements alone | 5 skulls (orbit, bizygomatic width); 10 shorthairs from a CT/MRI archive (relative interorbital distance) | bony landmarks | Persian-cat craniofacial study 2026; Schmidt 2017 | full texts (tables partly) | D |
 | 28 | Palpebral fissure length (noted only) | | **20 ± 2 mm** (2.0 ± 0.2 cm) | 53 healthy adult cats, 5 breeds | caliper, medial to lateral canthus | Oksa-Minalto 2023 | abstract only | C |
 | 29 | same, **disagrees** | | 27.8 ± 2.7 mm | 37 cats | sliding calipers | Stades 1992, **cited in a search-engine summary only** | citation only | not used |
@@ -164,10 +165,10 @@ number is a consistency check of the draft's geometry, nothing more.
 **`iris_radius = W / 2 R =`** 8.25 / 10.32 = **0.800** (`W` = the horizontal corneal diameter, 16.5 mm; the
 cornea is 0.80 of the globe's diameter L). No width (the iris isn't fitted).
 
-**`kappa`: two conventions, and which the entry takes.** The cat has an area centralis in a visual streak, not a
-fovea (McIlwain 1977), so kappa depends on what "line of sight" means (README, "How lateral the eye looks: kappa"):
+**`alpha`: two conventions, and which the entry takes.** The cat has an area centralis in a visual streak, not a
+fovea (McIlwain 1977), so alpha depends on what "line of sight" means (README, "How lateral the eye looks: alpha"):
 1. **Area centralis convention (the entry's):** the line of sight is the line from the area centralis through the
-   eye's nodal point, the optic axis the pupil's. This is the classical alpha or kappa, and the one number the
+   eye's nodal point, the optic axis the pupil's (the source's stand for it). This is alpha (kappa proper, the pupil's own axis, is not separately measured), and the one number the
    sources give: **about 16° in the adults**, each eye (row 26, Olson and Freeman 1978, abstract only). Its sign:
    the pupillary axes diverge and the visual axes converge, so the line of sight is nasal of the pupil's axis: the
    optic axis is **temporal** of the line of sight, **the human's sign**: `h = +16°`. As I read the abstract
@@ -175,21 +176,21 @@ fovea (McIlwain 1977), so kappa depends on what "line of sight" means (README, "
    between the pupillary axis and the visual axis in each eye getting smaller, which fits an angle taken in the
    horizontal plane (an inference from the wording; **[assumed]** that all of the 16° is horizontal).
 2. **Head-forward convention:** the line of sight is the direction the eye sees straight ahead in the head at rest,
-   so kappa is the optic axis's own direction in the head at rest (the orbit's axis, the eye's resting position). **No
-   source gave that** (section 5.1). A relation does follow from the abstract. For one eye, call `κ` the 16° above, `φ`
+   so alpha is the optic axis's own direction in the head at rest (the orbit's axis, the eye's resting position). **No
+   source gave that** (section 5.1). A relation does follow from the abstract. For one eye, call `α` the 16° above, `φ`
    the azimuth of its line of sight in the head at rest (+ lateral), `φ_opt` the azimuth of its optic axis:
-   `φ_opt = φ + κ`; the head-forward kappa is `φ_opt` itself, the optic axis's angle from straight ahead. In the paralyzed adult the visual axes
+   `φ_opt = φ + α`; the head-forward alpha is `φ_opt` itself, the optic axis's angle from straight ahead. In the paralyzed adult the visual axes
    **converge**, so `φ < 0`: if the convergence angle is `γ` and the eyes are symmetric (**[assumed]**), `φ = −γ/2` and
-   the optic axis is at `φ_opt = κ − γ/2` from the midline, and the two pupillary axes diverge by
-   `δ = 2κ − γ`. The paper measured `δ` (from photographs) and `γ` (from receptive fields), but neither adult
-   value is in the abstract. **So the head-forward kappa is 16° minus half the convergence, below 16°, the amount
+   the optic axis is at `φ_opt = α − γ/2` from the midline, and the two pupillary axes diverge by
+   `δ = 2α − γ`. The paper measured `δ` (from photographs) and `γ` (from receptive fields), but neither adult
+   value is in the abstract. **So the head-forward alpha is 16° minus half the convergence, below 16°, the amount
    unknown: [open]**. Whether a paralyzed, anesthetized cat's resting eyes are its natural rest is itself not known.
 
 The entry takes the **area centralis convention**, the only one with a number: `h = +16°`. **`v`:** the vertical
 part of the angle is **not in any source I could read**; `v = 0` is the human's, a **stand-in**, and the cat's
 area centralis lies on the retina's visual streak, so a vertical part is not excluded. **Spread:** no source gives
-the SD of kappa across cats (the abstract gives a mean at two ages and 23 cats of all ages), `sd = 2.0` is the
-human draft's **stand-in**, and the README notes that a species whose kappa is tens of degrees needs a width that
+the SD of alpha across cats (the abstract gives a mean at two ages and 23 cats of all ages), `sd = 2.0` is the
+human draft's **stand-in**, and the README notes that a species whose alpha is tens of degrees needs a width that
 is the spread of that direction in the animals (and of the head's posture): **[open]**. The fit's prior with
 `16 ± 2°` is therefore tighter than the evidence supports, and an eye of the head-forward convention would be a
 different entry (`h` below 16°).
@@ -208,7 +209,7 @@ diameter as the scale, or CT of the globes) would replace it.
 
 ## 5. Known, noted only (out of scope for the first plugin)
 
-**5.1 Where the optic axis points in the head at rest (row 20: the head-forward kappa's source).** The README asks for
+**5.1 Where the optic axis points in the head at rest (row 20: the head-forward alpha's source).** The README asks for
 the azimuth and elevation of the optic axis, the reference plane, and which of (a) the resting position, (b) the
 orbit's axis, (c) a target-based direction the source gives, and whether it is the optic axis or the line of sight.
 **No source gave an azimuth and elevation of the cat's optic axis in the head.** What was found, by kind:
@@ -270,26 +271,26 @@ only**. **The pupil's diameter under infrared or dim light, and the slit's width
   (4.0 mm) by `R` would give 4.0 × 10.32 / 12 = 3.4 mm for the cat, less than half the measured thickness.
 - **A deeper chamber relative to the globe:** `a / L = 0.22`, the human's 0.15; the entrance pupil lies 3.87 mm
   behind the apex, 0.375 `R` (human 0.25 `R`).
-- **Kappa 16°, a streak and not a fovea:** the cat has an area centralis in a visual streak (McIlwain 1977, above);
-  the human fit's kappa of 5° ± 2° would be 11° off.
+- **Alpha 16°, a streak and not a fovea:** the cat has an area centralis in a visual streak (McIlwain 1977, above);
+  the human fit's alpha of 5° ± 2° would be 11° off.
 - **Slit pupil and a tapetum:** the renderer's pupil is a circle and its fundus dark; the cat's is a slit in light
   with a reflective tapetum behind the retina (a 1979 method of eye-position monitoring uses "tapetal reflection" to image
   the fundus, source 26 in section 7; abstract only), so the fundus can light the pupil where the renderer's is dark
   (not measured here).
 - **Indices:** the cornea's and the aqueous's index for the cat: **[open]**; 1.336 is the human's (`e` above uses it).
 - **Frontal eyes, diverging optic axes:** the cat's visual axes converge (binocular overlap 98 to 120° in a
-  comparative table, source 30 in section 7, citation only) while the pupils' axes diverge: that is the 16° kappa
-  above, carried by `kappa_deg`, no other field; the resting direction of the optic axis in the head is **[open]**.
+  comparative table, source 30 in section 7, citation only) while the pupils' axes diverge: that is the 16° alpha
+  above, carried by `alpha_deg`, no other field; the resting direction of the optic axis in the head is **[open]**.
 
 ## 6. [open]
 
 1. **The optic axis's resting direction in the head** (azimuth, elevation, reference plane; the head-forward
-   kappa): no source. Needed: the full text of Bishop, Kozak and Vakkur 1962 (axis and plane of reference), Olson and
+   alpha): no source. Needed: the full text of Bishop, Kozak and Vakkur 1962 (axis and plane of reference), Olson and
    Freeman 1978 (adult pupillary divergence `δ` and visual-axis convergence `γ`, each with n and SD), Sherman 1972,
    Hughes 1976 and 1977, or CT/MRI of the orbit axes with the head's plane named.
 2. **The center of rotation**, one center or two, and any translation in saccades: no measurement for the cat.
    Needed: coil or video calibrations of the cat's eye radius of rotation, MRI of the eye in the orbit.
-3. **Kappa, area centralis convention**: the vertical part, the adults' n and the SD across cats (Olson and Freeman's
+3. **Alpha, area centralis convention**: the vertical part, the adults' n and the SD across cats (Olson and Freeman's
    full text; Bishop et al. 1962); whether the 16° is all horizontal, as taken here.
 4. **The interocular distance**: a measured distance between the eyes' centers (or pupils) in adults; the stand-in
    rests on two bone studies and one assumption.
@@ -680,7 +681,7 @@ assumption that the pupil plane lies on the lens). Stand-ins (D), not measuremen
 | What | Where | Read |
 |---|---|---|
 | **A dual-Purkinje tracker on awake cats**: a Fourward Technologies tracker (an infrared beam, P1 and P4; both images are plainly visible in the video of the eye it also gives), cats head-fixed by an implant, sleeved, trained 1 to 2 weeks, sessions of about 10 min. **Changes from the human setup:** P4 is a little out of focus in the cat (the fourth detector moved to the front of its housing); the cat's P4 lies much farther toward the nose than a human's, and unmodified the tracker does not find it at all (the whole tracker rotated about **15° outward**, the zero set on an artificial eye); **the room darkened**, because P4 is dim and because the irises constrict in bright light, which shrinks the range of tracking; **false locks**, the eye's border taken for P4 (about once per 10 min with the artificial-eye calibration, more when calibrated on the cat's eye). **Calibration** by photographs of the tapetal reflection of the retina through the pupil on a tangent screen: the gain 302 mV per degree in the example (horizontal), the line's standard error 0.15° over more than 30°, the area centralis located to about 2°; the signals' bandwidth up to 400 Hz | Körding, Kayser, Betsch, König 2001 (*J Neurosci Methods* 110:103-111) | full text (the repository PDF's text decoded locally; its figures not seen) |
-| **P1 to P4 used to find the optic axis**, with a slightly modified reversible ophthalmoscope, the images seen about 10° from the beam: the optic axis against the presumed visual axis (the area centralis) in 9 cats, **right +11° (SD 4, range 7 to 18), left -14° (SD 6, -6 to -25) horizontally, -1 and 0° vertically (SD 3 and 2)**; the text gives **13° lateral** to the visual axis on average, so that with parallel visual axes the optic axes diverge by 26°; earlier values quoted there: 14 to 18° (Johnson 1901), 26° (Duke-Elder 1958), 10° in man. The authors call the method approximate and put part of the scatter down to its inaccuracy. **This is a measurement of the cat's kappa in the area-centralis convention: 11 to 14° with a spread of 4 to 6° across cats, against the 16° (Olson and Freeman, abstract) and the stand-in width of 2° in the entry above.** | Bishop, Kozak, Vakkur 1962, Table 3 and pp. 494, 495, 500 | the pages read as scanned images; the rest of the paper not read |
+| **P1 to P4 used to find the optic axis**, with a slightly modified reversible ophthalmoscope, the images seen about 10° from the beam: the optic axis against the presumed visual axis (the area centralis) in 9 cats, **right +11° (SD 4, range 7 to 18), left -14° (SD 6, -6 to -25) horizontally, -1 and 0° vertically (SD 3 and 2)**; the text gives **13° lateral** to the visual axis on average, so that with parallel visual axes the optic axes diverge by 26°; earlier values quoted there: 14 to 18° (Johnson 1901), 26° (Duke-Elder 1958), 10° in man. The authors call the method approximate and put part of the scatter down to its inaccuracy. **This is a measurement of the cat's alpha in the area-centralis convention: 11 to 14° with a spread of 4 to 6° across cats, against the 16° (Olson and Freeman, abstract) and the stand-in width of 2° in the entry above.** | Bishop, Kozak, Vakkur 1962, Table 3 and pp. 494, 495, 500 | the pages read as scanned images; the rest of the paper not read |
 | DPI in cats again | Moeller, Kayser, Knecht, König 2004 (*Exp Brain Res* 157:215-224): its abstract does not mention the tracker; a search engine's summary said it used this method (spatial accuracy under 1°, 1000 samples/s): **unverified** | abstract only |
 | Tapetal reflection for eye position in cats | the page's source 26 (1979) | abstract only |
 | **P4's size, brightness or position in the cat, in a number** | **none found** (a measured P4-to-P1 gain per degree, P4's brightness against P1's, P4 against the tapetal glow in infrared). (P4 in rodents is outside this page.) | |
@@ -730,7 +731,7 @@ measurement.
 4. **Posterior cornea's radius**: two eyes (Nagy 2007). **The cornea's, aqueous's and vitreous's indices** for the cat: none found (searched PubMed for cat with each).
 5. **P4 in the cat in numbers**: the P4 - P1 gain per degree, its brightness, its image's size, the tapetum's effect in infrared. Körding's Fig. 2 (infrared images of both) was
    not seen. Whether Moeller et al. 2004 used the same tracker: abstract only.
-6. **Kappa**: the page's `kappa_deg.sd` of 2° is narrower than the 4 to 6° of Bishop et al. 1962 (9 cats, Purkinje method with its own error); the vertical part is about -1 to 0°
+6. **Alpha**: the page's `alpha_deg.sd` of 2° is narrower than the 4 to 6° of Bishop et al. 1962 (9 cats, Purkinje method with its own error); the vertical part is about -1 to 0°
    there (sign convention not checked). Not edited here.
 
 ### Sources of this section
@@ -763,7 +764,7 @@ facing straight ahead, 0° one facing sideways, so **the plane's normal looks `9
 **66.3°** (Heesy 2004, Table 1, secondary) or **65.4°** (Heesy's 2005/2008 database): the margin plane faces **23.7°** (24.6°) lateral. The human's `C` in the
 same table is **79.3°** (n = 2 skulls): **10.7°** lateral. **The cat's orbit faces 13.0° more lateral than the human's.** Proposed `orbit_deg`, definition (b):
 **h = 13.0**, **v [open]** (the human's frontation is not read; 0 stays as the stand-in); definition (a): h = 23.7, v = +28 against the palate, a skull plane and not a head posture.
-Reliability **C** (secondary tables; n and SD of the cat [open]). The current stand-in is h 10.0 (kappa 15° minus 5°), v 0.
+Reliability **C** (secondary tables; n and SD of the cat [open]). The current stand-in is h 10.0 (alpha 15° minus 5°), v 0.
 
 ### The numbers
 
@@ -828,7 +829,7 @@ the cat would be 25.4° (palate) or 23.0° (chord) above it: a figure about an a
 |---|---|---|---|
 | **(b), proposed** | **13.0** | **[open]**: keep the stand-in 0 until the human's `V` and the cat's posture are known (conditional figure above: about +25, chimpanzee stand-in) | the lids face along the margin plane's normal **offset by the human's offset** (the human's lids look straight ahead (0, 0) while its margin plane faces 10.7° lateral): a **named assumption**, not tested on a cat; the symmetric skull; that Heesy's cat (*silvestris*, domestic or wild skulls not said) is the domestic cat |
 | (a) | 23.7 | +27.9 (palate) | the lids face along the bony margin plane's normal, whatever the human's do; the vertical is against the skull's palate, not a posture |
-| current stand-in | 10.0 (kappa 15° minus 5°) | 0 | the lids open along the optic axis offset by Le Grand's 5°; couples the orbit to kappa, which the PI says are two parameters |
+| current stand-in | 10.0 (alpha 15° minus 5°) | 0 | the lids open along the optic axis offset by Le Grand's 5°; couples the orbit to alpha, which the PI says are two parameters |
 | (b) minus the stand-in | **+3.0°** | | |
 | (a) minus the stand-in | +13.7° | +27.9° | |
 
@@ -837,7 +838,7 @@ the cat would be 25.4° (palate) or 23.0° (chord) above it: a figure about an a
 ```
 
 (h from definition (b), reliability C; **v is the unchanged stand-in**, not a finding.) That the stand-in lands within 3° of (b) is not a confirmation: the stand-in is an optic-axis
-rule, (b) a skull-plane difference, and they are different quantities. The cat's optic axis is `κ − γ/2` lateral of straight ahead by this page's section 4 (`κ` 16°, `γ` the convergence of the
+rule, (b) a skull-plane difference, and they are different quantities. The cat's optic axis is `α − γ/2` lateral of straight ahead by this page's section 4 (`α` 16°, `γ` the convergence of the
 visual axes, positive in every age by Olson and Freeman's abstract), so **at most 16°**, **while the margin plane faces 23.7°: the margin plane faces at least 7° more lateral than the
 optic axis does**, an inequality from an abstract and a derivation, not a measurement.
 
@@ -880,27 +881,28 @@ and Table 3's 1-to-2-year females are 8.64 (row 7). **Could not read:** Nagy 200
 ## Reconciliation with the human page (2026-11-24, later)
 
 The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp`) moved the entry to the eye's rest center
-`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the reach ratio 0.82 ± 0.10 (README, *Reconciled with the human
+`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the vertical-to-horizontal ratio 0.82 ± 0.10 (README, *Reconciled with the human
 page*). **This section supersedes the entry above for the fields that depend on them** (`pupil_distance`, `cornea_offset`,
-`reach_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
+`vertical_to_horizontal_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
 with `EyePopulation::from_json` (every field a number), `D` = 1.06 `R` **[assumed: no species' center is measured]**.
 
 ```json
 {
   "name": "domestic-cat",
-  "description": "An adult domestic cat eye (docs/eye-populations/domestic-cat.md). Measured: the globe, the cornea, the limbus, the entrance pupil, kappa to the area centralis (16 deg). Stand-ins: B's depth, kappa's vertical part and width, the reach ratio, the eyes' distance (skull landmarks), the widths.",
+  "description": "An adult domestic cat eye (docs/eye-populations/domestic-cat.md). Measured: the globe, the cornea, the limbus, the entrance pupil, alpha to the area centralis (16 deg). Stand-ins: B's depth, alpha's vertical part and width, the vertical-to-horizontal ratio, the eyes' distance (skull landmarks), the widths.",
   "radius": {"mean_mm": 10.32, "sd_rel": 0.035},
   "pupil_distance": {"mean": 0.685, "sd": 0.11},
   "cornea_offset": {"mean": 0.195, "sd": 0.1},
   "cornea_radius": {"mean": 0.865, "sd": 0.053},
   "iris_radius": {"mean": 0.8, "sd": 0.0},
+  "alpha_deg": {"h": 16.0, "v": 0.0, "sd": 2.0},
   "kappa_deg": {"h": 16.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio": {"mean": 0.82, "sd": 0.1},
+  "vertical_to_horizontal_ratio": {"mean": 0.82, "sd": 0.1},
   "eye_distance": {"mean": 3.36, "sd": 0.1}
 }
 ```
 
-Measured here: `radius` (B), `cornea_radius` (B), `iris_radius` (C, one abstract), the `e` inside `pupil_distance` (C), `kappa_deg.h` (C: Olson and Freeman 1978, abstract only; the area-centralis convention). **Stand-ins (D):** `B`'s depth (1.06 `R`), the two widths, `kappa_deg.v` and `.sd` (the human's), `reach_ratio`, `eye_distance` (from skull landmarks in two studies).
+Measured here: `radius` (B), `cornea_radius` (B), `iris_radius` (C, one abstract), the `e` inside `pupil_distance` (C), `alpha_deg.h` (C: Olson and Freeman 1978, abstract only; the area-centralis convention). **Stand-ins (D):** `B`'s depth (1.06 `R`), the two widths, `alpha_deg.v` and `.sd` (the human's), `vertical_to_horizontal_ratio`, `eye_distance` (from skull landmarks in two studies). `kappa_deg` (the pupil's axis against the line of sight) is not measured for the cat: its stand-in is `alpha_deg`'s numbers, the pupil on the axis.
 
 ## Pupil size: minimum and maximum
 
@@ -1022,4 +1024,4 @@ K43: **citation only** (HM85: abstract read). Whelan, et al. 2026 *Animals* 16:3
 
 **Since this section:** the file `populations/species.json` is the source and has the limbus from the *Iris radius and the limbus* section, the pupil range (*Pupil size*), and a `stand_ins` list; read it, not the JSON above.
 
-**Kappa updated (2026-11-24, after the lens report):** the file has `kappa_deg` h 15°, v 0°, sd 5°. Two studies: Olson and Freeman 1978, 16° (23 cats of all ages, abstract only), and Bishop, Kozak and Vakkur 1962, right 11 ± 4° and left 14 ± 6° lateral, 13° on average, vertical about −1 and 0° (SD 3 and 2) in 9 cats by Purkinje images, read from the page images (Table 3, pp. 494, 495, 500; the authors call the method approximate). The mean of the two weighted by n is 15°, and the width is the animals' own spread, 5°, in place of the human's stand-in 2°.
+**Alpha updated (2026-11-24, after the lens report; the angle was then called kappa):** the file has `alpha_deg` h 15°, v 0°, sd 5°. Two studies: Olson and Freeman 1978, 16° (23 cats of all ages, abstract only), and Bishop, Kozak and Vakkur 1962, right 11 ± 4° and left 14 ± 6° lateral, 13° on average, vertical about −1 and 0° (SD 3 and 2) in 9 cats by Purkinje images, read from the page images (Table 3, pp. 494, 495, 500; the authors call the method approximate). The mean of the two weighted by n is 15°, and the width is the animals' own spread, 5°, in place of the human's stand-in 2°.

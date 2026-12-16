@@ -2,7 +2,7 @@
 // correlation between iris as the loss, and then just do a gradient on the parameters of the
 // model"): each eye's globe, where it shows and how big, moved until the iris read through it and
 // its cornea (IrisPattern) matches itself best across the frames. No targets, no glints, no lights:
-// kappa and the reference direction stay what the eye model says. Hidden: [.sample-eye-models]
+// alpha and the reference direction stay what the eye model says. Hidden: [.sample-eye-models]
 // makes the demo videos' eye models with it; [.iris-fit] measures it, on the demo videos and against
 // the rendered eyes' truth.
 #include <catch2/catch_test_macros.hpp>
@@ -55,7 +55,7 @@ struct Row {
   double angle = kNaN;  // NaN: not measured (too little iris, a weak peak, or one at the end of the range)
   double torsion = kNaN;  // the eye's from Listing's law, + clockwise as the subject sees (eye_orientation's)
   double h = kNaN, v = kNaN;  // the line of sight (Fick, deg), from the pupil seen through the cornea
-  Vec3 axis{kNaN, kNaN, kNaN};  // the pupil's axis (unit), for lines of sight with other kappas
+  Vec3 axis{kNaN, kNaN, kNaN};  // the pupil's axis (unit), for lines of sight with other alphas
 };
 
 /// An eye's pupil on the frame before, for its speed.
@@ -111,15 +111,15 @@ class IrisFrames : public Stage {
           const double half = shift * kPi / 360.0;
           const Quaternion about{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
           const Quaternion turned = quaternion_product(quaternion_product(iris_.pupil_frame(), about),
-                                                       quaternion_inverse(kappa_turn(eye.kappa_h, eye.kappa_v)));
+                                                       quaternion_inverse(alpha_turn(eye.alpha_h, eye.alpha_v)));
           row.angle = -listing_torsion(turned);
           row.torsion = listing_torsion(turned);
         }
       }
       // The line of sight: the eye turned as Listing's law says and by its torsion as measured (none
-      // measured: Listing's alone), kappa fixed in it.
+      // measured: Listing's alone), alpha fixed in it.
       if (std::isfinite(row.axis.x)) {
-        const Vec3 line = line_of_sight(row.axis, eye.kappa_h, eye.kappa_v, std::isfinite(row.torsion) ? row.torsion : 0.0);
+        const Vec3 line = line_of_sight(row.axis, eye.alpha_h, eye.alpha_v, std::isfinite(row.torsion) ? row.torsion : 0.0);
         angles_of_direction(line, row.h, row.v);
       }
       rows_.push_back(row);
@@ -383,7 +383,7 @@ std::string agreement(const std::array<std::vector<Stored>, kEyeCount>& frames, 
       Vec3 axis;
       ok = eye_pupil_axis_through_cornea(eyes[e], st.pupil.x, st.pupil.y, axis);
       if (!ok) break;
-      const Vec3 line = line_of_sight(axis, eyes[e].kappa_h, eyes[e].kappa_v, 0.0);
+      const Vec3 line = line_of_sight(axis, eyes[e].alpha_h, eyes[e].alpha_v, 0.0);
       angles_of_direction(line, h[e], v[e]);
     }
     if (ok) dh.push_back(h[0] - h[1]), dv.push_back(v[0] - v[1]);
@@ -405,7 +405,7 @@ std::string agreement(const std::array<std::vector<Stored>, kEyeCount>& frames, 
 // where it shows in the image and how far in front: EyeInCamera, what the iris measures) and turned
 // in the head (its rig's orientation, then a turn the fit finds). Each eye's line of sight: its
 // pupil's axis seen through its cornea, the eye turned as Listing's law says and by its torsion as
-// measured, kappa fixed in it. Two lines of sight that meet lie in one plane with the line between
+// measured, alpha fixed in it. Two lines of sight that meet lie in one plane with the line between
 // the eyes' centers: their elevations about that line are equal, whatever the distance.
 
 /// An eye as its camera sees it: where its globe's center shows (u, v, px) and how far in front of
@@ -424,12 +424,12 @@ Quaternion turn_by(const Vec3& deg) {
 
 /// The eye with its center at `center` (head frame), seen through `lens` by a camera turned
 /// `rotation` (camera → head) and placed so that its globe is where `g` says.
-Eye3D eye_at(const Vec3& center, const Quaternion& rotation, const Intrinsics& lens, const EyeInCamera& g, double kappa_h,
-             double kappa_v, double iris_mm) {
+Eye3D eye_at(const Vec3& center, const Quaternion& rotation, const Intrinsics& lens, const EyeInCamera& g, double alpha_h,
+             double alpha_v, double iris_mm) {
   Eye3D e;
   e.rest_center = center;
-  e.kappa_h = kappa_h;
-  e.kappa_v = kappa_v;
+  e.alpha_h = alpha_h;
+  e.alpha_v = alpha_v;
   e.iris_mm = iris_mm;
   e.camera.lens = lens;
   const Vec3 in_camera = g.z * Vec3{.x = (g.u - lens.cx) / lens.f, .y = (g.v - lens.cy) / lens.f, .z = 1.0};
@@ -471,7 +471,7 @@ std::vector<double> torsions(const std::vector<Stored>& frames, std::size_t ref,
     if (!(valid >= 0.3 * 8 * 360 && peak >= 0.3 && std::abs(shift) < 25)) continue;
     const double half = shift * kPi / 360.0;
     const Quaternion about{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
-    out[i] = listing_torsion(quaternion_product(quaternion_product(iris.pupil_frame(), about), quaternion_inverse(kappa_turn(eye.kappa_h, eye.kappa_v))));
+    out[i] = listing_torsion(quaternion_product(quaternion_product(iris.pupil_frame(), about), quaternion_inverse(alpha_turn(eye.alpha_h, eye.alpha_v))));
   }
   return out;
 }
@@ -581,12 +581,12 @@ struct JointInput {
   // What else is let free (measured, 2026-11-21: each takes up other errors, so held by default):
   // the globes against their iris fits (with the sandwich widened by `globe_floor`: px, px, mm;
   // left free, the lines of sight meet best with the globes so near the camera that the eyes barely
-  // turn), the cameras' relative yaw (what the distance looked at sets), and the kappa v difference
+  // turn), the cameras' relative yaw (what the distance looked at sets), and the alpha v difference
   // apart from the cameras' relative pitch (the data can't tell them apart: correlated 0.98).
   bool free_globes = false;
   std::array<double, 3> globe_floor{0.0, 0.0, 0.0};
   bool free_relative_yaw = false;
-  bool free_kappa_v_difference = false;
+  bool free_alpha_v_difference = false;
 };
 struct JointFit {
   std::array<Eye3D, kEyeCount> eye;
@@ -596,7 +596,7 @@ struct JointFit {
   std::string report;
 };
 
-JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_start) {
+JointFit joint_fit(const JointInput& in, const std::array<double, 4>& alpha_start) {
   // The frames both eyes have, their torsion measured.
   std::vector<std::pair<std::size_t, std::size_t>> pairs;
   const auto& left = *in.frames[0];
@@ -619,7 +619,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
                  .width = in.free_globes ? in.depth_width : 0.0, .step = 0.05});
   }
   // What the two eyes differ by, free with its prior; what they share held (width 0): the cameras'
-  // shared turn is the head's reference direction, and a kappa both eyes share turns both lines of
+  // shared turn is the head's reference direction, and a alpha both eyes share turns both lines of
   // sight alike: neither shows in the lines' meeting, and left free they take up other errors.
   for (const char* axis : {"roll", "pitch", "yaw"}) {
     const bool yaw = std::string(axis) == "yaw";
@@ -629,11 +629,11 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
   for (const char* axis : {"roll", "pitch", "yaw"}) {
     p.push_back({.name = std::string("cameras' shared ") + axis, .value = 0.0, .mean = 0.0, .width = 0.0, .step = 0.02});
   }
-  const double nasal = (kappa_start[0] - kappa_start[2]) / 2, shared_h = (kappa_start[0] + kappa_start[2]) / 2;
-  p.push_back({.name = "nasal kappa", .value = nasal, .mean = typical_kappa_h_deg(0), .width = 2.0, .step = 0.02});
-  p.push_back({.name = "kappa v difference", .value = kappa_start[1] - kappa_start[3], .mean = 0.0, .width = in.free_kappa_v_difference ? 2.0 : 0.0, .step = 0.02});
-  p.push_back({.name = "shared kappa h", .value = shared_h, .mean = 0.0, .width = 0.0, .step = 0.02});
-  p.push_back({.name = "shared kappa v", .value = (kappa_start[1] + kappa_start[3]) / 2, .mean = 0.0, .width = 0.0, .step = 0.02});
+  const double nasal = (alpha_start[0] - alpha_start[2]) / 2, shared_h = (alpha_start[0] + alpha_start[2]) / 2;
+  p.push_back({.name = "nasal alpha", .value = nasal, .mean = typical_alpha_h_deg(0), .width = 2.0, .step = 0.02});
+  p.push_back({.name = "alpha v difference", .value = alpha_start[1] - alpha_start[3], .mean = 0.0, .width = in.free_alpha_v_difference ? 2.0 : 0.0, .step = 0.02});
+  p.push_back({.name = "shared alpha h", .value = shared_h, .mean = 0.0, .width = 0.0, .step = 0.02});
+  p.push_back({.name = "shared alpha v", .value = (alpha_start[1] + alpha_start[3]) / 2, .mean = 0.0, .width = 0.0, .step = 0.02});
   // Each eye's iris as a prior on its globe: whitened by its sandwich (L, L Lᵀ = Σ⁻¹).
   std::array<M3, 2> whiten{};
   for (std::size_t e = 0; e < 2; ++e) {
@@ -654,8 +654,8 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
       for (std::size_t j = 0; j < 3; ++j) whiten[e][i][j] = l[j][i];
     }
   }
-  // x: the globes (0–5), the cameras' relative turn (6–8) and shared turn (9–11), the nasal kappa
-  // (12), the kappa v difference (13), the shared kappa h (14) and v (15).
+  // x: the globes (0–5), the cameras' relative turn (6–8) and shared turn (9–11), the nasal alpha
+  // (12), the alpha v difference (13), the shared alpha h (14) and v (15).
   auto eyes_of = [&](const std::vector<double>& x) {
     std::array<Eye3D, 2> eyes;
     for (std::size_t e = 0; e < 2; ++e) {
@@ -683,7 +683,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
         Vec3 axis;
         ok = eye_pupil_axis_through_cornea(eyes[e], s.pupil.x, s.pupil.y, axis);
         if (!ok) break;
-        const Vec3 line = line_of_sight(axis, eyes[e].kappa_h, eyes[e].kappa_v, in.torsion[e][i]);
+        const Vec3 line = line_of_sight(axis, eyes[e].alpha_h, eyes[e].alpha_v, in.torsion[e][i]);
         el[e] = std::atan2(-line.z, line.x) * kDegPerRad;  // up is -z
       }
       if (ok) d[k] = el[0] - el[1];
@@ -784,13 +784,13 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
                                             : "");
     rep += buf;
   }
-  // The vertical: the cameras' relative pitch and the kappa v difference both tilt one line of sight
+  // The vertical: the cameras' relative pitch and the alpha v difference both tilt one line of sight
   // against the other; how far the data tell them apart.
-  if (in.free_kappa_v_difference) {
+  if (in.free_alpha_v_difference) {
     const std::size_t a = static_cast<std::size_t>(parameter_index(p, "cameras' relative pitch"));
-    const std::size_t b = static_cast<std::size_t>(parameter_index(p, "kappa v difference"));
+    const std::size_t b = static_cast<std::size_t>(parameter_index(p, "alpha v difference"));
     const double ca = inv[a * m + a], cb = inv[b * m + b], cab = inv[a * m + b];
-    std::snprintf(buf, sizeof buf, "  relative pitch and kappa v difference: correlated %.2f; their sum %.3f ± %.3f\n", cab / std::sqrt(ca * cb),
+    std::snprintf(buf, sizeof buf, "  relative pitch and alpha v difference: correlated %.2f; their sum %.3f ± %.3f\n", cab / std::sqrt(ca * cb),
                   p[a].value + p[b].value, std::sqrt(std::max(0.0, ca + cb + 2 * cab)));
     rep += buf;
   }
@@ -806,7 +806,7 @@ JointFit joint_fit(const JointInput& in, const std::array<double, 4>& kappa_star
 // The demo videos' eye models: each eye's globe fitted by the iris, from where Calibrate by hand
 // starts it, placed by hand there; the eye's corners (by hand, PLUGINS-SPEC 24.10 decision 7): the
 // outer ones where the lids meet in the pictures, the inner ones beyond them, where the margins
-// converge toward (read by eye). Kappa the typical 5° nasal; no zero: the camera where the profile's
+// converge toward (read by eye). Alpha the typical 5° nasal; no zero: the camera where the profile's
 // rig puts it. Makes them again when the videos change; then 1 target, which sets gaze's zero and
 // the torsion reference over the steady look ([.demo-calibration]). Hidden: run it by its tag, [.sample-eye-models].
 TEST_CASE("the demo videos' eye models, fitted by the iris, made again", "[.sample-eye-models]") {
@@ -850,14 +850,14 @@ TEST_CASE("the eye model fitted by the iris on the demo videos: torsion and the 
 /// Rendered frames through the app's own steps, as the demo's go (the pupil and the glints as
 /// they're found, not the truth): the realistic goggles, a camera on each eye, the eyes moving as the
 /// renderer moves them (both the same way, about ±21° × ±12°, rolled together by `torsion`'s
-/// amplitude), kappa `kappa`; every fifth frame stored, `stored` of each eye. No frame in them is
+/// amplitude), alpha `alpha`; every fifth frame stored, `stored` of each eye. No frame in them is
 /// made special (none straight ahead for a reference). The renderer's parameters with them, for the
 /// truth: a frame's eyes are `rendered_eye_state` at its `time`.
 struct RenderedRun {
   RenderedEyeParams p;
   std::array<std::vector<Stored>, kEyeCount> frames;
 };
-RenderedRun rendered_run(double kappa, double torsion, int iris_seed, std::size_t stored) {
+RenderedRun rendered_run(double alpha, double torsion, int iris_seed, std::size_t stored) {
   IrisFrames::add();
   (void)IrisFrames::take();
   IrisFrames::measure(nullptr);
@@ -867,7 +867,7 @@ RenderedRun rendered_run(double kappa, double torsion, int iris_seed, std::size_
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
     auto& set = t.settings();
-    REQUIRE(set.set("source.cameras.rendered.kappa", kappa).empty());
+    REQUIRE(set.set("source.cameras.rendered.alpha", alpha).empty());
     REQUIRE(set.set("source.cameras.rendered.torsion", torsion).empty());
     REQUIRE(set.set("source.cameras.rendered.iris_seed", static_cast<std::int64_t>(iris_seed)).empty());
     t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
@@ -893,7 +893,7 @@ RenderedRun rendered_run(double kappa, double torsion, int iris_seed, std::size_
 }
 
 TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the truth", "[.iris-fit]") {
-  // The left eye of rendered_run (kappa 7.5° nasal, the fit given the typical 5°), the globe fitted
+  // The left eye of rendered_run (alpha 7.5° nasal, the fit given the typical 5°), the globe fitted
   // from what a setup knows, against where it truly is and how big. Measured 2026-11-21 on frames made
   // for it, the pupil and the glints the truth's and the reference a frame made straight ahead: from
   // a start 20 and 15 px off the truth, within (−2.1, −3.2) px (0.15 mm) and 3 % through the cornea;
@@ -914,7 +914,7 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
   // shows, and the pixel size for its true depth.
   Eye3D base;
   base.camera = cam;
-  base.kappa_h = typical_kappa_h_deg(camera);  // what a setup assumes, not the truth
+  base.alpha_h = typical_alpha_h_deg(camera);  // what a setup assumes, not the truth
   auto with_globe = [&](const Globe& g) {
     Eye3D e = base;
     const Vec3 ray = cam.frame_from_camera.turn(cam.lens.ray(g.cx, g.cy));
@@ -949,7 +949,7 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes, against the tr
 }
 
 /// Two rendered eyes through the app's steps (rendered_run): both rolled together up to ±10°
-/// (cycloversion, as a head roll gives), kappa `kappa`; the cameras as rendered, each eye's place,
+/// (cycloversion, as a head roll gives), alpha `alpha`; the cameras as rendered, each eye's place,
 /// and each stored frame's true torsion (the eye's from Listing's law). The eyes look the same way
 /// (far away). Until 2026-11-21 the frames were made for the test, fixating points 40 to 100 cm away
 /// within ±15° × ±12°, the first far straight ahead and not rolled (the reference), and the pupils
@@ -961,8 +961,8 @@ struct TwoEyes {
   std::array<std::vector<Stored>, 2> frames;
   std::array<std::vector<double>, 2> true_torsion;
 };
-TwoEyes two_rendered_eyes(double kappa, int iris_seed = 1) {
-  RenderedRun run = rendered_run(kappa, 10.0, iris_seed, 160);
+TwoEyes two_rendered_eyes(double alpha, int iris_seed = 1) {
+  RenderedRun run = rendered_run(alpha, 10.0, iris_seed, 160);
   TwoEyes out;
   out.p = run.p;
   out.frames = std::move(run.frames);
@@ -981,7 +981,7 @@ TwoEyes two_rendered_eyes(double kappa, int iris_seed = 1) {
 }
 
 TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered eyes against the truth", "[.iris-fit]") {
-  // Two rendered eyes (two_rendered_eyes), kappa 7.5° nasal (away from the 5° prior), none
+  // Two rendered eyes (two_rendered_eyes), alpha 7.5° nasal (away from the 5° prior), none
   // vertical. The fit is given the rig wrong: the left
   // camera turned 2° in roll, 1.5° in pitch and 1° in yaw, the right −1° in roll and 0.5° in yaw.
   // Each globe by its iris from the median pupil at the rig's distance, then the joint fit.
@@ -1002,7 +1002,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
     in.lens[e] = cam[e].lens;
     in.rig_z[e] = dot(place[e] - cam[e].position(), cam[e].forward());
     in.ipd = p.ipd;
-    auto eye_of = [&](const EyeInCamera& g) { return eye_at(place[e], in.rig_rotation[e], in.lens[e], g, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm); };
+    auto eye_of = [&](const EyeInCamera& g) { return eye_at(place[e], in.rig_rotation[e], in.lens[e], g, typical_alpha_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm); };
     double u = 0, v = 0;
     REQUIRE(cam[e].project(place[e], u, v));
     const EyeInCamera truth{u, v, in.rig_z[e]};
@@ -1026,18 +1026,18 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the rendered 
                   std::sqrt(in.iris[e].cov[1][1]), std::sqrt(in.iris[e].cov[2][2]), err.size(), frames[e].size(), err.empty() ? kNaN : err[err.size() / 2]);
     truth_report += b;
   }
-  const JointFit fit = joint_fit(in, {typical_kappa_h_deg(0), 0.0, typical_kappa_h_deg(1), 0.0});
+  const JointFit fit = joint_fit(in, {typical_alpha_h_deg(0), 0.0, typical_alpha_h_deg(1), 0.0});
   in.free_globes = true;
   in.globe_floor = {3.0, 3.0, 3.0};
   in.free_relative_yaw = true;
-  in.free_kappa_v_difference = true;
-  const JointFit loose = joint_fit(in, {typical_kappa_h_deg(0), 0.0, typical_kappa_h_deg(1), 0.0});
+  in.free_alpha_v_difference = true;
+  const JointFit loose = joint_fit(in, {typical_alpha_h_deg(0), 0.0, typical_alpha_h_deg(1), 0.0});
   WARN("two rendered eyes, " << frames[0].size() << " frames (the reference frame " << frames[0][refs[0]].frame << ", torsion there "
        << true_torsion[0][refs[0]] << "° and " << true_torsion[1][refs[1]] << "°):\n" << truth_report
-       << "the truth: nasal kappa 7.5, kappa v difference 0; the cameras' relative turn (the rig's errors undone, left minus right) roll −3, pitch −1.5, yaw −0.5; "
+       << "the truth: nasal alpha 7.5, alpha v difference 0; the cameras' relative turn (the rig's errors undone, left minus right) roll −3, pitch −1.5, yaw −0.5; "
           "shared (held at 0) roll −0.5, pitch −0.75, yaw −0.75\n"
-       << "the joint fit (the globes the iris's; free: the nasal kappa, the cameras' relative roll and pitch):\n" << fit.report
-       << "the same with the globes free (the sandwich widened by 3 px, 3 px, 3 mm), the relative yaw and the kappa v difference:\n" << loose.report);
+       << "the joint fit (the globes the iris's; free: the nasal alpha, the cameras' relative roll and pitch):\n" << fit.report
+       << "the same with the globes free (the sandwich widened by 3 px, 3 px, 3 mm), the relative yaw and the alpha v difference:\n" << loose.report);
   CHECK(fit.disparity_sd < 0.5);
 }
 
@@ -1047,7 +1047,7 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
   // center unknown, taken at the image's center (an assumption: a turn of the camera absorbs it).
   // Each globe by its iris from its median pupil at the rig's distance, then the joint fit.
   // OI_IRIS_FIT_OUT=prefix writes every frame of the recording through each, prefix_iris.tsv (each
-  // globe by its iris, kappa typical, the cameras the rig's) and prefix_joint.tsv.
+  // globe by its iris, alpha typical, the cameras the rig's) and prefix_joint.tsv.
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() != 2) SKIP("needs OpenCV and the sample videos");
   const auto frames = demo_frames(files);
@@ -1074,13 +1074,13 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
     in.lens[e] = cam.lens;
     in.rig_z[e] = dot(view.place - cam.position(), cam.forward());
     in.ipd = 2 * std::abs(view.place.y);
-    auto eye_of = [&](const EyeInCamera& g) { return eye_at(place[e], in.rig_rotation[e], in.lens[e], g, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm); };
+    auto eye_of = [&](const EyeInCamera& g) { return eye_at(place[e], in.rig_rotation[e], in.lens[e], g, typical_alpha_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm); };
     std::vector<double> x, y;
     for (const Stored& s : frames[e]) x.push_back(s.pupil.x), y.push_back(s.pupil.y);
     std::sort(x.begin(), x.end());
     std::sort(y.begin(), y.end());
     in.iris[e] = iris_fit(frames[e], refs[e], eye_of, {x[x.size() / 2], y[y.size() / 2], in.rig_z[e]}, 45);
-    by_iris[e] = eye_at({0.0, e == 0 ? -in.ipd / 2 : in.ipd / 2, 0.0}, in.rig_rotation[e], in.lens[e], in.iris[e].at, typical_kappa_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm);
+    by_iris[e] = eye_at({0.0, e == 0 ? -in.ipd / 2 : in.ipd / 2, 0.0}, in.rig_rotation[e], in.lens[e], in.iris[e].at, typical_alpha_h_deg(static_cast<int>(e)), 0.0, kTypicalIrisMm);
     in.torsion[e] = torsions(frames[e], in.iris[e].ref, by_iris[e]);
     const auto measured = std::count_if(in.torsion[e].begin(), in.torsion[e].end(), [](double v) { return std::isfinite(v); });
     char b[320];
@@ -1090,13 +1090,13 @@ TEST_CASE("the eye model fitted jointly, both eyes rigid in 3D, on the demo vide
                   measured, frames[e].size());
     report += b;
   }
-  const JointFit fit = joint_fit(in, {typical_kappa_h_deg(0), 0.0, typical_kappa_h_deg(1), 0.0});
+  const JointFit fit = joint_fit(in, {typical_alpha_h_deg(0), 0.0, typical_alpha_h_deg(1), 0.0});
   const Metrics before = torsion_with(files, frames, by_iris, refs, "iris");
   const Metrics after = torsion_with(files, frames, fit.eye, refs, "joint");
   WARN("the demo videos, " << frames[0].size() << " frames stored an eye:\n" << report
-       << "the joint fit (the globes the iris's; free: the nasal kappa, the cameras' relative roll and pitch):\n" << fit.report
+       << "the joint fit (the globes the iris's; free: the nasal alpha, the cameras' relative roll and pitch):\n" << fit.report
        << "torsion over the recording (frames from 250): mean correlation, both eyes measured, left minus right (robust SD):\n"
-       << "  each globe by its iris, kappa typical, the rig's cameras: " << before.mean_quality << ", " << 100 * before.both << " %, " << before.sd << "°\n"
+       << "  each globe by its iris, alpha typical, the rig's cameras: " << before.mean_quality << ", " << 100 * before.both << " %, " << before.sd << "°\n"
        << "  the joint fit:                                           " << after.mean_quality << ", " << 100 * after.both << " %, " << after.sd << "°");
   CHECK(std::isfinite(fit.disparity_sd));
 }
@@ -1159,14 +1159,14 @@ TEST_CASE("the distortion around the iris on the demo videos, against references
 }
 
 TEST_CASE("the eye model fitted by the iris on the rendered eyes: what moves the globe off", "[.iris-fit]") {
-  // A diagnostic for the joint fit's stage one: on two_rendered_eyes (kappa 7.5° nasal), each
+  // A diagnostic for the joint fit's stage one: on two_rendered_eyes (alpha 7.5° nasal), each
   // globe by its iris from the median pupil at the rig's distance, as the joint fit does, with what
-  // the fit assumes wrong taken away one at a time: kappa the typical 5° or the truth's 7.5°, the
+  // the fit assumes wrong taken away one at a time: alpha the typical 5° or the truth's 7.5°, the
   // cameras turned in the head as the rig wrongly says (the joint test's errors) or as they are. And
   // the mean correlation at the fit and at the truth, through the same eye: the fit's higher than the
   // truth's means the loss itself is biased (the model differs from the eyes drawn), the truth's
   // higher means the search stopped short. Then the irises swapped (the left eye drawn with the
-  // right's, iris_seed 1001), kappa and the cameras true: whether what's left follows the iris.
+  // right's, iris_seed 1001), alpha and the cameras true: whether what's left follows the iris.
   const std::array<Vec3, 2> rig_error{Vec3{.x = 2.0, .y = 1.5, .z = 1.0}, Vec3{.x = -1.0, .y = 0.0, .z = 0.5}};
   std::ostringstream report;
   report << std::fixed << std::setprecision(2);
@@ -1188,16 +1188,16 @@ TEST_CASE("the eye model fitted by the iris on the rendered eyes: what moves the
       std::sort(py.begin(), py.end());
       const EyeInCamera start{px[px.size() / 2], py[py.size() / 2], rig_z};
       report << eye_key(e) << " eye (the start " << start.u - truth.u << ", " << start.v - truth.v
-             << " px off): kappa, cameras: off by (u, v) px, z mm | mean correlation at the fit, at the truth\n";
-      for (const bool true_kappa : {false, true}) {
+             << " px off): alpha, cameras: off by (u, v) px, z mm | mean correlation at the fit, at the truth\n";
+      for (const bool true_alpha : {false, true}) {
         for (const bool true_rig : {false, true}) {
-          if (seed != 1 && !(true_kappa && true_rig)) continue;
+          if (seed != 1 && !(true_alpha && true_rig)) continue;
           const Quaternion rotation = true_rig ? cam.frame_from_camera.rotation
                                                : quaternion_product(turn_by(rig_error[e]), cam.frame_from_camera.rotation);
-          const double kappa = true_kappa ? (e == 0 ? 7.5 : -7.5) : typical_kappa_h_deg(static_cast<int>(e));
-          auto eye_of = [&](const EyeInCamera& g) { return eye_at(two.place[e], rotation, cam.lens, g, kappa, 0.0, kTypicalIrisMm); };
+          const double alpha = true_alpha ? (e == 0 ? 7.5 : -7.5) : typical_alpha_h_deg(static_cast<int>(e));
+          auto eye_of = [&](const EyeInCamera& g) { return eye_at(two.place[e], rotation, cam.lens, g, alpha, 0.0, kTypicalIrisMm); };
           const IrisFit fit = iris_fit(frames, refs[e], eye_of, start, 45);
-          report << "  " << (true_kappa ? "7.5" : "5.0") << ", " << (true_rig ? "as they are" : "the rig's errors") << ": ("
+          report << "  " << (true_alpha ? "7.5" : "5.0") << ", " << (true_rig ? "as they are" : "the rig's errors") << ": ("
                  << fit.at.u - truth.u << ", " << fit.at.v - truth.v << "), " << fit.at.z - truth.z << " | " << std::setprecision(4)
                  << iris_mean_correlation(frames, fit.ref, eye_of(fit.at)) << ", " << iris_mean_correlation(frames, fit.ref, eye_of(truth)) << std::setprecision(2)
                  << "\n";
@@ -1295,11 +1295,11 @@ TEST_CASE("From eye movements: stopped, nothing is fitted") {
 
 TEST_CASE("From eye movements on the rendered eyes, run to its end, against the truth", "[.iris-fit]") {
   // The realistic rendered eyes as a live camera on each eye, moving as the renderer moves them,
-  // kappa 7.5° nasal; the procedure run until it says it's done; each globe against where it truly is.
+  // alpha 7.5° nasal; the procedure run until it says it's done; each globe against where it truly is.
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
-  REQUIRE(set.set("source.cameras.rendered.kappa", 7.5).empty());
+  REQUIRE(set.set("source.cameras.rendered.alpha", 7.5).empty());
   t.commands().invoke("calibration.set", {{"steps", Json::array({"oi.gaze.eye_model"})}});
   t.commands().invoke("pipeline.set", {{"eye", {"oi.pupil_approx.blob", "oi.glints.blob", "oi.pupil.centroid"}}});
   t.start(Pacing::RealTime);

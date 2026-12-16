@@ -2,7 +2,7 @@
 // image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
 // gives straight ahead, either a moment of looking at the center (one target) or the median over a
 // whole file. The eye turns the iris on a sphere of the population's radius (10.4 mm), seen by the
-// camera as the rig places it (the core's eye model, PLUGINS-SPEC 8.5, with no kappa: straight
+// camera as the rig places it (the core's eye model, PLUGINS-SPEC 8.5, with no alpha: straight
 // ahead is the reference by definition). Angles are relative to that reference. The head's place in
 // the image, when a step gives it: the skin around the eye (sam.head.skin, for close-ups), else the eye's
 // corners on a face mesh. Each iris position is first carried into where the head was at the
@@ -78,7 +78,7 @@ class IrisCalibration : public Calibration {
                "(oi/iris/size, else oi/iris/ellipse's major axis) of the samples; straight ahead = the median iris "
                "center (oi/iris/center) of the samples. The core's eye model (PLUGINS-SPEC 8.5): the center on a "
                "sphere of 10.4 mm (the entrance pupil's distance from the center of rotation; the iris plane is about "
-               "as far), seen orthographically from the rig's camera direction, kappa zero, placed so the reference "
+               "as far), seen orthographically from the rig's camera direction, alpha zero, placed so the reference "
                "is (0, 0). Straight ahead: one target (the frames collected; on a file, the next frame), or the "
                "whole file (every frame; openiris2-process --reference). With head = head, the head's place in the "
                "image: the skin around the eye (sam/head/skin: where it moved, its roll and scale) if at least half the "
@@ -336,7 +336,7 @@ class IrisCalibration : public Calibration {
       const double mm_per_px = j.value("mm_per_px", 0.0), radius_mm = j.value("radius_mm", 0.0);
       if (!(mm_per_px > 0) || !(radius_mm > 0)) continue;
       geo.gain = radius_mm / mm_per_px;
-      geo.kappa_h = geo.kappa_v = 0.0;
+      geo.alpha_h = geo.alpha_v = 0.0;
       // Placed so the reference is straight ahead: where (0, 0) lands with the center at zero.
       double px = 0, py = 0;
       geo.center_x = geo.center_y = 0.0;

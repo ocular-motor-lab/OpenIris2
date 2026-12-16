@@ -12,9 +12,9 @@ these pages follow its conventions, so a species' entry is read exactly as the h
 pages' older entries (first drafted from the spec's 8.5.4 as of that morning) are superseded by each page's last
 section, *Reconciliation*: (1) **the fractions are measured from `B`**, the center the vertical turns are about
 (`Eye3D::rest_center`), not from a single center of rotation: the human's `B` is **12.5 mm behind the apex**
-(1.06 `R`), where the old single center was 13.5; (2) the human's numbers moved: `R` 11.8 mm, reach ratio 0.82 ±
+(1.06 `R`), where the old single center was 13.5; (2) the human's numbers moved: `R` 11.8 mm, vertical-to-horizontal ratio 0.82 ±
 0.10, pupil 0.80 `R`, cornea 0.40 and 0.66 `R`, iris 0.50 `R`, the eyes 5.34 `R` apart; (3) an entry must **load**:
-`EyePopulation::from_json` wants every field a number (a mean and a width, kappa's h, v and sd, the reach ratio, the
+`EyePopulation::from_json` wants every field a number (a mean and a width, alpha's and kappa's h, v and sd, the vertical-to-horizontal ratio, the
 eyes' distance), so a field with no source cannot be the string "[open]" in a file the program reads: it holds
 a named stand-in, and the page keeps saying it is one. The measured numbers in millimetres on every page do not
 change.
@@ -41,12 +41,12 @@ PLUGINS-SPEC (the section on the species plugin, once approved).
 
 | Species | Page | Status |
 |---|---|---|
-| Rhesus macaque (*Macaca mulatta*) | [rhesus-macaque.md](rhesus-macaque.md) | Sourced, second-read; kappa a stand-in |
-| Common marmoset (*Callithrix jacchus*) | [common-marmoset.md](common-marmoset.md) | Sourced, second-read; limbus, kappa, eyes' distance doubtful |
-| Domestic cat (*Felis catus*) | [domestic-cat.md](domestic-cat.md) | Sourced, second-read; kappa in the area-centralis convention |
-| Ferret (*Mustela putorius furo*) | [ferret.md](ferret.md) | Thin; in the file on named stand-ins (cornea, iris, kappa, ...) |
-| Mouse (*Mus musculus*, mostly C57BL/6) | [mouse.md](mouse.md) | Sourced, second-read; kappa in both conventions |
-| Rat (*Rattus norvegicus*) | [rat.md](rat.md) | Thin: reliability C and D; in the file on named stand-ins (eyes' distance, kappa, iris width) |
+| Rhesus macaque (*Macaca mulatta*) | [rhesus-macaque.md](rhesus-macaque.md) | Sourced, second-read; alpha a stand-in |
+| Common marmoset (*Callithrix jacchus*) | [common-marmoset.md](common-marmoset.md) | Sourced, second-read; limbus, alpha, eyes' distance doubtful |
+| Domestic cat (*Felis catus*) | [domestic-cat.md](domestic-cat.md) | Sourced, second-read; alpha in the area-centralis convention |
+| Ferret (*Mustela putorius furo*) | [ferret.md](ferret.md) | Thin; in the file on named stand-ins (cornea, iris, alpha, ...) |
+| Mouse (*Mus musculus*, mostly C57BL/6) | [mouse.md](mouse.md) | Sourced, second-read; alpha in both conventions |
+| Rat (*Rattus norvegicus*) | [rat.md](rat.md) | Thin: reliability C and D; in the file on named stand-ins (eyes' distance, alpha, iris width) |
 
 ![All the eye models at one scale](../images/eye-populations/comparison.svg)
 
@@ -115,9 +115,10 @@ Quantities measured, in mm (the eye's own axes, all from the corneal apex unless
 | `a` | the pupil plane's depth behind the apex: the anterior chamber's depth plus the corneal thickness (to the front of the iris, or of the lens where the iris lies on it) | 3.6 (Le Grand); 3.8 ± 0.26 the chamber |
 | `D` | `B`'s distance behind the corneal apex: the vertical center of rotation (the human's horizontal one is about 2 mm deeper) | 12.5 |
 | `W` | the visible iris's width, white to white: the horizontal corneal (limbal) diameter | 11.8 ± 0.45 |
-| `κ` | angle kappa: the line of sight against the pupil's axis, horizontal (+ nasal) and vertical (+ up), deg | 5 nasal, 0, ± 2 |
+| `α` | angle alpha: the line of sight against the eye's optic axis (the axis of the cornea and lens), horizontal (+ nasal) and vertical (+ up), deg | 5 nasal, 0, ± 2 |
+| `κ` | angle kappa: the line of sight against the pupil's axis (the clinical angle); the pupil sits off the optic axis by the derived decentration, alpha minus kappa. Not measured for any species here: the entry's kappa is alpha's numbers (the pupil on the axis) | 5 nasal, 0, ± 2 (docs/eye-population.md, section 5) |
 | `IED` | the distance between the two eyeballs' centers (`B` of each) | 63 ± 3.7 |
-| `ρ` | the vertical-to-horizontal reach ratio (8.5.3) | 0.82 ± 0.10 |
+| `ρ` | the vertical-to-horizontal ratio (8.5.3) | 0.82 ± 0.10 |
 | `P_min`, `P_max` | the pupil's smallest and largest diameter (the physiological range, bright light to darkness: see below) | 2 and 8, from the literature the human page does not yet cite |
 
 Derived, **the same way for every species** (the arithmetic is shown on each page, in `L/2`; the entry's version 2 numbers are the conversion above):
@@ -132,11 +133,11 @@ Derived, **the same way for every species** (the arithmetic is shown on each pag
 - The apex's distance `D` is `cornea_offset + cornea_radius`: **1.06 `L/2` for the human** (12.5 over 11.8). Almost no species has a
   measured center of rotation; **where none is, `D` = 1.06 `L/2`, the human's fraction, and the page says so:
   [assumed], a carried-over human number, not a measurement.** The same rule, one for every number a species lacks: **the human's
-  value and the human's width, named as a stand-in** (`reach_ratio` 0.82 ± 0.10, kappa 5° nasal and 0 ± 2°, the
+  value and the human's width, named as a stand-in** (`vertical_to_horizontal_ratio` 0.82 ± 0.10, alpha 5° nasal and 0 ± 2° (kappa takes alpha's numbers, the pupil on the axis), the
   iris 0.50 `L/2`, `cornea_offset`'s width 0.1031 `R`, the size's 0.04): not a
   measurement, not "to look right", and each is listed on its page. A species with no number for something the
   program cannot do without (the eyes' distance) was **not loadable** until it had one; **since 2026-11-24 the PI's decision (all six profiles) overrides this for the ferret and rat:** the number is a stand-in, named in the file's
-  `stand_ins` and the entry's description: the rat's eyes' distance is the human's fraction of `R`, its kappa the mouse's (the nearest sourced relative), the ferret's cornea and iris the human's fractions of `L/2`, its kappa 49.5°, the middle of 45 to 54° (target-based).
+  `stand_ins` and the entry's description: the rat's eyes' distance is the human's fraction of `R`, its alpha the mouse's (the nearest sourced relative), the ferret's cornea and iris the human's fractions of `L/2`, its alpha 49.5°, the middle of 45 to 54° (target-based).
 - **The pupil's range** (the PI, 2026-11-24: *"max and min pupil size should be a parameter here too"*): `pupil_min` and
   `pupil_max`, **diameters over `R`** (the globe's) with a mean and a width like the other fractions, shown in mm. **Minimum:** the
   fully constricted pupil in bright light; **maximum:** the fully dilated pupil in darkness (the physiological range,
@@ -162,11 +163,12 @@ The **entry** (version 2) has the shape of 8.5.4:
 {
   "name": "…", "description": "…",
   "radius":         {"mean_mm": …, "sd_rel": …},
-  "reach_ratio":    {"mean": …, "sd": …},
+  "vertical_to_horizontal_ratio": {"mean": …, "sd": …},
   "cornea_offset":  {"mean": …, "sd": …},
   "cornea_radius":  {"mean": …, "sd": …},
   "iris_radius":    {"mean": …, "sd": …},
   "pupil_offset":   {"mean": …, "sd": …},
+  "alpha_deg":      {"h": …, "v": …, "sd": …},
   "kappa_deg":      {"h": …, "v": …, "sd": …},
   "eye_distance":   {"mean": …, "sd": …},
   "pupil_min":      {"mean": …, "sd": …},
@@ -175,20 +177,20 @@ The **entry** (version 2) has the shape of 8.5.4:
 }
 ```
 
-Fractions' `mean` and `sd` are in units of `R` (the globe's); the radius's width is a fraction of its mean.
+Fractions' `mean` and `sd` are in units of `R` (the globe's); the radius's width is a fraction of its mean. `alpha_deg` is the line of sight against the optic axis and `kappa_deg` the line of sight against the pupil's axis (the pupil sits off the optic axis by their difference); no species here has a measured kappa, so its entry is alpha's numbers, the pupil on the axis.
 
-## How lateral the eye looks: kappa (decided 2026-11-24: just kappa)
+## How lateral the eye looks: alpha (decided 2026-11-24)
 
 The PI: *"By laterality I meant how lateral the optical axis point in different species. That's not the
 same as primary position at all. Kappa may already be capturing that"*, and, deciding: *"just kappa"*, and *"for the rig and for the eye model make the vision axis point to infinity"*.
-**Laterality is kappa** (convention **X** below), the entry gets no new field, **and the line of sight points to infinity**: at rest each eye's line of sight is straight ahead and the
-two are parallel (no convergence), in the rig and in the eye model; the optic axis is kappa from it. (A first draft of this section proposed a per-eye primary position with an azimuth,
+**Laterality is alpha** (convention **X** below), the entry gets no new field, **and the line of sight points to infinity**: at rest each eye's line of sight is straight ahead and the
+two are parallel (no convergence), in the rig and in the eye model; the optic axis is alpha from it. (The PI's word was *kappa*: the angle the model then called kappa, the line of sight against the optic axis, is now called alpha, and kappa now means the line of sight against the pupil's axis, which no species here has measured.) (A first draft of this section proposed a per-eye primary position with an azimuth,
 which would put the same angle in two places; the PI chose against it.)
 
-- **Kappa already is it.** Kappa is the angle between the eye's optic (pupil's) axis and its line of sight, a
-  turn fixed in the eye. The human's is about 5°, the optic axis temporal of the line of sight. The same
+- **Alpha already is it.** Alpha is the angle between the eye's optic axis (the axis of its cornea and lens) and its line of sight, a
+  turn fixed in the eye. The human's is about 5°, the optic axis temporal of the line of sight (the human's angle kappa, against the pupil's axis, has the same numbers here). The same
   quantity for an eye that looks sideways is just larger, **the same sign (the optic axis temporal of the
-  line of sight), with a vertical part too** (`kappa_deg: {h, v, sd}` in the entry). A mouse's is large; that
+  line of sight), with a vertical part too** (`alpha_deg: {h, v, sd}` in the entry). A mouse's is large; that
   is right, not a defect of the model.
 - **The line of sight must be defined for every species (the PI, 2026-11-24: *"a mouse has no fovea ... it
   kinda does, at least they do align the eyes sometimes to look at something. So we have to define
@@ -197,19 +199,19 @@ which would put the same angle in two places; the PI chose against it.)
   eye is fitted on its own direction to a target; conjugate gaze and vergence are derived), so the two need
   not meet and nothing here asks them to. What has to be chosen is the axis in the eye that counts as *where
   it looks*. Two ways, which describe **the same observable**, the optic axis's direction in the head at rest
-  (the line of sight's resting direction composed with kappa), and differ only in where the angle is kept:
+  (the line of sight's resting direction composed with alpha), and differ only in where the angle is kept:
   - **X, the convention: the line of sight is the direction the eye sees straight ahead in the head at
-    rest.** Kappa is then the optic axis's whole angle from it, horizontal and vertical, large for a lateral
+    rest.** Alpha is then the optic axis's whole angle from it, horizontal and vertical, large for a lateral
     eye (the human's 5° is the same quantity), and nothing else is needed: no new field, the primary position
-    stays as it is. Kappa is a convention, not a retinal landmark; its number comes from where the optic axis
+    stays as it is. Alpha is a convention, not a retinal landmark; its number comes from where the optic axis
     points in the head (the orbit's axis, the eye's resting direction).
   - **Y, the anatomical or behavioral axis: the line of sight is the eye-fixed axis the animal looks with**
     (the fovea; the cat's area centralis; for a species without one, where fixated targets fall on the retina,
-    if measured, as in prey capture). Kappa is then a landmark's angle from the optic axis, measured on retinas
+    if measured, as in prey capture). Alpha is then a landmark's angle from the optic axis, measured on retinas
     or in behavior, and **how lateral the eye is lives in the line of sight's resting direction in the head**
     (a primary position with an azimuth): the two numbers the PI named, which the engine has one half of
     (`Eye3D::primary_pitch_deg`).
-  - Either way nothing is lost: X's kappa is Y's kappa plus Y's resting azimuth, so a page given in X can be
+  - Either way nothing is lost: X's alpha is Y's alpha plus Y's resting azimuth, so a page given in X can be
     moved to Y when a species' fixation axis is sourced. **Decided: X**; the pages give
     what a source gives (an angle from a retinal landmark, the optic axis's resting direction in the head,
     where fixated targets fall on the retina) and say which convention each number is in. The primates have a
@@ -217,23 +219,23 @@ which would put the same angle in two places; the PI chose against it.)
     looks at a target (the ferret's 45 to 54°) is target-based, not a resting direction: the page says so.
 - **The primary position stays as it is** (`Eye3D::primary_pitch_deg`: Listing's reference, a pitch from
   straight ahead), the line of sight's, not a species' laterality. What it is for a species is [open].
-- **Gaze stays in the head's frame** (PLUGINS-SPEC 8.11, decision 1: zero is straight ahead along x). With kappa
-  carrying the laterality, a lateral-eyed animal at rest reads 0 and its pupil faces kappa to the side.
+- **Gaze stays in the head's frame** (PLUGINS-SPEC 8.11, decision 1: zero is straight ahead along x). With alpha
+  carrying the laterality, a lateral-eyed animal at rest reads 0 and its pupil faces alpha to the side.
 - **What this costs the model** (said now, for the core's session):
-  - The fit's kappa prior is 2° (8.5.3); a species whose kappa is tens of degrees needs its own mean and a
+  - The fit's alpha prior is 2° (8.5.3); a species whose alpha is tens of degrees needs its own mean and a
     width that is the spread of that direction in the animals (and of the head's posture), not 2°.
-  - The rendered source's `kappa` setting is limited to ±10° today (`rendered_eye.cpp`, `declare_double`), and
-    its optical frame is a plain rotation (`R_ho = R_he · rot_z(kappa)`), so a large kappa works once the
-    range is lifted; and a camera placed straight ahead of the eye would see the pupil kappa off its axis, as
+  - The rendered source's `alpha` setting is limited to ±10° today (`rendered_eye.cpp`, `declare_double`), and
+    its optical frame is a plain rotation (`R_ho = R_he · rot_z(alpha)`), so a large alpha works once the
+    range is lifted; and a camera placed straight ahead of the eye would see the pupil alpha off its axis, as
     a real rig sees a mouse from the side: a species' profile places its camera by it.
   - A camera that sees both eyes at once makes no sense for eyes that look in opposite directions: those
     species get a camera on each eye.
-  - Vergence (left minus right of the eyes' angles) keeps its meaning: kappa is inside each eye, not in the angles.
+  - Vergence (left minus right of the eyes' angles) keeps its meaning: alpha is inside each eye, not in the angles.
 
 ## The orbit's orientation (2026-11-24, later: the PI, *"another parameter of the head across species has to be the orientation of the orbit"*)
 
-Kappa is an angle in the eye (the optic axis against the line of sight). **The orbit is in the head**, and the direction it opens (where the lids and the skin around the eye face) varies by species: straight
-ahead for Le Grand's eye and the human's, tens of degrees to the side in the mouse. It is **a second angle beside kappa, not the same one**: a mouse's optic axis is 64° sideways and so, by this table, is its orbit
+Alpha is an angle in the eye (the optic axis against the line of sight). **The orbit is in the head**, and the direction it opens (where the lids and the skin around the eye face) varies by species: straight
+ahead for Le Grand's eye and the human's, tens of degrees to the side in the mouse. It is **a second angle beside alpha, not the same one**: a mouse's optic axis is 64° sideways and so, by this table, is its orbit
 (about 52° by the bony rim, below), but a species could have one without the other. The renderer's lids and face are in the orbit's frame (`EyeSurfaces::orbit_h`, `orbit_v`, deg from straight ahead: temporal and up positive; 0 for Le Grand and the human); without it the
 pupil of a laterally-eyed animal sits outside a lid opening that faces forward. **A population has one required key, `orbit_deg: {h, v}`** (built by the core session, 2026-11-24).
 

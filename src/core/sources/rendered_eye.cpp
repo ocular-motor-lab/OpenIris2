@@ -963,7 +963,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   c.cx = (sc.width - 1) / 2.0;
   c.cy = (sc.height - 1) / 2.0;
 
-  // The eye's orientation: Listing's law or Fick, then kappa to the optical axis.
+  // The eye's orientation: Listing's law or Fick, then alpha to the optical axis.
   if (s.listing) {
     const V3 g = fick_dir(s.h, s.v);
     const V3 axis = cross(V3{1, 0, 0}, g);
@@ -973,14 +973,14 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   } else {
     sc.R_he = fick_matrix(s.h, s.v, s.torsion);
   }
-  const double kappa_h = sc.nasal_sign * p.kappa;  // line of sight minus optical axis, Fick
-  sc.R_ho = sc.R_he * (rot_z(-kappa_h * kRadPerDeg));  // the optical axis is kappa to the temporal side of the line of sight
+  const double alpha_h = sc.nasal_sign * p.alpha;  // line of sight minus optical axis, Fick
+  sc.R_ho = sc.R_he * (rot_z(-alpha_h * kRadPerDeg));  // the optical axis is alpha to the temporal side of the line of sight
   sc.R_oh = sc.R_ho.t();
   {
     // The globe follows the horizontal part of the visual axis: rest + d P_h (v - e_x), d = s (1/rho - 1), v the line
     // of sight (Eye3D's law, PLUGINS-SPEC 8.5.3).
     const V3 v = sc.R_he * V3{1, 0, 0};
-    const double d = sc.geo.entrance_pupil_x * (1.0 / std::clamp(p.reach_ratio, 0.3, 3.0) - 1.0);
+    const double d = sc.geo.entrance_pupil_x * (1.0 / std::clamp(p.vertical_to_horizontal_ratio, 0.3, 3.0) - 1.0);
     sc.shift = V3{d * (v.x - 1.0), d * v.y, 0};
   }
   sc.cam_o = sc.R_oh * (c.pos - sc.shift);
@@ -2763,9 +2763,9 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "The real pupil's diameter (seen through the cornea it looks 13 % bigger for Le Grand's eye; a mouse's is about 1 mm, a cat's about 10).");
   settings.declare_double(p + "pupil_variation", d.pupil_variation, 0, 0.5, "",
                           "Slow changes of the pupil's size, a fraction of its diameter.");
-  settings.declare_double(p + "kappa", d.kappa, -80, 80, "deg", "The line of sight is this far nasal of the optical axis (a lateral-eyed animal's is tens of degrees).");
-  settings.declare_double(p + "reach_ratio", d.reach_ratio, 0.5, 1.5, "",
-                          "The pupil's reach up and down over its reach aside: 1 is one center of rotation; below 1 the eye "
+  settings.declare_double(p + "alpha", d.alpha, -80, 80, "deg", "The line of sight is this far nasal of the optical axis (a lateral-eyed animal's is tens of degrees).");
+  settings.declare_double(p + "vertical_to_horizontal_ratio", d.vertical_to_horizontal_ratio, 0.5, 1.5, "",
+                          "The pupil's excursion up and down over its excursion aside: 1 is one center of rotation; below 1 the eye "
                           "turns about two axes, the horizontal one deeper, and the globe moves with the visual axis.");
   settings.declare_double(p + "upper_lid", d.upper_lid, -20, 45, "deg",
                           "Height of the upper lid's margin, straight-ahead gaze, seen from the eye's center.");
@@ -2871,8 +2871,8 @@ void RenderedEyeSource::refresh_params() const {
   get_b(p + "listing", params_.listing);
   get_d(p + "pupil_diameter", params_.pupil_diameter);
   get_d(p + "pupil_variation", params_.pupil_variation);
-  get_d(p + "kappa", params_.kappa);
-  get_d(p + "reach_ratio", params_.reach_ratio);
+  get_d(p + "alpha", params_.alpha);
+  get_d(p + "vertical_to_horizontal_ratio", params_.vertical_to_horizontal_ratio);
   get_d(p + "upper_lid", params_.upper_lid);
   get_d(p + "lower_lid", params_.lower_lid);
   get_d(p + "lid_follow", params_.lid_follow);

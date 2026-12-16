@@ -541,7 +541,7 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
     }
     return Json();
   };
-  for (const char* world : {"source.cameras.rendered.noise", "source.cameras.rendered.kappa", "source.cameras.rendered.head_x", "source.cameras.rendered.ipd", "source.cameras.rendered.lashes"}) {
+  for (const char* world : {"source.cameras.rendered.noise", "source.cameras.rendered.alpha", "source.cameras.rendered.head_x", "source.cameras.rendered.ipd", "source.cameras.rendered.lashes"}) {
     INFO(world);
     const Json s = find(world);
     REQUIRE(s.is_object());
@@ -549,7 +549,7 @@ TEST_CASE("settings: a simulator's world is flagged and sectioned, its camera's 
     CHECK_FALSE(s.value("section", std::string()).empty());
   }
   CHECK(find("source.cameras.rendered.noise")["section"] == "Image");
-  CHECK(find("source.cameras.rendered.kappa")["section"] == "Subject's eye");
+  CHECK(find("source.cameras.rendered.alpha")["section"] == "Subject's eye");
   CHECK(find("source.cameras.rendered.lashes")["section"] == "Look");
   for (const char* device : {"source.cameras.rendered.camera0.exposure", "source.cameras.rendered.camera0.gain", "source.cameras.rendered.camera0.roi.x"}) {
     INFO(device);

@@ -108,9 +108,9 @@ Eye3D EyePopulation::typical_eye(int eye) const {
   Eye3D e;
   e.shape = shape();
   e.iris_mm = iris_mm();
-  e.kappa_h = kappa_h_of(eye);
-  e.kappa_v = kappa_v_deg;
-  e.reach_ratio = reach_ratio.mean;
+  e.alpha_h = alpha_h_of(eye);
+  e.alpha_v = alpha_v_deg;
+  e.vertical_to_horizontal_ratio = vertical_to_horizontal_ratio.mean;
   return e;
 }
 
@@ -148,12 +148,12 @@ EyePopulation EyePopulation::from_json(const Json& j) {
     }
   }
   p.pupil_offset = value_of(j, "pupil_offset");
-  p.reach_ratio = value_of(j, "reach_ratio");
+  p.vertical_to_horizontal_ratio = value_of(j, "vertical_to_horizontal_ratio");
   p.pupil_min = value_of(j, "pupil_min", false);
   p.pupil_max = value_of(j, "pupil_max", false);
-  const auto kappa = j.find("kappa_deg");
-  if (kappa == j.end() || !kappa->is_object() || !kappa->contains("h") || !kappa->contains("v") || !kappa->contains("sd")) {
-    throw std::runtime_error("an eye population needs \"kappa_deg\" with h, v and sd");
+  const auto alpha = j.find("alpha_deg");
+  if (alpha == j.end() || !alpha->is_object() || !alpha->contains("h") || !alpha->contains("v") || !alpha->contains("sd")) {
+    throw std::runtime_error("an eye population needs \"alpha_deg\" with h, v and sd");
   }
   const auto orbit = j.find("orbit_deg");
   if (orbit == j.end() || !orbit->is_object() || !orbit->contains("h") || !orbit->contains("v") || !(*orbit)["h"].is_number() || !(*orbit)["v"].is_number()) {
@@ -161,17 +161,16 @@ EyePopulation EyePopulation::from_json(const Json& j) {
   }
   p.orbit_h_deg = (*orbit)["h"].get<double>();
   p.orbit_v_deg = (*orbit)["v"].get<double>();
+  p.alpha_h_deg = (*alpha)["h"].get<double>();
+  p.alpha_v_deg = (*alpha)["v"].get<double>();
+  p.alpha_sd_deg = (*alpha)["sd"].get<double>();
+  const auto kappa = j.find("kappa_deg");
+  if (kappa == j.end() || !kappa->is_object() || !kappa->contains("h") || !kappa->contains("v") || !kappa->contains("sd")) {
+    throw std::runtime_error("an eye population needs \"kappa_deg\" with h, v and sd");
+  }
   p.kappa_h_deg = (*kappa)["h"].get<double>();
   p.kappa_v_deg = (*kappa)["v"].get<double>();
   p.kappa_sd_deg = (*kappa)["sd"].get<double>();
-  if (const auto d = j.find("pupil_decentration_deg"); d != j.end()) {  // none: the human's (the struct's)
-    if (!d->is_object() || !d->contains("h") || !d->contains("v") || !d->contains("sd")) {
-      throw std::runtime_error("an eye population's \"pupil_decentration_deg\" needs h, v and sd");
-    }
-    p.pupil_decentration_h_deg = (*d)["h"].get<double>();
-    p.pupil_decentration_v_deg = (*d)["v"].get<double>();
-    p.pupil_decentration_sd_deg = (*d)["sd"].get<double>();
-  }
   p.eye_distance = value_of(j, "eye_distance");
   const auto optics = j.find("optics");
   if (optics == j.end() || !optics->is_object()) throw std::runtime_error("an eye population needs \"optics\": the lens, for P4");
@@ -187,7 +186,7 @@ EyePopulation EyePopulation::from_json(const Json& j) {
       !(p.optics.lens_back_radius.mean > pupil_radius) || !(p.optics.lens_index.mean > 1.0) || !(p.optics.cortex_index.mean > 1.0)) {
     throw std::runtime_error("an eye population's lens: a depth and a thickness, both radii above the largest pupil's, indices above 1");
   }
-  if (!(p.radius_mm > 0) || !(p.reach_ratio.mean > 0)) throw std::runtime_error("an eye population's radius and reach ratio must be above 0");
+  if (!(p.radius_mm > 0) || !(p.vertical_to_horizontal_ratio.mean > 0)) throw std::runtime_error("an eye population's radius and vertical-to-horizontal ratio must be above 0");
   // The cornea's sphere is wider than the iris (it has a limbus), and the pupil is within the eye's size: otherwise there is no eye.
   const EyeShape shape = p.shape();
   if (!shape.plausible() || !EyeShape::pupil_in_range(shape.pupil_distance_mm, p.radius_mm)) {
@@ -202,15 +201,15 @@ Json EyePopulation::to_json() const {
           {"description", description},
           {"based_on", based_on},
           {"radius", {{"mean_mm", radius_mm}, {"sd_rel", radius_sd_rel}}},
-          {"reach_ratio", value_json(reach_ratio)},
+          {"vertical_to_horizontal_ratio", value_json(vertical_to_horizontal_ratio)},
           {"pupil_min", value_json(pupil_min)},
           {"pupil_max", value_json(pupil_max)},
           {"cornea_offset", {{"sd", cornea_offset.sd}}},  // the mean follows from the radius, the cornea's radius and the iris
           {"cornea_radius", value_json(cornea_radius)},
           {"iris_radius", value_json(iris_radius)},
           {"pupil_offset", value_json(pupil_offset)},
+          {"alpha_deg", {{"h", alpha_h_deg}, {"v", alpha_v_deg}, {"sd", alpha_sd_deg}}},
           {"kappa_deg", {{"h", kappa_h_deg}, {"v", kappa_v_deg}, {"sd", kappa_sd_deg}}},
-          {"pupil_decentration_deg", {{"h", pupil_decentration_h_deg}, {"v", pupil_decentration_v_deg}, {"sd", pupil_decentration_sd_deg}}},
           {"orbit_deg", {{"h", orbit_h_deg}, {"v", orbit_v_deg}}},
           {"eye_distance", value_json(eye_distance)},
           {"optics", {{"lens_depth", value_json(optics.lens_depth)},
@@ -222,7 +221,7 @@ Json EyePopulation::to_json() const {
 }
 
 namespace {
-constexpr int kDatabaseVersion = 2;
+constexpr int kDatabaseVersion = 3;
 }  // namespace
 
 std::vector<EyePopulation> read_eye_model_database(const std::filesystem::path& file) {

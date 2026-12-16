@@ -16,7 +16,7 @@ What an entry takes from it (docs/eye-population.md, "The Berkeley populations")
   - the pupil's depth: the stop imaged through the cornea (paraxially), less the limbus's plane for the human's iris width;
   - the lens's two indices: the cortex's from the model's surface index (1.371, d line), the uniform one from the paraxial power the
     model's lens must have for the eye to focus on its retina (0 D; -2.75 D for the myopic eye);
-and everything the table does not hold (the globe's size, the iris's width, the eyes' distance, the centers' reach, kappa, the pupil's
+and everything the table does not hold (the globe's size, the iris's width, the eyes' distance, the centers' vertical-to-horizontal ratio, alpha, the pupil's
 range) from the `human` entry, in millimeters, so the same eye parts keep their size.
 """
 import json
@@ -159,14 +159,15 @@ def entry(name, description, typical, cohort, diopters, human):
         "name": name,
         "description": description,
         "radius": {"mean_mm": radius, "sd_rel": stat["axial_length"][1] / stat["axial_length"][0]},
-        "reach_ratio": h["reach_ratio"],
+        "vertical_to_horizontal_ratio": h["vertical_to_horizontal_ratio"],
         "pupil_min": {"mean": frac(mm_h(h["pupil_min"])), "sd": 0.0},
         "pupil_max": {"mean": frac(mm_h(h["pupil_max"])), "sd": 0.0},
         "cornea_offset": {"sd": frac(h["cornea_offset"]["sd"] * r_h)},
         "cornea_radius": {"mean": frac(rc), "sd": frac(cornea_sd_mm)},
         "iris_radius": {"mean": frac(w), "sd": frac(h["iris_radius"]["sd"] * r_h)},
         "pupil_offset": {"mean": frac(offset_mean), "sd": frac(statistics.stdev(pupil_depth))},
-        "kappa_deg": h["kappa_deg"],
+        "alpha_deg": h["alpha_deg"],
+        "kappa_deg": h["kappa_deg"],  # the human's: no kappa measured here
         "orbit_deg": h["orbit_deg"],
         "eye_distance": {"mean": frac(mm_h(h["eye_distance"])), "sd": frac(h["eye_distance"]["sd"] * r_h)},
         "optics": {
@@ -203,7 +204,7 @@ def main():
         entries.append(e)
         print(name, json.dumps(report, indent=1, default=str))
     if "--write" in sys.argv:
-        DATABASE.write_text(json.dumps({"openiris2_eye_models": 2, "populations": entries}, indent=2) + "\n")
+        DATABASE.write_text(json.dumps({"openiris2_eye_models": 3, "populations": entries}, indent=2) + "\n")
         print("wrote", DATABASE)
 
 
