@@ -76,6 +76,32 @@ TEST_CASE("standard cameras: the computer's cameras are listed, and one that ope
   source->close();
 }
 
+TEST_CASE("standard cameras: an infrared camera's exposure is set within a frame, or its report says why it can't be", "[camera]") {
+  if (list_standard_cameras().empty()) SKIP("this computer lists no camera");
+  Tracker t;
+  REQUIRE(t.load_profile("Standard IR cameras, one camera on one eye").empty());
+  try {
+    t.commands().invoke("tracking.start");
+  } catch (const std::exception& e) {
+    SKIP(std::string("the camera can't be used here: ") + e.what());
+  }
+  const double start = now();
+  while (t.stats().live_processed < 5 && now() - start < 10) sleep_until(now() + 0.05);
+  const auto report = t.source()->report(0);
+  const double rate = t.source()->cameras()[0].frame_rate;
+  t.commands().invoke("tracking.stop");
+  REQUIRE(report.has_value());
+  INFO("exposure " << report->exposure_ms << " ms at " << rate << " Hz; note \"" << report->note << "\"");
+  // The profile's exposure is 0: manual, as long as the frame allows. A camera with the control reports the exposure it took, within one frame;
+  // one without says why in the note.
+  if (std::isfinite(report->exposure_ms)) {
+    CHECK(report->exposure_ms > 0);
+    CHECK(report->exposure_ms <= 1000.0 / rate * 1.02);
+  } else {
+    CHECK_FALSE(report->note.empty());
+  }
+}
+
 TEST_CASE("standard cameras: a profile names the source, and its rig (cameras, what each sees) is the source's", "[camera]") {
   namespace fs = std::filesystem;
   const fs::path folder = fs::temp_directory_path() / ("openiris2-test-standard-" + std::to_string(std::rand()));

@@ -98,23 +98,27 @@ class StandardCamerasSource : public FrameSource {
   }
 
   void open() override {
-    std::lock_guard lock(mutex_);
-    if (!captures_.empty()) return;
-    const bool color = want_color_ && !infrared();  // color only when a step uses it, as the engine said before opening
-    const double rate = rate_setting();
-    std::vector<std::unique_ptr<standard_camera::Capture>> made;
-    for (int c = 0; c < planned(); ++c) {
-      const auto [w, h] = size_of(c);
-      made.push_back(standard_camera::open(device_setting(c), w, h, rate, color));  // throws, naming why
+    std::size_t count = 0;
+    {
+      std::lock_guard lock(mutex_);
+      if (!captures_.empty()) return;
+      const bool color = want_color_ && !infrared();  // color only when a step uses it, as the engine said before opening
+      const double rate = rate_setting();
+      std::vector<std::unique_ptr<standard_camera::Capture>> made;
+      for (int c = 0; c < planned(); ++c) {
+        const auto [w, h] = size_of(c);
+        made.push_back(standard_camera::open(device_setting(c), w, h, rate, color));  // throws, naming why
+      }
+      captures_ = std::move(made);
+      open_.assign(captures_.size(), true);
+      for (std::size_t c = 0; c < captures_.size(); ++c) {
+        opened_[c] = {captures_[c]->name(), captures_[c]->width(), captures_[c]->height(), captures_[c]->rate()};
+      }
+      numbers_.fill(0);
+      seen_version_.fill(0);
+      count = captures_.size();
     }
-    captures_ = std::move(made);
-    open_.assign(captures_.size(), true);
-    for (std::size_t c = 0; c < captures_.size(); ++c) {
-      opened_[c] = {captures_[c]->name(), captures_[c]->width(), captures_[c]->height(), captures_[c]->rate()};
-    }
-    numbers_.fill(0);
-    seen_version_.fill(0);
-    for (std::size_t c = 0; c < captures_.size(); ++c) apply_exposure(static_cast<int>(c), true);
+    for (std::size_t c = 0; c < count; ++c) apply_exposure(static_cast<int>(c), true);  // outside the lock, which it takes
   }
   void set_color(bool color) override { want_color_ = color; }
   void close() override {
