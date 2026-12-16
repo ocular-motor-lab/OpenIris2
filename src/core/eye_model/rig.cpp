@@ -355,7 +355,7 @@ void declare_rig_shared(Settings& s) {
   s.declare_double(h + "z", t.z, 0, 200, "mm", "How far the head may be from where the rig puts it, up or down (z): ±. 0 holds it.", kRigLive);
   s.declare_double(h + "yaw", t.yaw, 0, 90, "deg",
                    "How far the head may be turned about the vertical from where the rig puts it: ±. 0 holds it (it moves the "
-                   "eyes' depths, not their places in the image; kappa then holds what it turns).", kRigLive);
+                   "eyes' depths, not their places in the image; alpha then holds what it turns).", kRigLive);
   s.declare_double(h + "pitch", t.pitch, 0, 90, "deg",
                    "How far the head may be tilted up or down from where the rig puts it: ±. 0 holds it (it moves neither eye).", kRigLive);
   s.declare_double(h + "roll", t.roll, 0, 90, "deg", "How far the head may be rolled, right ear down, from where the rig puts it: ±. 0 holds it.", kRigLive);

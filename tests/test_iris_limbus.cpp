@@ -33,7 +33,7 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
     Eye3D model;
     model.rest_center = rendered_subject_eye(p, eye);
     model.camera = rig_camera(rendered_camera_rig(p, camera));
-    model.kappa_h = typical_kappa_h_deg(index(eye));
+    model.alpha_h = typical_alpha_h_deg(index(eye));
     std::vector<double> errors;
     int found = 0, tried = 0;
     for (double h = -20; h <= 20; h += 10) {
@@ -42,7 +42,7 @@ TEST_CASE("the limbus found on rendered eyes, against the truth", "[rendered]") 
         const RenderedEyeTruth t = rendered_eye_truth(p, camera, eye, s);
         if (!std::isfinite(t.pupil_x) || !std::isfinite(t.iris_diameter)) continue;
         Ellipse limbus;
-        REQUIRE(limbus_in_image(model, eye_orientation(line_of_sight(t.optical_axis, model.kappa_h, 0.0, 0.0), 0.0), limbus));
+        REQUIRE(limbus_in_image(model, eye_orientation(line_of_sight(t.optical_axis, model.alpha_h, 0.0, 0.0), 0.0), limbus));
         FrameRef frame = pool.acquire();
         Frame& f = *frame.writable();
         const Rect roi{0, 0, p.width, p.height};

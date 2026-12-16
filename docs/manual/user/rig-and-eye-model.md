@@ -69,8 +69,9 @@ where a calibration may take that value to fit one person. A zero holds it.
 |---|---|
 | **Size** | The globe's radius R (typing it scales every part that follows R), the iris's width, the cornea's radius, how far behind the limbus plane the pupil is, the distance between the eyes, the smallest and the largest pupil |
 | **Lens, for P4** | The lens's place, thickness, surface radii and indexes: the fourth Purkinje image |
-| **Kappa** | The angle between the eye's optical axis and the line of sight, horizontal and vertical |
-| **Reach** | The ratio of how far the eye reaches up and down to how far it reaches aside (1 is one center of rotation; a ± of 0 holds it) |
+| **Alpha** | The angle between the eye's optical axis (the cornea's and lens's, which P1 and P4 follow) and the line of sight, horizontal and vertical |
+| **Kappa** | The angle between the pupil's axis and the line of sight, horizontal and vertical; a calibration with P4 fits it, and the pupil sits off the optical axis by alpha less kappa |
+| **Vertical to horizontal ratio** | The ratio of how far the pupil moves for a turn up to how far it moves for the same turn aside (1 is one center of rotation; a ± of 0 holds it) |
 | **Follows from the above** | Values worked out from the rest (the limbus plane, the pupil's distance, the cornea's apex), not typed |
 
 A change you make keeps a copy of the kind as **<kind> (edited)**, with **Reset to <kind>** to go back. A number the

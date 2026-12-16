@@ -24,7 +24,7 @@ The rhesus eye is a smaller, relatively deeper-chambered human-like eye. Its **a
 | `D` center of rotation | **[assumed]** 11.08 = 1.125 R, the human's fraction: **not measured in any macaque** | D |
 | `D - e` pupil distance | 8.10 (0.822 R) | D (rests on D) |
 | `W` corneal (limbal) diameter, horizontal | **[open]**; stand-in 9.65 = the human fraction (iris radius 0.49 R) | D |
-| `κ` kappa | **[open]**; stand-in the human's 5° (optic axis temporal of the line of sight), 0° vertical | D |
+| `α` alpha | **[open]**; stand-in the human's 5° (optic axis temporal of the line of sight), 0° vertical | D |
 | `IED` | 32.5 (pupillary distance of 4 animals in 2 papers; SD 1.7) | C |
 | `ρ` | **[open]**; the human draft's 0.91, carried | D |
 
@@ -34,8 +34,8 @@ What does not fit the model, each in a sentence:
   therefore has its own.
 - **The anterior chamber is deeper than a scaled Le Grand eye's by about 0.5 mm** (3.45 against 2.96 mm), and the
   lens is optically denser (equivalent index 1.447 at 4.8 years against Le Grand's 1.42): see section 5.
-- **No center of rotation, no kappa, no corneal diameter and no pupil size in light or dark could be sourced
-  for the rhesus**: `D`, `W`, `κ` and `ρ` are stand-ins and say so.
+- **No center of rotation, no alpha, no corneal diameter and no pupil size in light or dark could be sourced
+  for the rhesus**: `D`, `W`, `α` and `ρ` are stand-ins and say so.
 - The adult eye is not a fixed size: the axial length keeps growing to about 12 years (section 3, row `L`),
   which is part of the animals' spread.
 
@@ -46,7 +46,7 @@ What does not fit the model, each in a sentence:
 
 ## 2. The entry (draft)
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
 ```json
 {
@@ -57,8 +57,9 @@ What does not fit the model, each in a sentence:
   "cornea_offset":  {"mean": 0.471, "sd": 0.094},
   "cornea_radius":  {"mean": 0.654, "sd": 0.044},
   "iris_radius":    {"mean": 0.49},
+  "alpha_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio":    {"mean": 0.91, "sd": 0.04},
+  "vertical_to_horizontal_ratio": {"mean": 0.91, "sd": 0.04},
   "eye_distance":   {"mean": 3.30, "sd": 0.18}
 }
 ```
@@ -67,11 +68,11 @@ Which of these are measured (arithmetic in section 4):
 - **Measured:** `radius` (A); `cornea_radius` (B); the `e` inside `pupil_distance` (C).
 - **[assumed], the human's numbers carried over, not rhesus data:** the `D` inside `pupil_distance` and
   `cornea_offset` (1.125 R) and its width (0.083 R, the human draft's); `iris_radius` (0.49 R: **[open]**, see row `W`);
-  `kappa_deg` (**[open]**); `reach_ratio` (**[open]**).
+  `alpha_deg` (**[open]**); `vertical_to_horizontal_ratio` (**[open]**). `kappa_deg` (the pupil's axis against the line of sight) is not measured either: its stand-in is `alpha_deg`'s, the pupil on the axis.
 - **Measured on four animals in two papers:** `eye_distance`: the width is the spread of those four, which is
   surely too narrow (the authors of one paper state "typically 25 to 35 mm", no data).
-- The kappa sign is the human entry's: `h` positive = the optic axis temporal of the line of sight
-  (README, "How lateral the eye looks: kappa").
+- The alpha sign is the human entry's: `h` positive = the optic axis temporal of the line of sight
+  (README, "How lateral the eye looks: alpha").
 
 ## 3. The numbers
 
@@ -118,7 +119,7 @@ Reliability letters are the README's. `n` is animals / eyes where both are known
 | Aqueous's and cornea's refractive indices | | **not measured**: 1.336 for the aqueous and 1.3375 as the cornea's image index are **assumed** in every source | | | Qiao-Grider 2007, Methods | full text | D |
 | Center of rotation | `D` | **none**: no study measured the macaque's center of rotation. Miller and Robins took a sphere "that rotated about its center" (a model assumption, not a result); their SQUINT model predicts a globe translation "when the muscles are innervated" of 0.27 mm nasally and 0.19 mm inferiorly (the human: 0.41 mm nasally and 0.43 mm posteriorly): a model, not a measurement | | | Miller and Robins 1987, text | full text | D ([assumed] 1.125 R = 11.08) |
 | Two centers; vertical-to-horizontal reach | `ρ` | **none found**. The only vertical-to-horizontal number is the globe's shape, 0.98 (above), which is a shape, not a reach | | | | | D |
-| Angle kappa or alpha: the fovea against the optic axis | `κ` | **none found.** The landmark that was measured: fovea center to the optic nerve's center **4110.8 ± 287.0 µm** (right eye 4068.0 ± 287.9, left 4153.1 ± 282.4); fovea center to the nerve's edge 3441.8 ± 281.2 µm; the foveal level is 595.6 ± 218.0 µm up the nerve height of 1810.4 ± 143.7 µm (32.9 %) | **78 animals, 155 eyes** | "Fundus measurements" (Table 2's title: fundus photographs, OCT); the scale of the images not stated | Lin et al. 2021, Table 2 | full text | D (stand-in) |
+| Angle alpha: the fovea against the optic axis | `α` | **none found.** The landmark that was measured: fovea center to the optic nerve's center **4110.8 ± 287.0 µm** (right eye 4068.0 ± 287.9, left 4153.1 ± 282.4); fovea center to the nerve's edge 3441.8 ± 281.2 µm; the foveal level is 595.6 ± 218.0 µm up the nerve height of 1810.4 ± 143.7 µm (32.9 %) | **78 animals, 155 eyes** | "Fundus measurements" (Table 2's title: fundus photographs, OCT); the scale of the images not stated | Lin et al. 2021, Table 2 | full text | D (stand-in) |
 | Interocular (pupillary) distance | `IED` | **31 mm** for both animals; **"approximately 34 mm"** for two others, one normal and one a male with a vergence impairment (the distances "were not the same for the two animals"). Pooled: **32.5 ± 1.7** (the SD treats each paper's value as the same for both of its animals, so it is a guess at the spread). A statement, no data: "typically 25 to 35 mm" | 2 + 2 animals: the first two adult males, 7 y, 9.2 kg and 9 y, 9.5 kg; the second two's ages and weights not stated | pupillary distance (the way it was measured is not stated); not the eyeballs' centers | Caziot et al. 2025 (Methods: study participant details); Walton et al. 2019 (Results, Methods) | full text | C |
 | Pupil diameter, light, dark, infrared | | **none found** for the natural pupil. After phenylephrine, the maximum dilated pupil: **8.39 ± 0.23 mm** at 15 minutes (SD or standard error not stated in the abstract) | 10 normal animals | videographic pupillography; **abstract only** | Ostrin and Glasser 2004 | abstract only | C (dilated) |
 | Primary (resting) direction of the optic axis in the head | | **[open]**: see section 5. Two things exist, neither an azimuth or elevation I read: the rhesus's eye positions have been measured in three dimensions and lie in Listing's plane, whose pitch angle changes with the head's pitch (Haslwanter et al. 1992, abstract; Hess and Angelaki 2003, abstract); the orbits' axes of Old World monkeys are "between 40° and 50°" (Shigehara 1996, abstract; the angle is not defined there) | | | | abstract only | D |
@@ -180,7 +181,7 @@ species; **abstract-level citation only, from a search summary**, a 1981 study, 
 horizontal diameter of 9.79 ± 0.47 mm. Neither is a rhesus number. A rhesus measurement is the one thing the
 entry needs most from a reader with access to Augusteyn's Table (section 6).
 
-**Kappa [open].** No rhesus measurement: the human's `h` 5°, `v` 0°, SD 2° is carried over, with the sign
+**Alpha [open].** No rhesus measurement: the human's `h` 5°, `v` 0°, SD 2° is carried over, with the sign
 convention of the human entry (positive = the optic axis temporal of the line of sight). Nothing in the rhesus
 data supports it or contradicts it; the one retinal number (fovea to disc 4.11 mm) cannot give an angle against
 the optic axis without the optic axis's position on the retina.
@@ -190,7 +191,7 @@ the **pupillary** distance. The eyeballs' center distance differs from it by `2 
 axis diverges by δ from the straight-ahead direction: 1.4 mm at 5° each, 0 if parallel; δ is [open] (section 5).
 The human fraction 5.25 R would give 51.7 mm, 19 mm too far.
 
-**Reach ratio [open].** `ρ` = 0.91, 0.04, the human draft's, carried.
+**Vertical-to-horizontal ratio [open].** `ρ` = 0.91, 0.04, the human draft's, carried.
 
 ## 5. Known, noted only (out of scope for the first plugin)
 
@@ -201,7 +202,7 @@ The human fraction 5.25 R would give 51.7 mm, 19 mm too far.
   but prints no pupil size in the text read.
 - **Lid aperture.** The palpebral fissure's length and height in the rhesus: no source found.
 - **Resting direction of the eye in the head: the row the PI asked for.** Per the README's current section,
-  laterality is kappa, so this is a note, and the rhesus has a fovea. What exists, by the three kinds the
+  laterality is alpha, so this is a note, and the rhesus has a fovea. What exists, by the three kinds the
   coordinator named:
   (a) *the eye's resting or primary position*: three-dimensional eye positions of rhesus were measured with
   the head in different roll and pitch positions, and they lie in Listing's plane, whose pitch angle follows the
@@ -245,9 +246,9 @@ The human fraction 5.25 R would give 51.7 mm, 19 mm too far.
   rhesus, or an orbital MRI with the globe's center and its displacement over gaze.
 - **The horizontal and vertical corneal diameters** (Augusteyn et al. 2016, Table: an image): **needs the
   numbers from that Table**; the full paper is open access.
-- **Kappa and alpha.** **Needs:** the fovea's position on the retina against the optic axis (OCT of the
+- **Alpha (and kappa).** **Needs:** the fovea's position on the retina against the optic axis, which is alpha (OCT of the
   posterior pole with the pupil's axis; or a pupil camera and a fixation task; or a schematic-eye paper for the
-  rhesus). The macaque schematic eye of Lapuerta and Schein (1995, Vision Research, "a four-surface schematic
+  rhesus); kappa, against the pupil's axis, is not separately measured here and takes alpha's numbers. The macaque schematic eye of Lapuerta and Schein (1995, Vision Research, "a four-surface schematic
   eye of macaque monkey") exists, but it is of four *M. fascicularis*: not rhesus, and not read beyond a record.
 - **The eyes' distance (center to center), its dependence on body weight, sex and age** (the four animals are
   adult males of 9 to 10 kg; the authors' "25 to 35 mm" is a range with no data and no citation), and how the
@@ -732,7 +733,7 @@ How read: **full text**; **page extraction** (a PMC page's text through an extra
 
 ## The orbit's orientation (for orbit_deg)
 
-*Added 2026-11-24 (the orbit-orientation round; the PI: "another parameter of the head across species has to be the orientation of the orbit"). Only this section and the "how read" of source 17 were edited. `orbit_deg` is `{h, v}`: degrees from straight ahead, **h temporal-positive, v up-positive**, 0, 0 for the human. The file's rhesus value today is a named stand-in (kappa minus 5° = 0°, v 0).*
+*Added 2026-11-24 (the orbit-orientation round; the PI: "another parameter of the head across species has to be the orientation of the orbit"). Only this section and the "how read" of source 17 were edited. `orbit_deg` is `{h, v}`: degrees from straight ahead, **h temporal-positive, v up-positive**, 0, 0 for the human. The file's rhesus value today is a named stand-in (alpha minus 5° = 0°, v 0).*
 
 **In short.** One study measured the rhesus and the human on skulls with one method: **Shigehara 1996, Table 1** (full text, in Japanese, read as page images). Horizontal, the rhesus's orbit is **18.7° to the side by its margin plane and 22.2° by its axis; the human's, same table, 14.5° and 20.8°**. Rhesus minus human: **+4.2° (margin plane) or +1.3° (axis)**. Proposed `orbit_deg` under (b), margin plane: **`{"h": 4.2, "v": 0.0}`** (axis: `{"h": 1.3, "v": 0.0}`; the stand-in is 0). The sample is **6 rhesus skulls (2 male, 4 female), no SD printed**, and the human's own offset changes by 6° between methods, so +4.2° is inside what a change of method moves: this evidence cannot tell the rhesus's orbit from the human's by more than a few degrees. **Vertical: nothing read, [open]**; 0 stays as a named stand-in.
 
@@ -779,7 +780,7 @@ Shigehara's table gives means by sex, so the pooled value weights them by n (rhe
 
 - **Under (b), margin plane (proposed): h = +4.2°.** It assumes **the lids face along the bony orbit's margin plane normal offset by the human's offset** (the human's lids face about 0° while its margin plane faces +14.5° and its axis +20.8°; the rhesus's lids are taken to face the same amount less than its margin plane's +18.7°). The margin plane is the nearer skull analog of what the lids and the skin face, so it is the lean; the axis reading is beside it: `{"h": 1.3, "v": 0.0}`. **v = 0.0 is the stand-in, not a measurement** ([open]).
 - **Under (a)**, without the human's offset: `{"h": 18.7, "v": 0.0}` by the plane, `{"h": 22.2, "v": 0.0}` by the axis. Not consistent with the human at 0, 0 by construction; given for the number a reader may want.
-- **Against the current stand-in (kappa minus 5° = 0° h; 0° v):** the proposal is **+4.2° h** (plane) or **+1.3° h** (axis), and 0 in v. (a) is +18.7° or +22.2° from it.
+- **Against the current stand-in (alpha minus 5° = 0° h; 0° v):** the proposal is **+4.2° h** (plane) or **+1.3° h** (axis), and 0 in v. (a) is +18.7° or +22.2° from it.
 - **How firm:** the human's own margin-plane offset is 8.1°, 10.7°, 14.5° or about 17° depending on the method (a 6° to 9° spread), so +4.2° and +1.3° are inside the noise of the method; the rhesus is 6 skulls with no SD. Fair summary: the rhesus's orbit faces the same way as the human's to within a few degrees, and the stand-in's 0° is within the uncertainty of the number replacing it. The widths of the number are **[open]**: no SD in the source.
 
 ### 5. [open], stand-ins and conflicts
@@ -788,7 +789,7 @@ Shigehara's table gives means by sex, so the pooled value weights them by n (rhe
 - **Heesy 2004, Table 1: not read.** Wiley, ResearchGate and PMC pages refused (HTTP 403 or a browser check); the only readable trace is the human 79.3° (n = 2) in Denion 2015's Table 3. **The rhesus row (73.9°, n = 6) is a search-engine summary, unverified.** Ross 1995: not read. **Kopania and Clark 2025** (full text) measured convergence on museum skulls by a dihedral goniometer and their tree has *M. mulatta* and *H. sapiens*, but the values are in their Supplementary Table S1, which was not reached (the GitHub repository they name has scripts only): **needed, because it would be one more same-method rhesus and human pair.**
 - **Two definitions, two answers; shown, not averaged:** axis +1.3°, margin plane +4.2°. The PI's open question (the bony axis or the direction the palpebral fissure faces) is not settled by any source; no measurement of the rhesus's palpebral fissure's direction (photographs or photogrammetry of the head) was found.
 - **Small samples:** 2 male and 4 female rhesus skulls (one study); strain and age not stated.
-- **A secondary quote worth keeping:** Johnson (1901), as quoted by Shigehara, found the left and right visual axes parallel (0°) in humans and Old World monkeys while the orbits' axes diverge by 41° to 45° (this table): the orbit does not look where the eye does, which is why the README's convention X (line of sight straight ahead, kappa carrying the rest) leaves the orbit's direction as a separate number.
+- **A secondary quote worth keeping:** Johnson (1901), as quoted by Shigehara, found the left and right visual axes parallel (0°) in humans and Old World monkeys while the orbits' axes diverge by 41° to 45° (this table): the orbit does not look where the eye does, which is why the README's convention X (line of sight straight ahead, alpha carrying the rest) leaves the orbit's direction as a separate number.
 
 ### 6. The leads, checked
 
@@ -814,27 +815,28 @@ Lin 2021 Table 1; Casanova 2022; Qiao-Grider 2007 Tables 1 and 2; the interocula
 ## Reconciliation with the human page (2026-11-24, later)
 
 The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp`) moved the entry to the eye's rest center
-`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the reach ratio 0.82 ± 0.10 (README, *Reconciled with the human
+`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the vertical-to-horizontal ratio 0.82 ± 0.10 (README, *Reconciled with the human
 page*). **This section supersedes the entry above for the fields that depend on them** (`pupil_distance`, `cornea_offset`,
-`reach_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
+`vertical_to_horizontal_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
 with `EyePopulation::from_json` (every field a number), `D` = 1.06 `R` **[assumed: no species' center is measured]**.
 
 ```json
 {
   "name": "rhesus-macaque",
-  "description": "An adult rhesus macaque eye (docs/eye-populations/rhesus-macaque.md). Measured: the globe, the cornea, the entrance pupil, the eyes' distance (4 animals). Stand-ins (the human's, docs/eye-population.md): B's depth, the iris, kappa, the reach ratio and the two widths.",
+  "description": "An adult rhesus macaque eye (docs/eye-populations/rhesus-macaque.md). Measured: the globe, the cornea, the entrance pupil, the eyes' distance (4 animals). Stand-ins (the human's, docs/eye-population.md): B's depth, the iris, alpha, the vertical-to-horizontal ratio and the two widths.",
   "radius": {"mean_mm": 9.85, "sd_rel": 0.042},
   "pupil_distance": {"mean": 0.757, "sd": 0.11},
   "cornea_offset": {"mean": 0.406, "sd": 0.1},
   "cornea_radius": {"mean": 0.654, "sd": 0.044},
   "iris_radius": {"mean": 0.5, "sd": 0.0},
+  "alpha_deg": {"h": 5.0, "v": 0.0, "sd": 2.0},
   "kappa_deg": {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio": {"mean": 0.82, "sd": 0.1},
+  "vertical_to_horizontal_ratio": {"mean": 0.82, "sd": 0.1},
   "eye_distance": {"mean": 3.3, "sd": 0.18}
 }
 ```
 
-Measured here: `radius` (A), `cornea_radius` (B), the `e` inside `pupil_distance` (C), `eye_distance` (C: 4 animals in two papers; its width is surely too narrow). **Stand-ins (D), the human's:** `B`'s depth (1.06 `R`, so `pupil_distance` and `cornea_offset`), their widths, `iris_radius` (0.50), `kappa_deg` (5°, 0°, 2°), `reach_ratio` (0.82 ± 0.10).
+Measured here: `radius` (A), `cornea_radius` (B), the `e` inside `pupil_distance` (C), `eye_distance` (C: 4 animals in two papers; its width is surely too narrow). **Stand-ins (D), the human's:** `B`'s depth (1.06 `R`, so `pupil_distance` and `cornea_offset`), their widths, `iris_radius` (0.50), `alpha_deg` (5°, 0°, 2°), `vertical_to_horizontal_ratio` (0.82 ± 0.10). `kappa_deg` (the pupil's axis against the line of sight) is not measured: its stand-in is `alpha_deg`'s, the pupil on the axis.
 
 ## Pupil size: minimum and maximum
 

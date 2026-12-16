@@ -3,7 +3,7 @@
 **Status:** 2026-11-24, draft, **thin**. Written from a time-boxed search (PubMed, Europe PMC, PMC full texts,
 web search): the ferret's optics are sparsely published and most of the entry is [open]. A gap here means
 *not found in this search*, not *known not to exist*; the unread leads are listed at the end. Conventions,
-symbols (`L`, `Rc`, `a`, `D`, `W`, `κ`, `IED`, `ρ`) and the reliability scale are the
+symbols (`L`, `Rc`, `a`, `D`, `W`, `α`, `IED`, `ρ`) and the reliability scale are the
 [README](README.md)'s; the schema is
 PLUGINS-SPEC 8.5.4.
 
@@ -32,7 +32,7 @@ What is a stand-in or [open]:
 - **`e`** (entrance pupil's depth) is **1.15 mm** with the human's `Rc` fraction as a stand-in
   (`Rc` 2.28 mm), but it moves only from 1.07 to 1.15 mm for any `Rc` from 4 mm down to that, because the
   anterior chamber is so shallow. **Pupil distance `D − e` = 2.79 mm (0.80 `R`)**, resting on the assumed `D`.
-- **`κ` [open]**: the ferret has an area centralis and a visual streak, no fovea; the area centralis lies
+- **`α` [open]**: the ferret has an area centralis and a visual streak, no fovea; the area centralis lies
   about 2.5 mm temporal to the optic disk, but where the eye's optic axis meets the retina was not found.
 
 Where the ferret does not fit the model (each said again in section 5):
@@ -56,7 +56,7 @@ Nothing in the entry reaches A or B: the only biometry paper is paywalled and wa
 
 ## 2. The entry (draft)
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
 Fields with no measurement are the string `"[open]"` (not valid JSON on purpose); the stand-ins a renderer
 would need are in the table after it. `radius`, `pupil_distance` and `eye_distance` are measured or derived
@@ -71,8 +71,9 @@ from measured numbers (C), `pupil_distance` also leans on the assumed `D`.
   "cornea_offset":  {"mean": "[open]", "sd": "[open]"},
   "cornea_radius":  {"mean": "[open]", "sd": "[open]"},
   "iris_radius":    {"mean": "[open]"},
+  "alpha_deg":      {"h": "[open]", "v": "[open]", "sd": "[open]"},
   "kappa_deg":      {"h": "[open]", "v": "[open]", "sd": "[open]"},
-  "reach_ratio":    {"mean": "[open]", "sd": "[open]"},
+  "vertical_to_horizontal_ratio": {"mean": "[open]", "sd": "[open]"},
   "eye_distance":   {"mean": 6.3, "sd": "[open]"}
 }
 ```
@@ -85,8 +86,9 @@ from measured numbers (C), `pupil_distance` also leans on the assumed `D`.
 | `cornea_radius` | 0.65 `R` | `Rc` 2.28 | the human's fraction (7.8/12) | no ferret number; may be too small |
 | `cornea_offset` | 0.475 `R` | `D − Rc` 1.66 | follows from the two above | only while `Rc` < `D` |
 | `iris_radius` | 0.49 `R` | `W/2` 1.72 (`W` 3.43) | the human's fraction | likely too small: see section 5 |
-| `kappa_deg` | 5 nasal, 0 up, sd 2 | | the human's | not supported for this species |
-| `reach_ratio` | 0.91, sd 0.04 | | the human's draft (itself unmeasured) | |
+| `alpha_deg` | 5 nasal, 0 up, sd 2 | | the human's | not supported for this species |
+| `kappa_deg` (the pupil's axis against the line of sight) | `alpha_deg`'s numbers | | the pupil on the axis; kappa is not measured for this species | |
+| `vertical_to_horizontal_ratio` | 0.91, sd 0.04 | | the human's draft (itself unmeasured) | |
 | widths of the fractions | 0.083 `R` (cornea offset, pupil distance) | | the human's drafts | |
 | `eye_distance` sd | 0.30 `R` | 1.0 | 4.7 % relative SD of the *intranodal* distance (19.3 ± 0.9 mm, 4 ferrets) times 6.29 `R` | a different quantity; 4 young animals |
 
@@ -111,7 +113,7 @@ Where a paper prints "±" without saying SD or SEM, the cell says so.
 | Center of rotation | `D` | **[open]**; [assumed] 3.94 (1.125 `R`) | | none measured; a tracker fits a "pupil rotation radius" per animal but the text read does not report it | W25 | full text | D |
 | Two centers, vertical to horizontal reach | `ρ` | **[open]** | | none found | | | |
 | Retinal landmark: area centralis against the optic disk | | about 2.5 temporal to the disk (no SD) | 48 adult females, >20 weeks | flat-mounted retinas, ganglion cell density | I09 | full text | B |
-| Angle kappa / alpha | `κ` | **[open]** | | not measured; see 5 and 6 | | | |
+| Angle alpha | `α` | **[open]** | | not measured; see 5 and 6 | | | |
 | Interocular distance, between the eyes' positions | `IED` | **22** (2 x 1.1 cm from the headset's center; no SD) | 2 males, 56 d at start | "direct measurement" of the eyes' positions on a headset; whether eyeball center or apex is not stated | W25 | full text | C |
 | Distance between the two optic nerve heads (intranodal) | not `IED` | 19.3 ± 0.9 (18.5 to 20.6) | 4 females, 66.5 ± 0.6 d, 521 ± 14 g | estimated from the perimetry set-up; **a different quantity** | M25 | full text | B |
 | Horizontal visual field, resting head position | | binocular 63.7 ± 5.1°; each monocular 103.6 ± 2.7°; blind area behind 89.0 ± 2.9°; total 271.0 ± 3.9° | 4 / 8 (females, 66 d, anesthetized, atropine) | ophthalmoscopic reflex perimetry | M25 | full text | B |
@@ -148,10 +150,10 @@ Formulas as in the README. `n` = 1.336.
   the assumed center of rotation lies **inside** the lens; there is no measurement to say whether it does.
 - **`cornea_offset` = `D − Rc`**: [open] with `Rc`; with the stand-in 1.66 mm (0.475 `R`). It is negative
   for `Rc` above 3.94 mm, which the data cannot exclude; `D` and `Rc` need measuring together.
-- **`W`** [open]. **`κ`** [open]; the only geometry is that the area centralis is about 2.5 mm temporal to
+- **`W`** [open]. **`α`** [open]; the only geometry is that the area centralis is about 2.5 mm temporal to
   the disk. *If* the optic axis met the retina at the disk (Wallace et al. assume this to place the
   ganglion-cell map: the optical axis of the lens through the center of the optic disc), 2.5 mm on a
-  3.5 mm radius is 41° (36° on their 4 mm), not a kappa anyone would call small. That is an assumption
+  3.5 mm radius is 41° (36° on their 4 mm), not an alpha anyone would call small. That is an assumption
   chained to a stand-in, **not used**.
 - **`IED`** = 22 mm / 3.5 = **6.29 `R`** (human 5.25 `R`). The 22 mm is my doubling of the paper's 1.1 cm
   lateral offset of each eye's position. Width [open]; the intranodal 19.3 mm is smaller than this IED, as
@@ -211,7 +213,7 @@ Formulas as in the README. `n` = 1.336.
 2. **Center of rotation, two centers, `ρ`:** nothing found. The tracker of Wallace et al. fits a rotation
    radius per animal from landmarks (its method is in the supplement of an earlier rat paper), and its
    values for the ferret are not in the text read.
-3. **`κ`:** the optic axis's retinal point against the area centralis. Nothing found.
+3. **`α`:** the optic axis's retinal point against the area centralis. Nothing found.
 4. **Conflict, eyeball size:** `L` 7.0 mm (ultrasound, cornea to retina) against 8 mm "eyeball diameter"
    (Wallace et al., an assumption, no source in the text read). An outer diameter (sclera, 0.3 to 0.5 mm
    per wall) could explain part of it, but this is a guess; `R` = 3.5 stays, 4.0 is the alternative.
@@ -648,7 +650,7 @@ definitions and the sources in full, and this section uses them.*
 facing straight ahead, and the plane's normal looks `90° − C` lateral of straight ahead.** The one *Mustela putorius* entry found is **C = 35.3°**, so the margin plane faces **54.7° lateral**;
 the human's `C` in Heesy 2004 (n = 2 skulls) is **79.3°**, **10.7°** lateral; **species minus human: 44.0°**. Proposed `orbit_deg`, definition (b): **h = 44.0, v [open]** (0 stays as the stand-in);
 (a): h = 54.7, v [open]. Reliability **C** for the number, and it rests on a **named assumption**: that Heesy's *M. putorius* stands for the domestic ferret (*M. p. furo*). The current stand-in is
-h 44.5 (kappa 49.5° minus 5°), v 0: **(b) is 0.5° from it, which is a coincidence of two different quantities, not a confirmation** (the stand-in comes from where a target falls from the optic axis).
+h 44.5 (alpha 49.5° minus 5°), v 0: **(b) is 0.5° from it, which is a coincidence of two different quantities, not a confirmation** (the stand-in comes from where a target falls from the optic axis).
 
 ### The numbers
 
@@ -683,7 +685,7 @@ for the human on Heesy's scale (cat page): **[open]**. The only posture datum is
 |---|---|---|---|
 | **(b), proposed** | **44.0** | **[open]**: stays the stand-in 0 | the lids face along the margin plane's normal offset by the human's 10.7° (a **named assumption**, untested on a ferret); the symmetric skull; that Heesy's *M. putorius* is the domestic ferret |
 | (a) | 54.7 | [open] | the lids face along the bony margin plane's normal |
-| current stand-in | 44.5 (kappa 49.5° minus 5°), v 0 | | the lids open along the optic axis offset by Le Grand's 5° |
+| current stand-in | 44.5 (alpha 49.5° minus 5°), v 0 | | the lids open along the optic axis offset by Le Grand's 5° |
 | (b) minus the stand-in | **-0.5°** | | |
 | (a) minus the stand-in | +10.2° | | |
 
@@ -691,7 +693,7 @@ for the human on Heesy's scale (cat page): **[open]**. The only posture datum is
 "orbit_deg": {"h": 44.0, "v": 0.0}
 ```
 
-(h from definition (b), reliability C; **v is the unchanged stand-in**, not a finding.) The kappa of 49.5° is the middle of 45 to 54°, a target-based number (README), the margin plane's 54.7° a skull
+(h from definition (b), reliability C; **v is the unchanged stand-in**, not a finding.) The alpha of 49.5° is the middle of 45 to 54°, a target-based number (README), the margin plane's 54.7° a skull
 number: they land near each other and near the visual field's center (51.8°), three different quantities for one animal that the eyes look about 50° out. The textbook's 32° is further from all three and
 unexplained: whichever it measures, it is 12° below (b) and 22° below (a).
 
@@ -723,11 +725,11 @@ An independent reader re-opened the sources. **All confirmed:** the Hernández-G
 ## Reconciliation with the human page (2026-11-24, later)
 
 The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp`) moved the entry to the eye's rest center
-`B` (README, *Reconciled with the human page*): `D` = 1.06 `R` and the stand-ins are the human's current numbers (`reach_ratio`
+`B` (README, *Reconciled with the human page*): `D` = 1.06 `R` and the stand-ins are the human's current numbers (`vertical_to_horizontal_ratio`
 0.82 ± 0.10). **This entry is not loadable, and its profile should be held back:** `EyePopulation::from_json` wants a number for
-`cornea_radius`, `iris_radius` and `kappa_deg`, and this page has none sourced for them: a loadable entry would be the
-human's cornea, iris and kappa on a 3.5 mm globe with a 1.15 mm entrance pupil, a scaled human eye, not a ferret's. What is sourced
+`cornea_radius`, `iris_radius`, `alpha_deg` and `kappa_deg`, and this page has none sourced for them: a loadable entry would be the
+human's cornea, iris and alpha on a 3.5 mm globe with a 1.15 mm entrance pupil, a scaled human eye, not a ferret's. What is sourced
 (`radius` 3.5 mm, the pupil plane `a` 1.31 mm, `eye_distance` 22 mm from a headset constant) is above.
 
 **Superseded (2026-11-24, later; the PI: ship all six profiles with visible stand-ins).** The paragraph above says this entry should not be loadable; the PI decided otherwise, so the entry is in
-`populations/species.json` and loads, **every number this page lacks a named stand-in** (`stand_ins` in the file, and the description). The ferret's cornea radius (2.31 mm) and iris width (3.5 mm) are the human's fractions of half the axial length, its kappa 49.5° the middle of 45 to 54° (target-based), the pupil range, the lens radii and indices and all widths the human's: a scaled human cornea on a ferret's globe. It is not a measured eye: the sourced numbers are in this page's table, and the file does not make a stand-in a measurement.
+`populations/species.json` and loads, **every number this page lacks a named stand-in** (`stand_ins` in the file, and the description). The ferret's cornea radius (2.31 mm) and iris width (3.5 mm) are the human's fractions of half the axial length, its alpha 49.5° the middle of 45 to 54° (target-based), the pupil range, the lens radii and indices and all widths the human's: a scaled human cornea on a ferret's globe. Its `kappa_deg` (the pupil's axis against the line of sight) is not measured: the stand-in is `alpha_deg`'s numbers, the pupil on the axis. It is not a measured eye: the sourced numbers are in this page's table, and the file does not make a stand-in a measurement.

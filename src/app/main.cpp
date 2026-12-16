@@ -3644,7 +3644,7 @@ class App {
   /// 2026-11-24: "I can't totally follow what things depend on each other"), with its size drawn as a dimension line.
   enum class EyePart {
     None,
-    Radius, CorneaCenter, CorneaRadius, Iris, PupilOffset, PupilSize, Kappa, Reach,
+    Radius, CorneaCenter, CorneaRadius, Iris, PupilOffset, PupilSize, Alpha, Kappa, VerticalToHorizontal,
     LensDepth, LensThickness, LensFront, LensBack,
     LimbusPlane, PupilDistance, Apex, C1toC4  // the last four follow from the numbers above
   };
@@ -3653,7 +3653,7 @@ class App {
   /// the right, everything from the population as a person has it: the globe, the sclera's sphere about the eye's rest center `B`, of radius
   /// `R` (the cornea's and the iris's make it: the sphere through the limbus's ring), the cornea's sphere (its center `C1`, its cap solid), the limbus, the pupil between its smallest and largest, the lens (its two
   /// surfaces, and `C4`, the center of the back one, which is P4's mirror), the two rotation axes (`A` aside, `B` up and down), the pupil's axis
-  /// and the visual axis kappa from it, back to the globe's far side, the fovea. `R` is the globe's radius, the sclera's, without the cornea (the PI,
+  /// and the visual axis alpha from it, back to the globe's far side, the fovea. `R` is the globe's radius, the sclera's, without the cornea (the PI,
   /// 2026-11-24: "R should be the radius of the globe, the sclera. Without cornea"); the cornea's center and radius, the iris and the pupil's offset
   /// behind the limbus's plane are the numbers, the limbus's plane (which holds the iris), the pupil's distance and R follow, and R edited scales
   /// them all. The scale holds while a number is dragged (it follows the radius of the kind
@@ -3667,7 +3667,7 @@ class App {
     const oi::EyeShape shape = pop.shape();
     const double R = pop.globe_radius_mm();
     const double limbus_x = pop.limbus_depth_mm(), limbus_r = 0.5 * pop.iris_mm();
-    const double d = shape.pupil_distance_mm * (1.0 / std::clamp(pop.reach_ratio.mean, 0.5, 1.5) - 1.0);  // axis A behind B
+    const double d = shape.pupil_distance_mm * (1.0 / std::clamp(pop.vertical_to_horizontal_ratio.mean, 0.5, 1.5) - 1.0);  // axis A behind B
     const double rc = shape.cornea_radius_mm, c1 = shape.cornea_offset_mm, apex = shape.apex_mm(), px = shape.pupil_distance_mm;
     const double globe = R;
     const auto& optics = pop.optics;
@@ -3771,16 +3771,17 @@ class App {
       dot(c4, 0.0, lens_color, 3.5f, false);
       label(c4, 0.0, "C4", lens_color, 2, 7.0f);
     }
-    // The pupil's axis from the back of the eyeball forward, and the line of sight kappa from it through the pupil, back to the fovea.
+    // The optical axis from the back of the eyeball forward (the pupil is on it here: alpha and kappa are one), and the line of sight alpha from it through the pupil, back to the fovea.
     {
-      const double k = pop.kappa_h_deg * oi::kPi / 180.0;
+      const double k = pop.alpha_h_deg * oi::kPi / 180.0;
       dl->AddLine(at(-globe, 0.0), at(front, 0.0), col::kTextFaint, 1.0f);
       // From the pupil back along the line of sight to the back of the globe, the sclera's sphere about B: |P - t u| = globe.
       const double along = std::cos(k) * px;
       const double t = along + std::sqrt(std::max(0.0, along * along - px * px + globe * globe));
       const double fx = px - t * std::cos(k), fy = -t * std::sin(k), len = (front - px) / std::cos(k);
-      const ImU32 sight = hot == EyePart::Kappa ? hot_color : col::kGood;
-      dl->AddLine(at(fx, fy), at(px + len * std::cos(k), len * std::sin(k)), sight, hot == EyePart::Kappa ? 2.6f : 1.6f);
+      const bool sight_hot = hot == EyePart::Alpha || hot == EyePart::Kappa;
+      const ImU32 sight = sight_hot ? hot_color : col::kGood;
+      dl->AddLine(at(fx, fy), at(px + len * std::cos(k), len * std::sin(k)), sight, sight_hot ? 2.6f : 1.6f);
       dot(fx, fy, sight, 4.0f, true);
       label(fx + 0.02 * R, fy, "fovea", sight, 0, 6.0f);
       label(px + len * std::cos(k), len * std::sin(k), "visual axis", sight, 1, -28.0f);
@@ -3795,8 +3796,8 @@ class App {
       dl->AddLine(at(apex, -0.04 * R), at(apex, 0.04 * R), col::kText, 1.6f);
       label(apex, 0.0, "apex", col::kText, 2, -17.0f);  // above its tick, clear of "optical axis" at the line's end
       auto mark = [&](double x, const char* name) {
-        dl->AddCircleFilled(at(x, 0), 4.0f, hot == EyePart::Reach ? hot_color : col::kWarn);
-        label(x, 0.0, name, hot == EyePart::Reach ? hot_color : col::kWarn, 2, 8.0f);
+        dl->AddCircleFilled(at(x, 0), 4.0f, hot == EyePart::VerticalToHorizontal ? hot_color : col::kWarn);
+        label(x, 0.0, name, hot == EyePart::VerticalToHorizontal ? hot_color : col::kWarn, 2, 8.0f);
       };
       if (d > 0.01) mark(-d, "A");
       mark(0.0, "B");
@@ -3814,8 +3815,9 @@ class App {
         case EyePart::PupilOffset: dimension(px, -0.25 * R, limbus_x, -0.25 * R, "pupil offset", limbus_x - px, "mm"); break;
         case EyePart::Iris: dimension(limbus_x, -limbus_r, limbus_x, limbus_r, "iris", pop.iris_mm(), "mm"); break;
         case EyePart::PupilSize: dimension(px, -0.5 * pop.mm(pop.pupil_max), px, 0.5 * pop.mm(pop.pupil_max), "pupil, largest", pop.mm(pop.pupil_max), "mm"); break;
+        case EyePart::Alpha:
         case EyePart::Kappa: break;  // the visual axis itself is lit
-        case EyePart::Reach:
+        case EyePart::VerticalToHorizontal:
           if (d > 0.01) dimension(-d, below, 0.0, below, "A to B", d, "mm");
           break;
         case EyePart::LensDepth: dimension(lens_front, above, apex, above, "lens depth", pop.mm(optics.lens_depth), "mm"); break;
@@ -3844,7 +3846,7 @@ class App {
                   "the cornea's sphere, with its center C1, meets it in the limbus's ring, whose plane holds the iris, with the pupil as the camera sees it a "
                   "little behind (hover a number to see it). C4: the center of the lens's back surface, P4's mirror. Grey: the optical axis, through the "
                   "pupil's center and the cornea's apex. Green: the visual axis, from the fovea through the pupil, %.1f deg from it.",
-                  d, globe, pop.kappa_h_deg);
+                  d, globe, pop.alpha_h_deg);
     ui::caption("%s", legend);
     ImGui::PopTextWrapPos();
   }
@@ -3993,7 +3995,7 @@ class App {
       if (chosen != oi::kEditedPopulation) set_setting(oi::kSubjectPopulation, std::string(oi::kEditedPopulation));
     };
     // One number and its spread side by side: the label, the typical value, ± how far a calibration may move it; what it says when hovered.
-    // `sd_shared`: the spread belongs to a pair (kappa's), drawn on both rows.
+    // `sd_shared`: the spread belongs to a pair (alpha's), drawn on both rows.
     struct Range {
       double lo, hi;
     };
@@ -4152,14 +4154,20 @@ class App {
               shape.apex_mm() - pop.mm(pop.optics.lens_depth) - pop.mm(pop.optics.lens_thickness) + pop.mm(pop.optics.lens_back_radius) - shape.cornea_offset_mm, "mm",
               2, "From the center of the cornea's sphere to the center of the lens's back surface: what P4 sits at from P1.");
       header("How the eye turns");
-      row("Kappa, horizontal", EyePart::Kappa, pop.kappa_h_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far nasal of the optical axis (the pupil's axis). Its spread is kappa's, both ways.",
+      row("Alpha, horizontal", EyePart::Alpha, pop.alpha_h_deg, {-15.0, 15.0}, pop.alpha_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far nasal of the optical axis (the axis of the cornea and the lens, the one P1 and P4 follow). Its spread is alpha's, both ways.",
+          [](oi::EyePopulation& p, double v) { p.alpha_h_deg = v; }, [](oi::EyePopulation& p, double v) { p.alpha_sd_deg = v; });
+      row("Alpha, vertical", EyePart::Alpha, pop.alpha_v_deg, {-15.0, 15.0}, pop.alpha_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far above the optical axis (the axis of the cornea and the lens). Its spread is alpha's, both ways.",
+          [](oi::EyePopulation& p, double v) { p.alpha_v_deg = v; }, [](oi::EyePopulation& p, double v) { p.alpha_sd_deg = v; });
+      row("Kappa, horizontal", EyePart::Kappa, pop.kappa_h_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2,
+          "The visual axis is this far nasal of the pupil's axis (the clinic's angle kappa). A calibration with P4 fits it; the pupil then sits alpha less kappa off the optical axis. Its spread is kappa's, both ways.",
           [](oi::EyePopulation& p, double v) { p.kappa_h_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
-      row("Kappa, vertical", EyePart::Kappa, pop.kappa_v_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2, "The visual axis is this far above the optical axis (the pupil's axis). Its spread is kappa's, both ways.",
+      row("Kappa, vertical", EyePart::Kappa, pop.kappa_v_deg, {-15.0, 15.0}, pop.kappa_sd_deg, {0.0, 20.0}, "deg", 2,
+          "The visual axis is this far above the pupil's axis. Its spread is kappa's, both ways.",
           [](oi::EyePopulation& p, double v) { p.kappa_v_deg = v; }, [](oi::EyePopulation& p, double v) { p.kappa_sd_deg = v; });
-      row("Reach up and down over aside", EyePart::Reach, pop.reach_ratio.mean, {0.5, 1.5}, pop.reach_ratio.sd, {0.0, 0.5}, "", 3,
+      row("Vertical to horizontal ratio", EyePart::VerticalToHorizontal, pop.vertical_to_horizontal_ratio.mean, {0.5, 1.5}, pop.vertical_to_horizontal_ratio.sd, {0.0, 0.5}, "", 3,
           "How much of the pupil's motion a turn up shows against the same turn aside: 1 turns about one center; below 1 the eye turns about two axes, "
           "the horizontal one deeper. A spread of 0 holds it.",
-          [](oi::EyePopulation& p, double v) { p.reach_ratio.mean = v; }, [](oi::EyePopulation& p, double v) { p.reach_ratio.sd = v; });
+          [](oi::EyePopulation& p, double v) { p.vertical_to_horizontal_ratio.mean = v; }, [](oi::EyePopulation& p, double v) { p.vertical_to_horizontal_ratio.sd = v; });
       ImGui::EndTable();
     }
     eye_hot_ = eye_forced_part_ >= 0 ? static_cast<EyePart>(eye_forced_part_) : eye_hot_next_;
@@ -8904,8 +8912,8 @@ class App {
     bool iris_set = false;
     double shown_iris_mm = NAN;  // the iris's true width as previewed: what shows it through the eye placed
     oi::EyeCamera rig;  // the camera seen from the eye, the rig's
-    // What's placed: the globe's center (px), the pixel size at the eye, the eye's shape, kappa.
-    double cx = 0, cy = 0, mm_per_px = 0.07, kappa_h = 0, kappa_v = 0;
+    // What's placed: the globe's center (px), the pixel size at the eye, the eye's shape, alpha.
+    double cx = 0, cy = 0, mm_per_px = 0.07, alpha_h = 0, alpha_v = 0;
     oi::EyeShape shape;
     oi::Json start = oi::Json::object();  // where placing started, and why
     std::string from;
@@ -9895,9 +9903,9 @@ class App {
     e.mm_per_px = s.value("mm_per_px", 0.07);
     e.shape = oi::EyeShape{};
     (void)oi::eye_shape_from_json(s.value("shape", oi::Json()), e.shape);  // the model in effect's, or the default's
-    if (const oi::Json k = s.value("kappa_deg", oi::Json()); k.is_array() && k.size() == 2) {
-      e.kappa_h = k[0].get<double>();
-      e.kappa_v = k[1].get<double>();
+    if (const oi::Json k = s.value("alpha_deg", oi::Json()); k.is_array() && k.size() == 2) {
+      e.alpha_h = k[0].get<double>();
+      e.alpha_v = k[1].get<double>();
     }
     e.iris_px = e.start_iris_px;
     e.iris_set = false;
@@ -9963,7 +9971,7 @@ class App {
       placed[e.key] = {{"center", {e.cx, e.cy}},
                        {"mm_per_px", e.mm_per_px},
                        {"shape", oi::eye_shape_json(e.shape)},
-                       {"kappa_deg", {e.kappa_h, e.kappa_v}}};
+                       {"alpha_deg", {e.alpha_h, e.alpha_v}}};
       if (std::isfinite(e.iris_px)) placed[e.key]["iris_px"] = e.iris_px;
       if (e.corners) placed[e.key]["corners"] = {{"inner", {e.inner_x, e.inner_y}}, {"outer", {e.outer_x, e.outer_y}}};
     }
@@ -10040,7 +10048,7 @@ class App {
                 "size, its roundness and tilt where the globe's center is (an eye turned away from the camera shows it "
                 "best). The circle about the pupil is how wide the iris looks, white to white: found on the frame when "
                 "its edge shows (the dots), else drag the circle's edge to the iris; the globe's size then sets the "
-                "iris's true width (PLUGINS-SPEC 8.13). The eye's shape and kappa are the eye model in effect's, else "
+                "iris's true width (PLUGINS-SPEC 8.13). The eye's shape and alpha are the eye model in effect's, else "
                 "the typical eye's: no frame shows them by eye (Advanced shows them, to type in). The eye's corners (the squares) move with the globe, where every eye has them until "
                 "they're moved: drag them to where the lids meet, beyond the image's edge when they're out of it (zoom "
                 "out to reach them). Scroll to zoom; the arrow keys move the globe a pixel.",
@@ -10083,9 +10091,9 @@ class App {
     }
     if (ui::toggle("advanced", placing_.advanced)) placing_.advanced = !placing_.advanced;
     ImGui::SameLine();
-    ImGui::Text("Advanced: the eye's shape and kappa, typed in");
+    ImGui::Text("Advanced: the eye's shape and alpha, typed in");
     if (ImGui::IsItemHovered()) {
-      ui::tooltip("The model's other numbers, under each eye: the eye's size (the pupil's distance), the cornea's center, kappa. "
+      ui::tooltip("The model's other numbers, under each eye: the eye's size (the pupil's distance), the cornea's center, alpha. "
                   "None of them shows on a frame by eye; they're the eye model in effect's, else the typical eye's. For "
                   "when they're known from elsewhere.");
     }
@@ -10370,7 +10378,7 @@ class App {
     }
     // The model's other numbers (the PI: "Maybe an advanced toggle could let you see all the other
     // parameters of the model in case someone did have the info and wanted to enter it by hand. but it
-    // will not be the normal use"): the eye's shape and kappa, the eye model in effect's, else the
+    // will not be the normal use"): the eye's shape and alpha, the eye model in effect's, else the
     // typical eye's; none of them shows on a frame by eye.
     if (placing_.advanced) {
       double pupil_mm = e.shape.pupil_distance_mm;
@@ -10394,13 +10402,13 @@ class App {
                     "globe is the sphere through the limbus, which the cornea carries: it grows as the cornea comes forward.",
                     oi::EyeShape{}.scaled_to(e.shape.pupil_distance_mm).cornea_offset_mm);
       }
-      double kappa[2] = {e.kappa_h, e.kappa_v};
-      if (ImGui::DragScalarN("Kappa, deg", ImGuiDataType_Double, kappa, 2, 0.05f, nullptr, nullptr, "%.1f")) {
-        e.kappa_h = kappa[0];
-        e.kappa_v = kappa[1];
+      double alpha[2] = {e.alpha_h, e.alpha_v};
+      if (ImGui::DragScalarN("Alpha, deg", ImGuiDataType_Double, alpha, 2, 0.05f, nullptr, nullptr, "%.1f")) {
+        e.alpha_h = alpha[0];
+        e.alpha_v = alpha[1];
       }
       if (ImGui::IsItemHovered()) {
-        ui::tooltip("The line of sight minus the pupil's axis, horizontal and vertical: typically 5° toward the nose.");
+        ui::tooltip("The line of sight minus the model's axis (the optical axis), horizontal and vertical: typically 5° toward the nose.");
       }
     }
     ImGui::PopItemWidth();
@@ -10424,8 +10432,8 @@ class App {
       g.center_y = e.cy;
       g.gain = e.shape.pupil_distance_mm / e.mm_per_px;
       g.camera = e.rig;
-      g.kappa_h = e.kappa_h;
-      g.kappa_v = e.kappa_v;
+      g.alpha_h = e.alpha_h;
+      g.alpha_v = e.alpha_v;
       double h = 0, v = 0;
       if (oi::eye_unproject(g, px, py, h, v)) {
         ui::caption("Looking %.1f° %s, %.1f° %s %s, with the rig's camera.", std::abs(h), h >= 0 ? "right" : "left", std::abs(v),
@@ -18402,7 +18410,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --debug-open  in Debug, every image open
 //   --drawer      every tab's Advanced drawer open (not remembered), and Calibrate's Other ways
 //   --eye-part N  with --settings 7 (Eye model): light part N of the drawing, as if its row were hovered (1 globe's radius, 2 cornea's center,
-//                 3 cornea's radius, 4 iris, 5 pupil's offset, 6 pupil size, 7 kappa, 8 reach, 9-12 the lens, 13-16 the derived rows)
+//                 3 cornea's radius, 4 iris, 5 pupil's offset, 6 pupil size, 7 alpha, 8 kappa, 9 vertical-to-horizontal ratio, 10-13 the lens, 14-17 the derived rows)
 //   --eye-scroll  with --settings 7: the numbers scrolled to their end
 //   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
 //                 shorthand (threshold-below…) for the first subject setting that declares it

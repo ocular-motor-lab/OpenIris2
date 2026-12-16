@@ -373,7 +373,7 @@ TEST_CASE("P4 on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1 
     const RigView rig = rig_view(p, camera, eye);
     mm_per_px = rig.view.mm_per_px;
     // The rig's default eye, its pupil at the rough center (what oi.glints.blob's search = model predicts).
-    const Eye3D on_rig{.rest_center = rig.view.place, .shape = {}, .kappa_h = 0.0, .kappa_v = 0.0, .camera = rig.view.rig_camera};
+    const Eye3D on_rig{.rest_center = rig.view.place, .shape = {}, .alpha_h = 0.0, .alpha_v = 0.0, .camera = rig.view.rig_camera};
     Vec3 axis;
     Point predicted;
     REQUIRE(eye_pupil_axis(on_rig, around.x, around.y, axis));
@@ -889,6 +889,15 @@ TEST_CASE("P4 on rendered eyes, experiment: an eye off its population's lens (be
     }
     const auto model = t.models().get("oi/eye/model");
     REQUIRE(model);
+    // With P4 both angles of the line of sight are fitted, alpha and kappa; the pupil's decentration is theirs to give, not a number of the model.
+    for (const char* key : {"left", "right"}) {
+      const Json& fitted = model->values[key]["fitted"];
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("alpha")) != fitted.end());
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("kappa")) != fitted.end());
+      CHECK(std::find(fitted.begin(), fitted.end(), Json("pupil_decentration")) == fitted.end());
+      CHECK(model->values[key].contains("kappa_deg"));
+      CHECK_FALSE(model->values[key].contains("pupil_decentration_deg"));
+    }
     t.commands().invoke("tracking.stop");
     const double worst_in = in.empty() ? kNaN : *std::max_element(in.begin(), in.end());
     const double worst_out = out.empty() ? kNaN : *std::max_element(out.begin(), out.end());

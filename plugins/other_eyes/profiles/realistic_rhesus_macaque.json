@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 6,
   "name": "Realistic synthetic eyes, rhesus macaque",
-  "description": "A physical eye model of the rhesus macaque (docs/eye-populations/rhesus-macaque.md): its globe, cornea, limbus, pupil and kappa from populations/species.json, seen through goggles under an infrared LED at the eye's scale (9.03 mm globe, 0.73 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa 5 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.38 (the human's 0.74), the iris's 0.85 and its texture's contrast 0.9 (the human's 1), 110 upper and 30 lower lashes (the human's 140 and 40), 0.8 times as long: a dark brown iris and a sclera pigmented like it (no white of the eye); lashes on both lids, shorter than a human's. Chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, cortex_index, kappa, orbit_v, reach_ratio. The lids and the face open 5.4 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
+  "description": "A physical eye model of the rhesus macaque (docs/eye-populations/rhesus-macaque.md): its globe, cornea, limbus, pupil and alpha from populations/species.json, seen through goggles under an infrared LED at the eye's scale (9.03 mm globe, 0.73 of Le Grand's), ray traced, with exact ground truth. A camera on each eye, facing its pupil (alpha 5 deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness 0.38 (the human's 0.74), the iris's 0.85 and its texture's contrast 0.9 (the human's 1), 110 upper and 30 lower lashes (the human's 140 and 40), 0.8 times as long: a dark brown iris and a sclera pigmented like it (no white of the eye); lashes on both lids, shorter than a human's. Chosen, not measured. Stand-ins (the human's numbers, carried over): center_depth, cortex_index, alpha, orbit_v, vertical_to_horizontal_ratio. The lids and the face open 5.4 deg to the side (the orbit's margin plane from skull measures, minus the human's offset: docs/eye-populations/README.md, the orbit's orientation); their vertical direction (orbit_v) is a stand-in, 0. Torsion from the iris once the 3D eye model is calibrated (Calibrate).",
   "source": {
     "type": "oi.cameras.rendered"
   },
@@ -59,7 +59,7 @@
     "source.cameras.rendered.fur": 0.15,
     "source.cameras.rendered.iris_albedo": 0.85,
     "source.cameras.rendered.iris_contrast": 0.9,
-    "source.cameras.rendered.kappa": 5.0,
+    "source.cameras.rendered.alpha": 5.0,
     "source.cameras.rendered.lash_length": 0.8,
     "source.cameras.rendered.led_radius": 1.0985,
     "source.cameras.rendered.lower_lashes": 30,

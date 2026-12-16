@@ -130,7 +130,7 @@ bool camera_by_iris(const CameraRig& was, int eye, int sensor_width, int sensor_
       if (eye >= 0 && e != eye) continue;
       Eye3D one;
       one.rest_center = {.x = 0.0, .y = (e == 0 ? -0.5 : 0.5) * kTypicalEyeDistanceMm, .z = 0.0};
-      one.kappa_h = typical_kappa_h_deg(e);
+      one.alpha_h = typical_alpha_h_deg(e);
       one.iris_mm = iris_mm;
       one.camera = rig_camera(out);
       Vec3 line = one.camera.position() - one.rest_center;

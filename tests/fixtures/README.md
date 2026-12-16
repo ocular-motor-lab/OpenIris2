@@ -6,6 +6,11 @@ release wrote fails a test. They are the proof behind rule 2 of [docs/interfaces
 incompatible change gets a new integer version, and later builds still open the older one*
 ([#63](https://github.com/ocular-motor-lab/OpenIris2/issues/63): a recording from the first release still opens in the last).
 
+**Not opened since D626:** the calibration record and the eye model database are marked `changing`, and a recording is opened with its
+calibration record. When both went up a version (record 10, database 3) the 0.2 files stayed here as they were and no test opens the
+0.2 recording, record or database any more; the rows below say so. The Python client's test still reads the 0.2 sidecar, and the
+channels, profile, settings and output definition fixtures are opened as before.
+
 `tests/data/golden` is another kind of test: it checks what this build computes today, and is rewritten when a result changes
 on purpose. A fixture is never rewritten.
 
@@ -28,11 +33,11 @@ on purpose. A fixture is never rewritten.
 
 | Folder or file | Format (version) | Opened by |
 |---|---|---|
-| `recording/<participant>_session_<date-time>/` | the recording folder: `_samples.tsv`, the sidecar `_samples.json`, `_events.tsv`, `_frames.tsv`, `_log.jsonl` (`openiris2_recording`), and the camera videos as uncompressed `.avi` | `read_sidecar`, `read_recorded_session`, `read_frames_tsv`, `playback.open`, `processing.run` (reprocessed as recorded), the Python client's `read_sidecar`; the text files read as the manual shows a person |
-| `recording/…/session_calibration.json` and `regression_calibration.json` | the calibration record (`openiris2-calibration`): the first is the eye model's, kept by the recording, the second the regression's, written by `calibration.save` | `read_calibration_record`, `calibration.check`, `calibration.load` with `pipeline: use` |
+| `recording/<participant>_session_<date-time>/` | the recording folder: `_samples.tsv`, the sidecar `_samples.json`, `_events.tsv`, `_frames.tsv`, `_log.jsonl` (`openiris2_recording`), and the camera videos as uncompressed `.avi` | `read_sidecar`, `read_recorded_session`, `read_frames_tsv`, `playback.open`, `processing.run` (reprocessed as recorded), the Python client's `read_sidecar`; the text files read as the manual shows a person (not opened since D626) |
+| `recording/…/session_calibration.json` and `regression_calibration.json` | the calibration record (`openiris2-calibration`): the first is the eye model's, kept by the recording, the second the regression's, written by `calibration.save` | `read_calibration_record`, `calibration.check`, `calibration.load` with `pipeline: use` (not opened since D626) |
 | `profiles/*.json` | a profile (`openiris2_profile`), as `profile.save` writes it | `profile.list`, `profile.load` |
 | `settings.json` | the settings file (`openiris2_settings`), as `settings.save` writes it | `settings.load` |
-| `populations/eye-models.json` | an eye model database (`openiris2_eye_models`): the repository's file, as it was | `read_eye_model_database` |
+| `populations/eye-models.json` | an eye model database (`openiris2_eye_models`): the repository's file, as it was | `read_eye_model_database` (not opened since D626) |
 | `outputs/core/`, `outputs/plugin/` | output definition files: `oi/pupil/center`, `oi/glints`, `oi/eye/angles` (stable, in the core) and a plugin's own in its `outputs/` folder (0.2: the DPI plugin's `dpi/p4`, since moved into the core as `oi/p4`; later releases: the smoothing plugin's `smoothing/gaze`), as the repository's files were | `openiris_outputs_gen`, the build's reader of definition files (with and without `--plugin`) |
 | `manifest.json` | the tag, the commit and engine that made them, the command, the hash of each file, what each must still say | `tests/test_fixtures.cpp` |
 

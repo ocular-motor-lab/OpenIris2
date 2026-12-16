@@ -4,9 +4,9 @@
 // The pupil turns on a sphere around the eye's center of rotation; the cornea, a second sphere in
 // front of it, makes the glints (EyeShape). The camera sees the eye from a direction (azimuth,
 // elevation, and a roll of its image), close to orthographically: an eye camera is far compared with
-// how much the pupil moves in depth, and what that leaves is the model's own error. Kappa,
-// the angle between the pupil's (optical) axis and the line of sight, is a turn fixed in the eye,
-// which turns as Listing's law says.
+// how much the pupil moves in depth, and what that leaves is the model's own error. Alpha,
+// the angle between the model's axis (the cornea's and lens's optical axis) and the line of sight, is a turn fixed in the eye,
+// which turns as Listing's law says. Kappa, the angle between the pupil's axis and the line of sight, is alpha less the pupil's decentration.
 //
 // Angles are Fick, in degrees, with the subject's signs (SPEC 9.3): h positive to the subject's
 // right, v up. Directions are in the head frame (SPEC 9.2: x forward, y right, z down).
@@ -86,17 +86,17 @@ struct EyeShape {
 /// aren't an eye's (EyeShape::plausible).
 bool eye_shape_from_json(const nlohmann::json& values, EyeShape& shape);
 
-/// The eye model's kappa until a calibration fits it (PLUGINS-SPEC 8.5): the line of sight this
-/// far nasal to the pupil's axis, a typical adult's.
-inline constexpr double kTypicalKappaNasalDeg = 5.0;
+/// The eye model's alpha until a calibration fits it (PLUGINS-SPEC 8.5): the line of sight this
+/// far nasal to the model's axis, a typical adult's.
+inline constexpr double kTypicalAlphaNasalDeg = 5.0;
 /// An adult's iris, white to white (PLUGINS-SPEC 8.13): the width assumed wherever nothing measured
 /// it. No setting: nobody knows their own (the PI: "nobody will know their iris size ever"); a
 /// subject's true width is measured, the eye model's, when the cameras' scale comes from elsewhere.
 inline constexpr double kTypicalIrisMm = 11.7;
-/// Eye `eye`'s typical kappa (deg, h): nasal, the left eye's to the right (+ in Fick's h), the right
+/// Eye `eye`'s typical alpha (deg, h): nasal, the left eye's to the right (+ in Fick's h), the right
 /// eye's to the left.
-[[nodiscard]] inline constexpr double typical_kappa_h_deg(int eye) {
-  return eye == 0 ? kTypicalKappaNasalDeg : -kTypicalKappaNasalDeg;
+[[nodiscard]] inline constexpr double typical_alpha_h_deg(int eye) {
+  return eye == 0 ? kTypicalAlphaNasalDeg : -kTypicalAlphaNasalDeg;
 }
 
 /// The eye's corners, where the lids meet (PLUGINS-SPEC 24.10): two points on the lids' sphere
@@ -135,10 +135,10 @@ struct EyeGeometry {
   double center_y = 0.0;
   double gain = 150.0;    ///< px per unit of the pupil's sphere: its radius / mm per pixel.
   EyeCamera camera;
-  /// deg: the line of sight minus the pupil's axis, as Fick angles with the eye looking straight
-  /// ahead; a turn fixed in the eye (kappa_turn), so the same in every position (PLUGINS-SPEC 8.5).
-  double kappa_h = 0.0;
-  double kappa_v = 0.0;
+  /// deg: the line of sight minus the model's axis, as Fick angles with the eye looking straight
+  /// ahead; a turn fixed in the eye (alpha_turn), so the same in every position (PLUGINS-SPEC 8.5).
+  double alpha_h = 0.0;
+  double alpha_v = 0.0;
 };
 
 /// The unit vector of a Fick direction (deg), in the head frame.
@@ -160,18 +160,18 @@ struct EyeGeometry {
 /// The eye's torsion as a deviation from Listing's law (deg, + clockwise as the subject sees): how
 /// far `orientation` is turned about its line of sight from Listing's law's orientation there.
 [[nodiscard]] double listing_torsion(const Quaternion& orientation, double primary_pitch_deg = 0.0);
-/// Kappa as the turn it is, fixed in the eye: from the line of sight to the pupil's axis (`kappa_h`,
-/// `kappa_v`: the line of sight minus the pupil's axis, Fick, looking straight ahead).
-[[nodiscard]] Quaternion kappa_turn(double kappa_h_deg, double kappa_v_deg);
-/// The line of sight (unit) of the eye whose pupil's axis is `pupil_axis` (unit), its orientation
-/// Listing's law's turned `torsion_deg` and kappa fixed in it: exact (to about 1e-13 rad, a few
+/// Alpha as the turn it is, fixed in the eye: from the line of sight to the model's axis (`alpha_h`,
+/// `alpha_v`: the line of sight minus the model's axis, Fick, looking straight ahead).
+[[nodiscard]] Quaternion alpha_turn(double alpha_h_deg, double alpha_v_deg);
+/// The line of sight (unit) of the eye whose model's axis is `pupil_axis` (unit), its orientation
+/// Listing's law's turned `torsion_deg` and alpha fixed in it: exact (to about 1e-13 rad, a few
 /// iterations: no closed form).
 /// `tolerance_rad`: how near the pupil's axis must come (the default is the iteration's floor).
-[[nodiscard]] Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h_deg, double kappa_v_deg, double torsion_deg,
+[[nodiscard]] Vec3 line_of_sight(const Vec3& pupil_axis, double alpha_h_deg, double alpha_v_deg, double torsion_deg,
                                  double primary_pitch_deg = 0.0, double tolerance_rad = 1e-13);
 
 /// Where the pupil appears (px) when the line of sight is at (h, v), the eye turned as Listing's law
-/// says and kappa fixed in it. False if the pupil would face away from the camera.
+/// says and alpha fixed in it. False if the pupil would face away from the camera.
 bool eye_project(const EyeGeometry& g, double h_deg, double v_deg, double& x, double& y);
 /// The pupil's axis (unit, the frame `g`'s camera is in) for a pupil at (x, y) px. False if no eye
 /// position puts it there.
@@ -204,21 +204,25 @@ struct Eye3D {
   /// with the eye reads `eye_center_at(eye, axis)` and `eye_on_axis(eye, axis, mm)`.
   Vec3 rest_center{.x = 0.0, .y = 0.0, .z = 0.0};
   EyeShape shape;
-  /// The pupil's reach up and down over its reach aside (PLUGINS-SPEC 8.5.3, "The eye's two centers"):
+  /// The pupil's excursion up and down over its excursion aside (PLUGINS-SPEC 8.5.3, "The eye's two centers"):
   /// 1 is a sphere about the center, below 1 a turn up shows less of the pupil's motion than the same
   /// turn aside. The eye's two rotation axes then sit `s (1/ρ − 1)` apart, s the pupil's distance.
-  double reach_ratio = 1.0;
+  double vertical_to_horizontal_ratio = 1.0;
   /// Listing's primary position (PLUGINS-SPEC 8.5.3): the line of sight, pitched up from straight ahead (deg),
   /// at which the eye is at rest (its torsion zero, its center `rest_center`). Locked at 0 for now; the same
   /// kinematics later takes Listing's plane's other parameters (L2, with vergence).
   double primary_pitch_deg = 0.0;
-  /// deg: the line of sight minus the pupil's axis, a turn fixed in the eye (kappa_turn).
-  double kappa_h = 0.0, kappa_v = 0.0;
+  /// deg: alpha, the line of sight minus the model's axis, a turn fixed in the eye (alpha_turn). With P1 and P4 the model's axis is the cornea's and lens's, which they
+  /// follow; with the pupil alone it is the pupil's.
+  double alpha_h = 0.0, alpha_v = 0.0;
   /// deg: the pupil's decentration (PLUGINS-SPEC 8.5.3): the pupil's center is off the model's axis, seen from the cornea's center of curvature, by this turn fixed in
-  /// the eye (Fick's h to the subject's right, v up; the pupil moves round the cornea's center on the sphere of its distance from it). With P1 and P4 the model's axis is
-  /// the cornea's and lens's, which they follow, and a pupil is never quite on it (a few tenths of a millimeter, nasal and above); with the pupil alone the axis is the
-  /// pupil's and this is 0, held. Fitted only with P4.
+  /// the eye (Fick's h to the subject's right, v up; the pupil moves round the cornea's center on the sphere of its distance from it). With P1 and P4 a pupil is never
+  /// quite on the model's axis (a few tenths of a millimeter, nasal and above); with the pupil alone the axis is the pupil's and this is 0. It is derived: a calibration with
+  /// P4 fits alpha and kappa, and this is alpha less kappa.
   double pupil_decentration_h = 0.0, pupil_decentration_v = 0.0;
+  /// deg: kappa, the line of sight minus the pupil's axis (the clinical angle kappa): alpha less the pupil's decentration, so alpha where the pupil is on the axis.
+  [[nodiscard]] double kappa_h() const { return alpha_h - pupil_decentration_h; }
+  [[nodiscard]] double kappa_v() const { return alpha_v - pupil_decentration_v; }
   Camera camera;  ///< The camera that sees it, in the same frame.
   /// The iris's true width (mm): the limbus, where the cornea's cap ends. With iris_px known, what
   /// shows that width through this eye (keep_iris); else the subject's, assumed.
@@ -233,7 +237,7 @@ struct Eye3D {
 /// How far the globe's center is from the horizontal rotation's axis along the primary position,
 /// d = s (1/ρ − 1) mm (0 for a sphere).
 [[nodiscard]] inline double axes_offset_mm(const Eye3D& eye) {
-  return eye.shape.pupil_distance_mm * (1.0 / std::clamp(eye.reach_ratio, 0.5, 1.5) - 1.0);
+  return eye.shape.pupil_distance_mm * (1.0 / std::clamp(eye.vertical_to_horizontal_ratio, 0.5, 1.5) - 1.0);
 }
 /// Where the globe's center is when the line of sight (unit, the torsion zero) is `line` (PLUGINS-SPEC 8.5.3, the law): the center follows the horizontal part of the
 /// **visual axis**, rest + d · P_h (line − e_x), P_h the projection on the horizontal plane, in Listing's frame (pitched by the primary position). Explicit in the line;
@@ -247,20 +251,20 @@ struct Eye3D {
 }
 /// Where the globe's center is when the pupil's axis is `axis` (unit, the head's axes): the center follows the horizontal part of the **visual axis** (the line of
 /// sight, with the torsion zero), `eye_center_for_line` of the line this axis has at torsion zero. The pupil and the cornea's apex are points of the body on the pupil's axis;
-/// the visual axis, kappa from it, is what the kinematics is about. A function of the gaze only.
+/// the visual axis, alpha from it, is what the kinematics is about. A function of the gaze only.
 [[nodiscard]] inline Vec3 eye_center_at(const Eye3D& eye, const Vec3& axis) {
   if (axes_offset_mm(eye) == 0.0) return eye.rest_center;
   // The visual axis from the pupil's takes a few rounds (`line_of_sight`), and what reads the eye's parts asks again and
-  // again for one gaze: the last line is kept (it depends on the gaze and kappa, not on where the eye is).
+  // again for one gaze: the last line is kept (it depends on the gaze and alpha, not on where the eye is).
   struct Last {
     double key[6] = {0, 0, 0, 0, 0, 0};
     Vec3 line{.x = 1.0, .y = 0.0, .z = 0.0};
     bool set = false;
   };
   static thread_local Last last;
-  const double key[6] = {axis.x, axis.y, axis.z, eye.kappa_h, eye.kappa_v, eye.primary_pitch_deg};
+  const double key[6] = {axis.x, axis.y, axis.z, eye.alpha_h, eye.alpha_v, eye.primary_pitch_deg};
   if (!(last.set && std::equal(std::begin(key), std::end(key), std::begin(last.key)))) {
-    last.line = line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg);
+    last.line = line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg);
     std::copy(std::begin(key), std::end(key), std::begin(last.key));
     last.set = true;
   }
@@ -436,7 +440,7 @@ bool nearest_glint(const Eye3D& eye, const Vec3& axis, const std::vector<Vec3>& 
 /// light the glint's the one nearest it there. False when it doesn't settle.
 bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, double px, double py, double gx, double gy, Vec3& axis);
 
-/// The eye's orientation (head frame) from its pupil's axis (head frame): kappa fixed in it,
+/// The eye's orientation (head frame) from its pupil's axis (head frame): alpha fixed in it,
 /// Listing's law's about the line of sight, and the torsion measured, when it is, in the camera's
 /// frame (the head's as it stood against the camera at the calibration, `turn` from there to now;
 /// PLUGINS-SPEC 8.5.1) turned into the head's.
@@ -678,7 +682,7 @@ struct EyeInImage {
   GridLens lens;
 };
 /// For the eye turned to `orientation` (the head's frame, as oi/eye/orientation: its line of
-/// sight and torsion; the pupil's axis kappa from it). False when a part doesn't show (the camera
+/// sight and torsion; the pupil's axis alpha from it). False when a part doesn't show (the camera
 /// inside a sphere, a circle not wholly in front of the camera) or the lens isn't known.
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out);
 

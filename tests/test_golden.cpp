@@ -245,7 +245,7 @@ fs::path write_fixed_session(const fs::path& data) {
   // A 3D eye model in effect, as if recorded, so the session has gaze and saccades (they read both
   // eyes' gaze, PLUGINS-SPEC 7): each eye a typical one where a typical head's is, seen as the
   // synthetic eyes are (50 mm away, 150 px per unit sine at the pupil), its lens
-  // centered where they put the pupil looking straight ahead; no kappa.
+  // centered where they put the pupil looking straight ahead; no alpha.
   Json eye = {{"drift", Json::array()}};
   for (Eye e : kEyes) {
     double x = 0, y = 0;
@@ -265,7 +265,7 @@ fs::path write_fixed_session(const fs::path& data) {
     const Quaternion& q = m.camera.frame_from_camera.rotation;
     eye[to_string(e)] = {{"input", "pupil"},
                          {"center_mm", {m.rest_center.x, m.rest_center.y, m.rest_center.z}},
-                         {"reach_ratio", 1.0},
+                         {"vertical_to_horizontal_ratio", 1.0},
                          {"primary_pitch_deg", 0.0},
                          {"pupil_distance_mm", 10.4},
                          {"cornea_offset_mm", 5.7},
@@ -277,7 +277,7 @@ fs::path write_fixed_session(const fs::path& data) {
                            {"focal_px", m.camera.lens.f},
                            {"center_px", {m.camera.lens.cx, m.camera.lens.cy}}}},
                          {"lights_mm", Json::array({{at.x, at.y, at.z}})},
-                         {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
+                         {"alpha_deg", {{"h", 0.0}, {"v", 0.0}}},
                          {"fitted", Json::array({"center"})}};
   }
   Model model;

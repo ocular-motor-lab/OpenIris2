@@ -34,8 +34,8 @@ GrayImage render_eye_portrait(const EyePopulation& population, int width) {
   // The kind of eye: its globe, its two numbers the renderer takes apart from it, and the middle of its pupil's range.
   p.population = population.name;
   p.geometry = EyeSurfaces::from_population(population);
-  p.kappa = population.kappa_h_deg;
-  p.reach_ratio = population.reach_ratio.mean;
+  p.alpha = population.alpha_h_deg;
+  p.vertical_to_horizontal_ratio = population.vertical_to_horizontal_ratio.mean;
   p.ipd = population.mm(population.eye_distance);
   p.pupil_diameter = 0.5 * (population.mm(population.pupil_min) + population.mm(population.pupil_max));
   p.pupil_variation = 0;

@@ -62,7 +62,7 @@ bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, 
   if (!out.calibrated) {
     // The default eye: typical, where a typical head's eye is, seen by the rig's camera.
     out.eye.rest_center = out.in_head;
-    if (default_eye == nullptr) out.eye.kappa_h = typical_kappa_h_deg(eye);
+    if (default_eye == nullptr) out.eye.alpha_h = typical_alpha_h_deg(eye);
     out.eye.camera = view.rig_camera.in(inverse(out.found));
   }
   for (const RigLight& l : out.rig.lights) out.lights.push_back({.x = l.x, .y = l.y, .z = l.z});

@@ -111,12 +111,12 @@ TEST_CASE("the eye's torsion: + is clockwise as the subject sees, right ear down
   CHECK_THAT(listing_torsion(o), WithinAbs(-4.0, 1e-9));
 }
 
-TEST_CASE("kappa is nasal: the line of sight minus the pupil's axis, + to the subject's right", "[axes]") {
-  // The pupil's axis is the line of sight turned by kappa_turn: kappa_h 5 puts the axis 5° to the left.
-  CHECK(rotate(kappa_turn(5.0, 0.0), kForward).y < 0);
-  CHECK(rotate(kappa_turn(-5.0, 0.0), kForward).y > 0);
-  // kappa_v 3: the axis 3° below the line of sight (+z).
-  CHECK(rotate(kappa_turn(0.0, 3.0), kForward).z > 0);
+TEST_CASE("alpha is nasal: the line of sight minus the model's axis, + to the subject's right", "[axes]") {
+  // The pupil's axis is the line of sight turned by alpha_turn: alpha_h 5 puts the axis 5° to the left.
+  CHECK(rotate(alpha_turn(5.0, 0.0), kForward).y < 0);
+  CHECK(rotate(alpha_turn(-5.0, 0.0), kForward).y > 0);
+  // alpha_v 3: the axis 3° below the line of sight (+z).
+  CHECK(rotate(alpha_turn(0.0, 3.0), kForward).z > 0);
 }
 
 TEST_CASE("the eyes' places: the left eye is on the subject's left, -y", "[axes]") {

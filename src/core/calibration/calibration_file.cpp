@@ -38,8 +38,12 @@ constexpr const char* kFormat = "openiris2-calibration";
 // steps' inputs (oi/image/eye) and the runs' inputs.
 // 9: a gaze calibration is named by its method (D553): oi.gaze.eye_model, oi.gaze.regression,
 // sam.gaze.iris, webcam.gaze.embedding, in the runs' `component`, the models' `by`, the steps and the settings' paths; the
-// regression's model is oi/gaze/regression_model. Nothing earlier is read or converted.
-constexpr int kVersion = 9;
+// regression's model is oi/gaze/regression_model.
+// 10: an eye model names its angles alpha (the line of sight from the model's axis: `alpha_deg`, the priors' `alpha_h`, `alpha_v`, the fitted list's `alpha`) and
+// kappa (from the pupil's axis: `kappa_deg`, `kappa_h`, `kappa_v`, `kappa`); the pupil's decentration is alpha less kappa and no longer written. Version 9
+// called alpha kappa, and its `pupil_decentration_deg` was a fitted number; the vertical-to-horizontal ratio's key is `vertical_to_horizontal_ratio` (was `reach_ratio`).
+// Nothing earlier is read or converted.
+constexpr int kVersion = 10;
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());

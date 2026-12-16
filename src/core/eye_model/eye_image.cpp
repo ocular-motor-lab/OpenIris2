@@ -145,7 +145,7 @@ bool sphere_in_image(const Camera& camera, const Vec3& center, double radius, El
 
 bool limbus_in_image(const Eye3D& eye, const Quaternion& orientation, Ellipse& out) {
   const EyeOutline o = eye_outline(eye.shape, eye.iris_mm);
-  const Vec3 axis = rotate(quaternion_product(orientation, kappa_turn(eye.kappa_h, eye.kappa_v)), Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
+  const Vec3 axis = rotate(quaternion_product(orientation, alpha_turn(eye.alpha_h, eye.alpha_v)), Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
   return circle_in_image(eye.camera, eye_on_axis(eye, axis, o.limbus_depth_mm), axis, o.limbus_radius_mm, out);
 }
 
@@ -196,8 +196,8 @@ bool keep_iris(Eye3D& eye) {
 
 bool eye_in_image(const Eye3D& eye, const Quaternion& orientation, EyeInImage& out) {
   const EyeOutline o = eye_outline(eye.shape, eye.iris_mm);
-  // The eye's own axes: forward its pupil's axis, right and down turned with it by kappa.
-  const Quaternion own = quaternion_product(orientation, kappa_turn(eye.kappa_h, eye.kappa_v));
+  // The eye's own axes: forward its pupil's axis, right and down turned with it by alpha.
+  const Quaternion own = quaternion_product(orientation, alpha_turn(eye.alpha_h, eye.alpha_v));
   const Vec3 axis = rotate(own, Vec3{.x = 1.0, .y = 0.0, .z = 0.0});
   double x = kNaN, y = kNaN;
   const Vec3 globe = eye_center_at(eye, axis);  // where the globe is at this gaze

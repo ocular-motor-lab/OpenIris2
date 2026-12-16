@@ -3,7 +3,7 @@
 **Status:** 2026-11-24, draft, **thin**. The rat's optical numbers could be read from **one** secondary table
 (a reproduction of Hughes's 1979 schematic eye), the primary papers with adult in-vivo biometry
 (Lozano and Twa 2013, Hughes 1979, Chaudhuri et al. 1983) were not readable here (**abstract only** or
-not at all), and there is no interocular distance, no angle kappa and no width of any fraction. Every
+not at all), and there is no interocular distance, no angle alpha and no width of any fraction. Every
 gap is marked **[open]**; nothing recalled from memory is in the entry. The time-box set for this page
 was short (the PI: skip the rat if its data is hard to find), so what is below is "what was found with a
 modest effort", not a finished review. Conventions, symbols, derivations and the reliability scale are
@@ -24,7 +24,7 @@ in the eye (see "Strain" below), so the entry is **not** a population of "the ra
 - **Not measured:** the center of rotation (`D`): stand-in **1.125 R = 3.36 mm**, the README's carried-over
   human fraction (**D**); one tracking paper *assumes* the rat's center of rotation is the cornea's center
   of curvature (`D` = `Rc` = 2.965) and measured the pupil's distance from it in **one** pigmented rat: 2.623 mm.
-  `kappa` **[open]** (the rat has no fovea; its landmark is a **visual streak** in the dorso-central
+  `alpha` **[open]** (the rat has no fovea; its landmark is a **visual streak** in the dorso-central
   retina); the interocular distance **[open]**; all widths **[open]**.
 - **Where the rat does not fit a scaled Le Grand eye** (numbers in "Known"): the cornea's radius is the
   globe's (`Rc/R` 0.99, the human's 0.65); the lens is 62 % of the axial length (the human's 17 %) and
@@ -38,28 +38,29 @@ in the eye (see "Strain" below), so the entry is **not** a population of "the ra
 
 ## The entry
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
 Draft. Unfilled fields are the string `"[open]"`, not a number.
 
 ```json
 {
   "name": "rat",
-  "description": "Rattus norvegicus, a draft from Hughes's (1979) schematic eye as reproduced in one table (strain, age and n not read) and a review's corneal diameter. Not an adult-validated population: every width and kappa and the eyes' distance are open.",
+  "description": "Rattus norvegicus, a draft from Hughes's (1979) schematic eye as reproduced in one table (strain, age and n not read) and a review's corneal diameter. Not an adult-validated population: every width and alpha and the eyes' distance are open.",
   "radius":         {"mean_mm": 2.99, "sd_rel": "[open]"},
   "pupil_distance": {"mean": 0.887, "sd": "[open]"},
   "cornea_offset":  {"mean": 0.134, "sd": "[open]"},
   "cornea_radius":  {"mean": 0.991, "sd": "[open]"},
   "iris_radius":    {"mean": 0.853},
+  "alpha_deg":      {"h": "[open]", "v": "[open]", "sd": "[open]"},
   "kappa_deg":      {"h": "[open]", "v": "[open]", "sd": "[open]"},
-  "reach_ratio":    {"mean": "[open]", "sd": "[open]"},
+  "vertical_to_horizontal_ratio": {"mean": "[open]", "sd": "[open]"},
   "eye_distance":   {"mean": "[open]", "sd": "[open]"}
 }
 ```
 
 If a rendered rat must be drawn before these are filled, the stand-ins would be, each named as one:
-`kappa` 0° and 0° (the rat has no fovea; with no landmark chosen, the line of sight is taken as the pupil's
-axis: a convention, not a measurement); `reach_ratio` 1 (the rendered eyes have one center, 8.5.4);
+`alpha` 0° and 0° (the rat has no fovea; with no landmark chosen, the line of sight is taken as the optic
+axis: a convention, not a measurement), and `kappa` (the pupil's axis against the line of sight) takes alpha's numbers, the pupil on the axis; `vertical_to_horizontal_ratio` 1 (the rendered eyes have one center, 8.5.4);
 `eye_distance`: **no stand-in from anything read here**: it needs one measurement (a skull or a head
 photograph); the widths: the nearest measured spreads are in the table's rows of Wu et al. (juvenile, below).
 
@@ -95,7 +96,7 @@ not zero). Reliability per the README: **C** includes a table from a secondary s
 | Same: the tracking paper's assumption | | center of rotation = center of the cornea's curvature, so `D` = `Rc` = 2.965; stated as an assumption "supported by" Hughes 1979 and Remtulla and Hallett 1985 (not read) | | assumption | Zoccolan et al. 2010 | full text | D |
 | Pupil's distance from that center (`RP0`) | | **2.623** (SD not given; the paper: "averaging six measurements obtained from one animal") | **1 animal**, pigmented (Long-Evans; two such rats were tracked, one gave the calibrations); a **0.25-inch-radius ceramic-sphere test eye** (6.35 mm) gave 6.438 ± 0.060 mm over 10 calibrations, 0.09 mm (1.4 %) over its radius | the camera is rotated about the eye (corneal reflection marks the center of the cornea's curvature; the pupil's displacement gives the radius), head-fixed, infrared | Zoccolan et al. 2010 | full text | C (one animal) |
 | Two centers or a different vertical and horizontal reach | `ρ` | **none found** | | | | | |
-| Angle kappa (horizontal, vertical) | `κ` | **[open]**; the rat has no fovea | | | | | |
+| Angle alpha (horizontal, vertical) | `α` | **[open]**; the rat has no fovea | | | | | |
 | Interocular distance (eyeballs' centers) | `IED` | **[open]** | | | | | |
 | Visible retinal landmark | | a **visual streak** (higher ganglion-cell and L/M-cone density) in the dorso-central retina "above the optic nerve along the naso-temporal axis"; no fovea, no macula | | whole-mount topography, Brn3a-labelled ganglion cells, albino Sprague-Dawley and pigmented PVG | Galindo-Romero et al. 2022 (a review; the primary work: Salinas-Navarro et al. 2009, Ortin-Martinez et al. 2010) | full text read through a page summarizer, the primary papers **citation only** | C |
 
@@ -198,7 +199,7 @@ rat's two eyes are drawn independently, not as a pair at one vergence.
 
 **No fovea.** "Rats have no fovea or pronounced retinal specializations" (Wallace et al., citing their
 ref. 13); the landmark is the visual streak (table). The literature does not call it an area centralis in the
-review read. The offset of the streak from the optic axis, in degrees: **[open]**, so no kappa.
+review read. The offset of the streak from the optic axis, in degrees: **[open]**, so no alpha.
 
 ## [open]
 
@@ -224,7 +225,7 @@ review read. The offset of the streak from the optic axis, in degrees: **[open]*
   during turns, nor different vertical and horizontal reaches. The tracking paper's `RP0` (one animal)
   is the only number tied to rotation. A scleral coil study (Chelazzi et al. 1989, 1990, cited by
   Zoccolan et al.) exists: **citation only**, not read.
-- **Angle kappa**: no source relating the visual streak or the retinal landmark to the pupil's axis.
+- **Angle alpha**: no source relating the visual streak or the retinal landmark to the optic axis.
 - **Interocular distance** (eyeballs' centers) and the optic axes' angle in the head: not found; the
   Hughes 1979 paper's visual-field section and Hughes 1977 (the topography of vision) would hold them;
   neither was readable (Hughes 1977 not found).
@@ -749,7 +750,7 @@ How each was read: **full text** (read in full, or through a page summarizer tha
 ## The orbit's orientation (for orbit_deg)
 
 *Added 2026-11-24, time-boxed (the PI: "another parameter of the head across species has to be the orientation of the orbit"; the task: the measured value, with
-sources, in place of the stand-in "kappa minus 5°"). The orbit is the bony socket the lids and the skin around the eye open on; it is **not the eye's resting
+sources, in place of the stand-in "alpha minus 5°"). The orbit is the bony socket the lids and the skin around the eye open on; it is **not the eye's resting
 direction**, which this page does not have ("The eye in the head" above: [open]). Angles are from straight ahead, lateral positive. The method, the definition and
 the arithmetic are the mouse page's section of the same name; here only what the rat has.*
 
@@ -757,7 +758,7 @@ the arithmetic are the mouse page's section of the same name; here only what the
 **32°** (the comparative literature, Heesy 2004, in a secondary table, there named *Rattus rattus*) and **30.725°** (one Norway rat skull, measured in a second study);
 the human **79.3°** (Heesy 2004). The margin plane's normal is **58.0° lateral** (59.3° from the second study), the human's 10.7°, so the rat's is **47.3° more lateral
 than the human's** (48.6°), and 6.3° (8.1°) more lateral than the mouse's. **Proposed `orbit_deg`: h = 47.3 under (b), 58.0 under (a); v = 0, a stand-in: no orbit's
-vertical angle was found.** Reliability **C** for h, **D** for v. Against the current stand-in (h 59°, which is the *mouse's* kappa of 64° minus 5°, v 0): (a) is 1.0° less, (b) 11.7° less.
+vertical angle was found.** Reliability **C** for h, **D** for v. Against the current stand-in (h 59°, which is the *mouse's* alpha of 64° minus 5°, v 0): (a) is 1.0° less, (b) 11.7° less.
 
 ### The numbers
 
@@ -806,7 +807,7 @@ Nobody measured the rat orbit's `v`, so (a) 58.0° is a floor for the azimuth an
 offset by the human's 10.7° (the human's lids open straight ahead while its margin plane's normal is 10.7° lateral): a named assumption, untested, the offset a carried-over
 human number (**D**). **(a)** assumes the lids face along the bone's normal. (a) is within 1° of the stand-in **by coincidence of sources**: the stand-in is the mouse's
 optic axis (itself the rat's stand-in) minus 5°, and (a) is a skull measure of the rat; that is not a confirmation of either. `v` = 0 is the stand-in kept, not a measurement.
-The rat's entry loads whichever is chosen: `orbit_deg` is its own key and does not depend on the page's stand-in kappa.
+The rat's entry loads whichever is chosen: `orbit_deg` is its own key and does not depend on the page's stand-in alpha.
 
 ### [open], conflicts
 
@@ -835,7 +836,7 @@ The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp
 0.991 `R`), `cornea_offset` is 0.069 `R` (0.21 mm), the cornea's center almost at `B`, and `pupil_distance` is
 1.06 − 0.713 / 2.99 = 0.82 `R` (the two readings of the center of rotation above are both inside the width). **This entry is not
 loadable, and its profile should be held back:** it has no `eye_distance` (nothing read gives one; a stand-in from the human's
-5.34 `R` would be a made-up 16 mm), no `kappa_deg`, no widths, and every number it has is reliability C or D.
+5.34 `R` would be a made-up 16 mm), no `alpha_deg` (nor `kappa_deg`), no widths, and every number it has is reliability C or D.
 
 **Superseded (2026-11-24, later; the PI: ship all six profiles with visible stand-ins).** The paragraph above says this entry should not be loadable; the PI decided otherwise, so the entry is in
-`populations/species.json` and loads, **every number this page lacks a named stand-in** (`stand_ins` in the file, and the description). The rat's iris width (5.1 mm, three sources disagree), eyes' distance (the human's 5.51 `R` = 16.9 mm) and kappa (the mouse's 64° temporal, 22° above: the nearest sourced relative) are stand-ins, all widths the human's. It is not a measured eye: the sourced numbers are in this page's table, and the file does not make a stand-in a measurement.
+`populations/species.json` and loads, **every number this page lacks a named stand-in** (`stand_ins` in the file, and the description). The rat's iris width (5.1 mm, three sources disagree), eyes' distance (the human's 5.51 `R` = 16.9 mm) and alpha (the mouse's 64° temporal, 22° above: the nearest sourced relative) are stand-ins, all widths the human's. Its `kappa_deg` (the pupil's axis against the line of sight) is not measured: the stand-in is `alpha_deg`'s numbers, the pupil on the axis. It is not a measured eye: the sourced numbers are in this page's table, and the file does not make a stand-in a measurement.

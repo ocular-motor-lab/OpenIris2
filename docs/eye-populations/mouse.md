@@ -15,7 +15,7 @@ definitions are matched (grade **B**). The limbus (`W`) rests on one histology p
 measurement of the mouse eye's center of rotation exists in what was readable**: `D` is the README's
 carried-over 1.125 `R` (grade **D**), and every mouse eye-tracking paper that calibrates a rotation radius
 assumes one from the anatomy. The interocular distance is a measured corneal-apex-to-apex distance
-(n = 18 mice), turned into a center-to-center distance by arithmetic that needs the assumed `D`. **Kappa is
+(n = 18 mice), turned into a center-to-center distance by arithmetic that needs the assumed `D`. **Alpha is
 large and is a convention**: the mouse has no fovea, and the page gives it both ways the README allows
 (X: the optic axis from head-forward at rest; Y: the optic axis to the axis the mouse brings prey to).
 
@@ -27,7 +27,7 @@ large and is a convention**: the mouse has no fovea, and the page gives it both 
   `D` = **1.82 mm** (1.125 `R`, **assumed**, grade D), so `pupil_distance` = 1.40 mm (0.86 `R`) and
   `cornea_offset` = 0.29 mm (0.18 `R`); `IED` (centers) = **9.1 mm** (5.6 `R`), derived (C) from a measured
   12.12 mm between the two corneal apexes (B).
-- **Kappa, convention X** (the optic axis against head-forward at rest): **h = +64°** (the optic axis 64°
+- **Alpha, convention X** (the optic axis against head-forward at rest): **h = +64°** (the optic axis 64°
   temporal), **v = -22°** (the optic axis 22° above the head's forward direction, the horizon-referenced
   posture; the sign convention is stated in the derivation), from one study of 10 mice with no spread
   reported in the text (B). **The paper states no sign convention: the −22 is this page's own reading** (second reader). **Convention Y** (the optic axis against the axis the mouse brings prey to): a
@@ -37,7 +37,7 @@ large and is a convention**: the mouse has no fovea, and the page gives it both 
 - **Not found / [open]:** the center of rotation and any translation of the eye (none measured for the
   mouse); the corneal radius of each principal meridian and the vertical corneal diameter (one source calls
   the cornea circular); the lid aperture; the spread of the resting direction across animals; Listing's law
-  for the mouse (a source says it cannot be tested: no retinal torsion reference); the reach ratio; a
+  for the mouse (a source says it cannot be tested: no retinal torsion reference); the vertical-to-horizontal ratio; a
   second measurement of the limbus's diameter.
 - **Where the mouse does not fit a scaled Le Grand eye** (numbers in "Known"): the lens is a nearly
   spherical ball 1.8 to 2.0 mm thick, **55 to 62 % of the axial length** (Le Grand's 17 %), with a
@@ -55,23 +55,24 @@ large and is a convention**: the mouse has no fovea, and the page gives it both 
 
 ## The entry
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
-Draft. `kappa_deg` is in convention X (the README's "How lateral the eye looks"); its `sd` is the nearest
-measured spread (Y's, N = 3 mice), not X's own, which is [open]. `reach_ratio` is [open]: if a rendered mouse
-must be drawn, 1 (one center, the rendered eyes' 8.5.4) is the named stand-in.
+Draft. `alpha_deg` is in convention X (the README's "How lateral the eye looks"); its `sd` is the nearest
+measured spread (Y's, N = 3 mice), not X's own, which is [open]. `vertical_to_horizontal_ratio` is [open]: if a rendered mouse
+must be drawn, 1 (one center, the rendered eyes' 8.5.4) is the named stand-in. `kappa_deg` (the pupil's axis against the line of sight) is not measured: its stand-in is `alpha_deg`'s numbers, the pupil on the axis.
 
 ```json
 {
   "name": "mouse",
-  "description": "Adult C57BL/6J mouse (P56 and older). Axial length to the RPE; D assumed (1.125 R); kappa is a convention (X: optic axis 64 deg temporal and 22 deg above head-forward at rest, no fovea); eye_distance is derived from a corneal-apex distance.",
+  "description": "Adult C57BL/6J mouse (P56 and older). Axial length to the RPE; D assumed (1.125 R); alpha is a convention (X: optic axis 64 deg temporal and 22 deg above head-forward at rest, no fovea); eye_distance is derived from a corneal-apex distance.",
   "radius":         {"mean_mm": 1.618, "sd_rel": 0.024},
   "pupil_distance": {"mean": 0.863, "sd": 0.060},
   "cornea_offset":  {"mean": 0.180, "sd": 0.068},
   "cornea_radius":  {"mean": 0.945, "sd": 0.038},
   "iris_radius":    {"mean": 0.804},
+  "alpha_deg":      {"h": 64.0, "v": -22.0, "sd": 10.0},
   "kappa_deg":      {"h": 64.0, "v": -22.0, "sd": 10.0},
-  "reach_ratio":    {"mean": "[open]", "sd": "[open]"},
+  "vertical_to_horizontal_ratio": {"mean": "[open]", "sd": "[open]"},
   "eye_distance":   {"mean": 5.62, "sd": 0.31}
 }
 ```
@@ -147,7 +148,7 @@ the row says so. `n` is mice unless "eyes". Reliability per the README.
 | Eye translation while it turns | | **none found for the mouse.** The mouse papers that track the pupil in a head-mounted camera say they correct "eye image displacement", by the method of the rat paper (Wallace et al. 2013, "lateral eyeball displacement", not read); no magnitude given | | | Holmgren 2021 (methods); Wallace 2013 (citation) | full text; citation only | **[open]** |
 | Vertical vs horizontal reach | `ρ` | **[open]** | | | | | |
 
-### Kappa: where the optic axis points, the retina's landmarks, the fixation axis
+### Alpha: where the optic axis points, the retina's landmarks, the fixation axis
 
 | Parameter | Value | n | Method | Source | Read | Rel. |
 |---|---|---|---|---|---|---|
@@ -246,17 +247,17 @@ The entrance pupil's depth (the README's formula, `n` = 1.336): `e` = 1/(1.336/0
   head-plate model's 60° and 30° 9.40 mm. The animals were anesthetized (the eyes turn outward under it:
   the azimuth is then larger, the centers closer). Width: 0.34 (the apexes' spread, mine from a
   histogram) + `D`'s 0.09 mm x 2 x 0.9 x 0.93 (0.33) + 10° of azimuth (0.26): about 0.5 mm = **0.31 `R`**.
-- `reach_ratio`: [open].
+- `vertical_to_horizontal_ratio`: [open].
 
-### Kappa, both ways
+### Alpha, both ways
 
 **Convention X** (the optic axis from the direction the eye sees head-forward at rest; the README's sign:
-the optic axis temporal of it is +; the README's table words kappa as "the line of sight against the pupil's
-axis, horizontal (+ nasal) and vertical (+ up)"): the optic axis rests 64° lateral to the midsagittal plane and 22° above the earth horizontal
-(Oommen and Stahl 2008: 10 mice; no spread given in the text). So **`kappa_h` = +64°**, and **`kappa_v` = -22°** (the
+the optic axis temporal of it is +; the README's table words alpha as "the line of sight against the eye's
+optic axis, horizontal (+ nasal) and vertical (+ up)"): the optic axis rests 64° lateral to the midsagittal plane and 22° above the earth horizontal
+(Oommen and Stahl 2008: 10 mice; no spread given in the text). So **`alpha_h` = +64°**, and **`alpha_v` = -22°** (the
 head-forward direction, in the horizon-referenced posture the mouse takes when it walks, is 22° *below* the
 optic axis). **Plainly:** the sign of the vertical part depends on whether "+ up" refers to the line of
-sight against the pupil's axis (then -22) or the pupil's axis against the line of sight (then +22); the
+sight against the optic axis (then -22) or the optic axis against the line of sight (then +22); the
 page takes the README's wording, and the core's owner should confirm. **The reference is the horizon with the
 head in its walking posture, not the skull**: the walking head's lambda-bregma axis is 29.3 ± 4.6° nose-down. For a
 head-frame defined by the skull's lambda-bregma plane held level, the same direction is (my arithmetic, a
@@ -271,13 +272,13 @@ to): the anatomical candidates are poor: the mouse has no fovea; the area centra
 the optic disc, which sits within 3.7° of the retinal pole, so the density peak is within a few degrees of the optic
 axis (the angle itself is [open]); the ART (dorso-temporal) is the proposed homolog but has no measured angle
 here. The behavioral axis is measured (Holmgren 2021): **the prey's image sits 64.3 ± 7.5° (left) and
-63.3 ± 9.9° (right) from the optic axis, N = 3 mice**, i.e. **Y's kappa is 64° in magnitude, nasal and
+63.3 ± 9.9° (right) from the optic axis, N = 3 mice**, i.e. **Y's alpha is 64° in magnitude, nasal and
 somewhat below** (the paper's words: the lower nasal quadrant). The decomposition into `h` and `v` is not in the
 text read; from the head-frame direction of the focus (azimuth about 0°, elevation about 5°) and an optic
 axis at 60 to 70° azimuth and 22 to 41° elevation, my arithmetic (Fick: horizontal first) gives **h = 61 to
 68° nasal, v = 5 to 12° below (unconfirmed by a second reader; the 41° input is the retinal specialization's elevation, not the optic axis's)** (angular distances 62 to 69°, against the paper's 64°). With Y, "how lateral
 the eye is" lives in the line of sight's resting direction in the head: the focus at azimuth 1.4 ± 8.8° and -4.4 ± 9.3°
-(elevation 5 to 6°): **Y's resting azimuth is about 0°, within its spread**. X's kappa = Y's kappa + Y's resting azimuth:
+(elevation 5 to 6°): **Y's resting azimuth is about 0°, within its spread**. X's alpha = Y's alpha + Y's resting azimuth:
 64° ≈ 64° + 0°, as the README says, within the spreads (about 8 to 10°).
 
 The two conventions differ in one thing for the mouse, which the model should know: **the prey's image does not fall
@@ -347,7 +348,7 @@ supports. The page's entry is in X.
    Tang's supplementary table (axial length from 4 to 22 months, 6 mice per group) was not retrievable here.
 5. **The spread of the optic axis's resting direction across animals**, and in which head frame it is wanted
    (the skull's lambda-bregma plane, the head plate, the walking posture).
-6. **The vertical part of Y's kappa** as a measurement; the zero of Holmgren's rotational angle; more than 3 mice.
+6. **The vertical part of Y's alpha** as a measurement; the zero of Holmgren's rotational angle; more than 3 mice.
 7. **The lid aperture; the dark pupil's diameter in infrared; the pupil's shape's aspect ratio.**
 8. **Interocular distance of the centers**: only the corneal apexes are measured; the figure's histogram was read by eye.
 9. **Listing's law and the primary position (in the engine's sense)**: no mouse study found.
@@ -780,8 +781,8 @@ How each was read: **full text** (read directly), **summarizer** (the page's tex
 ## The orbit's orientation (for orbit_deg)
 
 *Added 2026-11-24 (the PI: "another parameter of the head across species has to be the orientation of the orbit"; the task: the measured value, with
-sources, in place of the stand-in "kappa minus 5°"). The orbit is the bony socket the lids and the skin around the eye open on. **It is not the eye's
-resting direction**, which is in the kappa rows above (the optic axis 64° lateral and 22° above, Oommen and Stahl 2008): the two are kept apart here.
+sources, in place of the stand-in "alpha minus 5°"). The orbit is the bony socket the lids and the skin around the eye open on. **It is not the eye's
+resting direction**, which is in the alpha rows above (the optic axis 64° lateral and 22° above, Oommen and Stahl 2008): the two are kept apart here.
 Angles below are from straight ahead, lateral positive; the human's are the same source's.*
 
 **In short.** The skull measure is **orbital convergence**: the dihedral angle between the orbital margin plane (a plane through three landmarks of
@@ -875,7 +876,7 @@ bone's normal. Against the eye: the optic axis (64°) is 12.3° (a) or 23.0° (b
 - **The palpebral fissure's direction and the lids' offset from the bone**, in any species: not found. Whether the margin plane (three rim landmarks) is a good plane
   for a small rodent's open rim is not shown by any source read.
 - **Left and right orbits:** whether the angle is one orbit's, or the mean of two, is not stated in the second study.
-- The current stand-in (59°, kappa 64° minus Le Grand's 5°) and the proposal are the same order, but the stand-in ties the orbit to the eye and the proposal does not.
+- The current stand-in (59°, alpha 64° minus Le Grand's 5°) and the proposal are the same order, but the stand-in ties the orbit to the eye and the proposal does not.
 
 ### Sources (orbit)
 
@@ -903,27 +904,28 @@ read:** Chou 2011 and Tkatchenko 2010 (the page's "full text" is unconfirmed; a 
 ## Reconciliation with the human page (2026-11-24, later)
 
 The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp`) moved the entry to the eye's rest center
-`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the reach ratio 0.82 ± 0.10 (README, *Reconciled with the human
+`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the vertical-to-horizontal ratio 0.82 ± 0.10 (README, *Reconciled with the human
 page*). **This section supersedes the entry above for the fields that depend on them** (`pupil_distance`, `cornea_offset`,
-`reach_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
+`vertical_to_horizontal_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
 with `EyePopulation::from_json` (every field a number), `D` = 1.06 `R` **[assumed: no species' center is measured]**.
 
 ```json
 {
   "name": "mouse",
-  "description": "An adult C57BL/6J mouse eye (docs/eye-populations/mouse.md). Measured: the globe, the cornea, the entrance pupil, the limbus, kappa as the optic axis's angle from head-forward at rest (64 deg temporal, 22 deg above), the eyes' distance. Stand-ins: B's depth, the reach ratio, the widths. A scaled Le Grand eye is not a mouse eye inside.",
+  "description": "An adult C57BL/6J mouse eye (docs/eye-populations/mouse.md). Measured: the globe, the cornea, the entrance pupil, the limbus, alpha as the optic axis's angle from head-forward at rest (64 deg temporal, 22 deg above), the eyes' distance. Stand-ins: B's depth, the vertical-to-horizontal ratio, the widths. A scaled Le Grand eye is not a mouse eye inside.",
   "radius": {"mean_mm": 1.618, "sd_rel": 0.024},
   "pupil_distance": {"mean": 0.797, "sd": 0.11},
   "cornea_offset": {"mean": 0.114, "sd": 0.1},
   "cornea_radius": {"mean": 0.946, "sd": 0.038},
   "iris_radius": {"mean": 0.804, "sd": 0.0},
+  "alpha_deg": {"h": 64.0, "v": -22.0, "sd": 10.0},
   "kappa_deg": {"h": 64.0, "v": -22.0, "sd": 10.0},
-  "reach_ratio": {"mean": 0.82, "sd": 0.1},
+  "vertical_to_horizontal_ratio": {"mean": 0.82, "sd": 0.1},
   "eye_distance": {"mean": 5.62, "sd": 0.31}
 }
 ```
 
-Measured here: `radius` (B, to the RPE: to the vitreo-retinal surface `R` would be 1.51 mm), `cornea_radius` (B; the studies disagree, 1.41 to 1.57 mm), the `e` inside `pupil_distance` (C), `iris_radius` (C: one fixed-eye caliper study, 3 to 4 mice), `kappa_deg` h and v (B, convention X, 10 mice; the sd is Y's, 3 mice, not X's own), `eye_distance` (C, derived from a measured apex-to-apex distance). **Stand-ins (D):** `B`'s depth (1.06 `R` = 1.72 mm behind the apex; mouse eye trackers assume the center 0.2 mm behind the cornea's center of curvature, which is 1.73 mm behind the apex), the two widths, `reach_ratio`.
+Measured here: `radius` (B, to the RPE: to the vitreo-retinal surface `R` would be 1.51 mm), `cornea_radius` (B; the studies disagree, 1.41 to 1.57 mm), the `e` inside `pupil_distance` (C), `iris_radius` (C: one fixed-eye caliper study, 3 to 4 mice), `alpha_deg` h and v (B, convention X, 10 mice; the sd is Y's, 3 mice, not X's own), `eye_distance` (C, derived from a measured apex-to-apex distance). **Stand-ins (D):** `B`'s depth (1.06 `R` = 1.72 mm behind the apex; mouse eye trackers assume the center 0.2 mm behind the cornea's center of curvature, which is 1.73 mm behind the apex), the two widths, `vertical_to_horizontal_ratio`. `kappa_deg` (the pupil's axis against the line of sight) is not measured: its stand-in is `alpha_deg`'s numbers, the pupil on the axis.
 
 ## Pupil size: minimum and maximum
 

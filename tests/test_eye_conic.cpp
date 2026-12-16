@@ -161,7 +161,7 @@ TEST_CASE("the glint's closed form on the conic cornea is the traced one", "[eye
   Eye3D eye;
   eye.rest_center = {.x = 2, .y = 31, .z = -1};
   eye.shape = human->shape();
-  eye.reach_ratio = human->reach_ratio.mean;
+  eye.vertical_to_horizontal_ratio = human->vertical_to_horizontal_ratio.mean;
   eye.iris_mm = human->iris_mm();
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 60, 8, -20);
   rig.focal_px = 12 / 4.8e-3;
@@ -197,7 +197,7 @@ TEST_CASE("paraxially the conic constants change nothing: the vertex radii give 
   Eye3D eye;
   eye.rest_center = {.x = 0, .y = 0, .z = 0};
   eye.shape = human->shape();
-  eye.reach_ratio = human->reach_ratio.mean;
+  eye.vertical_to_horizontal_ratio = human->vertical_to_horizontal_ratio.mean;
   eye.iris_mm = human->iris_mm();
   CameraRig rig = camera_facing(CameraRig{}, eye.rest_center, 2000, 0, 0);
   rig.focal_px = 40000;

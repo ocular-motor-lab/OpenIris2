@@ -12,11 +12,11 @@ It has **no code that draws**: the core's ray tracer draws every species, from t
 
 The core's *Realistic synthetic eyes, one camera per eye* with:
 
-- **the species' population**, its **kappa**, and the **geometric middle of its pupil's range** (the human's 4 mm is the middle of 2 and 8);
+- **the species' population**, its **alpha**, and the **geometric middle of its pupil's range** (the human's 4 mm is the middle of 2 and 8);
 - **the goggles' rig at the eye's scale** `s` = the globe's radius over Le Grand's: the camera 70 `s` mm away, the same lens and pixels, so the image is the
   human's image of a smaller or larger eye and every threshold in pixels of the core's profile holds. A real rodent rig is closer and magnified: this is a deliberate
   simplification, one rule for the whole scene, not fitted to images;
-- **each camera facing its pupil**: the optic axis is kappa from the line of sight, so the camera sits kappa to the side, as a real rig is beside a mouse's head. No `both eyes` rig.
+- **each camera facing its pupil**: the optic axis is alpha from the line of sight, so the camera sits alpha to the side, as a real rig is beside a mouse's head. No `both eyes` rig.
 
 `make_profiles.py` writes them from the file's numbers (nothing is typed per species); run it again when `species.json` changes. A test in `ctest`
 ([tests/test_make_profiles.py](tests/test_make_profiles.py)) runs it into a scratch folder (`--out`) and checks that it writes the committed profiles.

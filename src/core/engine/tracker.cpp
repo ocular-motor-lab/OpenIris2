@@ -7915,7 +7915,7 @@ void Tracker::register_commands() {
                  StateSet::all(), [this](const Json& p) { return preview(p.value("placed", Json())); }});
   commands_.add({"calibration.place",
                  "What was placed by hand on the frame held: {\"placed\": {\"left\": {\"center\": [x, y], "
-                 "\"mm_per_px\": s, \"pupil_distance_mm\": d, \"kappa_deg\": [h, v]}, \"right\": {...}, "
+                 "\"mm_per_px\": s, \"pupil_distance_mm\": d, \"alpha_deg\": [h, v]}, \"right\": {...}, "
                  "\"zero\": false}}; zero: the subject looks at the zero position on that frame. Its component fits it "
                  "and the run ends; a placement that doesn't fit is refused and the frame kept. On a file's fixations "
                  "(PLUGINS-SPEC 8.8.3): {\"placed\": {\"targets\": [[h, v] or null, …], \"version\": n}}, each "

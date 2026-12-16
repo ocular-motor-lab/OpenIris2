@@ -1,4 +1,4 @@
-// The eye turned and projected (PLUGINS-SPEC 8.5): Fick angles and the orientation they make, Listing's law, kappa, the eye's pupil and glint through a camera, and back. Declared in eye_model.hpp.
+// The eye turned and projected (PLUGINS-SPEC 8.5): Fick angles and the orientation they make, Listing's law, alpha, the eye's pupil and glint through a camera, and back. Declared in eye_model.hpp.
 #include "openiris/eye_model.hpp"
 
 #include <algorithm>
@@ -68,14 +68,14 @@ double listing_torsion(const Quaternion& orientation, double primary_pitch_deg) 
   return 2.0 * std::atan2(own.x * line.x + own.y * line.y + own.z * line.z, own.w) / kRadPerDeg;
 }
 
-Quaternion kappa_turn(double kappa_h, double kappa_v) { return fick_quaternion(-kappa_h, -kappa_v, 0.0); }
+Quaternion alpha_turn(double alpha_h, double alpha_v) { return fick_quaternion(-alpha_h, -alpha_v, 0.0); }
 
-Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h, double kappa_v, double torsion, double primary_pitch_deg,
+Vec3 line_of_sight(const Vec3& pupil_axis, double alpha_h, double alpha_v, double torsion, double primary_pitch_deg,
                    double tolerance_rad) {
   // The line of sight turned until its eye's pupil axis is the one given: each step turns it as far
-  // as the axis is off, which shrinks the miss by about kappa's share (12 steps at most to 1e-13,
-  // gaze to 35°, kappa to 8°).
-  const Quaternion k = kappa_turn(kappa_h, kappa_v);
+  // as the axis is off, which shrinks the miss by about alpha's share (12 steps at most to 1e-13,
+  // gaze to 35°, alpha to 8°).
+  const Quaternion k = alpha_turn(alpha_h, alpha_v);
   Vec3 line = rotate(quaternion_inverse(k), pupil_axis);  // as if the eye were straight ahead
   for (int step = 0; step < 30; ++step) {
     const Vec3 axis = rotate(quaternion_product(eye_orientation(line, torsion, primary_pitch_deg), k), kAhead);
@@ -92,7 +92,7 @@ Vec3 line_of_sight(const Vec3& pupil_axis, double kappa_h, double kappa_v, doubl
 }
 
 Vec3 pupil_axis_of(const Eye3D& eye, const Vec3& line, double torsion_deg) {
-  return rotate(quaternion_product(eye_orientation(line, torsion_deg, eye.primary_pitch_deg), kappa_turn(eye.kappa_h, eye.kappa_v)),
+  return rotate(quaternion_product(eye_orientation(line, torsion_deg, eye.primary_pitch_deg), alpha_turn(eye.alpha_h, eye.alpha_v)),
                 kAhead);
 }
 
@@ -116,7 +116,7 @@ Vec3 pupil_size_shift(const Eye3D& eye, const Quaternion& q, const Vec3& axis, d
 }  // namespace
 
 Vec3 eye_pupil_shift(const Eye3D& eye, const Vec3& line, double torsion_deg, double diameter_mm) {
-  const Quaternion q = quaternion_product(eye_orientation(line, torsion_deg, eye.primary_pitch_deg), kappa_turn(eye.kappa_h, eye.kappa_v));
+  const Quaternion q = quaternion_product(eye_orientation(line, torsion_deg, eye.primary_pitch_deg), alpha_turn(eye.alpha_h, eye.alpha_v));
   Vec3 shift = pupil_size_shift(eye, q, rotate(q, kAhead), diameter_mm);
   if (eye.pupil_decentration_h != 0.0 || eye.pupil_decentration_v != 0.0) {
     // The pupil on its sphere about the cornea's center, turned off the axis: its distance from that center is the pupil's from the eye's less the cornea's.
@@ -166,10 +166,10 @@ Vec3 pupil_at_line(const Eye3D& eye, const Vec3& line, double diameter_mm) {
 }
 
 /// The line of sight (torsion 0) under which the pupil shows at (x, y) with apparent diameter `diameter_mm`. The camera's ray meets the ellipsoid the pupil on the axis traces
-/// (PLUGINS-SPEC 8.5.3, the law: about rest − d e_x, semi-axes (s/ρ, s/ρ, s), kappa 0) in closed form, on the side facing the camera: the first guess, the axis turned back by
-/// kappa. There is no closed form for the rest (the globe's center slides with the gaze, so the decentered pupil is on no quadric: at worst a quartic in the half-angles of
+/// (PLUGINS-SPEC 8.5.3, the law: about rest − d e_x, semi-axes (s/ρ, s/ρ, s), alpha 0) in closed form, on the side facing the camera: the first guess, the axis turned back by
+/// alpha. There is no closed form for the rest (the globe's center slides with the gaze, so the decentered pupil is on no quadric: at worst a quartic in the half-angles of
 /// the turn), but the forward, line to pixel, is explicit and cheap: Newton on the line's two Fick angles, its Jacobian by differences. The decentration and the size term
-/// move the pupil by a few pixels, a little differently at each gaze, and kappa and the sliding center bend the ellipsoid: four or five steps settle it.
+/// move the pupil by a few pixels, a little differently at each gaze, and alpha and the sliding center bend the ellipsoid: four or five steps settle it.
 bool line_for_pupil(const Eye3D& eye, double x, double y, double diameter_mm, Vec3& line) {
   if (!eye.camera.lens.known) return false;
   const double s = eye.shape.pupil_distance_mm, d = axes_offset_mm(eye), reach = s + d;
@@ -181,7 +181,7 @@ bool line_for_pupil(const Eye3D& eye, double x, double y, double diameter_mm, Ve
   const double t = (-b - std::sqrt(q)) / a;  // the nearer root: the side facing the camera
   if (!(t > 0)) return false;
   double h = 0, v = 0;
-  angles_of_direction(rotate(quaternion_inverse(kappa_turn(eye.kappa_h, eye.kappa_v)), o2 + t * u2), h, v);
+  angles_of_direction(rotate(quaternion_inverse(alpha_turn(eye.alpha_h, eye.alpha_v)), o2 + t * u2), h, v);
   auto seen = [&](double hh, double vv, double& px, double& py) { return eye.camera.project(pupil_at_line(eye, fick_direction(hh, vv), diameter_mm), px, py); };
   constexpr double kStepDeg = 1e-4, kSettledDeg = 1e-9;
   for (int step = 0; step < 20; ++step) {
@@ -255,8 +255,8 @@ bool eye_glint(const Eye3D& eye, const Vec3& axis, const Vec3& light, double& x,
 }
 
 bool eye_project(const EyeGeometry& g, double h_deg, double v_deg, double& x, double& y) {
-  // The pupil's axis: the eye turned as Listing's law says for this line of sight, kappa fixed in it.
-  const Vec3 axis = rotate(quaternion_product(eye_orientation(fick_direction(h_deg, v_deg), 0.0), kappa_turn(g.kappa_h, g.kappa_v)), kAhead);
+  // The pupil's axis: the eye turned as Listing's law says for this line of sight, alpha fixed in it.
+  const Vec3 axis = rotate(quaternion_product(eye_orientation(fick_direction(h_deg, v_deg), 0.0), alpha_turn(g.alpha_h, g.alpha_v)), kAhead);
   const Vec3 d{axis.x, axis.y, axis.z};
   const EyeCameraAxes c = eye_camera_axes(g.camera);
   if (dot(d, c.toward) <= 0) return false;
@@ -280,7 +280,7 @@ bool eye_pupil_axis(const EyeGeometry& g, double x, double y, Vec3& axis) {
 bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, double& v_deg) {
   Vec3 axis;
   if (!eye_pupil_axis(g, x, y, axis)) return false;
-  const Vec3 line = line_of_sight(axis, g.kappa_h, g.kappa_v, 0.0);
+  const Vec3 line = line_of_sight(axis, g.alpha_h, g.alpha_v, 0.0);
   angles_of_direction(line, h_deg, v_deg);
   return true;
 }
@@ -355,11 +355,11 @@ bool pupil_axis_from_vector(const Eye3D& eye, const std::vector<Vec3>& lights, d
 
 Quaternion orientation_from_axis(const Vec3& axis, const Eye3D& eye, double torsion, const Quaternion& turn) {
   if (!std::isfinite(torsion)) {
-    return eye_orientation(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
+    return eye_orientation(line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
   }
   const Vec3 in_camera = rotate(quaternion_inverse(turn), axis);
   return quaternion_product(turn,
-                            eye_orientation(line_of_sight(in_camera, eye.kappa_h, eye.kappa_v, torsion), torsion));
+                            eye_orientation(line_of_sight(in_camera, eye.alpha_h, eye.alpha_v, torsion), torsion));
 }
 
 bool aim_at_zero(Eye3D& eye, double x, double y) {

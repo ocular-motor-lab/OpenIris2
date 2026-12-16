@@ -70,10 +70,10 @@ bool IrisPattern::read(const Eye3D& eye, const GrayView& image, const Point& pup
   Vec3 axis;
   if (!eye_pupil_axis_through_cornea(eye, pupil.x, pupil.y, axis)) return false;
   eye_ = eye;
-  // The eye turned as Listing's law says for this pupil's axis, kappa a turn fixed in it
+  // The eye turned as Listing's law says for this pupil's axis, alpha a turn fixed in it
   // (PLUGINS-SPEC 8.5): the pupil's own frame, its axis, its left u and up w, exactly square.
-  const double kh = eye.kappa_h, kv = eye.kappa_v;
-  pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), kappa_turn(kh, kv));
+  const double kh = eye.alpha_h, kv = eye.alpha_v;
+  pupil_frame_ = quaternion_product(eye_orientation(line_of_sight(axis, kh, kv, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), alpha_turn(kh, kv));
   u_ = rotate(pupil_frame_, Vec3{0, -1, 0});  // left (the frame's y is the right)
   w_ = rotate(pupil_frame_, Vec3{0, 0, -1});  // up (the frame's z is down)
   // The rings, mm, on the real iris's plane: the pupil's radius seen at the entrance pupil, smaller

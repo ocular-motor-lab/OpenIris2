@@ -49,12 +49,12 @@ namespace {
 /// A model placed by hand (PLUGINS-SPEC 8.8.1): it lists what the person set.
 bool placed_by_hand(const Json& eye_values) { return eye_values.is_object() && eye_values.contains("placed"); }
 
-/// The model's eye was fitted by a grid (its size or kappa the data's), not placed by one target or
+/// The model's eye was fitted by a grid (its size or alpha the data's), not placed by one target or
 /// by hand alone.
 bool grid_fitted(const Json& eye_values) {
   const Json f = eye_values.value("fitted", Json::array());
   return std::find(f.begin(), f.end(), Json("pupil_distance")) != f.end() ||
-         std::find(f.begin(), f.end(), Json("kappa")) != f.end();
+         std::find(f.begin(), f.end(), Json("alpha")) != f.end();
 }
 
 /// How an eye's model was made (gaze_basis, PLUGINS-SPEC 8.8), from what its values say: placed by hand (by the
@@ -140,14 +140,14 @@ class EyeModelCalibration : public Calibration {
                "follows the rig's typed distances unless the data clearly say otherwise. After a grid, one target "
                "places it again and says how far off it was (the drift). Or Calibrate by hand, with no targets to "
                "look at: it holds the frame shown and draws the eye model on each eye, to drag until the drawn iris "
-               "matches the iris (the globe's center and size, the cornea along the pupil's axis, kappa typed), and "
+               "matches the iris (the globe's center and size, the cornea along the pupil's axis, alpha typed), and "
                "the eye's corners for the eyelids; if the subject looks at the zero position on that frame, say so. On the "
                "eye it draws the model where it has the eye on each frame: the globe's sphere with a grid fixed in the "
                "eye, which bends as the eye turns and turns with its torsion, the cornea's cap in dots, and the iris on "
                "its own plane as the cornea shows it, dotted where the limbus hides it; where the drawn iris is off the "
                "iris, the model is off.",
                "PLUGINS-SPEC 8.5.3. Per eye, in the head's frame as the calibration found it: the center of rotation, "
-               "the shape (EyeShape: the pupil's distance, the cornea's center and radius), kappa (a turn fixed in "
+               "the shape (EyeShape: the pupil's distance, the cornea's center and radius), alpha (a turn fixed in "
                "the eye; the eye turned as Listing's law says, and by its measured torsion), and the camera as the "
                "model has it (the rig's pose and lens, a by-hand zero's turn, the lens's center when the rig doesn't "
                "give the sensor's size); the lights. The pupil through the camera's pinhole, exactly; back, the "
@@ -157,13 +157,13 @@ class EyeModelCalibration : public Calibration {
                "frame the camera where the head step and the slip put it (GlobeOf), the eye where it was. Fits: "
                "maximum a posteriori (fit_with_priors) on the pupil at each target and the first glint where it shows; "
                "not the iris: the camera's calibration and the rig give the scale. Each parameter with a prior "
-               "(prior.*: the eye's depth and place across, its size, the cornea, kappa); fitted lists what the data "
+               "(prior.*: the eye's depth and place across, its size, the cornea, alpha); fitted lists what the data "
                "gave more than half of, priors each parameter's value, prior, spread and the data's share. One "
                "target: the eye's center, the rest the model in effect's or the default's. A grid: the center, the "
-               "size, kappa and, with glints, the cornea; its error at the targets is the model's own. By hand "
+               "size, alpha and, with glints, the cornea; its error at the targets is the model's own. By hand "
                "(PLUGINS-SPEC 8.8.1): calibration.place gives, for the frame calibration.start held, per eye the "
                "globe's center and the pixel size at the pupil (the globe's size, from the iris's width), the "
-               "shape and kappa, and the eye's corners (PLUGINS-SPEC 24.10): the eye on the camera's ray through "
+               "shape and alpha, and the eye's corners (PLUGINS-SPEC 24.10): the eye on the camera's ray through "
                "the center that far; with the zero, the camera turned about it so the pupil shows straight ahead. "
                "The model lists what the hand set (placed); gaze from it is labelled \"by hand\"; it replaces a "
                "grid's model. Placing starts from the last placement by hand, else from the "
@@ -514,7 +514,7 @@ class EyeModelCalibration : public Calibration {
     if (has_eye_model(models, e) && eye_3d_from_model(models.get(eye_model_)->values[eye_key(e)], eye) &&
         eye_pupil_axis(eye, pc->center.x, pc->center.y, pupil_axis)) {
       Ellipse limbus;
-      if (limbus_in_image(eye, eye_orientation(line_of_sight(pupil_axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), limbus) &&
+      if (limbus_in_image(eye, eye_orientation(line_of_sight(pupil_axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg), limbus) &&
           limbus.major > 0) {
         expected = limbus.major;
         axis = std::isnan(limbus.angle) ? 0.0 : limbus.angle;
@@ -672,7 +672,7 @@ class EyeModelCalibration : public Calibration {
   }
 
   /// Where placing by hand starts for eye `e` on `frame` (PLUGINS-SPEC 8.8.1): what was found on it
-  /// (the pupil, the glints, the iris's edge), and the globe's center, pixel size, shape, kappa and
+  /// (the pupil, the glints, the iris's edge), and the globe's center, pixel size, shape, alpha and
   /// corners to start from. How the iris looks (`iris_px`; NaN: a step's on the frame, else found on
   /// its image, else the eye model in effect's; `iris_from` says which, `iris_points` the edge found)
   /// sizes the start when something says, the typical width's iris looking that wide; else the rig's
@@ -741,10 +741,10 @@ class EyeModelCalibration : public Calibration {
     double mm_per_px = std::isfinite(iris_px) ? iris_mm / iris_px : view.mm_per_px;
     if (std::isfinite(iris_px)) eye["iris_px"] = iris_px;
     // Where the drawing starts: the globe's center in the image, the pixel size, the eye's shape and
-    // kappa; the eye in 3D placed as placing by hand puts it (place_eye) with its center there.
+    // alpha; the eye in 3D placed as placing by hand puts it (place_eye) with its center there.
     const auto rig_lights = reaching_lights(rig->camera(view.camera).lights, e);  // the lights that reach this eye (D531)
     EyeShape shape = pop.shape();
-    double reach_ratio = pop.reach_ratio.mean, kappa_h = pop.kappa_h_of(e), kappa_v = pop.kappa_v_deg;
+    double vertical_to_horizontal_ratio = pop.vertical_to_horizontal_ratio.mean, alpha_h = pop.alpha_h_of(e), alpha_v = pop.alpha_v_deg;
     Point center{kNaN, kNaN};
     std::string from;
     Eye3D in_effect;
@@ -752,12 +752,12 @@ class EyeModelCalibration : public Calibration {
     const bool has_model = model_in_effect(current, e, in_effect, vector);
     if (has_model) {  // the eye's shape and its two centers: the model in effect's
       shape = in_effect.shape;
-      reach_ratio = in_effect.reach_ratio;
+      vertical_to_horizontal_ratio = in_effect.vertical_to_horizontal_ratio;
     }
     const auto head_model = models.get(head_model_);
     const Pose head = head_model ? calibrated_head(head_model->values) : Pose{};
     auto put = [&](const Point& c, Eye3D& out) {
-      out = Eye3D{.rest_center = {}, .shape = shape, .reach_ratio = reach_ratio, .kappa_h = kappa_h, .kappa_v = kappa_v, .camera = {}, .iris_mm = iris_mm};
+      out = Eye3D{.rest_center = {}, .shape = shape, .vertical_to_horizontal_ratio = vertical_to_horizontal_ratio, .alpha_h = alpha_h, .alpha_v = alpha_v, .camera = {}, .iris_mm = iris_mm};
       std::string why;
       return place_eye(view, head, c, mm_per_px, iris_mm, priors(s), out, why);
     };
@@ -805,8 +805,8 @@ class EyeModelCalibration : public Calibration {
       const EyeGeometry g = orthographic_view(in_effect, scale);
       center = {g.center_x, g.center_y};
       mm_per_px = scale;
-      kappa_h = in_effect.kappa_h;
-      kappa_v = in_effect.kappa_v;
+      alpha_h = in_effect.alpha_h;
+      alpha_v = in_effect.alpha_v;
       from = "the placement in effect";
     } else {
       locate();
@@ -831,7 +831,7 @@ class EyeModelCalibration : public Calibration {
     eye["start"] = {{"center", {center.x, center.y}},
                     {"mm_per_px", mm_per_px},
                     {"shape", eye_shape_json(shape)},
-                    {"kappa_deg", {kappa_h, kappa_v}}};
+                    {"alpha_deg", {alpha_h, alpha_v}}};
     if (std::isfinite(iris_px)) eye["start"]["iris_px"] = iris_px;
     eye["from"] = from;
     // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10), where they show: the
@@ -892,7 +892,7 @@ class EyeModelCalibration : public Calibration {
       }
       const bool measured_torsion = std::isfinite(torsion);
       // The eye's orientation in the head's frame: from its pupil's axis there, the camera where the
-      // head and the slip have put it (place_eyes), kappa fixed in the eye, and the torsion.
+      // head and the slip have put it (place_eyes), alpha fixed in the eye, and the torsion.
       const Eye3D& now = now_[i];
       Quaternion orientation;
       if (m.p4) {
@@ -1469,23 +1469,23 @@ class EyeModelCalibration : public Calibration {
       st.eye.camera = camera_for(view, head);
       if (from_model) {
         st.eye.shape = in_effect.shape;
-        st.eye.kappa_h = in_effect.kappa_h;
-        st.eye.kappa_v = in_effect.kappa_v;
+        st.eye.alpha_h = in_effect.alpha_h;
+        st.eye.alpha_v = in_effect.alpha_v;
         st.eye.pupil_decentration_h = in_effect.pupil_decentration_h;
         st.eye.pupil_decentration_v = in_effect.pupil_decentration_v;
-        st.eye.reach_ratio = in_effect.reach_ratio;
+        st.eye.vertical_to_horizontal_ratio = in_effect.vertical_to_horizontal_ratio;
         st.eye.primary_pitch_deg = in_effect.primary_pitch_deg;
         st.eye.pupil_size = in_effect.pupil_size;  // a drift correction re-places the eye, its constants kept
         if (by_hand) st.eye.camera = in_effect.camera;  // a placement by hand keeps its camera (its zero)
       } else {  // the population's eye
         st.eye.shape = pr.pop.shape();
-        st.eye.reach_ratio = pr.pop.reach_ratio.mean;
-        st.eye.kappa_h = pr.pop.kappa_h_of(e);
-        st.eye.kappa_v = pr.pop.kappa_v_deg;
+        st.eye.vertical_to_horizontal_ratio = pr.pop.vertical_to_horizontal_ratio.mean;
+        st.eye.alpha_h = pr.pop.alpha_h_of(e);
+        st.eye.alpha_v = pr.pop.alpha_v_deg;
       }
       st.eye.rest_center = inverse(head)(here);
       st.place = st.eye.rest_center;
-      st.kappa_h = st.eye.kappa_h;
+      st.alpha_h = st.eye.alpha_h;
       st.lights = lights_for(*rig, e, view, head, st.eye.camera);
       st.lights_known = !lights_reaching(rig->camera(view.camera).lights, e).empty();
       st.vector = glints;
@@ -1666,11 +1666,11 @@ class EyeModelCalibration : public Calibration {
       st.eye.camera = camera_for(view, head);
       st.eye.rest_center = inverse(head)(here);
       st.place = st.eye.rest_center;
-      st.kappa_h = pr.pop.kappa_h_of(e);
+      st.alpha_h = pr.pop.alpha_h_of(e);
       st.eye.shape = pr.pop.shape();  // the population's eye, where it starts
-      st.eye.reach_ratio = pr.pop.reach_ratio.mean;
-      st.eye.kappa_h = st.kappa_h;
-      st.eye.kappa_v = pr.pop.kappa_v_deg;
+      st.eye.vertical_to_horizontal_ratio = pr.pop.vertical_to_horizontal_ratio.mean;
+      st.eye.alpha_h = st.alpha_h;
+      st.eye.alpha_v = pr.pop.alpha_v_deg;
       st.lights = lights_for(*rig, e, view, head, st.eye.camera);
       st.lights_known = !lights_reaching(rig->camera(view.camera).lights, e).empty();
       st.vector = glints;
@@ -1931,7 +1931,7 @@ class EyeModelCalibration : public Calibration {
     Json place(const Json& placed) {
       if (!placed.is_object()) {
         throw CommandError("placed: {\"left\": {\"center\": [x, y], \"mm_per_px\": s, \"shape\": {...}, "
-                           "\"kappa_deg\": [h, v], \"iris_px\": w}, \"right\": {...}, \"zero\": false}");
+                           "\"alpha_deg\": [h, v], \"iris_px\": w}, \"right\": {...}, \"zero\": false}");
       }
       const TaggedSample frame{0, Target{}, held_.sample, placed, {}, held_.cameras};
       const FitResult dry = cal_.fit(procedure_, {frame}, core_.models(), *core_.settings());
@@ -2126,7 +2126,7 @@ class EyeModelCalibration : public Calibration {
     };
     struct EyeFit {
       bool on = false;     // placing found where to start
-      Json start;          // where Calibrate by hand starts (its center, size, shape, kappa)
+      Json start;          // where Calibrate by hand starts (its center, size, shape, alpha)
       Json corners;        // the eye's corners there, if any
       Globe globe;         // now: where it shows (px) and its pixel size (mm a pixel)
       double start_f = 0;
@@ -2242,7 +2242,7 @@ class EyeModelCalibration : public Calibration {
       }
     }
 
-    /// The placement for eye `e` with its globe at `g`: the start's shape and kappa, the corners.
+    /// The placement for eye `e` with its globe at `g`: the start's shape and alpha, the corners.
     [[nodiscard]] Json hand_at(int e, const Globe& g) const {
       const EyeFit& f = eyes_[static_cast<std::size_t>(e)];
       Json h = f.start;
@@ -2349,7 +2349,7 @@ class EyeModelCalibration : public Calibration {
       for (const IrisFrame& fr : frames_[static_cast<std::size_t>(e)]) {
         Vec3 axis;
         if (!eye_pupil_axis(eye, fr.pupil.x, fr.pupil.y, axis)) continue;
-        const Target t = fick_of(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg));
+        const Target t = fick_of(line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg));
         f.h_min = std::isnan(f.h_min) ? t.h : std::min(f.h_min, t.h);
         f.h_max = std::isnan(f.h_max) ? t.h : std::max(f.h_max, t.h);
         f.v_min = std::isnan(f.v_min) ? t.v : std::min(f.v_min, t.v);
@@ -2520,7 +2520,7 @@ class EyeModelCalibration : public Calibration {
           bool tracked = false;
           Vec3 axis;
           if (pupil_and_glint(s, cal_.center_, cal_.glints_, e, px, py, gx, gy, tracked) && eye_pupil_axis(eye, px, py, axis)) {
-            const Quaternion q = eye_orientation(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
+            const Quaternion q = eye_orientation(line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
             eyes[eye_key(e)]["orientation"] = {q.w, q.x, q.y, q.z};
           }
         }
@@ -2554,7 +2554,7 @@ class EyeModelCalibration : public Calibration {
     std::size_t seen_ = 0, usable_ = 0, kept_ = 0;
   };
 
-  /// The eye a hand places (PLUGINS-SPEC 8.8.1), its shape and kappa as `eye` brings them: the
+  /// The eye a hand places (PLUGINS-SPEC 8.8.1), its shape and alpha as `eye` brings them: the
   /// camera the rig's in the head's frame (`head`), the eye's center on its ray through `at`, as far
   /// as the globe's size (`mm_per_px`, the pixel size at its pupil, the eye looking at the camera)
   /// and the rig's distances (the depth's prior) agree, the size a measurement as good as the iris's
@@ -2607,7 +2607,7 @@ class EyeModelCalibration : public Calibration {
 
   /// One eye as the hand placed it (PLUGINS-SPEC 8.8.1) on the frame: its view, and the eye in 3D on
   /// the camera's ray through the globe's center placed, as far as its size and the rig's distances
-  /// say (place_eye), with the shape (`shaped`: the hand set one) and kappa set, else the default
+  /// say (place_eye), with the shape (`shaped`: the hand set one) and alpha set, else the default
   /// eye's. False, with why, when it isn't placed there.
   bool eye_as_placed(const Json& hand, const SampleBlock& frame, const Rig& rig, int e, const Pose& head, const Models& models,
                      const SettingsSnapshot& s, EyeView& view, Eye3D& eye, bool& shaped, std::string& why) const {
@@ -2625,9 +2625,9 @@ class EyeModelCalibration : public Calibration {
     eye = Eye3D{};
     const EyePopulation& pop = population_of(s);  // the default eye is the population's
     eye.shape = pop.shape();
-    eye.reach_ratio = pop.reach_ratio.mean;
-    eye.kappa_h = pop.kappa_h_of(e);
-    eye.kappa_v = pop.kappa_v_deg;
+    eye.vertical_to_horizontal_ratio = pop.vertical_to_horizontal_ratio.mean;
+    eye.alpha_h = pop.alpha_h_of(e);
+    eye.alpha_v = pop.alpha_v_deg;
     eye.iris_mm = pop.iris_mm();  // the width expected (PLUGINS-SPEC 8.13)
     // How the iris looks, as the placement says (found, a step's, set by hand) or the model in effect has it:
     // the true width is then what shows it through the eye placed.
@@ -2643,9 +2643,9 @@ class EyeModelCalibration : public Calibration {
       why = buf;
       return false;
     }
-    if (const Json k = hand.value("kappa_deg", Json()); k.is_array() && k.size() == 2) {
-      eye.kappa_h = k[0].get<double>();
-      eye.kappa_v = k[1].get<double>();
+    if (const Json k = hand.value("alpha_deg", Json()); k.is_array() && k.size() == 2) {
+      eye.alpha_h = k[0].get<double>();
+      eye.alpha_v = k[1].get<double>();
     }
     if (!place_eye(view, head, at, mm_per_px, eye.iris_mm, priors(s), eye, why)) return false;
     if (!keep_iris(eye)) {
@@ -2698,7 +2698,7 @@ class EyeModelCalibration : public Calibration {
         } else if (!eye_pupil_axis(eye, px, py, axis)) {
           shown["why"] = "the pupil is farther from the globe's center than the eye allows: make the globe bigger, or move it";
         } else {
-          const Quaternion q = eye_orientation(line_of_sight(axis, eye.kappa_h, eye.kappa_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
+          const Quaternion q = eye_orientation(line_of_sight(axis, eye.alpha_h, eye.alpha_v, 0.0, eye.primary_pitch_deg), 0.0, eye.primary_pitch_deg);
           shown["orientation"] = {q.w, q.x, q.y, q.z};
         }
       }
@@ -2749,7 +2749,7 @@ class EyeModelCalibration : public Calibration {
         note(eye + ": " + why);
         continue;
       }
-      Json what = Json::array({"center", "scale", "kappa"});
+      Json what = Json::array({"center", "scale", "alpha"});
       if (shaped) what.insert(what.begin() + 2, "shape");
       double x = 0, y = 0, gx = 0, gy = 0;
       bool tracked = false;
@@ -2777,7 +2777,7 @@ class EyeModelCalibration : public Calibration {
                       eye.c_str(), seen.azimuth, seen.elevation);
         note(buf);
       } else if (pupil_seen) {
-        const Target t = fick_of(line_of_sight(axis, placed_eye.kappa_h, placed_eye.kappa_v, 0.0, placed_eye.primary_pitch_deg));
+        const Target t = fick_of(line_of_sight(axis, placed_eye.alpha_h, placed_eye.alpha_v, 0.0, placed_eye.primary_pitch_deg));
         std::snprintf(buf, sizeof buf, "%s looking %.1f° %s, %.1f° %s on its frame", eye.c_str(), std::abs(t.h),
                       t.h >= 0 ? "right" : "left", std::abs(t.v), t.v >= 0 ? "up" : "down");
         note(buf);
@@ -2816,7 +2816,7 @@ class EyeModelCalibration : public Calibration {
         eye_p4::Seen seen;
         Vec3 now_axis;
         if (pupil_seen && eye_pupil_axis(placed_eye, x, y, now_axis) && read_seen(*frame.sample, e, seen)) {
-          const Target t = fick_of(line_of_sight(now_axis, placed_eye.kappa_h, placed_eye.kappa_v, 0.0, placed_eye.primary_pitch_deg));
+          const Target t = fick_of(line_of_sight(now_axis, placed_eye.alpha_h, placed_eye.alpha_v, 0.0, placed_eye.primary_pitch_deg));
           (void)place_p4({eye_p4::Target{t.h, t.v, seen}}, eye_p4::Placed{placed_eye, placed_lights}, population_of(s), nullptr, m.values[eye], summary, e);
         } else {
           note(eye + ": P1 and P4 aren't on the frame, so no gaze from them");

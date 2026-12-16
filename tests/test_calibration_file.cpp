@@ -137,7 +137,7 @@ TEST_CASE("calibration record: a run is kept with its models; saved, loaded, fit
   // Saved: the record holds the models, the run behind them and the steps.
   const fs::path file = data / "cal.json";
   const Json saved = saved_record(t, file);
-  CHECK(saved["version"] == 9);
+  CHECK(saved["version"] == 10);
   CHECK(saved["pipeline"]["eye"].size() == 3);
   REQUIRE(saved["calibration"].size() == 1);
   CHECK(saved["calibration"][0]["step"] == "oi.gaze.regression");
@@ -478,7 +478,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
     out << before.dump();
   }
   CHECK_THROWS_WITH(t.commands().invoke("calibration.load", {{"file", (data / "frame5.json").string()}}),
-                    Catch::Matchers::ContainsSubstring("version 5") && Catch::Matchers::ContainsSubstring("reads version 9") &&
+                    Catch::Matchers::ContainsSubstring("version 5") && Catch::Matchers::ContainsSubstring("reads version 10") &&
                         Catch::Matchers::ContainsSubstring("<who>.<family>.<method>") &&
                         Catch::Matchers::ContainsSubstring("<library>/<family>/<what>") &&
                         Catch::Matchers::ContainsSubstring("x forward, y right, z down") &&
@@ -492,7 +492,7 @@ TEST_CASE("calibration record: one format, the steps it was made with, and a pro
     out << before.dump();
   }
   CHECK_THROWS_WITH(t.commands().invoke("calibration.load", {{"file", (data / "names8.json").string()}}),
-                    Catch::Matchers::ContainsSubstring("version 8") && Catch::Matchers::ContainsSubstring("reads version 9") &&
+                    Catch::Matchers::ContainsSubstring("version 8") && Catch::Matchers::ContainsSubstring("reads version 10") &&
                         Catch::Matchers::ContainsSubstring("oi.gaze.eye_model") &&
                         Catch::Matchers::ContainsSubstring("calibrate again"));
   {

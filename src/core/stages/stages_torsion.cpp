@@ -57,7 +57,7 @@ class TorsionIrisStage : public Stage {
                "way from the pupil's edge, oi/pupil/ellipse's longest half-axis, to the iris's root, Daugman's sheet; "
                "each ring the mean of circles across its band) every step degrees: on the real iris's plane in the "
                "eye's own frame (mm), seen through the cornea, the eye turned as Listing's law says for its pupil's "
-               "axis (kappa a turn fixed in it), through the camera's lens as oi/eye/model has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
+               "axis (alpha a turn fixed in it), through the camera's lens as oi/eye/model has the eye in 3D (PLUGINS-SPEC 8.5.3: the pupil's axis "
                "where the camera's ray meets its sphere; the iris as wide as the model was made with, its iris_mm, "
                "PLUGINS-SPEC 8.13; the camera where the head and the slip have moved it since the calibration, GlobeOf; "
                "the frame the camera's, the head's as it stood against the camera at the calibration: the eye's torsion "
@@ -194,7 +194,7 @@ class TorsionIrisStage : public Stage {
     const double half = shift * (360.0 / angles_n_) * kPi / 360.0;
     const Quaternion about_axis{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
     const Quaternion turned = quaternion_product(quaternion_product(iris_.pupil_frame(), about_axis),
-                                                 quaternion_inverse(kappa_turn(eye_.kappa_h, eye_.kappa_v)));
+                                                 quaternion_inverse(alpha_turn(eye_.alpha_h, eye_.alpha_v)));
     v.set(torsion_, out::TorsionAngle{.angle = listing_torsion(turned)}, Status::Good, std::clamp(peak, 0.0, 1.0));
     // The ring read.
     out::TorsionRings t;

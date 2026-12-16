@@ -20,14 +20,14 @@ Every number below was seen in a text that was read; where I could not read the 
 | `e`, entrance pupil's depth | **1.49** (`a` = 1.74) or 1.79 (`a` = 2.05) | C |
 | `D`, center of rotation behind the apex | **5.77 = 1.125 `R`, [assumed]**: the human's fraction; no measurement exists | D |
 | `W`, limbal (white-to-white) diameter | **[open]**; stand-in 5.0 (the human's 0.49 `R` as a radius) | D |
-| `κ`, angle kappa | **[open]**; stand-in 5° nasal, 0° vertical (the human's) | D |
+| `α`, angle alpha | **[open]**; stand-in 5° nasal, 0° vertical (the human's) | D |
 | `IED`, distance between the eyes' centers | **13** (one author's passing remark: "average inter pupillary distance of 13 mm"); tight against the globes' size | C |
-| `ρ`, reach ratio | **[open]**; stand-in 0.91 (the human draft) | D |
+| `ρ`, vertical-to-horizontal ratio | **[open]**; stand-in 0.91 (the human draft) | D |
 | Primary (resting) direction of the optic axis in the head | **[open]**; no source gives it; stand-in straight ahead (0°, 0°) | D |
 
 What is solid: `R` and `Rc` (one group's living-animal measurements, 17 animals, a second study of 5 animals
 agrees on `L`), and the ultrasound parts of the front of the eye. What is a stand-in: the center of rotation,
-the limbus, kappa, the reach ratio, the primary position, and the widths that depend on the center of rotation.
+the limbus, alpha, the vertical-to-horizontal ratio, the primary position, and the widths that depend on the center of rotation.
 What is in conflict: the axial length (10.25 against a bare "9.62" from the same group; section 6).
 
 **Age.** The eye stops growing in length at about **7 months (about 220 days)**: the A-scan axial length is 10.27
@@ -45,25 +45,26 @@ rated A.
 
 ## 2. The entry (draft)
 
-*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's reach ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
+*Superseded in part (2026-11-24, later): the fields that depend on the rest center `B` and the human's vertical-to-horizontal ratio are in the last section, **Reconciliation**; this entry is as first drafted, from the spec of that morning.*
 
 ```json
 {
   "name": "common-marmoset",
-  "description": "An adult common marmoset (Callithrix jacchus), right eye. Draft. R, the cornea's radius and the entrance pupil are living-eye measurements at about 7 months; the center of rotation, the limbus, kappa, the reach ratio, the primary position and the widths of the fractions that depend on the center of rotation are stand-ins (see the page).",
+  "description": "An adult common marmoset (Callithrix jacchus), right eye. Draft. R, the cornea's radius and the entrance pupil are living-eye measurements at about 7 months; the center of rotation, the limbus, alpha, the vertical-to-horizontal ratio, the primary position and the widths of the fractions that depend on the center of rotation are stand-ins (see the page).",
   "radius":         {"mean_mm": 5.125, "sd_rel": 0.03},
   "pupil_distance": {"mean": 0.835, "sd": 0.083},
   "cornea_offset":  {"mean": 0.430, "sd": 0.083},
   "cornea_radius":  {"mean": 0.695, "sd": 0.023},
   "iris_radius":    {"mean": 0.49},
+  "alpha_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
   "kappa_deg":      {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio":    {"mean": 0.91, "sd": 0.04},
+  "vertical_to_horizontal_ratio": {"mean": 0.91, "sd": 0.04},
   "eye_distance":   {"mean": 2.54, "sd": 0.145},
   "primary_position": {"azimuth_deg": 0.0, "elevation_deg": 0.0, "sd": null}
 }
 ```
 
-`primary_position` is the README's proposal (not in 8.5.4 yet); its `sd` is `null` because nothing measures it.
+`primary_position` is the README's proposal (not in 8.5.4 yet); its `sd` is `null` because nothing measures it. `kappa_deg` (the pupil's axis against the line of sight) is not measured either: its stand-in is `alpha_deg`'s, the pupil on the axis.
 Fractions are in units of `R` = 5.125 mm. `pupil_distance` 0.835 `R` = 4.28 mm, `cornea_offset` 0.430 `R` = 2.21
 mm, `cornea_radius` 0.695 `R` = 3.56 mm, `iris_radius` 0.49 `R` = 2.51 mm (stand-in), `eye_distance` 2.54 `R` =
 13 mm. With the other reading of the anterior chamber (`a` = 2.05) `pupil_distance` is 0.775 `R` (3.97 mm), 0.06
@@ -96,9 +97,9 @@ reported in the rows read; none was tested in them either.
 | 14 | Aqueous index | | **[open]**; stand-in 1.336 (the README's) | none | | | | D |
 | 15 | Center of rotation, behind the apex | `D` | **[assumed]** 5.77 = 1.125 `R`; no measurement, no scleral-coil or pupil-tracking calibration of the eye's radius found | none | | | | D |
 | 16 | Limbal (white-to-white) diameter, horizontal and vertical | `W` | **[open]**. Stand-in 5.0 mm (0.49 `R` as a radius, the human's). Indirect only: soft contact lenses of 6.0 or 6.5 mm total diameter are worn by these eyes, and a rigid lens of 5 mm | none | | Zhu et al. 2022 and Benavente-Perez et al. 2019 (soft lens diameters); Ablordeppey et al. 2024 (rigid lens) | full text | D |
-| 17 | Angle kappa | `κ` | **[open]**; stand-in 5° nasal, 0° vertical, SD 2° (the human's). Landmarks, not kappa: fovea to optic disc **2.2 ± 0.2** mm (the "normative" value Franco et al. used to judge shrinkage of their flat-mounted retinas, "Gomes et al., unpubl."; method unknown); "the marmoset fovea measures **7.8 ± 0.2°**" (their wording, citing Troilo et al. 1993) | 5 (fovea-disc) | not stated for the normative value; flat-mounted retinas for the paper's own counts | Franco et al. 2000 *Brain Behav Evol* | full text (scanned PDF read by OCR); the primary works are citation only | D (kappa); C (landmarks) |
+| 17 | Angle alpha | `α` | **[open]**; stand-in 5° nasal, 0° vertical, SD 2° (the human's). Landmarks, not alpha: fovea to optic disc **2.2 ± 0.2** mm (the "normative" value Franco et al. used to judge shrinkage of their flat-mounted retinas, "Gomes et al., unpubl."; method unknown); "the marmoset fovea measures **7.8 ± 0.2°**" (their wording, citing Troilo et al. 1993) | 5 (fovea-disc) | not stated for the normative value; flat-mounted retinas for the paper's own counts | Franco et al. 2000 *Brain Behav Evol* | full text (scanned PDF read by OCR); the primary works are citation only | D (alpha); C (landmarks) |
 | 18 | Eyes' distance | `IED` | **13** mm, "average inter pupillary distance of 13 mm": no n, no method, no SD, in a remark on the prism induced by trial lenses 4 to 5 mm before the face | not stated | not stated | Nummela et al. 2017 *Dev Neurobiol* | full text (author's proof) | C |
-| 19 | Reach ratio, vertical to horizontal | `ρ` | **[open]**; stand-in 0.91 ± 0.04 (the human draft) | none | | | | D |
+| 19 | Vertical-to-horizontal ratio | `ρ` | **[open]**; stand-in 0.91 ± 0.04 (the human draft) | none | | | | D |
 | 20 | **Primary (resting) direction of the optic axis in the head**: azimuth (+ lateral), elevation (deg) | | **[open]**. No source gives azimuth and elevation of the optic axis at rest in head coordinates. What exists is (a) none; (b) an orbit-aperture convergence of 55° [recalled, unverified; see below]; (c) target-based experiments (below) | | | | | D |
 | 21 | Pupil, dilated | | about **3 mm** in the youngest animals (18 to 51 d); adults [open] | 23 animals, 18 to 452 d | Hartmann-Shack aberrometer, cyclopentolate | Coletta et al. 2010 | full text | C |
 
@@ -130,8 +131,8 @@ where the eye points at a target; and whether the source gives the optic axis or
   viewing. Mitchell et al. (2014): fixations "largely remained within a 10 degree radius". These are gaze
   relative to the target and the calibration.
 - **Optic axis or line of sight:** the marmoset eye trackers use the pupil's center of mass calibrated on where the
-  animal looks, so the quantity is the **line of sight with kappa folded into the calibration's offset**. None
-  separates the two, so kappa is not measured either (row 17).
+  animal looks, so the quantity is the **line of sight with the pupil's own angle against it (kappa) folded into the calibration's offset**. None
+  separates the two, so alpha is not measured either (row 17).
 - **Laterality of the eyes:** the eyes are frontal ("frontally positioned eyes", Pandey et al. 2020, a head about
   3.5 cm wide, full text), with overlapping fields; so by the README's rule, parallel lines of sight define "straight
   ahead" and the stand-in primary position is (0°, 0°). That is the human's value carried over, **[assumed]**.
@@ -165,8 +166,8 @@ Formulas as in the README. Numbers from rows 1, 7, 9, 10.
   0.029 acting on `e/R`: 0.008 `R`) is much smaller and would understate the real uncertainty.
 - **`cornea_offset`** = `D` − `Rc` = 5.766 − 3.56 = 2.206 mm = **0.430 `R`** (human 0.475). Width **0.083 `R`**, the same
   stand-in.
-- **`cornea_radius`** = **0.695** ± 0.023. **`iris_radius`** = 0.49 `R`, stand-in (`W` = 5.02 mm). **`kappa_deg`**,
-  **`reach_ratio`**: the human draft's, [assumed].
+- **`cornea_radius`** = **0.695** ± 0.023. **`iris_radius`** = 0.49 `R`, stand-in (`W` = 5.02 mm). **`alpha_deg`**,
+  **`vertical_to_horizontal_ratio`**: the human draft's, [assumed]; `kappa_deg` takes alpha's numbers (the pupil on the axis).
 - **`eye_distance`** = 13 / 5.125 = **2.54 `R`** (human 5.25). The width is a stand-in: the human draft's relative
   width (0.3/5.25 = 0.057) × 2.54 = **0.145 `R`**; the one number has no spread. **Plausibility check (mine,
   not a source's):** the post-mortem globe's outer diameter is 11.5 to 11.8 mm (row 6), and a living globe's is
@@ -225,7 +226,7 @@ Formulas as in the README. Numbers from rows 1, 7, 9, 10.
 ## 6. [open]
 
 1. **The center of rotation** (and so `D`, `pupil_distance`, `cornea_offset`, the widths of both), **two centers or a
-   reach ratio**: no study. Needs a pupil-tracking calibration of the eye's radius of rotation, or a scleral-coil
+   vertical-to-horizontal ratio**: no study. Needs a pupil-tracking calibration of the eye's radius of rotation, or a scleral-coil
    study with the globe's size, in awake adult marmosets. Marmoset oculomotor papers read (Mitchell 2014, Mohan
    2025, Singh 2025, Nummela 2017) calibrate with gains and offsets on face targets and give no radius. A marmoset
    VOR paper (Anzai and Nagao 2014, *Neurosci Res*, "developed an eye movement measuring system") may contain a
@@ -248,7 +249,7 @@ Formulas as in the README. Numbers from rows 1, 7, 9, 10.
    study (Sampaio et al. 2023, *J Zoo Wildl Med*) is on the black-tufted marmoset (*C. penicillata*, a different
    species), n = 19, with ocular dimensions and central corneal thickness: **abstract only, no values in the
    abstract**.
-6. **Kappa**, horizontal and vertical: no study; the fovea's place against the optic axis is not given anywhere read.
+6. **Alpha**, horizontal and vertical: no study; the fovea's place against the optic axis is not given anywhere read.
 7. **`IED`:** one number, 13 mm, in a remark (row 18); a measurement of the eyes' centers (CT or MRI of the head,
    or a face-photographed IPD with a scale) is needed. A fetal ultrasound study measured the biorbital and
    interorbital distances of marmoset fetuses (Jang et al. 2023, *Am J Primatol*, abstract only); no adult values.
@@ -651,7 +652,7 @@ How each was read, as in section 7. Sources 1, 3, 5, 15, 17, 18, 20, 24 and 25 a
 
 ## The orbit's orientation (for orbit_deg)
 
-*Added 2026-11-24 (the orbit-orientation round; the PI: "another parameter of the head across species has to be the orientation of the orbit"). Only this section and the "how read" of source 26 were edited. `orbit_deg` is `{h, v}`: degrees from straight ahead, **h temporal-positive, v up-positive**, 0, 0 for the human. The file's marmoset value today is a named stand-in (kappa minus 5° = 0°, v 0). This section supersedes row 20(b) and open item 9 above, which called the orbit's data "not read".*
+*Added 2026-11-24 (the orbit-orientation round; the PI: "another parameter of the head across species has to be the orientation of the orbit"). Only this section and the "how read" of source 26 were edited. `orbit_deg` is `{h, v}`: degrees from straight ahead, **h temporal-positive, v up-positive**, 0, 0 for the human. The file's marmoset value today is a named stand-in (alpha minus 5° = 0°, v 0). This section supersedes row 20(b) and open item 9 above, which called the orbit's data "not read".*
 
 **In short.** One study measured the marmoset and the human on skulls with one method: **Shigehara 1996, Table 1** (full text, in Japanese, read as page images). Horizontal, the marmoset's orbit is **31.7° to the side by its margin plane and 25.0° by its axis; the human's, same table, 14.5° and 20.8°**. Marmoset minus human: **+17.2° (margin plane) or +4.2° (axis)**. Proposed `orbit_deg` under (b), margin plane: **`{"h": 17.2, "v": 0.0}`** (axis: `{"h": 4.2, "v": 0.0}`; the stand-in is 0). **This is the species where the two definitions disagree most (13°), and the answer to which one the lids follow is the PI's.** The sample is **16 marmoset skulls (6 male, 10 female), no SD printed**. **Vertical: nothing read, [open]**; 0 stays as a named stand-in.
 
@@ -701,7 +702,7 @@ Shigehara's table gives means by sex, so the pooled value weights them by n (mar
 
 - **Under (b), margin plane (proposed): h = +17.2°.** It assumes **the lids face along the bony orbit's margin plane normal offset by the human's offset** (the human's lids face about 0° while its margin plane faces +14.5° and its axis +20.8°; the marmoset's lids are taken to face the same amount less than its margin plane's +31.7°). The same rule as the rhesus page's, so the species are comparable; the margin plane is the nearer skull analog of what the lids and the skin face. **The axis reading is beside it: `{"h": 4.2, "v": 0.0}`.** **v = 0.0 is the stand-in, not a measurement** ([open]).
 - **Under (a)**, without the human's offset: `{"h": 31.7, "v": 0.0}` by the plane, `{"h": 25.0, "v": 0.0}` by the axis. Not consistent with the human at 0, 0 by construction; given for the number a reader may want.
-- **Against the current stand-in (kappa minus 5° = 0° h; 0° v):** the proposal is **+17.2° h** (plane) or **+4.2° h** (axis), and 0 in v. (a) is +31.7° or +25.0° from it.
+- **Against the current stand-in (alpha minus 5° = 0° h; 0° v):** the proposal is **+17.2° h** (plane) or **+4.2° h** (axis), and 0 in v. (a) is +31.7° or +25.0° from it.
 - **How firm:** the difference by the plane (+17° in both Shigehara's sexes and about +24° through the unverified Heesy-type value) is well outside the human's own method spread (θ from 8.1° to 14.5°, 17° for the opening angle), so **the marmoset's rim plane faces more to the side than the human's, robustly**. The axis difference (+4.2°, ♀ +2.9°) is inside that spread. **Why the two disagree is not in any text read** (the marmoset's orbit is large and nearly closed behind, "very large conical orbits", Casteleyn 2012 via a search summary; the optic foramen's place against the rim is what the axis uses). Fair summary: **the evidence supports "more lateral than the human" for the rim, not for the axis; which one the lids follow is open.** The only direct hint is qualitative (Mitchell 2014: the face is turned to the target to put the pupil in the middle of the orbit), which says nothing about the lids' angle. The width of the number is **[open]**: no SD in the source, 16 skulls.
 
 ### 5. [open], stand-ins and conflicts
@@ -740,27 +741,28 @@ Azieva and Troilo's abstracts. **Corrected:** Noro's mean age (row 3). **Cannot 
 ## Reconciliation with the human page (2026-11-24, later)
 
 The core's `docs/eye-population.md` and its `EyePopulation` (`eye_population.hpp`) moved the entry to the eye's rest center
-`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the reach ratio 0.82 ± 0.10 (README, *Reconciled with the human
+`B` (12.5 mm behind the apex for the human, 1.06 `R`), `R` 11.8, the vertical-to-horizontal ratio 0.82 ± 0.10 (README, *Reconciled with the human
 page*). **This section supersedes the entry above for the fields that depend on them** (`pupil_distance`, `cornea_offset`,
-`reach_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
+`vertical_to_horizontal_ratio`, the stand-in widths); the measured millimetres and the derivation's measured parts stand. What is below loads
 with `EyePopulation::from_json` (every field a number), `D` = 1.06 `R` **[assumed: no species' center is measured]**.
 
 ```json
 {
   "name": "common-marmoset",
-  "description": "An adult common marmoset eye (docs/eye-populations/common-marmoset.md). Measured: the globe, the cornea, the entrance pupil. Stand-ins (the human's): B's depth, the iris, kappa, the reach ratio, the widths. The eyes' distance (13 mm) is from one remark and doubtful.",
+  "description": "An adult common marmoset eye (docs/eye-populations/common-marmoset.md). Measured: the globe, the cornea, the entrance pupil. Stand-ins (the human's): B's depth, the iris, alpha, the vertical-to-horizontal ratio, the widths. The eyes' distance (13 mm) is from one remark and doubtful.",
   "radius": {"mean_mm": 5.125, "sd_rel": 0.03},
   "pupil_distance": {"mean": 0.77, "sd": 0.11},
   "cornea_offset": {"mean": 0.365, "sd": 0.1},
   "cornea_radius": {"mean": 0.695, "sd": 0.023},
   "iris_radius": {"mean": 0.5, "sd": 0.0},
+  "alpha_deg": {"h": 5.0, "v": 0.0, "sd": 2.0},
   "kappa_deg": {"h": 5.0, "v": 0.0, "sd": 2.0},
-  "reach_ratio": {"mean": 0.82, "sd": 0.1},
+  "vertical_to_horizontal_ratio": {"mean": 0.82, "sd": 0.1},
   "eye_distance": {"mean": 2.54, "sd": 0.145}
 }
 ```
 
-Measured here: `radius` (B), `cornea_radius` (B), the `e` inside `pupil_distance` (C; with the other reading of the anterior chamber, `a` = 2.05, `e` is 1.79 mm and `pupil_distance` 0.71). **Stand-ins (D), the human's:** `B`'s depth (1.06 `R`), the two widths, `iris_radius`, `kappa_deg`, `reach_ratio`. **Doubtful:** `eye_distance` 13 mm, one passing remark with no n (2.54 `R`: the eyes would nearly touch).
+Measured here: `radius` (B), `cornea_radius` (B), the `e` inside `pupil_distance` (C; with the other reading of the anterior chamber, `a` = 2.05, `e` is 1.79 mm and `pupil_distance` 0.71). **Stand-ins (D), the human's:** `B`'s depth (1.06 `R`), the two widths, `iris_radius`, `alpha_deg`, `vertical_to_horizontal_ratio`. `kappa_deg` (the pupil's axis against the line of sight) is not measured: its stand-in is `alpha_deg`'s, the pupil on the axis. **Doubtful:** `eye_distance` 13 mm, one passing remark with no n (2.54 `R`: the eyes would nearly touch).
 
 ## Pupil size: minimum and maximum
 

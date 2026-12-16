@@ -3,9 +3,9 @@
 
     python3 plugins/other_eyes/make_profiles.py [--out FOLDER]
 
-One profile per species: the core's "Realistic synthetic eyes, one camera per eye" with the species' population selected, its kappa and the geometric
+One profile per species: the core's "Realistic synthetic eyes, one camera per eye" with the species' population selected, its alpha and the geometric
 middle of its pupil's range, and the goggles' rig at the eye's scale (the camera 70 s mm away, its LED and the camera's pixels the same, so the image is the
-human's image of a smaller or larger eye and every threshold in pixels of the core's profile holds), each camera facing its eye's pupil (kappa to the side).
+human's image of a smaller or larger eye and every threshold in pixels of the core's profile holds), each camera facing its eye's pupil (alpha to the side).
 The rig is the profile's (PLUGINS-SPEC 8.15), written as the rig's values: each camera's pose, rig.camera<N>.x, y, z, yaw and pitch, and the one light by
 each eye, rig.lights, from the geometry of the renderer's goggles (a camera on the eye's temporal side at 10 degrees below, aimed at the entrance pupil);
 the rendered eyes draw what the rig says, at Start.
@@ -87,7 +87,7 @@ def main():
         name = e["name"]
         R = e["radius"]["mean_mm"]
         s = R / LE_GRAND_R
-        kappa = e["kappa_deg"]["h"]
+        alpha = e["alpha_deg"]["h"]
         orbit_h = e["orbit_deg"]["h"]
         pmin, pmax = e["pupil_min"]["mean"] * R, e["pupil_max"]["mean"] * R
         pupil = math.sqrt(pmin * pmax)
@@ -101,7 +101,7 @@ def main():
                 settings["source.cameras.rendered." + key] = look[key]
         settings.update({
             "subject.population": name,
-            "source.cameras.rendered.kappa": kappa,
+            "source.cameras.rendered.alpha": alpha,
             "source.cameras.rendered.pupil_diameter": round(pupil, 3),
             "source.cameras.rendered.led_radius": round(1.5 * s, 4),
         })
@@ -111,10 +111,10 @@ def main():
         # -y and its temporal side is the left, an azimuth -: `temporal` (-1 left, +1 right) is the sign of both
         for cam, temporal in ((0, -1.0), (1, 1.0)):
             side = temporal * 0.5 * IPD_MM
-            pose = camera_rig(side, temporal * kappa, round(70.0 * s, 4), entrance_pupil_x)
+            pose = camera_rig(side, temporal * alpha, round(70.0 * s, 4), entrance_pupil_x)
             for key, value in pose.items():
                 settings[f"rig.camera{cam}.{key}"] = value
-            lights.append(light(side, temporal * (kappa + LED_OFFSET_DEG), LED_DISTANCE * round(70.0 * s, 4)))
+            lights.append(light(side, temporal * (alpha + LED_OFFSET_DEG), LED_DISTANCE * round(70.0 * s, 4)))
         settings["rig.lights"] = len(lights)
         for n, l in enumerate(lights, 1):
             for key, v in zip(("x", "y", "z", "yaw", "pitch", "beam"), l):
@@ -122,9 +122,9 @@ def main():
                     settings[f"rig.light{n}.{key}"] = json.loads(number_text(v))  # as the rig writes a number: 2, not 2.0
         mostly = "ferret" == name or "rat" == name
         description = (
-            f"A physical eye model of the {TITLES[name]} (docs/eye-populations/{name}.md): its globe, cornea, limbus, pupil and kappa from "
+            f"A physical eye model of the {TITLES[name]} (docs/eye-populations/{name}.md): its globe, cornea, limbus, pupil and alpha from "
             f"populations/species.json, seen through goggles under an infrared LED at the eye's scale ({R:.2f} mm globe, {s:.2f} of Le Grand's), "
-            "ray traced, with exact ground truth. A camera on each eye, facing its pupil (kappa " + f"{kappa:g}" + " deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. "
+            "ray traced, with exact ground truth. A camera on each eye, facing its pupil (alpha " + f"{alpha:g}" + " deg to the side). The iris's pattern, the lids' and the lashes' shape and the light are the human's drawn at the same scale; the lens is the entry's. "
             "THE LOOK IS CHOSEN, NOT MEASURED (plugins/other_eyes/looks.json): the sclera's brightness " + f"{look['sclera_albedo']:g}" + " (the human's 0.74), the iris's " + f"{look['iris_albedo']:g}"
             + " and its texture's contrast " + f"{look['iris_contrast']:g}" + " (the human's 1), " + f"{look['upper_lashes']} upper and {look['lower_lashes']} lower lashes"
             + " (the human's 140 and 40), " + f"{look['lash_length']:g}" + " times as long: " + look["basis"] + " "
@@ -136,7 +136,7 @@ def main():
                    "settings": dict(sorted(settings.items()))}
         out = out_folder / f"realistic_{name.replace('-', '_')}.json"
         out.write_text(json.dumps(profile, indent=2) + "\n")
-        print(out, f"s={s:.3f} kappa={kappa:g} pupil={pupil:.2f} mm")
+        print(out, f"s={s:.3f} alpha={alpha:g} pupil={pupil:.2f} mm")
 
 
 if __name__ == "__main__":
