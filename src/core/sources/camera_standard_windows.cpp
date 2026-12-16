@@ -2,6 +2,8 @@
 // kept (its automatic exposure may not lower the rate while it is open); a source reader delivers the frames, each with the sample's time, which is
 // when the system captured it. Luminance is the format's own Y plane or Y bytes (NV12, YUY2 and the like), so nothing is converted unless the
 // format is compressed (MJPEG: decoded) or color was asked for (converted to BGRA). The system never makes up frames: no frame-rate conversion.
+// A camera that the USB connection hasn't the bandwidth for, beside the cameras already streaming on it, is opened again in MJPEG. The exposure is
+// set through the camera control Windows gives (IAMCameraControl), in powers of two of a second, and the camera gets its own back at close.
 #include "camera_standard.hpp"
 
 #ifndef NOMINMAX
@@ -13,6 +15,7 @@
 #include <ks.h>
 #include <ksmedia.h>
 #include <ksproxy.h>
+#include <strmif.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -27,13 +30,20 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "openiris/clock.hpp"
+#include "openiris/log.hpp"
+
+#ifndef ERROR_CAMERA_INSUFFICIENT_BANDWIDTH
+#define ERROR_CAMERA_INSUFFICIENT_BANDWIDTH 6351L  // winerror.h of recent SDKs
+#endif
 
 using Microsoft::WRL::ComPtr;
 
@@ -103,6 +113,9 @@ std::string why(HRESULT hr) {
       return "the camera was disconnected";
     case MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED:
       return "another program took the camera";
+    case HRESULT_FROM_WIN32(ERROR_CAMERA_INSUFFICIENT_BANDWIDTH):
+      return "its USB connection hasn't the bandwidth for it beside the cameras already streaming there (a hub shares one): plug it into another "
+             "USB port, not on the same hub, or ask for a smaller size or a lower rate";
     default:
       break;
   }
@@ -517,13 +530,37 @@ class Callback : public IMFSourceReaderCallback {
   std::atomic<ULONG> refs_{1};
 };
 
+/// What Windows says when a USB connection hasn't the bandwidth for one more camera.
+constexpr HRESULT kNoBandwidth = HRESULT_FROM_WIN32(ERROR_CAMERA_INSUFFICIENT_BANDWIDTH);
+
+/// A camera that failed for want of USB bandwidth in a format it has in MJPEG too: it is opened again in that.
+struct NoBandwidth : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 class WindowsCapture : public Capture {
  public:
   WindowsCapture(const Found& device, int width, int height, double rate, bool color) : name_(device.name) {
-    const HRESULT hr = device.activate->ActivateObject(IID_PPV_ARGS(&source_));
-    if (FAILED(hr)) throw std::runtime_error("can't open camera \"" + name_ + "\": " + why(hr));
+    activate(device);
     try {
-      configure(width, height, rate, color);
+      configure(width, height, rate, color, false);
+    } catch (const NoBandwidth&) {
+      // Uncompressed frames need far more bandwidth than MJPEG: the same size and rate in MJPEG, from a fresh start of the device.
+      close();
+      device.activate->ShutdownObject();
+      shared_ = std::make_shared<Shared>();
+      callback_.Reset();
+      activate(device);
+      try {
+        configure(width, height, rate, color, true);
+      } catch (...) {
+        close();
+        throw;
+      }
+      char what[64];
+      std::snprintf(what, sizeof what, "%d x %d at %.4g Hz", width_, height_, rate_);
+      log_warning("cameras", "camera \"" + name_ + "\": its USB connection hasn't the bandwidth for its uncompressed frames beside the cameras "
+                             "already streaming there, so it is opened in MJPEG (" + what + ")");
     } catch (...) {
       close();
       throw;
@@ -557,9 +594,38 @@ class WindowsCapture : public Capture {
   [[nodiscard]] double rate() const override { return rate_; }
   [[nodiscard]] std::string name() const override { return name_; }
   [[nodiscard]] std::uint64_t dropped() const override { return shared_->dropped.load(); }
+  /// Manual exposure through the camera control (IAMCameraControl), which Windows gives in powers of two of a second (2^n s, n in the camera's
+  /// range): 0 is the longest within a frame; a time asked is the nearest power, but not past a frame when the time fits in one (a longer exposure
+  /// lowers the rate). The exposure reported is the one the camera reads back.
+  AppliedExposure set_exposure(double exposure_ms) override {
+    constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+    ComOnThisThread com;
+    std::lock_guard lock(control_mutex_);
+    if (!control_) return {kNaN, "no exposure control: " + control_why_};
+    const double frame = 1.0 / (rate_ > 0 ? rate_ : 30.0);
+    const long within = static_cast<long>(std::floor(std::log2(frame) + 1e-9));  // the longest power of two within a frame
+    long n = exposure_ms > 0 ? std::lround(std::log2(exposure_ms / 1000.0)) : within;
+    if (exposure_ms > 0 && exposure_ms / 1000.0 <= frame * (1 + 1e-6)) n = std::min(n, within);
+    n = std::clamp(n, exposure_min_, exposure_max_);
+    if (!saved_exposure_) {
+      long value = 0, flags = 0;
+      if (SUCCEEDED(control_->Get(CameraControl_Exposure, &value, &flags))) saved_exposure_ = std::pair{value, flags};
+    }
+    const HRESULT hr = control_->Set(CameraControl_Exposure, n, CameraControl_Flags_Manual);
+    if (FAILED(hr)) return {kNaN, "exposure not set: " + why(hr)};
+    long value = n, flags = 0;
+    if (FAILED(control_->Get(CameraControl_Exposure, &value, &flags))) value = n;
+    return {1000.0 * std::ldexp(1.0, static_cast<int>(value)), {}};
+  }
 
  private:
-  void configure(int width, int height, double rate, bool color) {
+  void activate(const Found& device) {
+    const HRESULT hr = device.activate->ActivateObject(IID_PPV_ARGS(&source_));
+    if (FAILED(hr)) throw std::runtime_error("can't open camera \"" + name_ + "\": " + why(hr));
+  }
+
+  /// `compressed`: only the device's MJPEG formats (after a format failed for want of USB bandwidth).
+  void configure(int width, int height, double rate, bool color, bool compressed) {
     const auto handler = video_handler(source_.Get());
     if (!handler) throw std::runtime_error("camera \"" + name_ + "\" has no video stream");
     const auto natives = natives_of(handler.Get());
@@ -568,7 +634,10 @@ class WindowsCapture : public Capture {
     const Native* best = nullptr;
     double best_cost = 1e30, best_off = 1e30;
     int best_rank = 9;
+    bool has_mjpeg = false;
     for (const Native& f : natives) {
+      has_mjpeg = has_mjpeg || f.subtype == MFVideoFormat_MJPG;
+      if (compressed && f.subtype != MFVideoFormat_MJPG) continue;
       double cost = std::abs(static_cast<double>(f.width) * f.height - static_cast<double>(width) * height);
       if (f.max_rate + 1e-6 < rate) cost += 1e9;
       const double off = std::abs(f.rate - rate);
@@ -580,6 +649,7 @@ class WindowsCapture : public Capture {
         best_rank = rank;
       }
     }
+    if (!best && compressed) throw std::runtime_error("camera \"" + name_ + "\" sent no frame: " + why(kNoBandwidth));
     if (!best) throw std::runtime_error("camera \"" + name_ + "\" lists no video format this program reads");
 
     // The device's format, with the frame duration set to the rate (within what the format gives); a format that refuses that rate keeps its own.
@@ -598,6 +668,20 @@ class WindowsCapture : public Capture {
     // The rate is kept: the camera's automatic exposure may not lower it (it fits the exposure in the frame instead), as long as it is open.
     priority_ = exposure_priority(source_.Get());
     if (priority_ && *priority_ != 0 && !set_exposure_priority(source_.Get(), 0)) priority_.reset();
+    // The exposure control, where the camera has a manual exposure (set_exposure sets it; close gives the camera its own back).
+    {
+      std::lock_guard lock(control_mutex_);
+      long lo = 0, hi = 0, step = 0, def = 0, caps = 0;
+      if (FAILED(source_.As(&control_))) {
+        control_why_ = "Windows gives no camera control for it";
+      } else if (FAILED(control_->GetRange(CameraControl_Exposure, &lo, &hi, &step, &def, &caps)) || !(caps & CameraControl_Flags_Manual) || lo > hi) {
+        control_.Reset();
+        control_why_ = "the camera has no manual exposure";
+      } else {
+        exposure_min_ = lo;
+        exposure_max_ = hi;
+      }
+    }
 
     // The reader: frames as the device gives them; MJPEG decoded (to NV12 or YUY2, luminance as it comes); color converted to BGRA (RGB32). Only
     // the basic conversion: the advanced one converts the frame rate, making up frames and their times.
@@ -663,13 +747,16 @@ class WindowsCapture : public Capture {
       height_ = shared_->frames.front().height;
       return;
     }
+    if (shared_->failed == kNoBandwidth && !compressed && has_mjpeg && best->subtype != MFVideoFormat_MJPG) {
+      throw NoBandwidth("camera \"" + name_ + "\" sent no frame: " + why(kNoBandwidth));
+    }
     if (FAILED(shared_->failed)) throw std::runtime_error("camera \"" + name_ + "\" sent no frame: " + why(shared_->failed));
     if (came) throw std::runtime_error("camera \"" + name_ + "\" stopped before its first frame");
     throw std::runtime_error("camera \"" + name_ + "\" sent no frame in 5 s (another program may be using it)");
   }
 
-  /// Stops the reader and waits (a little) for its last frame; gives the camera back its own exposure priority and shuts its source. The callback
-  /// may still run after, on what it shares.
+  /// Stops the reader and waits (a little) for its last frame; gives the camera back its own exposure priority and exposure, and shuts its source.
+  /// The callback may still run after, on what it shares.
   void close() {
     ComPtr<IMFSourceReader> reader;
     {
@@ -684,6 +771,13 @@ class WindowsCapture : public Capture {
     }
     // Before the reader goes: releasing it shuts the device's source, which then takes no setting.
     if (source_ && priority_) set_exposure_priority(source_.Get(), *priority_);
+    priority_.reset();
+    {
+      std::lock_guard lock(control_mutex_);
+      if (control_ && saved_exposure_) control_->Set(CameraControl_Exposure, saved_exposure_->first, saved_exposure_->second);
+      control_.Reset();
+      saved_exposure_.reset();
+    }
     {
       std::lock_guard lock(shared_->mutex);
       shared_->reader.Reset();
@@ -697,6 +791,11 @@ class WindowsCapture : public Capture {
   int width_ = 0, height_ = 0;
   double rate_ = 30;
   std::optional<LONG> priority_;  // the camera's own exposure priority, given back at close
+  std::mutex control_mutex_;      // set_exposure (the source's thread) and close
+  ComPtr<IAMCameraControl> control_;
+  std::string control_why_;                         // why there is no control_
+  long exposure_min_ = 0, exposure_max_ = 0;        // its range: 2^n s
+  std::optional<std::pair<long, long>> saved_exposure_;  // the camera's own (value, flags) before the first set, given back at close
   std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
   ComPtr<IMFMediaSource> source_;
   ComPtr<Callback> callback_;
